@@ -76,8 +76,11 @@ from three equally weighted groups: integer convex, integer nonconvex and
 continuous nonconvex. Both sets are development sets: results on them guide
 work but are not a held-out evaluation.
 
-Approximate wall time with 48 workers: `smoke` at 30 s, 2–3 minutes; `dev`
-at 60 s, about 10 minutes; `full` at 300 s, 2–3 hours.
+The standard time limit is 60 s for every set, so that results are
+comparable and stored base results can be reused. A longer limit is an
+occasional check for changes aimed at hard instances. Approximate wall time
+with 48 workers and both arms solved at 60 s: `smoke` 2–3 minutes, `dev`
+about 10 minutes, `full` 40–60 minutes; about half when the base is reused.
 
 To run another selection, add a list of instance names as `sets/<name>.txt`
 and pass `<name>` as the set.
