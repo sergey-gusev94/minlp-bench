@@ -14,9 +14,9 @@ solver repository, unless another base is given.
 | Repository | Baseline (`baseline` tag) |
 | --- | --- |
 | [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | Official `jkitchin/discopt` `main` at `c974c4ac0511ef088040b65756f99c33996f1aa6` (2026-10-23), whose full CI passed; includes the fix for [#1908](https://github.com/jkitchin/discopt/issues/1908) |
-| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Official SCIP `v10.1.0` (`c8e5737a847219d2811f7dfbd7cc6aa5b96df684`), committed as one snapshot commit with an identical source tree |
+| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Official SCIP `v10.1.0` (`c8e5737a847219d2811f7dfbd7cc6aa5b96df684`, tag `official`), committed as one snapshot commit with an identical source tree, plus fixes for [scipopt/scip#242](https://github.com/scipopt/scip/issues/242) and [#243](https://github.com/scipopt/scip/issues/243) (`0dacfc800d63d7e181c0e03d1953a0c8cd102541`) |
 
-In discopt-dev, the `official` tag marks the official commit the work starts
+In both repositories, the `official` tag marks the official commit the work starts
 from and never moves. The `baseline` tag moves only by a deliberate decision
 between rounds of development. GitHub Actions are disabled in both solver
 repositories so that pushes do not run the upstream CI.
