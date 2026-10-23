@@ -382,9 +382,12 @@ def classify(rec, ref):
     - reports a solution value below db (better than the proven bound), or
     - claims optimality with a value above pb.
     A finished solve that cannot be checked (no reference) is unverified.
+    A solve killed at the hard time limit is limit unless its values are wrong.
     """
     st = rec.get("status")
-    if st is None or st == "error":
+    if rec.get("killed"):
+        st = "killed"
+    elif st is None or st == "error":
         return "error"
     sgn = -1.0 if ref.get("objsense") == "max" else 1.0
     pb, db = fnum(ref.get("primalbound")), fnum(ref.get("dualbound"))
@@ -462,6 +465,8 @@ def report(out):
     L.append("| Class | Base | Candidate |\n|---|---:|---:|")
     for c in classes:
         L.append(f"| {c} | {count(B, c)} | {count(C, c)} |")
+    killed = lambda R: sum(1 for n in names if R[n].get("killed"))
+    L.append(f"\nKilled at the hard time limit (counted as limit): base {killed(B)}, candidate {killed(C)}")
     L.append(f"\nFinished only by the candidate ({len(gained)}): {', '.join(gained) or 'none'}  ")
     L.append(f"Finished only by the base ({len(lost)}): {', '.join(lost) or 'none'}\n")
     L.append("### Time\n")

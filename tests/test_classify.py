@@ -8,8 +8,8 @@ INFEASIBLE = {"objsense": "min", "primalbound": "", "dualbound": "inf"}
 NO_REFERENCE = {"objsense": "min", "primalbound": "", "dualbound": ""}
 
 
-def rec(status, objective=None, bound=None):
-    return {"status": status, "objective": objective, "bound": bound}
+def rec(status, objective=None, bound=None, killed=False):
+    return {"status": status, "objective": objective, "bound": bound, "killed": killed}
 
 
 class ClassifyTest(unittest.TestCase):
@@ -40,6 +40,10 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(classify(rec("optimal", 3.0, 3.0), NO_REFERENCE), "unverified")
         self.assertEqual(classify(rec("error"), MIN), "error")
         self.assertEqual(classify(rec(None), MIN), "error")
+
+    def test_killed_solve_is_limit_unless_wrong(self):
+        self.assertEqual(classify(rec(None, killed=True), MIN), "limit")
+        self.assertEqual(classify(rec(None, 12.0, 10.5, killed=True), MIN), "wrong")
 
 
 if __name__ == "__main__":
