@@ -32,7 +32,7 @@ gh workflow run bench.yml -R sergey-gusev94/minlp-bench \
 
 Inputs: `solver` (`discopt` or `scip`), `candidate`, `base` (default
 `baseline`), `set` (the name of any list in `sets/`), `time_limit` in seconds,
-`workers` (default 24), an optional explicit `cpus` list, and optional
+`workers` (default 48), an optional explicit `cpus` list, and optional
 per-arm options `base_opts` / `cand_opts` as space-separated `K=V` pairs.
 Options are environment variables for discopt (for example
 `DISCOPT_NATIVE_LP=highs`) and SCIP parameters for SCIP (for example
@@ -45,9 +45,9 @@ an artifact and kept on the server under `~/minlp-bench-data/runs/`.
 The server has one runner, so benchmarks run one at a time in submission
 order; later requests wait as queued runs. GitHub cancels a run that has
 waited more than 24 hours for the runner. Within a run, the solves of both
-arms are spread over the workers. By default each worker uses its own
-physical core and its second hardware thread stays idle: 24 workers occupy
-24 of the 48 cores, half of the server.
+arms are spread over the workers. Each worker uses its own physical core, so
+the default 48 workers occupy all 48 cores of the server while its second
+hardware threads stay idle. Use fewer workers to leave cores free.
 
 ## Test sets
 
@@ -63,8 +63,8 @@ from three equally weighted groups: integer convex, integer nonconvex and
 continuous nonconvex. Both sets are development sets: results on them guide
 work but are not a held-out evaluation.
 
-Approximate wall time with 24 workers: `smoke` at 30 s, about 5 minutes;
-`dev` at 60 s, about 20 minutes; `full` at 300 s, 4–6 hours.
+Approximate wall time with 48 workers: `smoke` at 30 s, 2–3 minutes; `dev`
+at 60 s, about 10 minutes; `full` at 300 s, 2–3 hours.
 
 To run another selection, add a list of instance names as `sets/<name>.txt`
 and pass `<name>` as the set.

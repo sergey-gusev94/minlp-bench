@@ -453,7 +453,7 @@ def main():
     r.add_argument("--cand", required=True)
     r.add_argument("--set", required=True)
     r.add_argument("--time-limit", type=float, default=60)
-    r.add_argument("--workers", type=int, default=24)
+    r.add_argument("--workers", type=int, default=48)
     r.add_argument("--cpus", help="explicit CPU list, e.g. 0-43 (default: one per physical core)")
     r.add_argument("--memory-mb", type=int, default=16000, help="SCIP memory limit per solve")
     r.add_argument("--base-opt", nargs="*", default=[])
