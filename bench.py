@@ -451,6 +451,29 @@ def report(out):
         L.append("- Largest slowdowns: " + (", ".join(fmt(n) for n in ranked[::-1][:8] if ratio(n) > 1.1) or "none"))
     L.append(f"\nShifted geometric means use a {SHIFT:g} s shift; ratios below 1 favor the candidate. "
              "Times are wall-clock times including model loading.")
+
+    # Every instance, as a CSV file and as a collapsed table in the report.
+    cols = ["instance", "ref_primal", "ref_dual"] + [f"{arm}_{k}" for arm in ("base", "cand")
+                                                     for k in ("class", "status", "time", "objective", "bound", "nodes")]
+    rows = []
+    for n in names:
+        row = {"instance": n, "ref_primal": ref.get(n, {}).get("primalbound"), "ref_dual": ref.get(n, {}).get("dualbound")}
+        for arm, R in (("base", B), ("cand", C)):
+            r = R[n]
+            row.update({f"{arm}_class": r["class"], f"{arm}_status": r["status"], f"{arm}_time": round(r["wall"], 2),
+                        f"{arm}_objective": r["objective"], f"{arm}_bound": r["bound"], f"{arm}_nodes": r["nodes"]})
+        rows.append(row)
+    with open(out / "instances.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=cols)
+        w.writeheader()
+        w.writerows(rows)
+    L.append(f"\n<details><summary>All {len(names)} instances</summary>\n")
+    L.append("| Instance | Base | Candidate | Base time | Candidate time | Base objective | Candidate objective |")
+    L.append("|---|---|---|---:|---:|---:|---:|")
+    for r in rows:
+        L.append(f"| {r['instance']} | {r['base_class']} | {r['cand_class']} | {r['base_time']} | {r['cand_time']} "
+                 f"| {r['base_objective']} | {r['cand_objective']} |")
+    L.append("\n</details>")
     text = "\n".join(L) + "\n"
     (out / "report.md").write_text(text)
     summary = {"names": len(names), "wrong": wrong, "gained": gained, "lost": lost,

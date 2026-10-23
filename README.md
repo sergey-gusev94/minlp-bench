@@ -46,8 +46,14 @@ which halves the run time. Set `fresh_base` to solve the base again, side by
 side with the candidate, and replace the stored results. The report states
 which run the base results come from.
 
-The job summary shows the report. The raw results are attached to the run as
-an artifact and kept on the server under `~/minlp-bench-data/runs/`.
+The job summary shows the report, ending with a collapsed table of every
+instance. The run's artifact holds the full data: `instances.csv` (one row per
+instance with both arms' class, status, time, objective, bound and nodes),
+`results.jsonl` (every solve record), `report.md`, `summary.json` and
+`run.json` (settings, commits, CPUs). Download it with
+`gh run download <run-id> -R sergey-gusev94/minlp-bench`. The server also
+keeps every solver's full output under
+`~/minlp-bench-data/runs/<run>/work/<instance>.<base|cand>/`.
 
 The server has one runner, so benchmarks run one at a time in submission
 order; later requests wait as queued runs. GitHub cancels a run that has
