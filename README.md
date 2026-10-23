@@ -136,21 +136,26 @@ The two arms of an instance run next to each other in a random order.
   [solvers/toolchain.env](solvers/toolchain.env); Python packages in
   [solvers/discopt-constraints.txt](solvers/discopt-constraints.txt).
 - SCIP: SoPlex `v8.1.0` and PaPILO `v3.0.2`, the versions of the SCIP
-  Optimization Suite 10.1.0; Ipopt 3.14.20, Boost 1.92.0 and compilers from
-  conda-forge ([env/scip-deps.yml](env/scip-deps.yml)). SCIP uses PaPILO in
-  its milp presolver, which runs only when all remaining constraints are
-  linear. PaPILO is built as a library with the Boost headers only, without
-  TBB, GMP and quadmath; SCIP runs it with one thread by default, which takes
-  the same path as a build with TBB. ZIMPL, GMP and readline are not used.
+  Optimization Suite 10.1.0; Ipopt 3.14.20 and Boost 1.92.0 from conda-forge
+  ([env/scip-deps.yml](env/scip-deps.yml)). Compilers and CMake come from
+  conda-forge without pinned versions; Setup records the resolved environment
+  in `~/minlp-bench-data/conda/scip-deps.lock`. SCIP uses PaPILO in its milp
+  presolver, which runs only when all remaining constraints are linear.
+  PaPILO is built as a library with the Boost headers only, without TBB, GMP
+  and quadmath. SCIP runs it with one thread by default
+  (`presolving/milp/threads = 1`), which gives the same results as a build
+  with TBB run with one thread; SCIP's own Makefile build also uses PaPILO
+  without TBB by default. ZIMPL, GMP and readline are not used.
 
 Every build is cached under
 `~/minlp-bench-data/builds/<solver>/<commit>-<recipe>`, where `<recipe>` is a
-short hash of the files that define the build (build scripts, pinned versions
-and the conda environment file) and, for SCIP, of the pinned SoPlex and PaPILO
-versions. Stored base results are keyed by the same hash, which for discopt
-also covers [solvers/discopt_worker.py](solvers/discopt_worker.py). A change
-to any of them therefore rebuilds and solves the base again; `run.json`
-records the hash.
+short hash of the build scripts and pinned versions and, for SCIP, of the
+pinned SoPlex and PaPILO versions and the lock file of the conda environment.
+A change to any of them rebuilds and solves the base again. Stored base
+results are keyed by the recipe hash too; for discopt that hash also covers
+[solvers/discopt_worker.py](solvers/discopt_worker.py), so a change to the
+worker solves the base again without rebuilding. `run.json` records the hash
+of the base-result key as `results_recipe`.
 
 ## Server setup
 
@@ -161,7 +166,10 @@ Needs no administrator rights.
    start it with `./run.sh` inside `tmux` from a shell where `conda` works.
 2. Run the **Setup** workflow once. It runs [env/setup.sh](env/setup.sh), which
    installs uv and Rust into the home directory, creates the conda environment
-   for SCIP, and downloads MINLPLib.
+   for SCIP, and downloads MINLPLib. Run it again after changing
+   [env/scip-deps.yml](env/scip-deps.yml) or
+   [solvers/toolchain.env](solvers/toolchain.env), so that the server has the
+   new packages and toolchain.
 
 The runner reads the private solver repositories with the GitHub access of
 the server account. If that account has none, add a fine-grained token with

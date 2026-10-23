@@ -53,14 +53,16 @@ REPOS = {
 }
 SOPLEX_REF = "v8.1.0"  # the SoPlex release bundled with SCIP 10.1.0
 PAPILO_REF = "v3.0.2"  # the PaPILO release bundled with SCIP 10.1.0
-# Files that define each build. With the pinned refs for SCIP they make up the
+# Files that define each build. Together with the pinned refs (for SCIP) and the
+# resolved conda environment in DEPS_LOCK (for all but discopt) they make up the
 # build recipe, whose hash names build directories and keys stored base results.
 RECIPES = {
     "discopt": ["solvers/build_discopt.sh", "solvers/toolchain.env", "solvers/discopt-constraints.txt"],
-    "soplex": ["solvers/build_soplex.sh", "env/scip-deps.yml"],
-    "papilo": ["solvers/build_papilo.sh", "env/scip-deps.yml"],
-    "scip": ["solvers/build_scip.sh", "solvers/build_soplex.sh", "solvers/build_papilo.sh", "env/scip-deps.yml"],
+    "soplex": ["solvers/build_soplex.sh"],
+    "papilo": ["solvers/build_papilo.sh"],
+    "scip": ["solvers/build_scip.sh", "solvers/build_soplex.sh", "solvers/build_papilo.sh"],
 }
+DEPS_LOCK = HOME / "conda/scip-deps.lock"  # written by env/setup.sh
 MINLPLIB_URL = "https://www.minlplib.org/"
 ATOL, RTOL = 1e-6, 1e-4
 SHIFT = 1.0  # seconds, for shifted geometric means
@@ -146,6 +148,12 @@ def recipe(solver, extra=()):
     h = hashlib.sha256(f"{SOPLEX_REF} {PAPILO_REF}".encode() if solver == "scip" else b"")
     for f in RECIPES[solver] + list(extra):
         h.update(f.encode() + b"\0" + (ROOT / f).read_bytes())
+    if solver != "discopt":
+        if not DEPS_LOCK.exists():
+            sys.exit(f"{DEPS_LOCK} is missing; run env/setup.sh (the Setup workflow)")
+        # Only the package lines: the header names the conda version.
+        h.update(b"".join(line for line in DEPS_LOCK.read_bytes().splitlines(keepends=True)
+                          if not line.startswith((b"#", b"@"))))
     return h.hexdigest()[:12]
 
 
@@ -274,8 +282,8 @@ def run_bench(a):
             "cand": dict(kv.split("=", 1) for kv in a.cand_opt)}
 
     # Stored base results are reused only when every setting that affects them matches.
-    build_recipe = recipe(a.solver, ["solvers/discopt_worker.py"] if a.solver == "discopt" else [])
-    key = {"solver": a.solver, "sha": shas["base"], "recipe": build_recipe, "opts": opts["base"],
+    results_recipe = recipe(a.solver, ["solvers/discopt_worker.py"] if a.solver == "discopt" else [])
+    key = {"solver": a.solver, "sha": shas["base"], "recipe": results_recipe, "opts": opts["base"],
            "instances": sorted(names), "time_limit": a.time_limit, "workers": a.workers, "memory_mb": a.memory_mb,
            "host": socket.gethostname()}
     stored = HOME / "baselines" / a.solver / hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
@@ -296,7 +304,7 @@ def run_bench(a):
         "workers": a.workers, "cpus": cpus, "dir": str(out), "shift": SHIFT,
         "arms": {arm: {"ref": ref, "sha": shas[arm], "build": builds.get(arm), "opts": opts[arm]}
                  for arm, ref in (("base", a.base), ("cand", a.cand))},
-        "recipe": build_recipe, "base_reused_from": reused,
+        "results_recipe": results_recipe, "base_reused_from": reused,
         "scip_deps": str(HOME / "conda/scip-deps"), "host": socket.gethostname(),
         "platform": platform.platform(), "bench_commit": git("-C", str(ROOT), "rev-parse", "HEAD"),
         "started": datetime.datetime.now().isoformat(),
