@@ -90,6 +90,23 @@ known feasible value and best known bound:
 - **limit**: stopped by a time, memory or node limit, or killed;
 - **error**: crashed or produced no result.
 
+The check uses only objective values and bounds; it does not test the
+returned solution against the model. A claimed optimum better than the known
+value but within the known bound counts as solved. Known limits of the
+MINLPLib reference data (from the September 2026 bound audit in
+`minlp-notes/research-20260929`):
+
+- The OSIL models of kan_r3_h1_n4/n5/n9 and kan_r5_h1_n3/n5/n8 have no exactly
+  feasible point, although MINLPLib lists feasible values within tolerance. A
+  correct claim of infeasibility on them is classified wrong. They are only in
+  `full`.
+- Some listed values come from points that are feasible only within
+  tolerances, so they can lie slightly beyond the exact optimum; such
+  differences are far below the check tolerance.
+- The audit found invalid bounds reported by individual solvers on 15
+  instances, but the best known bounds used here are valid within the check
+  tolerance.
+
 Times are wall-clock times per solve, including model loading. Shifted
 geometric means use a 1 s shift and count unfinished solves at the time
 limit. Solves are killed at 1.5 × the time limit + 30 s.
