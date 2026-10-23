@@ -116,7 +116,11 @@ MINLPLib reference data (from the September 2026 bound audit in
   `full`.
 - Some listed values come from points that are feasible only within
   tolerances, so they can lie slightly beyond the exact optimum; such
-  differences are far below the check tolerance.
+  differences are usually far below the check tolerance. An exception is
+  sepasequ_convent: MINLPLib lists a point with value 481.12 that violates
+  its constraints by only 1.6e-8, while other solvers prove bounds of about
+  482.50. A solver that accepts that point is classified wrong. It is in
+  `dev` and `full`.
 - The audit found invalid bounds reported by individual solvers on 15
   instances, but the best known bounds used here are valid within the check
   tolerance.
