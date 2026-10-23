@@ -382,12 +382,14 @@ def classify(rec, ref):
     - reports a solution value below db (better than the proven bound), or
     - claims optimality with a value above pb.
     A finished solve that cannot be checked (no reference) is unverified.
-    A solve killed at the hard time limit is limit unless its values are wrong.
+    A solve killed at the hard time limit never counts as finished: it is
+    limit unless it reported an error or wrong values (checked with the
+    status it printed before the kill). Without a status it is an error only
+    if it was not killed.
     """
     st = rec.get("status")
-    if rec.get("killed"):
-        st = "killed"
-    elif st is None or st == "error":
+    killed = bool(rec.get("killed"))
+    if st == "error" or (st is None and not killed):
         return "error"
     sgn = -1.0 if ref.get("objsense") == "max" else 1.0
     pb, db = fnum(ref.get("primalbound")), fnum(ref.get("dualbound"))
@@ -407,12 +409,12 @@ def classify(rec, ref):
         return "wrong"
     if st == "optimal":
         if pb is None:
-            return "unverified"
+            return "limit" if killed else "unverified"
         if obj is None or sgn * obj > sgn * pb + tol(pb):
             return "wrong"
-        return "solved"
+        return "limit" if killed else "solved"
     if st == "infeasible":
-        return "solved" if infeasible else "unverified"
+        return "limit" if killed else "solved" if infeasible else "unverified"
     return "limit"
 
 
@@ -466,7 +468,7 @@ def report(out):
     for c in classes:
         L.append(f"| {c} | {count(B, c)} | {count(C, c)} |")
     killed = lambda R: sum(1 for n in names if R[n].get("killed"))
-    L.append(f"\nKilled at the hard time limit (counted as limit): base {killed(B)}, candidate {killed(C)}")
+    L.append(f"\nKilled at the hard time limit: base {killed(B)}, candidate {killed(C)}")
     L.append(f"\nFinished only by the candidate ({len(gained)}): {', '.join(gained) or 'none'}  ")
     L.append(f"Finished only by the base ({len(lost)}): {', '.join(lost) or 'none'}\n")
     L.append("### Time\n")
@@ -510,6 +512,7 @@ def report(out):
     (out / "report.md").write_text(text)
     summary = {"names": len(names), "wrong": wrong, "gained": gained, "lost": lost,
                "classes": {c: [count(B, c), count(C, c)] for c in classes},
+               "killed": [killed(B), killed(C)],
                "sgm": [sb, sc]}
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     print(text)

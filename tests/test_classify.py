@@ -41,9 +41,13 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(classify(rec("error"), MIN), "error")
         self.assertEqual(classify(rec(None), MIN), "error")
 
-    def test_killed_solve_is_limit_unless_wrong(self):
+    def test_killed_solve_is_limit_unless_wrong_or_error(self):
         self.assertEqual(classify(rec(None, killed=True), MIN), "limit")
         self.assertEqual(classify(rec(None, 12.0, 10.5, killed=True), MIN), "wrong")
+        self.assertEqual(classify(rec("infeasible", killed=True), MIN), "wrong")
+        self.assertEqual(classify(rec("optimal", 10.5, 10.5, killed=True), MIN), "wrong")
+        self.assertEqual(classify(rec("optimal", 10.0, 10.0, killed=True), MIN), "limit")
+        self.assertEqual(classify(rec("error", killed=True), MIN), "error")
 
 
 if __name__ == "__main__":
