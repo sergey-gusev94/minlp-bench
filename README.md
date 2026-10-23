@@ -46,10 +46,10 @@ Options are environment variables for discopt (for example
 commits, options compare settings of one build.
 
 Base results are stored and reused: a later run with the same base commit,
-base options, test set, time limit and workers solves only the candidate,
-which halves the run time. Set `fresh_base` to solve the base again, side by
-side with the candidate, and replace the stored results. The report states
-which run the base results come from.
+build recipe, base options, test set, time limit and workers solves only the
+candidate, which halves the run time. Set `fresh_base` to solve the base
+again, side by side with the candidate, and replace the stored results. The
+report states which run the base results come from.
 
 The job summary shows the report, ending with a collapsed table of every
 instance. The run's artifact holds the full data: `instances.csv` (one row per
@@ -135,11 +135,22 @@ The two arms of an instance run next to each other in a random order.
 - discopt: Python and Rust versions in
   [solvers/toolchain.env](solvers/toolchain.env); Python packages in
   [solvers/discopt-constraints.txt](solvers/discopt-constraints.txt).
-- SCIP: SoPlex `v8.1.0`; Ipopt 3.14.20 and compilers from conda-forge
-  ([env/scip-deps.yml](env/scip-deps.yml)). PaPILO, ZIMPL, GMP, Boost and
-  readline are not used, so SCIP runs without PaPILO presolving.
+- SCIP: SoPlex `v8.1.0` and PaPILO `v3.0.2`, the versions of the SCIP
+  Optimization Suite 10.1.0; Ipopt 3.14.20, Boost 1.92.0 and compilers from
+  conda-forge ([env/scip-deps.yml](env/scip-deps.yml)). SCIP uses PaPILO in
+  its milp presolver, which runs only when all remaining constraints are
+  linear. PaPILO is built as a library with the Boost headers only, without
+  TBB, GMP and quadmath; SCIP runs it with one thread by default, which takes
+  the same path as a build with TBB. ZIMPL, GMP and readline are not used.
 
-Every build is cached under `~/minlp-bench-data/builds/<solver>/<commit>`.
+Every build is cached under
+`~/minlp-bench-data/builds/<solver>/<commit>-<recipe>`, where `<recipe>` is a
+short hash of the files that define the build (build scripts, pinned versions
+and the conda environment file) and, for SCIP, of the pinned SoPlex and PaPILO
+versions. Stored base results are keyed by the same hash, which for discopt
+also covers [solvers/discopt_worker.py](solvers/discopt_worker.py). A change
+to any of them therefore rebuilds and solves the base again; `run.json`
+records the hash.
 
 ## Server setup
 

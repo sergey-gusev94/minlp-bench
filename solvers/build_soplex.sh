@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # build_soplex.sh SRC_GIT SHA PREFIX
-# Builds and installs SoPlex at SHA into PREFIX for the SCIP builds.
+# Builds and installs SoPlex at SHA into PREFIX for the SCIP builds, without
+# PaPILO, GMP, MPFR, Boost and quadmath. SCIP links PaPILO itself.
 set -euo pipefail
 src_git=$1 sha=$2 prefix=$3
 deps=${BENCH_HOME:-$HOME/minlp-bench-data}/conda/scip-deps

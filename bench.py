@@ -10,11 +10,11 @@
 
 Each instance is solved once by the base build and once by the candidate
 build. Base results are stored and reused by later runs with the same base
-commit, options, instances, time limit, workers and host; --fresh-base solves
-the base again, side by side with the candidate, and replaces them. Solves run
-one per physical core, with a hard wall-clock kill. Every result is checked
-against the MINLPLib reference bounds before timing is compared; see
-`classify`.
+commit, build recipe, options, instances, time limit, workers and host;
+--fresh-base solves the base again, side by side with the candidate, and
+replaces them. Solves run one per physical core, with a hard wall-clock kill.
+Every result is checked against the MINLPLib reference bounds before timing is
+compared; see `classify`.
 
 Options (`--base-opt`, `--cand-opt`) are environment variables for discopt
 and SCIP parameters for SCIP. Data, sources and builds live under BENCH_HOME
@@ -49,8 +49,18 @@ REPOS = {
     "discopt": "https://github.com/sergey-gusev94/discopt-dev.git",
     "scip": "https://github.com/sergey-gusev94/scip-dev.git",
     "soplex": "https://github.com/scipopt/soplex.git",
+    "papilo": "https://github.com/scipopt/papilo.git",
 }
 SOPLEX_REF = "v8.1.0"  # the SoPlex release bundled with SCIP 10.1.0
+PAPILO_REF = "v3.0.2"  # the PaPILO release bundled with SCIP 10.1.0
+# Files that define each build. With the pinned refs for SCIP they make up the
+# build recipe, whose hash names build directories and keys stored base results.
+RECIPES = {
+    "discopt": ["solvers/build_discopt.sh", "solvers/toolchain.env", "solvers/discopt-constraints.txt"],
+    "soplex": ["solvers/build_soplex.sh", "env/scip-deps.yml"],
+    "papilo": ["solvers/build_papilo.sh", "env/scip-deps.yml"],
+    "scip": ["solvers/build_scip.sh", "solvers/build_soplex.sh", "solvers/build_papilo.sh", "env/scip-deps.yml"],
+}
 MINLPLIB_URL = "https://www.minlplib.org/"
 ATOL, RTOL = 1e-6, 1e-4
 SHIFT = 1.0  # seconds, for shifted geometric means
@@ -116,7 +126,7 @@ def mirror(solver):
     url = REPOS[solver]
     token = os.environ.get("SOLVER_REPO_TOKEN")
     auth = []
-    if token and solver != "soplex":
+    if token and solver in ("discopt", "scip"):
         basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
         auth = ["-c", f"http.extraHeader=Authorization: Basic {basic}"]
     if not path.exists():
@@ -131,14 +141,22 @@ def resolve(solver, ref):
     return git("-C", str(mirror(solver)), "rev-parse", "--verify", f"{ref}^{{commit}}")
 
 
+def recipe(solver, extra=()):
+    """Short hash of the build recipe of `solver` and of any `extra` files."""
+    h = hashlib.sha256(f"{SOPLEX_REF} {PAPILO_REF}".encode() if solver == "scip" else b"")
+    for f in RECIPES[solver] + list(extra):
+        h.update(f.encode() + b"\0" + (ROOT / f).read_bytes())
+    return h.hexdigest()[:12]
+
+
 def build(solver, sha):
-    """Build `sha` once; later calls reuse the build."""
-    prefix = HOME / "builds" / solver / sha
+    """Build `sha` once per recipe; later calls reuse the build."""
+    prefix = HOME / "builds" / solver / f"{sha}-{recipe(solver)}"
     if (prefix / ".ok").exists():
         return prefix
     if solver == "scip":
-        soplex = build("soplex", resolve("soplex", SOPLEX_REF))
-        extra = [str(soplex)]
+        extra = [str(build("soplex", resolve("soplex", SOPLEX_REF))),
+                 str(build("papilo", resolve("papilo", PAPILO_REF)))]
     else:
         extra = []
     shutil.rmtree(prefix, ignore_errors=True)
@@ -256,8 +274,9 @@ def run_bench(a):
             "cand": dict(kv.split("=", 1) for kv in a.cand_opt)}
 
     # Stored base results are reused only when every setting that affects them matches.
-    key = {"solver": a.solver, "sha": shas["base"], "opts": opts["base"], "instances": sorted(names),
-           "time_limit": a.time_limit, "workers": a.workers, "memory_mb": a.memory_mb,
+    build_recipe = recipe(a.solver, ["solvers/discopt_worker.py"] if a.solver == "discopt" else [])
+    key = {"solver": a.solver, "sha": shas["base"], "recipe": build_recipe, "opts": opts["base"],
+           "instances": sorted(names), "time_limit": a.time_limit, "workers": a.workers, "memory_mb": a.memory_mb,
            "host": socket.gethostname()}
     stored = HOME / "baselines" / a.solver / hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
     reused = None if a.fresh_base or not (stored / "results.jsonl").exists() \
@@ -277,7 +296,7 @@ def run_bench(a):
         "workers": a.workers, "cpus": cpus, "dir": str(out), "shift": SHIFT,
         "arms": {arm: {"ref": ref, "sha": shas[arm], "build": builds.get(arm), "opts": opts[arm]}
                  for arm, ref in (("base", a.base), ("cand", a.cand))},
-        "base_reused_from": reused,
+        "recipe": build_recipe, "base_reused_from": reused,
         "scip_deps": str(HOME / "conda/scip-deps"), "host": socket.gethostname(),
         "platform": platform.platform(), "bench_commit": git("-C", str(ROOT), "rev-parse", "HEAD"),
         "started": datetime.datetime.now().isoformat(),
