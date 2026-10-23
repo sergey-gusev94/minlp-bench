@@ -138,9 +138,9 @@ Needs no administrator rights.
    installs uv and Rust into the home directory, creates the conda environment
    for SCIP, and downloads MINLPLib.
 
-The workflows read the private solver repositories with the
-`SOLVER_REPO_TOKEN` repository secret, a fine-grained token with read access
-to their contents.
+The runner reads the private solver repositories with the GitHub access of
+the server account. If that account has none, add a fine-grained token with
+read access to their contents as the `SOLVER_REPO_TOKEN` repository secret.
 
 Runs can also be started directly on the server from a clone of this
 repository:
