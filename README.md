@@ -1,13 +1,15 @@
 # minlp-bench
 
 Benchmark harness for comparing solver changes against a fixed baseline on
-MINLPLib. The benchmark runner on the experiment server is attached to this
-repository only.
+MINLPLib. A run builds two commits of one solver, solves every instance of a
+test set with both, checks each result against the MINLPLib reference
+values, and reports the differences. Runs execute on the experiment server
+through a self-hosted GitHub Actions runner attached to this repository only.
 
 ## Solver repositories and baselines
 
 Each benchmark compares a candidate commit with the `baseline` tag of its
-solver repository.
+solver repository, unless another base is given.
 
 | Repository | Baseline (`baseline` tag) |
 | --- | --- |
@@ -17,3 +19,101 @@ solver repository.
 The SCIP repository omits upstream history because an old upstream commit
 contains a file larger than GitHub's 100 MB limit. The local clone keeps the
 official repository as the `upstream` remote.
+
+## Running a benchmark
+
+Push the candidate branch to the solver repository, then start the
+**Benchmark** workflow from the Actions tab or with:
+
+```sh
+gh workflow run bench.yml -R sergey-gusev94/minlp-bench \
+  -f solver=discopt -f candidate=my-feature -f set=dev -f time_limit=60
+```
+
+Inputs: `solver` (`discopt` or `scip`), `candidate`, `base` (default
+`baseline`), `set`, `time_limit` in seconds, `workers` (default 44), and
+optional per-arm options `base_opts` / `cand_opts` as space-separated `K=V`
+pairs. Options are environment variables for discopt (for example
+`DISCOPT_NATIVE_LP=highs`) and SCIP parameters for SCIP (for example
+`constraints/nonlinear/checkvarlocks=d`). With equal base and candidate
+commits, options compare settings of one build.
+
+The job summary shows the report. The raw results are attached to the run as
+an artifact and kept on the server under `~/minlp-bench-data/runs/`. Only one
+benchmark runs at a time; later requests wait in the queue.
+
+## Test sets
+
+| Set | Instances | Selection |
+| --- | ---: | --- |
+| `smoke` | 50 | at most 100 variables, one per family |
+| `dev` | 200 | at most 1000 variables, at most two per family |
+| `full` | 1609 | every MINLPLib instance available as `.nl` |
+
+`smoke` and `dev` contain only instances with a known feasible value and
+bound, chosen with a fixed seed by [sets/make_sets.py](sets/make_sets.py)
+from three equally weighted groups: integer convex, integer nonconvex and
+continuous nonconvex. Both sets are development sets: results on them guide
+work but are not a held-out evaluation.
+
+Approximate wall time on 44 cores: `smoke` at 30 s, 2–3 minutes; `dev` at
+60 s, about 10 minutes; `full` at 300 s, 2–3 hours.
+
+## How results are judged
+
+Each solve is classified before timing is compared, using the MINLPLib best
+known feasible value and best known bound:
+
+- **wrong**: claims infeasibility although a feasible point is known, reports
+  a bound that cuts off a known feasible value, reports a solution better than
+  the proven bound, or claims optimality with a worse value than the known
+  one (tolerance 1e-6 absolute plus 1e-4 relative);
+- **solved**: claims optimality or infeasibility, consistent with the reference;
+- **unverified**: claims optimality, but MINLPLib has no reference to check;
+- **limit**: stopped by a time, memory or node limit, or killed;
+- **error**: crashed or produced no result.
+
+Times are wall-clock times per solve, including model loading. Shifted
+geometric means use a 1 s shift and count unfinished solves at the time
+limit. Solves are killed at 1.5 × the time limit + 30 s.
+
+Each solve runs on its own physical core with one thread, in a minimal
+environment, so variables set on the server cannot change a configuration.
+The two arms of an instance run next to each other in a random order.
+
+## Pinned versions
+
+- MINLPLib files: checksums in [data/minlplib.sha256](data/minlplib.sha256).
+- discopt: Python and Rust versions in
+  [solvers/toolchain.env](solvers/toolchain.env); Python packages in
+  [solvers/discopt-constraints.txt](solvers/discopt-constraints.txt).
+- SCIP: SoPlex `v8.1.0`; Ipopt 3.14.20 and compilers from conda-forge
+  ([env/scip-deps.yml](env/scip-deps.yml)). PaPILO, ZIMPL, GMP, Boost and
+  readline are not used, so SCIP runs without PaPILO presolving.
+
+Every build is cached under `~/minlp-bench-data/builds/<solver>/<commit>`.
+
+## Server setup
+
+Needs no administrator rights.
+
+1. Install a self-hosted runner for this repository with the label
+   `minlp-bench` (Settings → Actions → Runners → New self-hosted runner), and
+   start it with `./run.sh` inside `tmux` from a shell where `conda` works.
+2. Run the **Setup** workflow once. It runs [env/setup.sh](env/setup.sh), which
+   installs uv and Rust into the home directory, creates the conda environment
+   for SCIP, and downloads MINLPLib.
+
+The workflows read the private solver repositories with the
+`SOLVER_REPO_TOKEN` repository secret, a fine-grained token with read access
+to their contents.
+
+Runs can also be started directly on the server from a clone of this
+repository:
+
+```sh
+python3 bench.py run --solver scip --base baseline --cand my-feature --set smoke --time-limit 30
+python3 bench.py report ~/minlp-bench-data/runs/<run>
+```
+
+The result classification is tested with `python3 -m unittest tests/test_classify.py`.
