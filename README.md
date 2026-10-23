@@ -33,11 +33,18 @@ gh workflow run bench.yml -R sergey-gusev94/minlp-bench \
 Inputs: `solver` (`discopt` or `scip`), `candidate`, `base` (default
 `baseline`), `set` (the name of any list in `sets/`), `time_limit` in seconds,
 `workers` (default 48), an optional explicit `cpus` list, and optional
-per-arm options `base_opts` / `cand_opts` as space-separated `K=V` pairs.
+per-arm options `base_opts` / `cand_opts` as space-separated `K=V` pairs,
+and `fresh_base`.
 Options are environment variables for discopt (for example
 `DISCOPT_NATIVE_LP=highs`) and SCIP parameters for SCIP (for example
 `constraints/nonlinear/checkvarlocks=d`). With equal base and candidate
 commits, options compare settings of one build.
+
+Base results are stored and reused: a later run with the same base commit,
+base options, test set, time limit and workers solves only the candidate,
+which halves the run time. Set `fresh_base` to solve the base again, side by
+side with the candidate, and replace the stored results. The report states
+which run the base results come from.
 
 The job summary shows the report. The raw results are attached to the run as
 an artifact and kept on the server under `~/minlp-bench-data/runs/`.

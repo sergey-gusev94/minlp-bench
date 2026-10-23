@@ -5,13 +5,16 @@
     bench.py build  --solver discopt|scip --ref REF
     bench.py run    --solver discopt|scip --base REF --cand REF --set NAME
                     [--time-limit S] [--workers N] [--cpus LIST] [--out DIR]
-                    [--base-opt K=V ...] [--cand-opt K=V ...]
+                    [--base-opt K=V ...] [--cand-opt K=V ...] [--fresh-base]
     bench.py report RUN_DIR
 
 Each instance is solved once by the base build and once by the candidate
-build. Solves run one per physical core, with a hard wall-clock kill. Every
-result is checked against the MINLPLib reference bounds before timing is
-compared; see `classify`.
+build. Base results are stored and reused by later runs with the same base
+commit, options, instances, time limit, workers and host; --fresh-base solves
+the base again, side by side with the candidate, and replaces them. Solves run
+one per physical core, with a hard wall-clock kill. Every result is checked
+against the MINLPLib reference bounds before timing is compared; see
+`classify`.
 
 Options (`--base-opt`, `--cand-opt`) are environment variables for discopt
 and SCIP parameters for SCIP. Data, sources and builds live under BENCH_HOME
@@ -249,7 +252,19 @@ def run_bench(a):
     if missing:
         sys.exit(f"missing instances (run `bench.py fetch`?): {missing[:5]}")
     shas = {"base": resolve(a.solver, a.base), "cand": resolve(a.solver, a.cand)}
-    builds = {arm: str(build(a.solver, sha)) for arm, sha in shas.items()}
+    opts = {"base": dict(kv.split("=", 1) for kv in a.base_opt),
+            "cand": dict(kv.split("=", 1) for kv in a.cand_opt)}
+
+    # Stored base results are reused only when every setting that affects them matches.
+    key = {"solver": a.solver, "sha": shas["base"], "opts": opts["base"], "instances": sorted(names),
+           "time_limit": a.time_limit, "workers": a.workers, "memory_mb": a.memory_mb,
+           "host": socket.gethostname()}
+    stored = HOME / "baselines" / a.solver / hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
+    reused = None if a.fresh_base or not (stored / "results.jsonl").exists() \
+        else json.loads((stored / "source.json").read_text())
+
+    arms = ["cand"] if reused else ["base", "cand"]
+    builds = {arm: str(build(a.solver, shas[arm])) for arm in arms}
     cpus = parse_cpus(a.cpus) if a.cpus else physical_cpus()[:a.workers]
     if len(cpus) < a.workers:
         sys.exit(f"only {len(cpus)} CPUs available for {a.workers} workers")
@@ -260,17 +275,18 @@ def run_bench(a):
     run = {
         "solver": a.solver, "set": a.set, "time_limit": a.time_limit, "memory_mb": a.memory_mb,
         "workers": a.workers, "cpus": cpus, "dir": str(out), "shift": SHIFT,
-        "arms": {
-            "base": {"ref": a.base, "sha": shas["base"], "build": builds["base"],
-                     "opts": dict(kv.split("=", 1) for kv in a.base_opt)},
-            "cand": {"ref": a.cand, "sha": shas["cand"], "build": builds["cand"],
-                     "opts": dict(kv.split("=", 1) for kv in a.cand_opt)},
-        },
+        "arms": {arm: {"ref": ref, "sha": shas[arm], "build": builds.get(arm), "opts": opts[arm]}
+                 for arm, ref in (("base", a.base), ("cand", a.cand))},
+        "base_reused_from": reused,
         "scip_deps": str(HOME / "conda/scip-deps"), "host": socket.gethostname(),
         "platform": platform.platform(), "bench_commit": git("-C", str(ROOT), "rev-parse", "HEAD"),
         "started": datetime.datetime.now().isoformat(),
     }
     (out / "run.json").write_text(json.dumps(run, indent=1))
+
+    results = out / "results.jsonl"
+    if reused and not results.exists():
+        shutil.copy(stored / "results.jsonl", results)
 
     # Interleave: both arms of an instance are adjacent in the queue, in random order.
     rng = random.Random(0)
@@ -278,10 +294,8 @@ def run_bench(a):
     rng.shuffle(order)
     tasks = []
     for n in order:
-        arms = ["base", "cand"]
         rng.shuffle(arms)
         tasks += [{"name": n, "arm": arm} for arm in arms]
-    results = out / "results.jsonl"
     done = set()
     if results.exists():
         for line in results.read_text().splitlines():
@@ -313,6 +327,11 @@ def run_bench(a):
         th.join()
     run["finished"] = datetime.datetime.now().isoformat()
     (out / "run.json").write_text(json.dumps(run, indent=1))
+    if not reused:
+        stored.mkdir(parents=True, exist_ok=True)
+        base = [line for line in results.read_text().splitlines() if json.loads(line)["arm"] == "base"]
+        (stored / "results.jsonl").write_text("\n".join(base) + "\n")
+        (stored / "source.json").write_text(json.dumps({"run": str(out), "measured": run["finished"]}))
     report(out)
 
 
@@ -397,6 +416,9 @@ def report(out):
              + (f", options `{arm['base']['opts']}`" if arm['base']['opts'] else ""))
     L.append(f"- Candidate: `{arm['cand']['ref']}` = `{arm['cand']['sha'][:10]}`"
              + (f", options `{arm['cand']['opts']}`" if arm['cand']['opts'] else ""))
+    src = run.get("base_reused_from")
+    L.append(f"- Base results: reused from `{src['run']}`, measured {src['measured'][:16]}" if src
+             else "- Base results: solved in this run, side by side with the candidate")
     L.append(f"- Test set `{run['set']}`: {len(names)} instances, time limit {tl:g} s, "
              f"{run['workers']} workers on {run['host']}\n")
     wrong = [n for n in names if "wrong" in (B[n]["class"], C[n]["class"])]
@@ -458,6 +480,8 @@ def main():
     r.add_argument("--memory-mb", type=int, default=16000, help="SCIP memory limit per solve")
     r.add_argument("--base-opt", nargs="*", default=[])
     r.add_argument("--cand-opt", nargs="*", default=[])
+    r.add_argument("--fresh-base", action="store_true",
+                   help="solve the base again instead of reusing stored results with the same settings")
     r.add_argument("--out")
     p = sub.add_parser("report")
     p.add_argument("dir")
