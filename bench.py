@@ -94,7 +94,10 @@ def reference():
 
 
 def load_set(name):
-    names = [l.strip() for l in (ROOT / "sets" / f"{name}.txt").read_text().splitlines()]
+    path = ROOT / "sets" / f"{name}.txt"
+    if not re.fullmatch(r"[\w-]+", name) or not path.exists():
+        sys.exit(f"unknown test set {name!r}; sets are the .txt files in sets/")
+    names = [l.strip() for l in path.read_text().splitlines()]
     return [n for n in names if n and not n.startswith("#")]
 
 
@@ -450,7 +453,7 @@ def main():
     r.add_argument("--cand", required=True)
     r.add_argument("--set", required=True)
     r.add_argument("--time-limit", type=float, default=60)
-    r.add_argument("--workers", type=int, default=44)
+    r.add_argument("--workers", type=int, default=24)
     r.add_argument("--cpus", help="explicit CPU list, e.g. 0-43 (default: one per physical core)")
     r.add_argument("--memory-mb", type=int, default=16000, help="SCIP memory limit per solve")
     r.add_argument("--base-opt", nargs="*", default=[])
