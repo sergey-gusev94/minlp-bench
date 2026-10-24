@@ -13,7 +13,7 @@ solver repository, unless another base is given.
 
 | Repository | Baseline (`baseline` tag) |
 | --- | --- |
-| [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | Official `jkitchin/discopt` `main` at `c974c4ac0511ef088040b65756f99c33996f1aa6` (2026-10-23), whose full CI passed; includes the fix for [#1908](https://github.com/jkitchin/discopt/issues/1908) |
+| [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | Official `jkitchin/discopt` `main` at `c8bf6b0eb08c8abb8260f37faa87eb45a691377a` (2026-10-24, the merge of [#1932](https://github.com/jkitchin/discopt/pull/1932)), whose full CI passed; includes the fixes for [#1908](https://github.com/jkitchin/discopt/issues/1908) and [#1921](https://github.com/jkitchin/discopt/issues/1921)–[#1929](https://github.com/jkitchin/discopt/issues/1929). The `official` tag stays at `c974c4ac0511ef088040b65756f99c33996f1aa6` (2026-10-23), the commit the work started from |
 | [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Official SCIP `v10.1.0` (`c8e5737a847219d2811f7dfbd7cc6aa5b96df684`, tag `official`), committed as one snapshot commit with an identical source tree, plus fixes for [scipopt/scip#242](https://github.com/scipopt/scip/issues/242), [#243](https://github.com/scipopt/scip/issues/243), [#244](https://github.com/scipopt/scip/issues/244) and [#245](https://github.com/scipopt/scip/issues/245) (`a767087e2e1cc3908eb4fbb9581b2336a9a4529b`) |
 
 In both repositories, the `official` tag marks the official commit the work starts
