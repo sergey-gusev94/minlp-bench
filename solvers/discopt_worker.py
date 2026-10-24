@@ -3,6 +3,7 @@
 Usage: discopt_worker.py MODEL.nl TIME_LIMIT OUT.json
 """
 import json
+import os
 import sys
 import time
 import traceback
@@ -16,6 +17,8 @@ def main():
     path, time_limit, out = sys.argv[1], float(sys.argv[2]), sys.argv[3]
     rec = {"status": "error"}
     try:
+        # Each solve has one core, so run discopt's HiGHS cross-check after, not beside, the main solve.
+        os.environ.setdefault("DISCOPT_MILP_CONCURRENT_CROSS", "0")
         import discopt
         from discopt.modeling import from_nl
 
