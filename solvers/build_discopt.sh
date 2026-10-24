@@ -37,7 +37,9 @@ py="$prefix/venv/bin/python"
 uv pip install --quiet --python "$py" -c "$here/discopt-constraints.txt" maturin
 (cd "$prefix/src" && RUSTUP_TOOLCHAIN="$RUST_TOOLCHAIN" "$prefix/venv/bin/maturin" build --release \
     --interpreter "$py" --out "$prefix/wheels")
-uv pip install --quiet --python "$py" -c "$here/discopt-constraints.txt" "$prefix"/wheels/*.whl
+# Compile bytecode now: otherwise the first solves after a build compile it
+# concurrently and run seconds slower than later ones.
+uv pip install --quiet --compile-bytecode --python "$py" -c "$here/discopt-constraints.txt" "$prefix"/wheels/*.whl
 "$py" -c "import discopt, discopt._rust; print('discopt', discopt.__file__)"
 uv pip freeze --python "$py" > "$prefix/packages.txt"
 rm -rf "$prefix/src/target"
