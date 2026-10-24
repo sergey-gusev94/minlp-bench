@@ -171,14 +171,18 @@ not recover objectives or bounds of killed SCIP solves that an earlier
 version did not read. In `instances.csv`, `base_gap` and `cand_gap` are the
 final gaps of limit solves.
 
-Each solve runs on its own physical core with one thread, in a minimal
-environment, so variables set on the server cannot change a configuration.
-The two arms of an instance run next to each other in a random order.
-Because of the single core, the discopt worker sets
-`DISCOPT_MILP_CONCURRENT_CROSS=0`: discopt then runs its presolve-free HiGHS
-cross-check after the main MILP solve instead of in a thread beside it. Set
-`DISCOPT_MILP_CONCURRENT_CROSS=1` in `base_opts` or `cand_opts` to run it
-concurrently.
+Each solve runs on its own physical core, with the solver's thread options
+set to one, in a minimal environment, so variables set on the server cannot
+change a configuration. The two arms of an instance run next to each other in
+a random order. Because of the single core, the discopt worker sets
+`DISCOPT_MILP_CONCURRENT_CROSS=0` (only `0` turns it off), overriding
+upstream's default for both arms. discopt then runs its presolve-free HiGHS
+cross-check after the main MILP solve, and only when that solve proves
+optimality or infeasibility, instead of in a thread beside it; a solve stopped
+at a limit reports the main solve's bound alone, as discopt did before #1920.
+Set `DISCOPT_MILP_CONCURRENT_CROSS=1` in `base_opts` or `cand_opts` to run it
+concurrently. Each discopt record stores the effective value as
+`milp_concurrent_cross`.
 
 ## Pinned versions
 

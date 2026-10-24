@@ -17,8 +17,9 @@ def main():
     path, time_limit, out = sys.argv[1], float(sys.argv[2]), sys.argv[3]
     rec = {"status": "error"}
     try:
-        # Each solve has one core, so run discopt's HiGHS cross-check after, not beside, the main solve.
+        # One core per solve: run discopt's HiGHS cross-check sequentially, not beside the main solve.
         os.environ.setdefault("DISCOPT_MILP_CONCURRENT_CROSS", "0")
+        rec["milp_concurrent_cross"] = os.environ.get("DISCOPT_MILP_CONCURRENT_CROSS")
         import discopt
         from discopt.modeling import from_nl
 
