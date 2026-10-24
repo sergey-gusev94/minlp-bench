@@ -195,7 +195,8 @@ concurrently. Each discopt record stores the effective value as
   also link the extension, CMake 4.4.4 and make 4.4.1 for crates that build
   C++ sources (highs-sys builds HiGHS), and libclang 21.1.8 for bindgen.
   [solvers/build_discopt.sh](solvers/build_discopt.sh) uses them without
-  activating the environment and links libstdc++ statically, so the extension
+  activating the environment, points bindgen at the compiler's sysroot headers
+  rather than the host's, and links libstdc++ statically, so the extension
   needs only the C library and libgcc_s of the system, not a recent
   libstdc++. Setup records the resolved environment in
   `~/minlp-bench-data/conda/discopt-deps.lock`.
