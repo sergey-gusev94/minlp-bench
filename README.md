@@ -105,14 +105,15 @@ known feasible value and best known bound:
 - **limit**: stopped by a time, memory or node limit, or killed;
 - **error**: crashed or produced no result.
 
-A killed solve prints no final results. For SCIP, the objective and bound of
-a solve without final statistics (killed or crashed) are the primal and dual
-bound of the last complete line of its progress table, so they are checked
-like any other values: a bound that cuts off a known feasible value makes the
-solve wrong. These values have seven significant digits, well within the
-check tolerance, and are the last ones SCIP printed, which can be older than
-the kill. They are read when the solve finishes, so only SCIP solves run with
-this version of `bench.py` have them; stored SCIP base results from earlier
+A solve killed before it prints its final statistics has no final results.
+For SCIP, the objective and bound of a solve without final statistics are the
+primal and dual bound of the last complete line of its progress table. A
+killed solve's values are checked like any other values: a bound that cuts
+off a known feasible value makes it wrong. A crashed solve stays an error.
+These values are printed with seven significant digits, so their rounding
+error is far below the check tolerance, and they are the last ones SCIP
+printed, which can be older than the kill. They are read when the solve
+finishes, so only SCIP solves run with a `bench.py` that reads them have them; stored SCIP base results from earlier
 versions are not reused, and the base is solved again once. discopt reports
 its result only at the end, so a killed discopt solve has no objective or
 bound.
@@ -153,7 +154,7 @@ instances with a known feasible value. They are distances, not shortfalls: an
 incumbent better than a non-optimal best known value also has a positive
 primal gap. Improvement is measured by paired counts: the report counts the
 instances where the candidate's incumbent and bound are better than, worse
-than or the same as the base's, with the check tolerance, and the instances
+than or the same as (equal within the check tolerance) the base's, and the instances
 where both arms lack the value. In minimization a lower incumbent and a
 higher bound are better, in maximization the reverse; a missing value is
 worse than any value. The gaps do not change the class counts or the times.
@@ -192,8 +193,9 @@ pinned SoPlex and PaPILO versions and the lock file of the conda environment.
 A change to any of them rebuilds and solves the base again. Stored base
 results are keyed by the recipe hash too; for discopt that hash also covers
 [solvers/discopt_worker.py](solvers/discopt_worker.py), so a change to the
-worker solves the base again without rebuilding. `run.json` records the hash
-of the base-result key as `results_recipe`.
+worker solves the base again without rebuilding. For SCIP the key also
+includes the version of the log parser (`SCIP_PARSE` in `bench.py`).
+`run.json` records the recipe hash of the base results as `results_recipe`.
 
 ## Server setup
 
