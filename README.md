@@ -53,7 +53,8 @@ report states which run the base results come from.
 
 The job summary shows the report, ending with a collapsed table of every
 instance. The run's artifact holds the full data: `instances.csv` (one row per
-instance with both arms' class, status, time, objective, bound and nodes),
+instance with both arms' class, status, time, objective, bound, final gap
+and nodes),
 `results.jsonl` (every solve record), `report.md`, `summary.json` and
 `run.json` (settings, commits, CPUs). Download it with
 `gh run download <run-id> -R sergey-gusev94/minlp-bench`. The server also
@@ -104,6 +105,14 @@ known feasible value and best known bound:
 - **limit**: stopped by a time, memory or node limit, or killed;
 - **error**: crashed or produced no result.
 
+A killed solve prints no final results. For SCIP, the objective and bound of
+a killed solve are the primal and dual bound of the last line of its progress
+table, so they are checked like any other values: a bound that cuts off a
+known feasible value makes the solve wrong. These values have seven
+significant digits, well within the check tolerance, and are the last ones
+SCIP printed, which can be older than the kill. discopt reports its result
+only at the end, so a killed discopt solve has no objective or bound.
+
 The check uses only objective values and bounds; it does not test the
 returned solution against the model. A claimed optimum better than the known
 value but within the known bound counts as solved. Known limits of the
@@ -128,6 +137,21 @@ MINLPLib reference data (from the September 2026 bound audit in
 Times are wall-clock times per solve, including model loading. Shifted
 geometric means use a 1 s shift and count unfinished solves at the time
 limit. Solves are killed at 1.5 × the time limit + 30 s.
+
+Instances that both arms stop at a limit are compared by gaps, in a section
+after the times. The gap between values a and b is |a − b| / max(|a|, |b|):
+0 when both are 0, and 1 when either is missing or their signs differ. For
+each arm the report gives the number of solves with an incumbent and three
+mean gaps: the final gap between the incumbent and the bound, the primal gap
+between the incumbent and the MINLPLib best known feasible value, and the
+dual gap between that value and the bound. The last two use only instances
+with a known feasible value. The report also counts the instances where the
+candidate's incumbent and bound are better than, worse than or the same as
+the base's, with the check tolerance; a missing value is worse than any
+value. The gaps do not change the class counts or the times. The report
+computes them from the stored results, so `bench.py report` adds them to
+earlier runs too. In `instances.csv`, `base_gap` and `cand_gap` are the final
+gaps of limit solves.
 
 Each solve runs on its own physical core with one thread, in a minimal
 environment, so variables set on the server cannot change a configuration.
@@ -187,4 +211,5 @@ python3 bench.py run --solver scip --base baseline --cand my-feature --set smoke
 python3 bench.py report ~/minlp-bench-data/runs/<run>
 ```
 
-The result classification is tested with `python3 -m unittest tests/test_classify.py`.
+The result classification, the gaps and the reading of killed SCIP solves are
+tested with `python3 -m unittest discover -s tests`.

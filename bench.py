@@ -254,12 +254,19 @@ def solve(task, cpu, run):
 
 
 def parse_scip(text):
+    """Status and results from SCIP's final statistics.
+
+    A killed solve prints no statistics; its objective and bound are then the
+    primal and dual bound of the last line of the progress table, in the
+    original objective sense.
+    """
+    def value(s):
+        v = fnum(s)
+        return v if v is not None and abs(v) < 1e20 else None
+
     def number(label):
         m = re.search(rf"^{label}\s*:\s*([-+]?[\d.]+(?:e[-+]?\d+)?|[-+]?infinity)", text, re.M | re.I)
-        if not m:
-            return None
-        v = float(m.group(1))
-        return v if math.isfinite(v) and abs(v) < 1e20 else None
+        return value(m.group(1)) if m else None
 
     m = re.search(r"^SCIP Status\s*:\s*.*\[(.*)\]", text, re.M)
     status = None
@@ -268,8 +275,22 @@ def parse_scip(text):
         status = {"optimal solution found": "optimal", "infeasible": "infeasible",
                   "unbounded": "unbounded", "infeasible or unbounded": "inf_or_unbd",
                   "time limit reached": "time_limit", "memory limit reached": "memory_limit"}.get(s, s)
-    return {"status": status, "objective": number("Primal Bound"), "bound": number("Dual Bound"),
-            "nodes": number("Solving Nodes"), "solver_time": number(r"Solving Time \(sec\)")}
+    rec = {"status": status, "objective": number("Primal Bound"), "bound": number("Dual Bound"),
+           "nodes": number("Solving Nodes"), "solver_time": number(r"Solving Time \(sec\)")}
+    if status is None:
+        # Columns come from the last header line; rows with another number of
+        # cells (other output, a line cut off by the kill) are skipped.
+        head = row = None
+        for line in text.splitlines():
+            cells = [c.strip() for c in line.split("|")]
+            if "primalbound" in cells and "dualbound" in cells:
+                head = cells
+            elif head and len(cells) == len(head):
+                row = cells
+        if row:  # "--" means no value
+            rec["objective"] = value(row[head.index("primalbound")])
+            rec["bound"] = value(row[head.index("dualbound")])
+    return rec
 
 
 def run_bench(a):
@@ -372,6 +393,10 @@ def fnum(x):
     return v if math.isfinite(v) else None
 
 
+def tol(v):
+    return ATOL + RTOL * max(1.0, abs(v))
+
+
 def classify(rec, ref):
     """Return solved, unverified, wrong, limit or error.
 
@@ -394,7 +419,6 @@ def classify(rec, ref):
     sgn = -1.0 if ref.get("objsense") == "max" else 1.0
     pb, db = fnum(ref.get("primalbound")), fnum(ref.get("dualbound"))
     obj, bnd = fnum(rec.get("objective")), fnum(rec.get("bound"))
-    tol = lambda v: ATOL + RTOL * max(1.0, abs(v))
     try:  # MINLPLib marks proven infeasible instances with an infinite dual bound
         infeasible = sgn * float(ref.get("dualbound")) == math.inf
     except (TypeError, ValueError):
@@ -416,6 +440,27 @@ def classify(rec, ref):
     if st == "infeasible":
         return "limit" if killed else "solved" if infeasible else "unverified"
     return "limit"
+
+
+def gap(a, b):
+    """Relative gap |a - b| / max(|a|, |b|), in [0, 1].
+
+    0 if the values are equal (also both 0); 1 if either is missing or their
+    signs differ. The gap does not depend on the objective sense.
+    """
+    if a is None or b is None or a * b < 0:
+        return 1.0
+    return abs(a - b) / max(abs(a), abs(b)) if a != b else 0.0
+
+
+def compare(base, cand):
+    """1 if `cand` is lower than `base` beyond the tolerance, -1 if higher, else 0.
+
+    A missing value counts as higher than any value.
+    """
+    if base is None or cand is None:
+        return (base is None) - (cand is None)
+    return 1 if cand < base - tol(base) else -1 if cand > base + tol(base) else 0
 
 
 def sgm(values):
@@ -486,16 +531,58 @@ def report(out):
     L.append(f"\nShifted geometric means use a {SHIFT:g} s shift; ratios below 1 favor the candidate. "
              "Times are wall-clock times including model loading.")
 
+    # Instances stopped at a limit by both arms, with values in minimization form.
+    def minimize(n, v):
+        v = fnum(v)
+        return None if v is None else -v if ref.get(n, {}).get("objsense") == "max" else v
+    neg = lambda v: None if v is None else -v
+    lim = [n for n in names if B[n]["class"] == "limit" and C[n]["class"] == "limit"]
+    pref = {n: minimize(n, ref.get(n, {}).get("primalbound")) for n in lim}
+    known = [n for n in lim if pref[n] is not None]
+    obj = {arm: {n: minimize(n, R[n]["objective"]) for n in lim} for arm, R in (("base", B), ("cand", C))}
+    bnd = {arm: {n: minimize(n, R[n]["bound"]) for n in lim} for arm, R in (("base", B), ("cand", C))}
+    mean = lambda xs: sum(xs) / len(xs) if xs else None
+    changes = lambda xs: {"better": xs.count(1), "worse": xs.count(-1), "same": xs.count(0)}
+    limits = {
+        "instances": len(lim), "with_reference": len(known),
+        "incumbents": [sum(obj[a][n] is not None for n in lim) for a in ("base", "cand")],
+        "final_gap": [mean([gap(obj[a][n], bnd[a][n]) for n in lim]) for a in ("base", "cand")],
+        "primal_gap": [mean([gap(obj[a][n], pref[n]) for n in known]) for a in ("base", "cand")],
+        "dual_gap": [mean([gap(pref[n], bnd[a][n]) for n in known]) for a in ("base", "cand")],
+        # A lower incumbent and a higher bound are better.
+        "incumbent": changes([compare(obj["base"][n], obj["cand"][n]) for n in lim]),
+        "bound": changes([compare(neg(bnd["base"][n]), neg(bnd["cand"][n])) for n in lim]),
+    }
+    L.append("\n### Stopped at a limit by both arms\n")
+    if lim:
+        g = lambda x: "–" if x is None else f"{x:.4f}"
+        L.append(f"{len(lim)} instances, {len(known)} of them with a reference feasible value.\n")
+        L.append("| | Base | Candidate |\n|---|---:|---:|")
+        L.append(f"| With an incumbent | {limits['incumbents'][0]} | {limits['incumbents'][1]} |")
+        for k, label in (("final_gap", "Mean final gap"), ("primal_gap", "Mean primal gap to reference"),
+                         ("dual_gap", "Mean dual gap to reference")):
+            L.append(f"| {label} | {g(limits[k][0])} | {g(limits[k][1])} |")
+        fmt = lambda c: f"better on {c['better']}, worse on {c['worse']}, same on {c['same']}"
+        L.append(f"\nCandidate against base: incumbent {fmt(limits['incumbent'])}; bound {fmt(limits['bound'])}.")
+        L.append("\nA gap is |a − b| / max(|a|, |b|), 0 for two zeros and 1 when a value is missing or the "
+                 "signs differ: the final gap is between the incumbent and the bound, the primal gap between "
+                 "the incumbent and the reference feasible value, and the dual gap between the reference "
+                 "feasible value and the bound. Lower is better. Better and worse use the check tolerance.")
+    else:
+        L.append("None.")
+
     # Every instance, as a CSV file and as a collapsed table in the report.
     cols = ["instance", "ref_primal", "ref_dual"] + [f"{arm}_{k}" for arm in ("base", "cand")
-                                                     for k in ("class", "status", "time", "objective", "bound", "nodes")]
+                                                     for k in ("class", "status", "time", "objective", "bound", "gap", "nodes")]
     rows = []
     for n in names:
         row = {"instance": n, "ref_primal": ref.get(n, {}).get("primalbound"), "ref_dual": ref.get(n, {}).get("dualbound")}
         for arm, R in (("base", B), ("cand", C)):
             r = R[n]
             row.update({f"{arm}_class": r["class"], f"{arm}_status": r["status"], f"{arm}_time": round(r["wall"], 2),
-                        f"{arm}_objective": r["objective"], f"{arm}_bound": r["bound"], f"{arm}_nodes": r["nodes"]})
+                        f"{arm}_objective": r["objective"], f"{arm}_bound": r["bound"], f"{arm}_nodes": r["nodes"],
+                        f"{arm}_gap": round(gap(fnum(r["objective"]), fnum(r["bound"])), 6)
+                        if r["class"] == "limit" else None})
         rows.append(row)
     with open(out / "instances.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols)
@@ -513,7 +600,7 @@ def report(out):
     summary = {"names": len(names), "wrong": wrong, "gained": gained, "lost": lost,
                "classes": {c: [count(B, c), count(C, c)] for c in classes},
                "killed": [killed(B), killed(C)],
-               "sgm": [sb, sc]}
+               "sgm": [sb, sc], "limits": limits}
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     print(text)
 
