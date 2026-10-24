@@ -17,7 +17,9 @@ export CC="$tc-cc" CXX="$tc-c++" LIBCLANG_PATH="$deps/lib"
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$tc-cc"
 # bindgen's libclang does not know the conda compiler's sysroot and would parse
 # the host's C headers; point it at the sysroot the compiler uses.
-export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$("$CC" -print-sysroot)"
+sysroot=$("$CC" -print-sysroot)
+[[ -n $sysroot && -d $sysroot/usr/include ]] || { echo "build_discopt.sh: no sysroot for $CC" >&2; exit 1; }
+export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$sysroot"
 # A search directory that holds only libstdc++.a makes `-lstdc++` link it
 # statically. -print-file-name prints the bare name when it finds nothing, and
 # the link would then quietly use the shared library, so check the file.
