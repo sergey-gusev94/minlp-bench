@@ -1,14 +1,25 @@
 #!/usr/bin/env bash
 # build_discopt.sh SRC_GIT SHA PREFIX
 # Builds discopt at SHA into PREFIX/venv. Python dependencies are pinned by
-# discopt-constraints.txt so that every build uses the same versions.
+# discopt-constraints.txt so that every build uses the same versions. The C and
+# C++ compilers, the linker, CMake, make and libclang (for bindgen) come from the
+# conda environment discopt-deps created by env/setup.sh, used without
+# activation. libstdc++ is linked statically, so the extension does not need the
+# system's libstdc++ to be as new as the conda compiler.
 set -euo pipefail
 src_git=$1 sha=$2 prefix=$3
 here=$(cd "$(dirname "$0")" && pwd)
 source "$here/toolchain.env"
-export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+deps=${BENCH_HOME:-$HOME/minlp-bench-data}/conda/discopt-deps
+tc="$deps/bin/x86_64-conda-linux-gnu"
+export PATH="$deps/bin:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+export CC="$tc-cc" CXX="$tc-c++" LIBCLANG_PATH="$deps/lib"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$tc-cc"
+# A search directory that holds only libstdc++.a makes `-lstdc++` link it statically.
+mkdir -p "$prefix/src" "$prefix/static-libs"
+ln -sf "$("$CXX" -print-file-name=libstdc++.a)" "$prefix/static-libs/"
+export RUSTFLAGS="-L native=$prefix/static-libs"
 
-mkdir -p "$prefix/src"
 git --git-dir="$src_git" archive "$sha" | tar -x -C "$prefix/src"
 uv venv --quiet --python "$PYTHON_VERSION" "$prefix/venv"
 py="$prefix/venv/bin/python"

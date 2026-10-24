@@ -189,7 +189,16 @@ concurrently. Each discopt record stores the effective value as
 - MINLPLib files: checksums in [data/minlplib.sha256](data/minlplib.sha256).
 - discopt: Python and Rust versions in
   [solvers/toolchain.env](solvers/toolchain.env); Python packages in
-  [solvers/discopt-constraints.txt](solvers/discopt-constraints.txt).
+  [solvers/discopt-constraints.txt](solvers/discopt-constraints.txt). The
+  native build tools come from conda-forge
+  ([env/discopt-deps.yml](env/discopt-deps.yml)): gcc and g++ 15.3.0, which
+  also link the extension, CMake 4.4.4 and make 4.4.1 for crates that build
+  C++ sources (highs-sys builds HiGHS), and libclang 21.1.8 for bindgen.
+  [solvers/build_discopt.sh](solvers/build_discopt.sh) uses them without
+  activating the environment and links libstdc++ statically, so the extension
+  needs only the C library and libgcc_s of the system, not a recent
+  libstdc++. Setup records the resolved environment in
+  `~/minlp-bench-data/conda/discopt-deps.lock`.
 - SCIP: SoPlex `v8.1.0` and PaPILO `v3.0.2`, the versions of the SCIP
   Optimization Suite 10.1.0; Ipopt 3.14.20 and Boost 1.92.0 from conda-forge
   ([env/scip-deps.yml](env/scip-deps.yml)). Compilers and CMake come from
@@ -204,8 +213,9 @@ concurrently. Each discopt record stores the effective value as
 
 Every build is cached under
 `~/minlp-bench-data/builds/<solver>/<commit>-<recipe>`, where `<recipe>` is a
-short hash of the build scripts and pinned versions and, for SCIP, of the
-pinned SoPlex and PaPILO versions and the lock file of the conda environment.
+short hash of the build scripts and pinned versions, of the lock file of the
+conda environment the build uses and, for SCIP, of the pinned SoPlex and
+PaPILO versions.
 A change to any of them rebuilds and solves the base again. Stored base
 results are keyed by the recipe hash too; for discopt that hash also covers
 [solvers/discopt_worker.py](solvers/discopt_worker.py), so a change to the
@@ -221,11 +231,13 @@ Needs no administrator rights.
    `minlp-bench` (Settings → Actions → Runners → New self-hosted runner), and
    start it with `./run.sh` inside `tmux` from a shell where `conda` works.
 2. Run the **Setup** workflow once. It runs [env/setup.sh](env/setup.sh), which
-   installs uv and Rust into the home directory, creates the conda environment
-   for SCIP, and downloads MINLPLib. Run it again after changing
-   [env/scip-deps.yml](env/scip-deps.yml) or
+   installs uv and Rust into the home directory, creates the conda environments
+   for SCIP and for the native build tools of discopt, and downloads MINLPLib.
+   Run it again after changing [env/scip-deps.yml](env/scip-deps.yml),
+   [env/discopt-deps.yml](env/discopt-deps.yml) or
    [solvers/toolchain.env](solvers/toolchain.env), so that the server has the
-   new packages and toolchain.
+   new packages and toolchain. A discopt build stops with a message naming
+   `discopt-deps.lock` until Setup has created that environment.
 
 The runner reads the private solver repositories with the GitHub access of
 the server account. If that account has none, add a fine-grained token with
