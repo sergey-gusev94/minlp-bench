@@ -65,6 +65,7 @@ RECIPES = {
 DEPS_LOCK = HOME / "conda/scip-deps.lock"  # written by env/setup.sh
 MINLPLIB_URL = "https://www.minlplib.org/"
 ATOL, RTOL = 1e-6, 1e-4
+SCIP_PARSE = 2  # version of parse_scip; raise it when the records it returns change
 SHIFT = 1.0  # seconds, for shifted geometric means
 FINISHED = ("solved", "unverified")
 
@@ -256,9 +257,9 @@ def solve(task, cpu, run):
 def parse_scip(text):
     """Status and results from SCIP's final statistics.
 
-    A killed solve prints no statistics; its objective and bound are then the
-    primal and dual bound of the last line of the progress table, in the
-    original objective sense.
+    A solve without final statistics (killed or crashed) takes its objective
+    and bound from the primal and dual bound of the last complete line of the
+    progress table, in the original objective sense.
     """
     def value(s):
         v = fnum(s)
@@ -278,18 +279,18 @@ def parse_scip(text):
     rec = {"status": status, "objective": number("Primal Bound"), "bound": number("Dual Bound"),
            "nodes": number("Solving Nodes"), "solver_time": number(r"Solving Time \(sec\)")}
     if status is None:
-        # Columns come from the last header line; rows with another number of
-        # cells (other output, a line cut off by the kill) are skipped.
-        head = row = None
-        for line in text.splitlines():
+        # A row's columns come from the header line before it; rows with another
+        # number of cells (other output) are skipped. The text after the last
+        # newline is skipped too: the kill can cut a line anywhere.
+        head = last = None
+        for line in text.split("\n")[:-1]:
             cells = [c.strip() for c in line.split("|")]
             if "primalbound" in cells and "dualbound" in cells:
                 head = cells
             elif head and len(cells) == len(head):
-                row = cells
-        if row:  # "--" means no value
-            rec["objective"] = value(row[head.index("primalbound")])
-            rec["bound"] = value(row[head.index("dualbound")])
+                last = cells[head.index("primalbound")], cells[head.index("dualbound")]
+        if last:  # "--" means no value
+            rec["objective"], rec["bound"] = map(value, last)
     return rec
 
 
@@ -307,6 +308,8 @@ def run_bench(a):
     key = {"solver": a.solver, "sha": shas["base"], "recipe": results_recipe, "opts": opts["base"],
            "instances": sorted(names), "time_limit": a.time_limit, "workers": a.workers, "memory_mb": a.memory_mb,
            "host": socket.gethostname()}
+    if a.solver == "scip":  # discopt records come from discopt_worker.py, which is in the recipe
+        key["parse"] = SCIP_PARSE
     stored = HOME / "baselines" / a.solver / hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
     reused = None if a.fresh_base or not (stored / "results.jsonl").exists() \
         else json.loads((stored / "source.json").read_text())
@@ -445,12 +448,15 @@ def classify(rec, ref):
 def gap(a, b):
     """Relative gap |a - b| / max(|a|, |b|), in [0, 1].
 
-    0 if the values are equal (also both 0); 1 if either is missing or their
-    signs differ. The gap does not depend on the objective sense.
+    0 if the values agree within the tolerance of `b` (as in `compare`); else 1
+    if either is missing or their signs differ. The gap does not depend on the
+    objective sense.
     """
-    if a is None or b is None or a * b < 0:
+    if a is None or b is None:
         return 1.0
-    return abs(a - b) / max(abs(a), abs(b)) if a != b else 0.0
+    if abs(a - b) <= tol(b):
+        return 0.0
+    return 1.0 if a * b < 0 else abs(a - b) / max(abs(a), abs(b))
 
 
 def compare(base, cand):
@@ -542,16 +548,19 @@ def report(out):
     obj = {arm: {n: minimize(n, R[n]["objective"]) for n in lim} for arm, R in (("base", B), ("cand", C))}
     bnd = {arm: {n: minimize(n, R[n]["bound"]) for n in lim} for arm, R in (("base", B), ("cand", C))}
     mean = lambda xs: sum(xs) / len(xs) if xs else None
-    changes = lambda xs: {"better": xs.count(1), "worse": xs.count(-1), "same": xs.count(0)}
+
+    def changes(pairs):  # lower is better; pairs of (base, cand)
+        xs = [compare(b, c) for b, c in pairs if b is not None or c is not None]
+        return {"better": xs.count(1), "worse": xs.count(-1), "same": xs.count(0), "missing": len(pairs) - len(xs)}
     limits = {
         "instances": len(lim), "with_reference": len(known),
         "incumbents": [sum(obj[a][n] is not None for n in lim) for a in ("base", "cand")],
         "final_gap": [mean([gap(obj[a][n], bnd[a][n]) for n in lim]) for a in ("base", "cand")],
         "primal_gap": [mean([gap(obj[a][n], pref[n]) for n in known]) for a in ("base", "cand")],
-        "dual_gap": [mean([gap(pref[n], bnd[a][n]) for n in known]) for a in ("base", "cand")],
+        "dual_gap": [mean([gap(bnd[a][n], pref[n]) for n in known]) for a in ("base", "cand")],
         # A lower incumbent and a higher bound are better.
-        "incumbent": changes([compare(obj["base"][n], obj["cand"][n]) for n in lim]),
-        "bound": changes([compare(neg(bnd["base"][n]), neg(bnd["cand"][n])) for n in lim]),
+        "incumbent_change": changes([(obj["base"][n], obj["cand"][n]) for n in lim]),
+        "bound_change": changes([(neg(bnd["base"][n]), neg(bnd["cand"][n])) for n in lim]),
     }
     L.append("\n### Stopped at a limit by both arms\n")
     if lim:
@@ -562,12 +571,18 @@ def report(out):
         for k, label in (("final_gap", "Mean final gap"), ("primal_gap", "Mean primal gap to reference"),
                          ("dual_gap", "Mean dual gap to reference")):
             L.append(f"| {label} | {g(limits[k][0])} | {g(limits[k][1])} |")
-        fmt = lambda c: f"better on {c['better']}, worse on {c['worse']}, same on {c['same']}"
-        L.append(f"\nCandidate against base: incumbent {fmt(limits['incumbent'])}; bound {fmt(limits['bound'])}.")
-        L.append("\nA gap is |a − b| / max(|a|, |b|), 0 for two zeros and 1 when a value is missing or the "
-                 "signs differ: the final gap is between the incumbent and the bound, the primal gap between "
-                 "the incumbent and the reference feasible value, and the dual gap between the reference "
-                 "feasible value and the bound. Lower is better. Better and worse use the check tolerance.")
+        fmt = lambda c: (f"better on {c['better']}, worse on {c['worse']}, same on {c['same']}, "
+                         f"missing in both on {c['missing']}")
+        L.append(f"\nCandidate against base: incumbent {fmt(limits['incumbent_change'])}; "
+                 f"bound {fmt(limits['bound_change'])}.")
+        L.append("\nA gap is |a − b| / max(|a|, |b|), 0 when the values agree within the check tolerance and "
+                 "1 when a value is missing or the signs differ. The final gap is between the incumbent and "
+                 "the bound; the primal and dual gaps are the distances of the incumbent and the bound to the "
+                 "reference feasible value (the best known value), so an incumbent better than a non-optimal "
+                 "reference also has a positive primal gap. Lower gaps are better. The better, worse and same "
+                 "counts measure improvement, with the check tolerance: in minimization a lower incumbent and "
+                 "a higher bound are better, in maximization a higher incumbent and a lower bound; a missing "
+                 "value is worse than any value.")
     else:
         L.append("None.")
 

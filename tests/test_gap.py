@@ -23,6 +23,12 @@ class GapTest(unittest.TestCase):
         self.assertEqual(gap(None, None), 1.0)
         self.assertEqual(gap(2.0, -1.0), 1.0)
 
+    def test_values_within_the_tolerance_have_no_gap(self):
+        self.assertEqual(gap(1.44e-7, 0.0), 0.0)  # as compare() finds them the same
+        self.assertEqual(gap(-1e-7, 1e-7), 0.0)
+        self.assertEqual(gap(1000.05, 1000.0), 0.0)
+        self.assertAlmostEqual(gap(1000.2, 1000.0), 0.2 / 1000.2)
+
 
 class CompareTest(unittest.TestCase):
     def test_lower_is_better_beyond_tolerance(self):
@@ -40,6 +46,7 @@ class CompareTest(unittest.TestCase):
 class LimitSectionTest(unittest.TestCase):
     REF = {"lo": {"objsense": "min", "primalbound": "10", "dualbound": "8"},
            "hi": {"objsense": "max", "primalbound": "10", "dualbound": "12"},
+           "none": {"objsense": "min", "primalbound": "10", "dualbound": "8"},
            "done": {"objsense": "min", "primalbound": "1", "dualbound": "1"}}
 
     def report(self, records):
@@ -61,16 +68,18 @@ class LimitSectionTest(unittest.TestCase):
             rec("lo", "base", None, 9.0), rec("lo", "cand", 11.0, 9.5),
             # max: the candidate has a higher incumbent and a lower bound, both better
             rec("hi", "base", 8.0, 11.0), rec("hi", "cand", 9.0, 10.5),
+            # neither arm has an incumbent; the bounds are equal within the tolerance
+            rec("none", "base", None, 9.0), rec("none", "cand", None, 9.0000001),
             # finished in both arms: not counted
             rec("done", "base", 1.0, 1.0, "optimal"), rec("done", "cand", 1.0, 1.0, "optimal"),
         ])
-        self.assertEqual(limits["instances"], 2)
+        self.assertEqual(limits["instances"], 3)
         self.assertEqual(limits["incumbents"], [1, 2])
-        self.assertEqual(limits["incumbent"], {"better": 2, "worse": 0, "same": 0})
-        self.assertEqual(limits["bound"], {"better": 2, "worse": 0, "same": 0})
-        self.assertAlmostEqual(limits["final_gap"][0], (1 + 3 / 11) / 2)
-        self.assertAlmostEqual(limits["primal_gap"][0], (1 + 2 / 10) / 2)
-        self.assertAlmostEqual(limits["dual_gap"][1], (0.5 / 10 + 0.5 / 10.5) / 2)
+        self.assertEqual(limits["incumbent_change"], {"better": 2, "worse": 0, "same": 0, "missing": 1})
+        self.assertEqual(limits["bound_change"], {"better": 2, "worse": 0, "same": 1, "missing": 0})
+        self.assertAlmostEqual(limits["final_gap"][0], (1 + 3 / 11 + 1) / 3)
+        self.assertAlmostEqual(limits["primal_gap"][0], (1 + 2 / 10 + 1) / 3)
+        self.assertAlmostEqual(limits["dual_gap"][1], (0.5 / 10 + 0.5 / 10.5 + 1 / 10) / 3)
 
 
 if __name__ == "__main__":

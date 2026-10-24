@@ -106,12 +106,16 @@ known feasible value and best known bound:
 - **error**: crashed or produced no result.
 
 A killed solve prints no final results. For SCIP, the objective and bound of
-a killed solve are the primal and dual bound of the last line of its progress
-table, so they are checked like any other values: a bound that cuts off a
-known feasible value makes the solve wrong. These values have seven
-significant digits, well within the check tolerance, and are the last ones
-SCIP printed, which can be older than the kill. discopt reports its result
-only at the end, so a killed discopt solve has no objective or bound.
+a solve without final statistics (killed or crashed) are the primal and dual
+bound of the last complete line of its progress table, so they are checked
+like any other values: a bound that cuts off a known feasible value makes the
+solve wrong. These values have seven significant digits, well within the
+check tolerance, and are the last ones SCIP printed, which can be older than
+the kill. They are read when the solve finishes, so only SCIP solves run with
+this version of `bench.py` have them; stored SCIP base results from earlier
+versions are not reused, and the base is solved again once. discopt reports
+its result only at the end, so a killed discopt solve has no objective or
+bound.
 
 The check uses only objective values and bounds; it does not test the
 returned solution against the model. A claimed optimum better than the known
@@ -140,18 +144,24 @@ limit. Solves are killed at 1.5 × the time limit + 30 s.
 
 Instances that both arms stop at a limit are compared by gaps, in a section
 after the times. The gap between values a and b is |a − b| / max(|a|, |b|):
-0 when both are 0, and 1 when either is missing or their signs differ. For
-each arm the report gives the number of solves with an incumbent and three
-mean gaps: the final gap between the incumbent and the bound, the primal gap
-between the incumbent and the MINLPLib best known feasible value, and the
-dual gap between that value and the bound. The last two use only instances
-with a known feasible value. The report also counts the instances where the
-candidate's incumbent and bound are better than, worse than or the same as
-the base's, with the check tolerance; a missing value is worse than any
-value. The gaps do not change the class counts or the times. The report
-computes them from the stored results, so `bench.py report` adds them to
-earlier runs too. In `instances.csv`, `base_gap` and `cand_gap` are the final
-gaps of limit solves.
+0 when they agree within the check tolerance, and 1 when either is missing or
+their signs differ. For each arm the report gives the number of solves with
+an incumbent and three mean gaps: the final gap between the incumbent and the
+bound, and the primal and dual gaps, the distances of the incumbent and the
+bound to the MINLPLib best known feasible value. The last two use only
+instances with a known feasible value. They are distances, not shortfalls: an
+incumbent better than a non-optimal best known value also has a positive
+primal gap. Improvement is measured by paired counts: the report counts the
+instances where the candidate's incumbent and bound are better than, worse
+than or the same as the base's, with the check tolerance, and the instances
+where both arms lack the value. In minimization a lower incumbent and a
+higher bound are better, in maximization the reverse; a missing value is
+worse than any value. The gaps do not change the class counts or the times.
+The report computes them from the stored results, so `bench.py report` adds
+the section to earlier runs too, from the values those runs recorded; it does
+not recover objectives or bounds of killed SCIP solves that an earlier
+version did not read. In `instances.csv`, `base_gap` and `cand_gap` are the
+final gaps of limit solves.
 
 Each solve runs on its own physical core with one thread, in a minimal
 environment, so variables set on the server cannot change a configuration.

@@ -27,6 +27,25 @@ class KilledScipTest(unittest.TestCase):
         rec = parse_scip(text + "  3.7s|     1 |     0 | 26200 |     - |    39M |   0 |1276 | 841 |2607 | 957 | 25 |")
         self.assertEqual((rec["objective"], rec["bound"]), (262.0, 452.8861))
 
+    def test_unterminated_last_row_is_skipped(self):
+        # With primalbound as the last column, a cut inside its value keeps every separator.
+        text = (" time | node  |  dualbound   | primalbound  \n"
+                "  1.0s|     1 | 1.000000e+02 | 2.020000e+02 \n"
+                "  2.0s|     1 | 1.100000e+02 | 2.020000e+0")
+        rec = parse_scip(text)
+        self.assertEqual((rec["objective"], rec["bound"]), (202.0, 100.0))
+        rec = parse_scip(text + "2 \n")
+        self.assertEqual((rec["objective"], rec["bound"]), (202.0, 110.0))
+
+    def test_row_is_read_with_its_own_header(self):
+        # A new header (other columns) and then the kill, before a row of the new layout.
+        text = (" time | node  |  dualbound   | primalbound  \n"
+                "  1.0s|     1 | 1.000000e+02 | 2.020000e+02 \n")
+        for head in (" time | node  | primalbound  |  dualbound   \n",  # same cells, other order
+                     " time | node  | left  |  dualbound   | primalbound  \n"):  # more cells
+            rec = parse_scip(text + head)
+            self.assertEqual((rec["objective"], rec["bound"]), (202.0, 100.0))
+
     def test_final_statistics_take_precedence(self):
         text = (DATA / "scip_killed_sporttournament30.txt").read_text() + (
             "\nSCIP Status        : solving was interrupted [time limit reached]\n"
