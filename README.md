@@ -14,7 +14,7 @@ solver repository, unless another base is given.
 | Repository | Baseline (`baseline` tag) |
 | --- | --- |
 | [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | Official `jkitchin/discopt` `main` at `c974c4ac0511ef088040b65756f99c33996f1aa6` (2026-10-23), whose full CI passed; includes the fix for [#1908](https://github.com/jkitchin/discopt/issues/1908) |
-| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Official SCIP `v10.1.0` (`c8e5737a847219d2811f7dfbd7cc6aa5b96df684`, tag `official`), committed as one snapshot commit with an identical source tree, plus fixes for [scipopt/scip#242](https://github.com/scipopt/scip/issues/242) and [#243](https://github.com/scipopt/scip/issues/243) (`0dacfc800d63d7e181c0e03d1953a0c8cd102541`) |
+| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Official SCIP `v10.1.0` (`c8e5737a847219d2811f7dfbd7cc6aa5b96df684`, tag `official`), committed as one snapshot commit with an identical source tree, plus fixes for [scipopt/scip#242](https://github.com/scipopt/scip/issues/242), [#243](https://github.com/scipopt/scip/issues/243), [#244](https://github.com/scipopt/scip/issues/244) and [#245](https://github.com/scipopt/scip/issues/245) (`a767087e2e1cc3908eb4fbb9581b2336a9a4529b`) |
 
 In both repositories, the `official` tag marks the official commit the work starts
 from and never moves. The `baseline` tag moves only by a deliberate decision
@@ -135,6 +135,13 @@ MINLPLib reference data (from the September 2026 bound audit in
   its constraints by only 1.6e-8, while other solvers prove bounds of about
   482.50. A solver that accepts that point is classified wrong. It is in
   `dev` and `full`.
+- The SCIP baseline is classified wrong on four more instances in `full`,
+  where the reference or the tolerance is at fault, not SCIP: emfl050_5_5,
+  whose listed feasible value lies below the proven exact optimum, and
+  ex7_3_5, hybriddynamic_fixedcc and hybriddynamic_varcc, where SCIP returns
+  points that violate the constraints by up to about 1e-6, within its
+  feasibility tolerance, with values beyond the reference. With these and
+  sepasequ_convent, the SCIP baseline has five wrong results in `full`.
 - The audit found invalid bounds reported by individual solvers on 15
   instances, but the best known bounds used here are valid within the check
   tolerance.
