@@ -6,6 +6,10 @@ test set with both, checks each result against the MINLPLib reference
 values, and reports the differences. Runs execute on the experiment server
 through a self-hosted GitHub Actions runner attached to this repository only.
 
+[PROTOCOL.md](PROTOCOL.md) describes how features are developed, measured
+and decided on with this harness; [report/](report/) holds the resulting
+report and the decisions ledger.
+
 ## Solver repositories and baselines
 
 Each benchmark compares a candidate commit with the `baseline` tag of its
@@ -14,12 +18,13 @@ solver repository, unless another base is given.
 | Repository | Baseline (`baseline` tag) |
 | --- | --- |
 | [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | Official `jkitchin/discopt` `main` at `c8bf6b0eb08c8abb8260f37faa87eb45a691377a` (2026-10-24, the merge of [#1932](https://github.com/jkitchin/discopt/pull/1932)), whose full CI passed; includes the fixes for [#1908](https://github.com/jkitchin/discopt/issues/1908) and [#1921](https://github.com/jkitchin/discopt/issues/1921)–[#1929](https://github.com/jkitchin/discopt/issues/1929). The `official` tag stays at `c974c4ac0511ef088040b65756f99c33996f1aa6` (2026-10-23), the commit the work started from |
-| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Official SCIP `v10.1.0` (`c8e5737a847219d2811f7dfbd7cc6aa5b96df684`, tag `official`), committed as one snapshot commit with an identical source tree, plus fixes for [scipopt/scip#242](https://github.com/scipopt/scip/issues/242), [#243](https://github.com/scipopt/scip/issues/243), [#244](https://github.com/scipopt/scip/issues/244) and [#245](https://github.com/scipopt/scip/issues/245) (`a767087e2e1cc3908eb4fbb9581b2336a9a4529b`) |
+| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Official SCIP `v10.1.0` (`c8e5737a847219d2811f7dfbd7cc6aa5b96df684`), committed as one snapshot commit with an identical source tree (`8e21ec6c8aba0fbaad6469140cf486dc58b15584`, tag `official`), plus fixes for [scipopt/scip#242](https://github.com/scipopt/scip/issues/242), [#243](https://github.com/scipopt/scip/issues/243), [#244](https://github.com/scipopt/scip/issues/244) and [#245](https://github.com/scipopt/scip/issues/245) (`a767087e2e1cc3908eb4fbb9581b2336a9a4529b`) |
 
 In both repositories, the `official` tag marks the official commit the work starts
-from and never moves. The `baseline` tag moves only by a deliberate decision
-between rounds of development. GitHub Actions are disabled in both solver
-repositories so that pushes do not run the upstream CI.
+from and never moves. The `baseline` tag moves only for the reasons and by
+the steps in [PROTOCOL.md](PROTOCOL.md#2-baselines). GitHub Actions are
+disabled in both solver repositories so that pushes do not run the upstream
+CI.
 
 The SCIP repository omits upstream history because an old upstream commit
 contains a file larger than GitHub's 100 MB limit. The local clone keeps the
@@ -101,7 +106,8 @@ known feasible value and best known bound:
   the proven bound, or claims optimality with a worse value than the known
   one (tolerance 1e-6 absolute plus 1e-4 relative);
 - **solved**: claims optimality or infeasibility, consistent with the reference;
-- **unverified**: claims optimality, but MINLPLib has no reference to check;
+- **unverified**: claims optimality or infeasibility, but MINLPLib has no
+  reference to check it;
 - **limit**: stopped by a time, memory or node limit, or killed;
 - **error**: crashed or produced no result.
 
