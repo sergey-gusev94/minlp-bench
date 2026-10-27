@@ -77,3 +77,5 @@ Each chapter retains every affected row, full/common/subset/noise metrics, exact
 | Verified functional repair / discopt | 1004 | 554/555 | 7/8 | 47/39 | 0.824521/0.823609 | 0.473976/0.474431 | 0.704473/0.703907 |
 
 Limit-stopped changes are retained without per-row causal attribution. No baseline cache, freeze, tag, self-comparison or noise reference changes. All source defaults and PR merge states remain unchanged.
+
+Native binary aliases has a retained first measurement, but no current recommendation or ledger decision yet. Its 57-case finished count remains 16 in each arm with different membership: thirteen common finished, three clear gains and three new clear losses. Both MIS losses exceed the severe-slowdown thresholds; the third clear loss is crudeoil_pooling_ct2. The separate control solves these three cases, so its recurring Lee-loss explanation is not transferred to them. All first-run gains, losses and quality outcomes remain USED while one compact structural successor is qualified for a later root-authorized repeat. No successor performance, source correction or final OFF/ON judgment is inferred.
