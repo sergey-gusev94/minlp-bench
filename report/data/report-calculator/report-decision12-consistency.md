@@ -42,3 +42,9 @@ The script SHA-256 is `41ddb5454e94b6e53b714012c4dd2ef404bc0b8c54a3dcd911e14d1e9
 | `report/data/scip-baseline-diagnostic/assessment/baseline-diagnostic-root-independent.json` | `616b548d3e6d1ebcbbb044d629b3ea3fbe0c3cf3863dddc61a0f7311c861c0a2` |
 | `report/data/campaign-decisions/history/scip-boolean-lowreach-off-before-baseline-diagnostic.json` | `33bb783f95dd5f2c65568bdebd459ab2699601cbe35d39ea1d750508f7d02bd3` |
 | `report/data/scip-boolean-lowreach/local/main-only/decision-evidence/history/decision-root-independent-before-baseline-diagnostic.json` | `ebf15a43ea0274df94a7954cd50119a3671dc62953e4aba6097ff75d99f267ca` |
+
+## Immutable checkpoint status-only rebind
+
+PASS at pushed checkpoint `9901202ee1b8fcfe0ee9a88724e2b387c2a61387`. Only the native Q03 overview row changes from `Initial run used; repeat pending` to `Both runs used; audit pending`. Replacing that single status string reconstructs the previously bound overview file byte for byte. Its new SHA-256 is `1d52e826abb80026c7252482844eacbb980dc3cc2aca19322ecb8c0f721ecc25`; the original binding remains `42bf8413cabdf5d9edd87aa704eaf46d33141795ad15abb66bf500a5ebe4b286`. All 37 other original bound files have identical bytes at this checkpoint.
+
+This addendum changes no metrics, source identity or feature decision. The eleven current recommendations/twelve events remain as reviewed above. The Q03 repeat dataset audit is separate and its root judgment remains pending at this checkpoint. No numerical computation or solver/source test was repeated.
