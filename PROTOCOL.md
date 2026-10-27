@@ -170,9 +170,17 @@ One feature is one pull request in one solver repository.
    matter. With reuse, only the candidate is solved: roughly 20–25 minutes for
    SCIP and 25–30 minutes for discopt.
 
-   The chapter reports `full`, the declared affected subset and `dev`, all
-   from this run's `instances.csv` (section 6). The chapter lists every run
-   used, and superseded runs with the reason.
+   The chapter reports two views of this run, both from its `instances.csv`
+   (section 6):
+   - `full` shows side effects: new wrong results, and losses or overhead on
+     instances the feature should not change. A feature that targets few
+     instances cannot show an improvement here.
+   - The declared affected subset shows the effect: a table with every
+     affected instance (class, time, final gap and nodes of both arms), and
+     totals and shifted geometric means only when the subset is large enough
+     for them to mean something.
+
+   The chapter lists every run used, and superseded runs with the reason.
 7. **Copy the run data** into the report right away (section 6), because
    artifacts expire.
 8. **Decide** (section 4), **document** (section 6), and **merge or close**
@@ -208,7 +216,8 @@ These rules are fixed before looking at the decision run.
   A loss beyond that variation that the chapter cannot explain is an
   unexplained loss. It blocks `on` and is investigated.
 - **Improvement** means more solved instances or a lower shifted geometric
-  mean time, on `full` or on the declared affected subset.
+  mean time, on `full` or on the declared affected subset; on a small subset
+  it is judged instance by instance.
 
 Shifted geometric means of a subset are computed from `instances.csv` the
 same way `bench.py` computes them for the whole set: with a shift of 1 s,
