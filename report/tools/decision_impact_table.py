@@ -79,7 +79,7 @@ def render(records):
     lines += [
         r"\end{longtable}",
         r"\noindent Rows are isolated comparisons, not additive gains or a combined-feature result. "
-        r"Affected ratios are omitted when their aggregate is not meaningful or merely repeats the full view.",
+        r"Affected ratios are omitted when their aggregate is not meaningful or merely repeats the full view. Enabling also requires explaining every loss; favorable timing thresholds alone do not clear that gate.",
         r"\par\noindent $^*$The affected timing pattern exactly repeats baseline noise. "
         r"$^\dagger$An explained material slowdown is retained in the accepted tradeoff.",
     ]
