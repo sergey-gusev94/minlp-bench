@@ -13,8 +13,9 @@ document refers to it rather than repeating it.
 | minlp-notes (separate repository) | scratch area: exploration, theory drafts, prototypes |
 | scip-dev, discopt-dev | solver code: feature branches, pull requests, the solvers' own tests |
 
-Earlier reports in minlp-notes (for example `solver_improvements/`) are a
-source of ideas only. Nothing from them enters the report unless it is
+Earlier reports and studies in minlp-notes (for example `solver_improvements/`
+and the `research-*` folders, such as `research-20261026-bound-tightening/`)
+are a source of ideas only. Nothing from them enters the report unless it is
 re-derived or re-measured under this protocol.
 
 GitHub Actions are disabled in the solver repositories, so their tests run
