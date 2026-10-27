@@ -1,10 +1,10 @@
-# Twelve current measured recommendations
+# Thirteen current measured recommendations
 
-These are recommendations under the user's no-merge instruction: eleven ON and one OFF (Discopt integer energy). All PRs remain unmerged and runtime defaults are unchanged. The chronological ledger has thirteen feature-decision events because it retains the earlier native Boolean OFF judgment and appends its later ON reassessment. This current view selects the latest event per feature and counts each of twelve features once.
+These are recommendations under the user's no-merge instruction: twelve ON and one OFF (Discopt integer energy). All PRs remain unmerged and runtime defaults are unchanged. The chronological ledger has fourteen feature-decision events because it retains the earlier native Boolean OFF judgment and appends its later ON reassessment. This current view selects the latest event per feature and counts each of thirteen features once.
 
-Each primary feature run uses its solver's frozen baseline, full 1609, 60 seconds, 48 workers and the exact declared option. Discopt baseline is 8740242d1688072bd9b444cc106a5b2370ccad86 with self-comparison 40441271447; SCIP baseline is a767087e2e1cc3908eb4fbb9581b2336a9a4529b with self-comparison 40077599340. A separate baseline-only diagnostic 40555497107 is control evidence in four native decisions, not a feature measurement, new baseline event, adjusted effect or replacement noise reference. The original stored comparisons and every raw gain/loss remain unchanged.
+Each primary feature run uses its solver's frozen baseline, full 1609, 60 seconds, 48 workers and the exact declared option. Discopt baseline is 8740242d1688072bd9b444cc106a5b2370ccad86 with self-comparison 40441271447; SCIP baseline is a767087e2e1cc3908eb4fbb9581b2336a9a4529b with self-comparison 40077599340. A separate baseline-only diagnostic 40555497107 is control evidence in five native decisions, not a feature measurement, new baseline event, adjusted effect or replacement noise reference. The original stored comparisons and every raw gain/loss remain unchanged.
 
-The eight Discopt decisions have no wrong/error result, loss or borderline flip. The native decisions retain five inherited wrong/seven inherited errors, with no new correctness failure. Boolean, grid and reflection retain two borderline crude-oil losses each; final native Q03 retains one. The diagnostic reproduces those losses without a feature; two independent methodology assessments support accepting residual unquantified contribution in exchange for clear target gains. Neither a unique cause nor random noise or zero overhead is established. HiGHS retains one explained slowdown exceeding 2× and 5 seconds in its accepted tradeoff.
+The eight Discopt decisions have no wrong/error result, loss or borderline flip. The native decisions retain five inherited wrong/seven inherited errors, with no new correctness failure. Boolean, grid, reflection and Potts retain two borderline crude-oil losses each; final native Q03 retains one. The diagnostic reproduces those losses without a feature; two independent methodology assessments support accepting residual unquantified contribution in exchange for clear target gains. Neither a unique cause nor random noise or zero overhead is established. HiGHS retains one explained slowdown exceeding 2× and 5 seconds in its accepted tradeoff.
 
 | Feature / solver | Primary feature run | Full finished base/candidate | Full SGM base/candidate(s) | Full ratio | Common-finished ratio | Affected result | Current advice |
 |---|---|---:|---:|---:|---:|---|---|
@@ -20,6 +20,7 @@ The eight Discopt decisions have no wrong/error result, loss or borderline flip.
 | Ordered-grid counts / scip | 40551787665 | 796/799 | 13.403075/13.228540 | 0.986978 | 0.993740 | 6 cases; 2 → 6 finished; ratio 0.002375 | on |
 | Reflection-section rescue / scip | 40548556025 | 796/799 | 13.403075/13.226663 | 0.986838 | 0.998044 | 6 cases; 1 → 6 finished; ratio 0.011901 | on |
 | Integer quadratic / scip | 40558754978 | 796/795 | 13.403075/13.352238 | 0.996207 | 0.989746 | 15 cases; 15 → 15 finished; ratio 0.053276 | on; explicit override |
+| Potts elimination / scip | 40562017755 | 796/795 | 13.403075/13.401355 | 0.999872 | 0.999652 | 31 cases; 26 → 26 finished; ratio 0.940886 | on; modest override |
 
 Discopt energy’s six affected candidate times and ratio 0.9759607107 exactly match the unchanged-baseline affected observations. Its numerical on default is overridden to off. Discopt grid’s six-case ratio is 0.0353974444 versus self-noise 1.0011703416; five unfinished cases become solved, with no losses. `graphpart_clique-30` ended feasible at 39.73 s in the base, so it must not be described as a 60-second timeout.
 
@@ -43,6 +44,8 @@ Discopt reflection-section rescue adds five clear official completions inside it
 
 Native Q03 is an explicit ON override of its raw numerical OFF default: full solved count falls by one, with the sole crudeoil2 proof loss retained. Its fifteen-case ratio 0.053276 exactly repeats the initial rounded target timing pattern, versus noise 1.001267; nine cases change from positive to zero nodes. Nvs24 takes 13.34 to 0.06 seconds. The baseline-only control reproduces the remaining loss, supporting the bounded risk judgment without estimating a unique cause or marginal cost. Crudeoil3 recovery and missing packing completion receive no policy credit. Initial b670, diagnostic control and final e765 runs remain listed chronologically, with no source change or extra repeat.
 
+Native Potts is another explicit raw numerical OFF override, with full net minus one and all class flips matching the separate control. Its benefit is modest: six small cases remove positive search nodes and finish in 0.03 seconds, saving 1.84 rounded seconds in total and at most 0.59 each. The 31-case ratio is 0.940886 versus noise 1.001129; full time is neutral. Eleven adverse cohort times and the uncredited clique-30 timing remain. No new completion, broad gain, global absence of copied work or exact marginal-cost estimate is claimed. The control and feature run retain distinct chronological roles.
+
 Each chapter retains every affected row, full/common/subset/noise metrics, exact run metadata, local checks, source/math reviews, paired-limit diagnostics and written judgment. AppendixD contains the separate full diagnostic, four predeclared inspection targets and their exact eight-observation context matrix. The JSON beside this file retains current figures, run roles and decision history. No combined-feature or additive-gain claim follows.
 
 | Feature / solver | Both limited | Incumbents base/candidate | Better/worse incumbents | Better/worse bounds | Mean final gap base/candidate | Mean primal gap base/candidate | Mean dual gap base/candidate |
@@ -59,5 +62,6 @@ Each chapter retains every affected row, full/common/subset/noise metrics, exact
 | Ordered-grid counts / scip | 796 | 630/627 | 12/5 | 84/63 | 0.644557/0.646103 | 0.333429/0.335389 | 0.508382/0.508173 |
 | Reflection-section rescue / scip | 796 | 630/628 | 9/4 | 80/68 | 0.644029/0.644426 | 0.330841/0.331779 | 0.508161/0.507865 |
 | Integer quadratic / scip | 801 | 635/631 | 7/9 | 66/89 | 0.645738/0.648277 | 0.333033/0.336976 | 0.510129/0.510010 |
+| Potts elimination / scip | 800 | 634/632 | 7/7 | 68/91 | 0.645295/0.645169 | 0.333472/0.337144 | 0.509483/0.509409 |
 
 Limit-stopped changes are retained without per-row causal attribution. No baseline cache, freeze, tag, self-comparison or noise reference changes. All source defaults and PR merge states remain unchanged.
