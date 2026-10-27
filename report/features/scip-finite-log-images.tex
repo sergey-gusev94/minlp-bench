@@ -1,83 +1,39 @@
-\chapter{Finite images of affine integer logarithms in SCIP}
-\label{ch:scip-finite-log-images}
-
 \begin{tabular}{@{}ll@{}}
 \toprule
 Solver & SCIP \\
-State & Reviewed source published; decision measurement pending \\
-Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/11}; unmerged \\
 Branch & \path{feat/finite-log-images} \\
 Baseline & \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
 Reviewed commit & \path{29a1d63c6a33914dcf331485f641387f8dc0caea} \\
 Switch & \path{presolving/finitelog/enabled=TRUE}; default \texttt{FALSE} \\
-Pull request and run & Pending; not merged \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/11}; unmerged \\
 \bottomrule
 \end{tabular}
 
-\section{Motivation and mathematics}
+\subsection{Native graph arithmetic and authority}
 
-An affine expression of bounded integer variables can take far fewer values
-than the number of coordinate assignments. Exposing that image gives SCIP
-aggregate selector decisions and a bounded log graph formulation. The cost of
-recognition and the additional variables must be judged by the protocol run.
-The source idea is the October 25 finite-image logarithm lifting note in
-\path{minlp-notes/solver_improvements}; the implementation and proof are
-written afresh, without importing archived code or speed results.
-This chapter makes no local solver-speed claim.
+Stored binary64 coefficients are interpreted as exact dyadic rationals.
+Under the admitted caps, aggregate integer sums have magnitude at most
+$16\,2^{40}=2^{44}$ and centered image differences at most $2^{45}$.
+Link coefficients and sides are therefore exact binary64 integers and fit
+signed 64-bit storage.
 
-Consider a current transformed argument
-\[
- a(x)=c+\sum_i a_i x_i,\qquad x_i\in\{l_i,\ldots,u_i\}.
-\]
-Stored binary64 coefficients are interpreted as exact dyadic rationals. Choose
-a common power-of-two denominator $D$, put $A_i=Da_i$, and let
-$g=\gcd_i|A_i|>0$. Then
-\[
- t(x)=\sum_i(A_i/g)x_i\quad\hbox{is integer},\qquad
- a(x)=c+(g/D)t(x).
-\]
-Complete finite set convolution computes its image $T$ on the independent
-boxes. Additional source constraints can remove image values and cannot add
-new ones. Put $m=\min T$ and introduce binary selectors satisfying
-\[
- \sum_{t\in T}y_t=1,\qquad
- \sum_i(A_i/g)x_i-\sum_{t\in T}(t-m)y_t=m.
-\]
-Every source integer point has its actual image selector. Under the stated
-caps, integer sums have magnitude at most $16\,2^{40}=2^{44}$ and centered
-image differences at most $2^{45}$. Coefficients and sides are therefore
-exact binary64 integers and fit signed 64-bit storage.
+The rational-series log table uses $N=24$, with first omitted power
+$z^{49}$. The same series at $z=1/3$ encloses $\log2$. Add $k$ times that
+interval after normalizing the argument as $2^kr$, reversing endpoints
+when $k<0$. Converted binary64 endpoints are compared with their exact
+dyadic values and moved outward when necessary. This construction has no
+libm logarithm accuracy assumption. Repeated exact arguments share a
+per-execution cache.
 
-Introduce $\ell$ and retain the exact original relation
-$\ell=\log(a(x))$ as a nonlinear equality. Given rigorous intervals
-$L_t\leq\log(c+(g/D)t)\leq U_t$, add
-\[
- \sum_{t\in T}L_ty_t\leq\ell\leq\sum_{t\in T}U_ty_t.
-\]
-Every source feasible point extends with its unique selector and exact log
-value. Conversely, all original constraints and the original objective are
-retained. Projection preserves the mathematical feasible set and objective
-for the captured current source. Other unchanged constraint handlers may
-impose arbitrary restrictions without invalidating this redundancy. The
-proof applies to either objective sense and either sign of a log weight.
-SCIP retains incumbent and bound authority.
+The graph retains the exact nonlinear log equality, all original
+constraints and the original objective. Its redundancy allows either
+objective sense and either sign of a log weight, and arbitrary unchanged
+restrictions from other handlers. Ordinary SCIP retains incumbent and bound
+authority; the added graph is not a standalone exact original-result
+certificate.
 
-For log tables, normalize a positive rational as $a=2^k r$, $1\leq r<2$,
-and set $z=(r-1)/(r+1)$. The positive atanh series gives, with $N=24$,
-\[
- S_N=2\sum_{j=0}^{N-1}\frac{z^{2j+1}}{2j+1},\qquad
- 0\leq\log(r)-S_N\leq
- \frac{2z^{2N+1}}{(2N+1)(1-z^2)}.
-\]
-Indeed, replace each remaining odd denominator by $2N+1$ and sum the
-geometric series. The code's first omitted power is $z^{49}$. The same
-formula at $z=1/3$ encloses $\log 2$. Add $k$ times that interval, reversing
-endpoints when $k<0$. Finally compare converted binary64 endpoints with their
-exact dyadic values and move them outward when necessary. This construction
-uses rational arithmetic and has no libm logarithm accuracy assumption.
-Repeated exact arguments share a per-execution cache.
 
-\section{Implementation and guards}
+\subsection{Implementation and guards}
 
 The native implementation is \path{src/scip/presol_finitelog.cpp}, with default
 plugin registration and both CMake and Makefile integration. The disabled
@@ -109,7 +65,7 @@ finishes at most 33 variables and five constraints; a stop between groups
 retains only the already valid prefix. This is cooperative stopping, not
 preemptive interruption inside a solver API call.
 
-\section{Local tests and independent reviews}
+\subsection{Local tests and independent reviews}
 
 Recorded commands and outputs are in
 \path{/home/sgusev/work/minlp-campaign/finite-log/scip/manifest.json}.
@@ -178,30 +134,8 @@ and two independently constructed 24-model exhaustive integer comparisons.
 These are separate suites, not a unique combined test count. The author's
 656 comparisons against 100-digit arithmetic are retained separately.
 
-\section{Declared subset and decision run}
 
-The prospective structural admission-candidate screen contains compact models
-with at most 128 variables/constraints, logarithm as their only nonlinear
-operator, and at least one nonlinear declared integer/binary variable. It gives
-\texttt{cvxnonsep\_nsig20r}, \texttt{cvxnonsep\_nsig30r},
-\texttt{cvxnonsep\_psig20r}, \texttt{cvxnonsep\_psig30r} and
-\texttt{cvxnonsep\_psig40r}, recorded in \path{affected.txt}.
-Additional native grammar, integer-box, positivity, image and group checks may
-refuse these candidates. The subset is not observed activation or selected
-performance. The decision chapter must report every listed instance and the
-full-set side effects.
-
-The required comparison is \texttt{full}, 60\,s and 48 workers against
-\texttt{baseline}, reusing stored baseline results, with
-\path{presolving/finitelog/enabled=TRUE} and all other inputs at protocol
-defaults. The frozen baseline noise reference is run 40077599340.
-The reviewed PR is now published. No decision result, performance outcome,
-ledger decision or default promotion is asserted here. After the run,
-the chapter needs its copied data, correctness/loss investigations, full and
-subset tables, and the written protocol judgement. The user's instruction
-keeps the PR unmerged.
-
-\section{Limitations}
+\subsection{Limitations}
 
 The implementation excludes domain holes and small-positive argument boxes.
 Two frozen-baseline endpoint/domain and integer-log secant issues are retained

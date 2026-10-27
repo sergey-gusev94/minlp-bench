@@ -102,7 +102,9 @@ results, and a ledger row (`outcome=frozen`, the harness commit in the note).
 
 ## 3. Feature lifecycle
 
-One feature is one pull request in one solver repository.
+One feature is one pull request in one solver repository. Grouping related
+features in a topic chapter (section 6) does not combine their pull requests,
+checks, decision runs or decisions.
 
 1. **Explore** in minlp-notes.
 2. **Implement** cleanly on a branch `feat/<name>` created from the
@@ -168,8 +170,8 @@ One feature is one pull request in one solver repository.
    matter. With reuse, only the candidate is solved: roughly 20–25 minutes for
    SCIP and 25–30 minutes for discopt.
 
-   The chapter reports two views of this run, both from its `instances.csv`
-   (section 6):
+   The topic chapter reports two views of this solver's run, both from its
+   `instances.csv` (section 6):
    - `full` shows side effects: new wrong results, and losses or overhead on
      instances the feature should not change. A feature that targets few
      instances cannot show an improvement here.
@@ -178,11 +180,26 @@ One feature is one pull request in one solver repository.
      totals and shifted geometric means only when the subset is large enough
      for them to mean something.
 
-   The chapter lists every run used, and superseded runs with the reason.
+   The chapter or its linked supporting sections list every run used, its
+   role, and superseded runs with the reason; their data are retained.
 7. **Copy the run data** into the report right away (section 6), because
    artifacts expire.
 8. **Decide** (section 4), **document** (section 6), and **merge or close**
    (section 5).
+
+### Investigation and revision
+
+Investigate missing expected speedups and regressions against the method's
+expected effect, implementation and activation evidence. Fix concrete bugs
+and make substantial improvements supported by a diagnosis; do not force a
+gain through speculative variants. If the cause remains unknown, state what
+was checked and what is unresolved.
+
+After a source revision, renew the two independent reviews and the applicable
+local tests, exact-options activation checks and off-checks above. Repeat the
+decision run when the revision affects the code on which decision evidence
+depends. Preserve earlier runs, data and decisions in the report's supporting
+sections (section 6).
 
 ### Changes without a switch
 
@@ -295,16 +312,40 @@ is the normal outcome for a correct feature that does not win.
 
 The report is [report/main.tex](report/main.tex), with the compiled
 `report/main.pdf` committed; [report/README.md](report/README.md) describes
-how to build it. It has one chapter per feature that is merged on, merged off
-or not merged, written from [report/features/TEMPLATE.tex](report/features/TEMPLATE.tex):
+how to build it. Organize it by mathematical topic, with shared theory and
+separate evidence for each solver, rather than separate SCIP and discopt
+chapters for the same topic. Every feature that is merged on, merged off or
+not merged is covered in its topic chapter, written from
+[report/features/TEMPLATE.tex](report/features/TEMPLATE.tex):
 
-1. motivation and mathematics;
-2. implementation: solver, pull request, branch, commits, switch;
-3. local tests: commands and outcomes;
-4. decision run: run IDs (used and superseded), baseline commit, settings,
-   the declared affected subset, and tables built from the copied data;
-5. decision and reasoning;
-6. limitations.
+1. shared mathematical theory and the conditions under which it holds;
+2. a plain explanation of what the method does, why it should speed up the
+   solve, and which problem structures it targets;
+3. solver-specific implementations and checks: pull requests, branches,
+   commits, switches, local test commands and outcomes, exact-options
+   activation checks and off-checks;
+4. solver-specific results and decisions: the runs used for the current
+   decision, baseline commits, settings, declared affected subsets, tables
+   built from the copied data, default outcomes, judgments and limitations;
+5. a joint discussion of the measured results and acceptance differences,
+   including known causes, missing expected speedups, regressions and
+   unresolved causes;
+6. supporting sections or appendices preserving all used and superseded
+   run provenance and data links, the reasons for revisions and supersession,
+   and the append-only decision history.
+
+Share only theory that applies to the implementations being discussed.
+State solver-specific mathematical variants, numerical contracts and
+ownership assumptions explicitly. When variants have different assumptions or
+algorithms, give their derivations separately within the topic. Compare the
+solvers' results without adding isolated gains or claiming combined
+performance without integration evidence (section 5).
+
+When a method is revised, make the main exposition self-contained around the
+final method, its evidence and current decision. Keep the development history
+and obsolete versions in linked supporting sections or appendices, with enough
+detail to trace every measurement and earlier decision. They must remain
+available without dominating the explanation of the final method.
 
 ### Run data
 
@@ -327,6 +368,15 @@ in the chapter on how it was obtained.
 [report/decisions.csv](report/decisions.csv) has one row per decision or
 baseline event. It starts with the baselines in place when this protocol was
 adopted; their earlier history is in [README.md](README.md) and the git log.
+Append a new row when a decision changes; retain earlier events and their
+order. Current summaries use the latest decision for each (`solver`, `name`)
+pair. Several solver or feature rows may point to the same topic chapter.
+
+A chapter-path migration may update the `chapter` references while all other
+ledger fields and the row order remain unchanged, including earlier outcomes,
+runs, commits and baseline commits. Preserve an immutable pre-migration ledger
+snapshot and a receipt mapping old chapter paths to new ones. Legacy chapter
+files need not remain solely to preserve their old paths.
 
 | Column | Contents |
 | --- | --- |
@@ -339,7 +389,7 @@ adopted; their earlier history is in [README.md](README.md) and the git log.
 | `baseline` | feature: the baseline commit it was measured on; `moved`: the previous baseline commit; `frozen`: empty |
 | `runs` | run IDs, space separated, in chronological order |
 | `outcome` | `on`, `off`, `not-merged`, `withdrawn` (features); `moved`, `frozen` (baselines) |
-| `chapter` | chapter file, relative to `report/`; empty for withdrawn features |
+| `chapter` | topic chapter file, relative to `report/`; may be shared by several solver or feature rows; empty for withdrawn features |
 | `note` | reason or remark |
 
 ### Limitations stated in the report

@@ -1,10 +1,6 @@
-\chapter{Discopt: exact Boolean dominance and elimination}
-\label{ch:discopt-boolean-exact}
-
 \begin{tabular}{@{}lp{0.72\textwidth}@{}}
 \toprule
 Solver & discopt \\
-Status & Recommend on after the measured comparison; unmerged. \\
 Pull request & \url{https://github.com/sergey-gusev94/discopt-dev/pull/6}; unmerged \\
 Branch & \path{feat/boolean-exact}, from \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
 Implementation commit & \path{4dc4335f362113e7dd4ed5a9726743d08da84e01} \\
@@ -12,9 +8,72 @@ Switch & \path{DISCOPT_BOOLEAN_EXACT=1}; default off \\
 \bottomrule
 \end{tabular}
 
-\input{features/theory/discopt-boolean-exact}
+\subsection{Exact source capture and objective normalization}
 
-\section{Implementation}
+The method first recognizes an objective polynomial over declared integer
+coordinates whose integer domains are contained in $\{0,1\}$. Fixed coordinates
+are substituted exactly. Every stored binary64 literal is interpreted as its
+exact rational value. The accepted scalar grammar consists of constants, owned
+variables or scalar indices, addition, subtraction, multiplication, division by
+an explicit nonzero scalar constant, and nonnegative integer powers at most
+eight. All source children are inspected by an active/complete depth-first walk,
+which rejects cycles before zero factors or powers are simplified. Thus unsupported expressions with restricted domains, such as
+$0\log(x)$, are refused rather than erased. A streaming expansion accumulates
+monomial coefficients in one owned map and uses $x_i^k=x_i$ only for Boolean
+coordinates. Repeated factors of a continuous objective variable are refused.
+A common exact denominator converts rational coefficients to integer costs.
+Maximization is handled by negating these costs exactly.
+
+One additional free continuous scalar is supported when the objective is
+$c_0+cz$ and its sole row is $az+g(x)\mathrel{\rho}0$, with nonzero $a,c$.
+An equality gives $z=-g(x)/a$. For a one-sided row, let
+$\sigma=1$ for minimization and $\sigma=-1$ for maximization. The row is binding
+in the objective-improving direction exactly when $\sigma c/a<0$ for
+$\rho=\mathord{\le}$, or $\sigma c/a>0$ for $\rho=\mathord{\ge}$.
+The reduced objective is $c_0-cg(x)/a$. Both bounds on $z$ must be genuinely
+infinite. The exact reconstructed value is checked again before publication.
+Builder-only rows or objectives, logical constraints, and unlowered
+complementarities are outside this implementation.
+
+\subsection{Arithmetic and resource qualifications}
+
+The current admission limits are 512 original scalar coordinates, 40,000
+nonzero polynomial terms, 512-bit coefficient numerators/denominators, frontier
+width at most 16, at most 80,000 pending source-validation frames, and at most
+300,000 table entries summed over elimination stages. Source edges are charged
+before their frames are queued. An initial factor containing more than 17
+variables is refused before constructing its clique; other clique updates are
+charged for their squared scope size. A two-million-unit work counter bounds the counted expansion and search
+work. These units are not a claim to count every machine or rational arithmetic
+operation. The optional wall allowance is at most 0.5 seconds and five percent
+of the requested solve limit, within the whole-solve deadline. A limit or any
+unsupported source condition returns no candidate result and leaves the model
+unchanged. Python allocator and one bounded inner operation can delay a deadline
+poll; the allowance is not a preemptive process limit.
+
+\subsection{Original-model publication}
+
+Dominance concerns the unconstrained objective and does not authorize
+fixings with side constraints. This implementation never installs partial
+reductions in the ordinary solver. It completes the cube optimization and
+checks every original polynomial row exactly at the reconstructed attainer;
+the shared cube-attainer argument then justifies a constrained optimum only
+when that point passes. Exact row and auxiliary evaluation charges every term
+and checks every rational accumulator against the same 512-bit arithmetic
+limit. An infeasible chosen attainer causes refusal, without infeasibility or
+a partial bound claim. The method does not search for a different equally
+optimal feasible attainer.
+
+The returned original-coordinate witness and objective must be exactly
+representable as finite binary64 values, and the objective must be below the
+public bound-sentinel magnitude. Otherwise publication is refused. Complete
+results use \texttt{bound\_source=exact\_search}, an explicit addition to the
+closed provenance vocabulary. They report zero branch-and-bound nodes; reduction
+and elimination counts are separate telemetry. The public solve's existing
+objective and incumbent-verification checks still apply.
+
+
+\subsection{Implementation}
 
 The optional original-source solver combines exact rational scalar
 polynomial capture, strict quadratic fixed-spin and strong-bond
@@ -24,7 +83,7 @@ Unsupported options and explicit nondefault routes retain ordinary behavior.
 The final witness passes the ordinary public objective and incumbent guards.
 With the switch off, the new optimizer does no work beyond reading its switch.
 
-\section{Local tests}
+\subsection{Local tests}
 
 From the feature worktree, the final feature command
 \begin{quote}\small
@@ -67,76 +126,8 @@ points also passed verification. In particular, the off build retained the
 ordinary ten-node feasible result for \path{autocorr_bern20-05}, rather than
 silently activating the exact route. These local checks make no timing claim.
 
-\section{Decision run}
 
-The prospective affected subset is a source-admission census of 114
-full-set models. It requires at most 512 original scalar coordinates,
-Boolean integer domains, domain-safe scalar polynomial rows and objective,
-and at most one genuinely free isolated objective variable with a binding
-sole row. The census suppresses optimization: it does not select by optimum,
-attainer feasibility, frontier width, timing or gain. All source-admitted
-members, including later resource refusals, remain in the affected table.
-The source census is not evidence of server activation.
-
-Run \href{https://github.com/sergey-gusev94/minlp-bench/actions/runs/40533898819}{40533898819}
-measured exactly \path{4dc4335f362113e7dd4ed5a9726743d08da84e01},
-\path{solver=discopt}, \path{base=baseline}, \path{set=full}, 60\,s,
-48 workers and only \path{DISCOPT_BOOLEAN_EXACT=1}. Other inputs retained
-defaults, including no base options and no \path{fresh_base}. Stored base
-results come from self-comparison 40441271447. Every base CSV field exactly
-matches that frozen self-comparison. The four protocol files are retained
-in \path{data/discopt-boolean-exact/40533898819/}; declaration and final
-reviews are in \path{data/discopt-boolean-exact/declaration/}.
-
-\input{features/generated/discopt-boolean-exact/summary}
-
-The full set finishes 616 rather than 605 instances (615 solved plus one
-unverified, against 604 plus one). All eleven gains are clear and lie in
-the predeclared 114-case cohort. Their candidate results have zero nodes
-and take 0.97--3.62\,s. No instance is lost, no flip is borderline, and no
-actual wall-time pair in any result class exceeds both twice its base time
-and an additional 5\,s. There are no wrong or error classifications.
-
-Full CSV SGM improves by a factor 0.975326; the 605 common finished cases
-have ratio 0.990086. Affected finishes rise from 38 to 49, with ratio
-0.687324, against same-cohort self-comparison noise 1.000838. Its 38 common
-finished cases have ratio 0.793036, against noise 1.002866. The full
-unchanged-baseline ratio is 1.000258. These results are concentrated in the
-intended family; they do not show a uniform gain on every input. The
-retained artifact has no internal activation counters, so zero nodes are
-not treated as a server activation message.
-
-\input{features/generated/discopt-boolean-exact/affected}
-
-Independent direct-CSV and raw-record audits reproduce all 3218
-classifications and their scalar fields. The sole unverified result,
-\path{ball_mk4_15}, remains infeasible with zero nodes in both arms; no
-feasible reference is supplied, so it remains unverified. Four hard-killed
-inputs retain their names, return codes and absent results. Three tiny
-primal/dual inversions are inherited identically: \path{ex1265a}
-($1.78\cdot10^{-15}$), \path{st_miqp5} ($5.90\cdot10^{-7}$) and
-\path{st_testgr1} ($5.33\cdot10^{-15}$). All are below the harness
-tolerance; no new reference-direction anomaly appears.
-
-Of 993 cases limited in both arms, 951 have references. Incumbents are
-present on 543 in each arm: three improve, four worsen, 537 agree and
-449 are absent in both. Bounds improve on 49, worsen on 41, agree on
-633 and are absent in both on 270. Mean final gaps are 0.825321 and
-0.826077; primal gaps 0.479440 and 0.479380; dual gaps 0.703921 and
-0.703836. Among the 65 affected paired limits, incumbent availability
-rises from 46 to 47, while two bounds worsen. These are limit-work
-observations, without claiming improved progress on every unfinished case.
-
-\section{Decision and reasoning}
-
-The accepted recommendation is \texttt{on}, matching the numerical rule:
-eleven additional clear completions, no loss or new wrong result, and full
-SGM ratio below 1.01. The substantial cohort improvement also exceeds its
-measured baseline variation. The ledger records a recommendation only.
-The source switch remains off and PR6 remains unmerged at the user's
-request; no interaction with other proposed features has been measured.
-
-\section{Limitations}
+\subsection{Limitations}
 
 The supported grammar omits array contractions, general parameters and
 domain-sensitive functions. A selected unconstrained attainer can violate

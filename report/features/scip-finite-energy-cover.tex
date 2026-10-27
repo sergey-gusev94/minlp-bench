@@ -1,177 +1,48 @@
-\chapter{SCIP: complete finite energy covers}
-\label{ch:scip-finite-energy-cover}
-
 \begin{tabular}{@{}lp{0.72\textwidth}@{}}
 \toprule
 Solver & SCIP \\
 Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/12}; corrected head published and unmerged \\
-Status & Local qualification and both renewed independent reviews complete; first decision run pending. Unmerged. \\
 Branch & \path{feat/finite-energy-cover}, from \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
 Implementation & \path{ca411b9e6de604987a26d475722998e64a11ca29} \\
 Switch & \path{presolving/finiteenergycover/enabled=TRUE}; default off \\
 \bottomrule
 \end{tabular}
 
-\section{Purpose and complete covers}
+\subsection{Native cover and carrier specializations}
 
-This optional native presolver can close a supported model before generic
-search by optimizing a complete finite cover of its independent integer
-assignments. A positive separable energy can force one assignment; a small
-integer network energy can restrict assignments to the center and signed
-unit four-cycles; or a small binary cycle rank can permit complete chord
-enumeration. Each successful route must also provide an exact feasible
-attainer for the complete original model. A merely feasible point above an
-unexcluded relaxed minimum, an interrupted scan or an empty feasible cover
-provides no optimum certificate. The objective need not be convex.
+The native presolver preserves at least one global optimum through
+strong-dual fixing after a complete necessary-cover optimization and a full
+original-model feasible attainer. It does not enumerate every loose feasible
+value of a continuous objective carrier. An incomplete scan, empty feasible
+cover or feasible point above an unexcluded relaxed minimum supplies no
+optimum certificate. Original/current closure and numerical witness checks
+remain those in the authority section below.
 
-The feature preserves at least one global optimum through strong-dual
-variable fixings. It does not enumerate every original feasible point when
-a continuous objective carrier has loose feasible values: it retains the
-optimizing endpoint for each independent integer assignment.
-
-\section{Mathematics}
-
-\paragraph{A unique integer energy minimum.}
-Consider a necessary row
-\[
- q(x)=c+\sum_i(a_i x_i^2+b_i x_i)\leq0,\qquad
- a_i>0,\quad x_i\in\mathbb Z.
-\]
-For each coordinate, evaluate the two integers bracketing
-$-b_i/(2a_i)$. They contain all minimizers because the convex quadratic
-decreases before its real vertex and increases after it. Require one
-unique minimizer $t_i$. Its least alternative cost $\Delta_i$ is the
-smaller increase at $t_i-1$ and $t_i+1$; every more distant integer costs
-at least this much. Set $M=q(t)$ and $B=-M$. If $M\leq0$ and
-$B<\min_i\Delta_i$, every different integer vector violates the row.
-The native implementation uses these minima and gaps over the whole
-integer line. This is a conservative specialization of the bounded-box
-minimum-fiber theorem: it can miss a useful unique minimum at a box
-endpoint. The resulting point must still satisfy all current bounds and
-original rows. A failed attainer declines rather than proving infeasibility.
-The code requires the stronger margin
+Its singleton minima and alternative gaps are computed over all of
+$\mathbb Z$. This can miss a useful unique minimum at a box endpoint. The
+resulting point must still satisfy current bounds and original rows; a failed
+attainer declines without proving infeasibility. The numerical margin is
 $B+\varepsilon_\uparrow<\Delta_i$, where $\varepsilon_\uparrow$ is a
 bounded dyadic rounded upward from the current native feasibility tolerance.
 
-The original \path{ball_mk2_10} and \path{ball_mk2_30} rows have integer
-boxes $[-1,1]$ and terms $t^2-\alpha t$ with $0<\alpha<1$ and row side
-zero. Their unique global integer coordinate minimum is zero at $t=0$.
-The alternative gaps are approximately 0.012579117093425 and
-0.004175383580690. Thus their unique independent point is the origin,
-with original objective $-\sum_i x_i=0$.
+For the network route, the code proposes an integral stationary point or an
+integer box midpoint and verifies balances, current bounds and the endpoint
+potential identity exactly. Native admission requires
+$B+\varepsilon_\uparrow<\min(E_6,4E_4)$. The signed weighted chord route
+separately requires every remaining current integer domain to be contained
+in $\{0,1\}$ and total chord rank at most eight. All original side rows
+and the full objective, including cross-component terms, remain in final
+filtering and optimization.
 
-\paragraph{A low-energy integer network.}
-Let the active independent coordinates be edges of a simple bipartite graph.
-Every coordinate must occur in exactly two selected uniform linear balance
-equalities. Exact row normalization gives
-$\sum_{e\ni v}x_e=b_v$. An integral center $c$ must satisfy those balances
-and current bounds. For a positive diagonal quadratic resource, require
-its gradient at $c$ to have exact endpoint potentials
-$g_e=p_u+p_v$. For every balanced displacement $h=x-c$,
-\[
- g^\mathsf{T}h
- =\sum_v p_v\sum_{e\ni v}h_e=0.
-\]
-The necessary resource row therefore becomes
-\[
- \sum_e w_e h_e^2\leq B=-q(c),\qquad w_e>0,
- \quad h\in\mathbb Z^E.
-\]
-The code proposes an integral stationary point or an integer box midpoint,
-and verifies the required identities exactly rather than fitting potentials
-numerically.
-
-Let $E_k$ denote the sum of the $k$ smallest weights on distinct graph
-edges, or infinity if fewer than $k$ edges exist. If
-\[
- 0\leq B<\min(E_6,4E_4),
-\]
-the center and signed unit four-cycles form a complete necessary cover.
-Indeed, every vertex of a nonzero balanced support has degree at least two.
-In a simple bipartite graph a nonempty support with at most five edges
-must be a four-cycle: two components need at least eight edges; four
-vertices force $K_{2,2}$; five vertices with minimum degree two already
-need all six edges of $K_{2,3}$. On a supported four-cycle the balances
-force a common nonzero integer amplitude. Magnitude at least two costs at
-least $4E_4$; every other support has at least six edges and costs at least
-$E_6$. This proves the cover, including disconnected graphs and the
-infinity convention. Both boundaries are strict. The $4E_4$ condition
-strengthens the notes' older sufficient $2E_4$ condition and has two
-independent whole-proof reviews. Native admission additionally requires
-$B+\varepsilon_\uparrow<\min(E_6,4E_4)$.
-
-\paragraph{Implicit separable optimization.}
-Use the sense-normalized minimization objective $F=sf$, where $s=1$ for
-minimization and $s=-1$ for maximization. For a separable objective
-$F=F_0+\sum_i F_i(x_i)$, define the single-coordinate increments
-$\delta_i^\pm=F_i(c_i\pm1)-F_i(c_i)$. For a fixed pair of row vertices
-$u,v$ and a common column $k$, define the column objective increments
-\[
- U_k=\delta^+_{uk}+\delta^-_{vk},\qquad
- V_k=\delta^-_{uk}+\delta^+_{vk},\qquad
- W_k=w_{uk}+w_{vk}.
-\]
-An oriented rectangle on distinct columns $k,\ell$ has objective change
-$U_k+V_\ell$ and energy $W_k+W_\ell$. Sorting second-column entries by
-energy identifies the complete eligible prefix for each first column.
-Keeping its two cheapest objective values with distinct column IDs suffices
-to exclude ID $k$, including ties. Ordered choices cover both orientations;
-the center is also included. This computes a complete relaxed-cover lower
-bound. The native implicit calculation may retain moves violating a bound
-or additional row, which can only weaken that lower bound. It proves
-optimality only when its selected point passes the full exact model check.
-Otherwise the bounded explicit scan must complete, unless it finds a feasible
-tie attaining that already proved lower bound.
-
-\paragraph{General quadratic optimization.}
-For the single-cross-monomial convention
-$F(x)=F_0+\sum_i b_ix_i+\sum_i a_ix_i^2+\sum_{i<j}d_{ij}x_ix_j$,
-let $g=\nabla F(c)$. The complete increment is
-\[
- F(c+h)-F(c)=\sum_i g_i h_i+\sum_i a_i h_i^2
-                         +\sum_{i<j}d_{ij}h_i h_j.
-\]
-Only four coordinates change on a rectangle, so the general quadratic
-increment can be evaluated sparsely without rank recovery or full candidate
-objective reevaluation. The complete scan retains every original side row
-and current bound. A higher feasible value cannot replace an unexcluded
-lower value. Any budget or point-limit interruption discards the proof.
-
-\paragraph{Signed weighted binary balances.}
-A separate cover requires every remaining independent coordinate to have
-verified current integer domain contained in $\{0,1\}$. Exact signed row scaling must convert
-its two selected balance occurrences into opposite coefficients of a fixed
-positive edge amount $m_e$. Every cycle consistency relation is checked.
-This directed-incidence route permits parallel edges and nonbipartite graphs;
-it does not use the four-cycle energy theorem. Choose a spanning forest
-and enumerate the $2^k$ choices of its $k\leq8$ binary non-tree edges.
-After their flows are subtracted from the right-hand sides, leaf balance
-uniquely determines every tree flow. It must equal zero or $m_e$ and every
-remaining component residual must vanish. Each feasible binary assignment
-has exactly one chord choice, so this is a complete cover. All original
-side rows and the full quadratic objective are checked, retaining
-cross-component objective interactions. Incomplete or empty feasible covers
-decline.
-
-\paragraph{A bounded midpoint of original resources.}
-If two exactly oriented necessary rows satisfy $q_1(x)\leq0$ and
-$q_2(x)\leq0$, multiplying each by the nonnegative rational $1/2$ and
-adding proves the globally necessary row
-\[
- q_m(x)=\tfrac12q_1(x)+\tfrac12q_2(x)\leq0.
-\]
-Every coefficient, constant and finite side is included exactly before
-averaging. Both rows must depend only on the remaining independent integer
-coordinates, have no cross terms, and have a strictly positive diagonal on
-every such coordinate. The free-carrier owning row is excluded. Their
-centers need not coincide: the existing singleton or network tests must
-verify the averaged row afresh, including its integer center, potential
-identity, gap or strict energy bound. Any resulting cover contains every
-feasible assignment of the captured current subproblem consistent with
-verified fixed coordinates and bounds. Valid prior native transformations
-transfer an attained optimum back to the original problem; the cover does
-not claim to retain alternatives already discarded by valid strong-dual
-reductions.
+For a midpoint resource, both original finite sides, constants and
+orientations are included exactly. Each input has no cross terms and a
+positive diagonal on every remaining independent integer coordinate. The
+free-carrier owner is excluded. The existing singleton or network test must
+verify the average afresh. Its necessary cover contains feasible assignments
+of the captured current subproblem consistent with verified fixed coordinates
+and bounds. Valid prior native transformations transfer an attained optimum
+back to the original problem; the cover need not retain alternatives already
+discarded by valid strong-dual reductions.
 
 The midpoint only supplies a necessary cover. Each returned point still
 satisfies every original row and current bound. If a relaxed minimizer
@@ -184,43 +55,39 @@ before exact coefficient combination, keeps one midpoint candidate alive,
 and shares the existing work, arithmetic and deadline limits. Derived
 rows are never paired again or inserted into the user's model.
 
-A constructed witness uses $x_i\in[-2,2]\cap\mathbb Z$ and
-$q_\pm(x)=\sum_i x_i^2\pm2\sum_i x_i-B\leq0$.
-For $B\in\{0,1/2,3/4\}$, each individual row has minimum $-n-B$ and
-least alternative gap one, so its singleton test declines. Their midpoint
-is $\sum_i x_i^2\leq B<1$, which forces the origin. This example supplies
-new admission under the strengthened $4E_4$ rule. The older R229
-2-by-3 example used a weaker $2E_4$ threshold and is already admitted by
-this campaign's improved single-row test; it is not counted as evidence
-for the midpoint extension. The complete midpoint proof note has two
-independent reviews. Bounded activation comparisons are described below;
-no prototype timing is attributed to this implementation.
-
-\paragraph{A free objective carrier.}
-Allow one free continuous coordinate $\tau$ occurring linearly in exactly
-one owning row and in the objective, nowhere else:
+The native carrier form is one free continuous $\tau$, occurring only
+linearly in one row and in the objective:
 \[
- L\leq a\tau+r(x)\leq U,\qquad f(x,\tau)=k\tau+g(x),
- \qquad a,k\ne0.
+ L\leq a\tau+r(x)\leq U,\qquad f(x,\tau)=k\tau+g(x),\qquad a,k\ne0.
 \]
-Require $L\leq U$; an inconsistent band declines. Here $g$ and $r$ may
-be recognized quadratic polynomials of the independent coordinates. With objective sense $s=1$ for minimization and $s=-1$ for
-maximization, set $\rho=sk/a$. Substituting $z=a\tau+r(x)$ makes the
-effective objective affine in $z$. A positive $\rho$ selects finite $L$;
-a negative $\rho$ selects finite $U$. A missing improving endpoint declines.
-For the selected $z_*$,
-\[
- \tau_*=(z_*-r(x))/a,\qquad
- f(x,\tau_*)=g(x)+(k/a)(z_*-r(x)).
-\]
-Equality is the same endpoint on both sides. The independent objective
-remainder is retained in full. The endpoint is uniquely optimal on each
-fiber, while an inequality may leave other feasible carrier values.
-Finite carrier boxes, further appearances, nonlinear carrier dependence,
-or weak/strong implicit-integrality metadata on the free carrier are refused. This complete endpoint lemma has two independent whole-proof
-reviews; its proposer's check is retained only as author evidence.
+The band must be consistent. Both $r$ and the complete independent objective
+remainder $g$ may be recognized quadratics. For original sense $s=1$ for
+minimization and $s=-1$ for maximization, set
+$\rho=sk/a$: positive $\rho$ requires finite $L$, and negative $\rho$
+requires finite $U$. Equality permits either sign. The selected endpoint
+$z_*$ reconstructs $\tau_*=(z_*-r(x))/a$ and the full objective
+$g(x)+(k/a)(z_*-r(x))$. A missing improving endpoint, finite carrier box,
+further appearance, nonlinear dependence or weak/strong implicit-integrality
+metadata on the carrier causes refusal. The endpoint is uniquely optimizing
+on its fiber; an inequality may leave other feasible carrier values.
 
-\section{Native source and publication authority}
+\paragraph{Existing source and proof evidence.}
+The original \path{ball_mk2_10} and \path{ball_mk2_30} rows have integer
+boxes $[-1,1]$ and terms $t^2-\alpha t$ with $0<\alpha<1$ and row side
+zero. Their unique global integer coordinate minimum is zero at $t=0$.
+The alternative gaps are approximately 0.012579117093425 and
+0.004175383580690. Thus their unique independent point is the origin,
+with original objective $-\sum_i x_i=0$.
+
+The constructed $q_\pm$ witness uses budgets $B\in\{0,1/2,3/4\}$.
+The older R229 2-by-3 example used the weaker $2E_4$ threshold and is
+already admitted by the final $4E_4$ single-row condition; it is not new
+midpoint-extension evidence. The complete midpoint and carrier-endpoint
+proof notes each have two independent reviews. The endpoint proposer's own
+check remains author evidence and does not replace those reviews. No
+prototype timing is attributed to this implementation.
+
+\subsection{Native source and publication authority}
 
 The native fast first-round presolver is registered in both build systems.
 With the switch off it returns \texttt{SCIP\_DIDNOTRUN} before model
@@ -334,7 +201,7 @@ admission to publication. It is soft: individual native calls and the fixing
 sequence are not forcibly preempted. Exhaustion declines without an optimum
 proof. These guards can refuse mathematically supported cases.
 
-\section{Local qualification}
+\subsection{Local qualification}
 
 The final corrected clean source is
 \path{ca411b9e6de604987a26d475722998e64a11ca29}, with production source
@@ -436,29 +303,3 @@ The source/header selection and every outcome remain in
 \path{affected-subset.json}. The two admitted names are predeclared in
 \path{affected.txt}. This development-exposed census is not held-out testing;
 any additional server activation or result change needs separate review.
-
-\section{Decision run and limits}
-
-The planned protocol run uses \texttt{solver=scip},
-\path{candidate=feat/finite-energy-cover}, \texttt{base=baseline},
-\texttt{set=full}, 60\,s and
-\path{cand_opts=presolving/finiteenergycover/enabled=TRUE}. It retains all
-other workflow defaults, no base options, no \texttt{fresh\_base} and 48
-workers. The baseline is
-\path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b}, with noise reference
-self-comparison 40077599340. Decision data,
-correctness investigations and the performance recommendation remain pending.
-The switch stays off and the branch unmerged.
-
-Recognition overhead and full-library prevalence remain material questions.
-The two original \path{ball_mk2} targets are distinct from the six
-\path{ball_mk3/mk4} infeasibility targets of the basic graph-square feature.
-The network speed potential is supported here only by constructed activation,
-not by a claimed full-library speedup. The midpoint fallback is limited to the first 32 eligible resource pairs;
-general convex multiplier searches and signed resource aggregation remain
-unimplemented.
-The global-integer singleton specialization, strict arithmetic/source caps,
-unpublishable rational points, unsupported live representations and conservative
-event-handler gate can all reduce admission. Feature combinations have not
-been measured. No prototype timing, novelty or default-readiness claim follows
-from this chapter.

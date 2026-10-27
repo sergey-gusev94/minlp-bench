@@ -1,118 +1,42 @@
-\chapter{Discopt: exact constrained assignment counts}
-\label{ch:discopt-constrained-counts}
-
 \begin{tabular}{@{}lp{0.72\textwidth}@{}}
 \toprule
 Solver & discopt \\
-Status & Implementation and independent local reviews complete; decision pending. \\
 Pull request & \url{https://github.com/sergey-gusev94/discopt-dev/pull/11}; unmerged. \\
 Branch & \path{feat/constrained-counts}, from \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
 Reviewed commit & \path{62ac2b239f6f87a777f9c692ee2725b371fd8377} \\
 Switch & \path{DISCOPT_CONSTRAINED_COUNTS=1}; default off \\
-Decision run & Not started. \\
 \bottomrule
 \end{tabular}
 
-\section{Motivation and mathematics}
+Removing item-row potentials retains every original row sense, constant
+and bound. Rows whose group weights are equal except at one group become
+exact intervals on that group's count, using $\sum_gk_g=N$. The
+implementation determines allowed integer counts by testing $0,\ldots,N$
+exactly. Ordinary count intervals use the count dynamic program; other
+coupled rows use complete bounded count enumeration. Suffix-weight bounds
+prune only a superset of feasible suffixes. Incomplete search proves nothing,
+and an empty count set also returns to the ordinary solver.
 
-Count quotas and item-dependent costs extend the complete ordered-clique
-assignment problem beyond the separate uniform, unconstrained grid method.
-The retained source ideas are the R201--204 discrete count extensions in
-\path{solver_improvements/}; this implementation was written afresh. The
-argument is exact finite optimization, without a continuous hull or a
-novelty claim.
-
-Let $x_{ig}\in\{0,1\}$ assign item $i=0,\ldots,N-1$ to exactly one of
-$G$ groups. In a common item order, the complete minimized objective is
-\[
- F(x)=C+\sum_{i,g}c_{ig}x_{ig}
-       +\sum_g\sum_{i<j}h_g(j-i)x_{ig}x_{jg}.
-\]
-Each profile $h_g$ is nondecreasing; its values may have either sign.
-In a verified group order, item costs satisfy the adjacent Monge inequalities
-\[
- c_{ig}+c_{i+1,g+1}\leq c_{i,g+1}+c_{i+1,g}.
-\]
-All additional rows depend only on counts $k_g=\sum_i x_{ig}$, possibly
-after removing item-row potentials. In detail, an affine coefficient array
-$a_{ig}=p_i+q_g$ gives
-\[
- a_0+\sum_{i,g}a_{ig}x_{ig}
- =a_0+\sum_i p_i+\sum_gq_gk_g.
-\]
-Every original row sense and bound is retained in this substitution.
-
-\paragraph{Exact block theorem.}
-For every feasible count vector, a group-sorted consecutive-block assignment
-minimizes $F$ among assignments with those counts. Hence minimizing its block
-cost over all feasible count vectors gives the original global optimum.
-
-\paragraph{Proof.}
-For selected positions $t_1<\cdots<t_k$, integer ordering gives
-$t_b-t_a\geq b-a$. Monotonicity therefore yields
-\[
- \sum_{a<b}h_g(t_b-t_a)\geq H_g(k),\qquad
- H_g(k)=\sum_{d=1}^{k-1}(k-d)h_g(d).
-\]
-A consecutive block attains equality, including for signed profiles.
-Summing adjacent Monge inequalities gives every separated two-by-two
-inequality. Exchanging an inverted pair of group labels cannot increase
-the linear cost. Repeating exchanges sorts the labels while preserving all
-counts. The sorted assignment minimizes the linear term and simultaneously
-attains every pair lower bound. Count-only rows preserve its feasibility.
-The proof does not require intermediate exchanges to improve pair costs,
-or require $H_g$ to be convex.\hfill$\square$
-
-Write $P_g(s)=\sum_{i<s}c_{ig}$. A group block of length $k$ after $s$
-items costs $H_g(k)+P_g(s+k)-P_g(s)$. Rows with all group weights equal
-except one become exact intervals on that group's count, using
-$\sum_g k_g=N$; the implementation tests the integers $0,\ldots,N$
-exactly. If all rows reduce this way, the dynamic program uses
-\[
- D_{g+1,s+k}=\min\{D_{g+1,s+k},\,
- D_{g,s}+H_g(k)+P_g(s+k)-P_g(s)\},
-\]
-with $D_{0,0}=0$ and the allowed count intervals. It has $O(GN^2)$
-transitions and $O(GN)$ states and witness storage. Overlapping interval quotas use the bounded prefix DP below. Other coupled count
-rows use complete bounded enumeration. Suffix-weight bounds prune
-only a superset of feasible suffixes. Incomplete search proves nothing;
-an empty count set currently also returns to the ordinary solver.
-
-\subsection{Overlapping interval quotas}
-
-A two-level quota is normalized exactly to a count interval
+A two-level quota is normalized exactly to
 $L_{ab}\leq\sum_{g=a}^{b}k_g\leq U_{ab}$ when either coefficient level
 selects consecutive groups in the verified Monge order. Negative row scales,
-item potentials, equality and complement forms are retained. The implementation
-tests the possible integer interval counts $0,\ldots,N$; it does not round
-source coefficients. A prefix form is preferred when both prefix and suffix
-representations exist.
+item potentials, equality and complement forms are retained. The
+implementation tests possible integer interval counts $0,\ldots,N$ without
+rounding source coefficients. A prefix form is preferred when both prefix
+and suffix representations exist.
 
-Let $S_g=\sum_{h<g}k_h$. At boundary $g$, a future interval $[a,b]$ needs
-its start total only if $0<a<g\leq b$. A state records $S_g$ and the values
-$S_a$ for those distinct open starts. The current start is $S_g$, and $S_0=0$
-is known. Selecting $k_g$ adds the same exact block cost, checks every row
-closing at $g$, retains new starts and forgets starts with no future use.
+The interval route retains the cheapest exact partial cost and a
+lexicographically first count prefix for each frontier key. At most two
+nonzero start totals may be remembered. Each of two frontier maps has at
+most 100,000 states, each with at most eight trace counts, and the search
+permits five million proposed transitions. More open starts or general
+weighted rows select complete enumeration before interval optimization
+starts. An exhausted interval DP returns no partial certificate. The current
+R204 route is an exact prefix dynamic program, without an LP dependency
+or a numerical dual.
 
-Two partial assignments with the same state have identical feasible future
-choices and future block costs: closed rows were checked, every remaining
-start is known, retained or in the future, and each future block uses the
-current prefix total. Inductively retaining the cheapest exact partial cost
-and a lexicographically first count prefix therefore preserves an optimum.
-At the final boundary the total must be $N$ and every interval has closed.
-Traceback and the unchanged block theorem give a full original optimizer,
-including for signed nonconvex count costs. This is an exact alternative to
-the archived R204 segment LP, without an LP dependency or a numerical dual.
 
-At most two nonzero start totals may be remembered. Each of two frontier
-maps has at most 100,000 states, each with at most eight trace counts; the
-search permits five million proposed transitions. For fixed overlap $w$ the
-state bound is $(N+1)^{w+1}$ and the transition bound is
-$O(G(N+1)^{w+2})$, before the hard caps. More open starts or general weighted
-rows retain the old complete enumeration before interval optimization starts.
-An exhausted interval DP returns no partial certificate.
-
-\section{Recognition, authority and limits}
+\subsection{Recognition, authority and limits}
 
 The original-model reader requires full scalar binary domains, disjoint
 unweighted exactly-one rows covering every column, and complete nonzero
@@ -168,7 +92,7 @@ must fit 512 bits; raw row/objective roots must match their expanded values.
 A large raw intermediate cannot disappear below a zero factor or additive
 cancellation. Interrupted or unsupported work publishes nothing.
 
-\section{Local validation}
+\subsection{Local validation}
 
 From the feature worktree, the final targeted command was
 \begin{quote}\small
@@ -235,33 +159,3 @@ predecessor prefixes are preserved in \path{r204-extension/}. The isolated
 test environment used the matching baseline extension and optional JAX for
 legacy tests; the shared benchmark environment was not changed. No CI result
 is claimed.
-
-\section{Affected declaration and pending decision}
-
-The pre-run structural declaration is the complete binary assignment class
-proved above: common recoverable monotone Toeplitz profiles, verified Monge
-item costs and nontrivial count quotas or nonuniform costs, within all source
-and search caps. It is selected without instance names or reference answers.
-The extended source-only census of all 1,609 headers skipped 1,125 outside
-its dimensions and parsed the remaining 484 without reader errors. It admitted
-zero instances. Refusals were 444 domain mismatches, 33 incomplete clique
-structures, three source-node limits, one nonquadratic source and three
-ordinary uniform unconstrained cases. The declared current official affected
-list is therefore empty; no official-library benefit is inferred.
-
-The decision remains pending. The intended single run is discopt,
-\path{feat/constrained-counts} at the full reviewed commit above, base
-\texttt{baseline}, set \texttt{full}, 60\,s and exactly
-\path{cand_opts=DISCOPT_CONSTRAINED_COUNTS=1}, with the remaining workflow
-defaults and stored baseline reuse from self-comparison 40441271447. No run
-identifier, server result or performance decision exists for this feature.
-The coordinator updated PR11 to this reviewed head before its first measurement. The option remains off and no merge is authorized.
-
-The evidence packet is
-\path{/home/sgusev/work/minlp-campaign/constrained-counts/discopt/}:
-\path{implementation.json}, the two final review receipts, census records,
-activation/off-check JSON and complete broader-check logs. The exact
-derivation is also in \path{docs/dev/constrained-counts.md} in the reviewed
-solver commit. Benchmark overhead, useful completed-solve gains and feature
-interactions remain unmeasured. Missing choices, zero pair edges, ambiguous
-all-flat profiles and arbitrary side couplings remain outside this recognizer.

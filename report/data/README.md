@@ -31,4 +31,4 @@ The October 27 campaign also preserves evidence separate from server runs:
 - `campaign-execution/` separates completed runs from submissions canceled while queued without any solves.
 - `baseline-audit/` and `report-calculator/` preserve reproducible calculations and independent data/mathematics reviews.
 
-The feature chapter and original run metadata identify the measured commit and settings. A source-only census, local activation or review approval does not establish server activation, a performance result or a merge.
+The solver-specific topic section and original run metadata identify the measured commit and settings. A source-only census, local activation or review approval does not establish server activation, a performance result or a merge.

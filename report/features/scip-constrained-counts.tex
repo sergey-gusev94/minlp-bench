@@ -2,141 +2,44 @@
 % Current code: 3f0b65a2af82ba16749d962ff78b6d308a1a5c25; renewed whole-code reviews approved.
 % No server decision data or performance outcome is available yet.
 
-\chapter{Constrained assignment counts in native SCIP}
-\label{ch:scip-constrained-counts}
+
 
 \begin{tabular}{@{}p{0.20\linewidth}p{0.74\linewidth}@{}}
 \toprule
 Solver & SCIP \\
-Outcome & Pending benchmark decision \\
 Pull request & \href{https://github.com/sergey-gusev94/scip-dev/pull/10}{SCIP PR 10}, open \\
 Branch & \path{feat/constrained-counts} \\
 Frozen baseline & \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
 Candidate & \path{3f0b65a2af82ba16749d962ff78b6d308a1a5c25} \\
 Switch & \path{presolving/constrainedcounts/enabled}, default \texttt{FALSE} \\
 Decision options & \path{presolving/constrainedcounts/enabled=TRUE} \\
-Decision run & Pending; no decision ledger entry \\
 \bottomrule
 \end{tabular}
 
-\section{Motivation and mathematics}
+Ordinary per-group count intervals use the count dynamic program. A coupled
+row is eligible for the interval route when its group coefficients, in the
+verified Monge order, equal $b+\delta\,1_{[s,t]}(g)$ for a contiguous interval,
+with $\delta\ne0$. Trying the other coefficient level also recognizes its
+complement. When both forms are contiguous, the implementation chooses the
+prefix interval because its start total $S_0=0$ needs no remembered value.
+Subtracting $bN$ from finite row sides and using exact signed integer
+ceiling/floor division gives
+$L\leq\sum_{g=s}^{t}k_g\leq U$, with inequality directions reversed when
+required by a negative scale. These bounds are intersected with $[0,N]$.
+An impossible interval supplies no point and authorizes no infeasibility
+result.
 
-Some binary assignment models have complete within-group quadratic costs
-whose optimum can be recovered from group counts.  This feature extends the
-uniform-cost, unconstrained grid-count case to count restrictions and Monge
-linear costs.  The finite reduction gives a possible route to cheaper
-optimization on this structure; its solver-time benefit has not been measured.
-The derivation below is fresh for this campaign.  Earlier R201--204 notes
-supplied ideas, without supplying new performance evidence or a novelty claim.
-
-Let the items be positions $i=0,\ldots,N-1$ and the groups be
-$g=0,\ldots,G-1$.  Every choice $x_{ig}\in\{0,1\}$ is present, with
-$\sum_g x_{ig}=1$ for each item.  Minimize
-\[
- F(x)=C+\sum_{i,g}c_{ig}x_{ig}
-       +\sum_g\sum_{0\leq i<j<N}p_g(j-i)x_{ig}x_{jg}.
-\]
-Each distance profile $p_g$ is nondecreasing on
-$\{1,\ldots,N-1\}$.  Its values may be negative.  In the selected item and
-group orders, the linear costs satisfy the Monge inequalities
-\[
- c_{ig}+c_{jh}\ \leq\ c_{ih}+c_{jg}
- \qquad(i<j,\ g<h).
-\]
-Every extra affine row $r$ has bounds $\ell_r,u_r$ and coefficients
-$a^r_{ig}=\alpha^r_i+\beta^r_g$.  Infinite row sides are allowed.
-Writing $k_g=\sum_i x_{ig}$ and $A_r=\sum_i\alpha^r_i$, its exact value is
-$A_r+\sum_g\beta^r_g k_g$.  Thus the feasible integer counts satisfy
-\[
- 0\leq k_g\leq N,\qquad \sum_g k_g=N,\qquad
- \ell_r-A_r\leq\sum_g\beta^r_g k_g\leq u_r-A_r.
-\]
-Call this count set $K$.  Define empty sums to be zero and set
-\[
- B_g(k)=\sum_{d=1}^{k-1}(k-d)p_g(d),\qquad
- P_g(t)=\sum_{i=0}^{t-1}c_{ig},\qquad S_g=\sum_{h<g}k_h.
-\]
-
-\paragraph{Exact block theorem.}
-If $K$ is nonempty, the original minimum equals
-\[
- \min_{k\in K}\Phi(k),\qquad
- \Phi(k)=C+\sum_g\bigl(B_g(k_g)+P_g(S_g+k_g)-P_g(S_g)\bigr).
-\]
-For each feasible $k$, assigning the consecutive positions
-$S_g,\ldots,S_g+k_g-1$ to group $g$ attains the fixed-count minimum.
-
-\paragraph{Proof.}
-In any assignment, list group $g$'s selected positions as
-$r_1<\cdots<r_{k_g}$.  Integer spacing gives $r_b-r_a\geq b-a$.
-Monotonicity therefore gives
-\[
- \sum_{a<b}p_g(r_b-r_a)
- \ \geq\ \sum_{a<b}p_g(b-a)
- \ =\ \sum_{d=1}^{k_g-1}(k_g-d)p_g(d)=B_g(k_g).
-\]
-Consecutive positions attain equality.  This reasoning also applies to signed
-profiles; it does not use convexity of $B_g$.
-
-At fixed counts, exchanging adjacent inverted group labels cannot increase
-the linear cost, by the Monge inequality.  Repeating these exchanges gives
-the group-sorted consecutive-block assignment.  This exchange argument bounds
-the linear part alone.  The resulting blocks also attain every independent
-pair-cost bound above.  They retain each $k_g$, and hence retain every extra
-affine row.  They attain a lower bound on the full objective for the prescribed
-counts.  Minimizing over all feasible counts proves the claim.  Empty groups,
-zero costs and tied inequalities are covered by the same argument.
-
-\paragraph{Count optimization.}
-For per-group count intervals, a dynamic program stores the minimum cost
-$D_{g,t}$ of assigning the first $t$ items to the first $g$ groups.  Initialize
-$D_{0,0}=C$ and the other states to $+\infty$.  For each allowed next count $k$,
-\[
- D_{g+1,t+k}\ \gets\
- \min\{D_{g+1,t+k},\ D_{g,t}+B_g(k)+P_g(t+k)-P_g(t)\}.
-\]
-Induction on $g$ establishes the state minima; stored predecessors recover a
-terminal optimum at $(G,N)$.  After prefix and block preprocessing, this
-count algorithm uses $O(GN^2)$ integer operations and $O(GN)$ state storage.
-Source recognition and verification are separate bounded work.
-
-\paragraph{Interval-quota frontier.}
-A coupled row is eligible for the new R204 path when its group coefficients,
-in the verified Monge order, equal $b+\delta\,1_{[s,t]}(g)$ for a contiguous
-interval and $\delta\ne0$.  Trying the other coefficient level also recognizes
-its complement.  When both are contiguous, choose the prefix interval:
-$S_0=0$ needs no remembered value.  Subtracting $bN$ from finite sides and
-using signed integer ceiling/floor division gives exactly
-\[
- L\ \leq\ \sum_{g=s}^{t}k_g=S_{t+1}-S_s\ \leq\ U.
-\]
-Bounds are intersected with $[0,N]$.  An impossible interval supplies no point;
-it does not authorize an infeasibility result.
-
-Before processing group $j$, the frontier key stores $S_j$ and every distinct
-$S_s$ with $s>0$, $s<j$, for which some interval starting at $s$ has not closed.
-Rows sharing a start share one value.  A row starting at $j$ uses the current
-$S_j$; a row starting at zero uses zero.  For each allowed $k_j$, add the same
-exact block cost, test every row ending at $j$ using $S_j+k_j-S_s$, retain newly
-opened start values and forget starts whose last row has closed.
-
-At a fixed boundary, equal keys have identical future block costs because
-their used totals agree.  They also have identical future quota tests: every
-past start still needed is retained, closed rows have already been tested,
-and future starts will use future used totals.  Their feasible continuations
-are therefore identical.  Keeping the cheapest prefix for each key loses no
-optimum, including for signed, nonconvex count costs.  Induction gives an
-exact terminal optimum using all $N$ items.  Seven bits per group retain one
-full count history, avoiding storage of every DP layer.
-
-All rows must normalize and at most two distinct nonzero starts may be open
-at any boundary.  These conditions are checked before optimization.  If they
-fail, general weighted or noninterval rows use the old complete enumeration.
-A partial interval DP never switches to enumeration and grants no fixing or
-bound authority.  Empty count domains also decline, leaving infeasibility
+Seven bits per group retain one complete count history, avoiding storage of
+every DP layer. All rows must normalize and at most two distinct nonzero
+start totals may be open at any boundary; both conditions are checked before
+optimization. General weighted or noninterval rows and unsupported overlap
+select complete bounded enumeration before interval optimization starts.
+A partial interval DP never switches to enumeration and grants no fixing
+or bound authority. Empty count domains also decline, leaving infeasibility
 detection to ordinary SCIP.
 
-\section{Implementation and proof authority}
+
+\subsection{Implementation and proof authority}
 
 The native presolver is
 \path{src/scip/presol_constrainedcounts.c}, with a committed regression suite
@@ -261,7 +164,7 @@ source work and depth limits.  Both epigraph residuals must equal zero.
 No evaluation or feasibility callback grants authority.  The public regression
 fails the vulnerable revision and passes the corrected source.
 
-\section{Local tests and independent review}
+\subsection{Local tests and independent review}
 
 The current CMake-built suite passes all 38 committed tests, including all
 earlier source and native ownership regressions.  The producer and test
@@ -349,69 +252,3 @@ these checks support no timing comparison.  The logs retain the precommit
 banner \texttt{cc181ed117-dirty}; producer/test byte hashes captured before
 and after the checks match final \texttt{3f0b65a2}.  Only those two tracked
 files change from that predecessor; build integration is unchanged.
-
-\section{Affected subset and pending decision run}
-
-The affected subset is declared by the complete assignment, ordered
-Toeplitz-profile, Monge-cost and count-row structure above, with a nontrivial
-count restriction or a nonzero item--group interaction in unary costs,
-and the fixed caps.  It is defined
-independently of improvements in any run.
-
-A source-only census read all 1,609 NL headers using the fixed gate of at
-most 512 declared variables and 95 declared constraints, allowing room for
-the native objective epigraph.  It used no solver optimization or elapsed
-deadline.  The results are:
-
-\begin{center}
-\begin{tabular}{@{}lr@{}}
-\toprule
-Category & Instances \\
-\midrule
-Outside the header gate & 874 \\
-Within the header gate & 735 \\
-Successfully parsed within the gate & 733 \\
-Accepted by the exact producer & 0 \\
-Ordinary native reader errors within the gate & 2 \\
-\bottomrule
-\end{tabular}
-\end{center}
-
-The reader errors are \path{ann_compressor_tanh} and
-\path{ann_fermentation_tanh}; they remain separate from source declines.
-The affected-instance list is empty among the successfully parsed cases.
-The census therefore establishes no new official-family coverage.  Inputs,
-logs and the exact gate are retained under \path{r204/}, in \path{census.json},
-\path{census-inputs.txt}, \path{census-output.log} and
-\path{source-census.c} in the local evidence packet.
-
-No decision run has been started.  The planned inputs are SCIP, base
-\texttt{baseline}, candidate \path{feat/constrained-counts}, set
-\texttt{full}, a 60-second limit and the declared candidate option.
-Other workflow defaults apply. The coordinator updated PR10 to this
-reviewed source before its first measurement. The comparison will reuse
-the stored base
-from SCIP self-comparison \texttt{40077599340}; it will not request
-\texttt{fresh\_base}.  This feature has no used or superseded server runs.
-No tables of solved instances, wrong results, losses, gaps or shifted
-geometric means are available.  The eventual chapter must obtain those
-values from the copied run data and investigate every wrong result and
-required loss before recording an outcome.
-
-\section{Decision and limitations}
-
-The decision is pending.  The branch remains off by default, unmerged and
-without a feature decision ledger row.  Local correctness checks and the reduced
-finite state space establish no solver-time improvement.  In particular,
-the successful constructed inputs do not supply evidence of benefit on
-the official full set, where the source census found no accepted input.
-
-Admission has additional restrictions.  It requires complete nonzero pair
-cliques, a recoverable strict anchor, bounded integer arithmetic and fixed
-resource caps.  Missing choices, arbitrary item couplings, unsupported
-expressions and continuous variables beyond the epigraph decline.  Features are tested alone against the frozen baseline;
-their interactions remain unmeasured.  The development and full sets have
-been seen during development, so they are not held-out data.  Any later
-performance decision must retain the protocol's single-solve and reused-base
-limitations and the distinction between mathematical exactness and SCIP's
-ordinary numerical result semantics.

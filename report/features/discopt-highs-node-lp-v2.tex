@@ -1,56 +1,28 @@
-\chapter{Discopt: native HiGHS proposals for spatial node LPs}
-\label{ch:discopt-highs-node-lp-v2}
-
 \begin{tabular}{@{}lp{0.72\textwidth}@{}}
 \toprule
 Solver & discopt \\
-Status & Recommend on after the decision run; PR unmerged. \\
 Pull request & \url{https://github.com/sergey-gusev94/discopt-dev/pull/5}; unmerged \\
 Branch & \path{feat/highs-node-lp-v2} \\
 Baseline & \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
 Reviewed candidate & \path{1e36857ba96807ac8d025385532cb2fb89ee3278} \\
 Switch & \path{DISCOPT_NATIVE_LP=highs}; default \path{simplex} \\
-Decision run & \href{https://github.com/sergey-gusev94/minlp-bench/actions/runs/40526250898}{40526250898} \\
 \bottomrule
 \end{tabular}
 
-\section{Motivation and mathematics}
-The native spatial tree repeatedly solves linear relaxations. This feature
-supplies a single-threaded HiGHS dual-simplex engine for those LP proposals.
-One engine is reused per tree and can import a compatible parent basis.
-The owning LP assembly, primal audit, bound evaluator, OBBT, nonlinear
-incumbent checks and tree rules remain those of the frozen baseline.
+\subsection{Implementation}
 
-The assembled relaxation is
-\[
-  \min\{c^Tz:Az=b,\ l\leq z\leq u\},
-\]
-including its explicit bounded unit slack columns. For every equality
-multiplier vector $y$ and feasible $z$,
-\[
- c^Tz=b^Ty+(c-A^Ty)^Tz
- \geq b^Ty+\sum_j\inf_{t\in[l_j,u_j]}(c-A^Ty)_jt.
-\]
-The unchanged Neumaier--Shcherbina evaluator computes this expression on the
-original stored LP arrays with its existing safe arithmetic. The expression
-is a lower bound for any multiplier vector; it requires neither dual
-optimality nor agreement with HiGHS's reported objective. An evaluation that
-declines supplies no finite LP bound. A proposed point must pass the original
-LP's existing equation and bound audit. The raw HiGHS objective and an
-infeasibility status supply no proof authority. Every nonoptimal or refused
-proposal uses the existing simplex with the same LP and live deadline.
+The native route reuses one HiGHS engine per spatial tree and may import a
+compatible parent basis. The original LP assembly, primal audit, bound
+evaluator, OBBT, nonlinear incumbent checks and tree rules remain those of
+the frozen baseline. The original stored-array Neumaier--Shcherbina
+evaluator retains its existing safe arithmetic and lower-bound authority
+for any proposed multiplier. A declined evaluation supplies no finite LP
+bound. A primal LP proposal must pass the original equation and bound
+audit; the raw HiGHS objective and infeasibility status grant no proof
+authority. Every nonoptimal or refused proposal uses the existing simplex
+on the same LP with the live deadline. Warm and OBBT consumers recompute
+their own basis quantities.
 
-For basis translation, an implicit basic equality-row column is $-e_r$,
-whereas the corresponding explicit slack column is $+e_r$. Replacing the
-former by the latter changes a column's sign and preserves nonsingularity.
-A nonsingular basis cannot already contain both columns. The original
-explicit point satisfies $Az=b$ with all remaining nonbasic coordinates
-unchanged, so uniqueness of the translated basis solution preserves it,
-including a degenerate slack at its bound. The warm and OBBT consumers
-recompute their own basis quantities. Deleting a basic cut slack together
-with its row also preserves rank by expansion along that unit column.
-
-\section{Implementation}
 The feature was written from scratch after inspecting the earlier research
 as idea evidence. Its original-equality formulation retains the explicit
 slacks rather than translating them into activity bounds. The owning module
@@ -70,7 +42,7 @@ cost/right-hand-side magnitudes at or above $10^{20}$, row-free LPs and
 unsupported basis states use the existing simplex. \path{tree/highs_lp_solves}
 counts actual HiGHS runs and \path{tree/highs_fallbacks} counts refusals.
 
-\section{Local tests and independent review}
+\subsection{Local tests and independent review}
 The unchanged harness build script built the exact candidate git archive
 with Python~3.12.13, Rust~1.99.0, conda GCC~15.3 and the pinned Python
 dependencies. All final Python checks and off/activation solves used that
@@ -129,137 +101,8 @@ LPs, four material coefficient boundaries and six deadline cases.
 Both traced original-array bound authority, basis translation and cut
 slack deletion. No blocking finding remained and no source changed afterward.
 
-\section{Decision run}
-Run 40526250898 completed with solver discopt, candidate
-\path{feat/highs-node-lp-v2}, base \texttt{baseline}, \texttt{full}, 60\,s,
-\path{cand_opts=DISCOPT_NATIVE_LP=highs} and otherwise default inputs:
-48 workers, no base options and no \path{fresh_base}. It measured the
-reviewed candidate commit above against the frozen baseline. The prospective
-declaration and reviews are retained in
-\path{data/discopt-highs-node-lp-v2/declaration/}; the four protocol files
-are in \path{data/discopt-highs-node-lp-v2/40526250898/}. Stored base
-results were reused from self-comparison 40441271447. No measurement is
-superseded.
 
-The declared affected subset is the conservative metadata predicate
-\path{int(nnlfunc)>0}, intersected with the frozen full set. It contains
-all 1609 instances. Source reformulations can expose supported native
-polynomial/square-root structure even from an original general operation,
-so a polynomial-only original-source filter could omit possible targets.
-The subset is frozen prospectively; its list has SHA-256
-\path{db359b6ee0538402923ce951dd3120eeb6590a5eeac95e9e148472b47bfb2c0a}.
-It is a structural superset, not an activation census. Existing route,
-source and finite-box guards and the new data guards can decline. Full and
-affected aggregate views therefore coincide; the complete 1609-row affected
-table is in Appendix~\ref{ch:highs-affected}. No post hoc smaller speed
-cohort is substituted.
-
-\input{features/generated/discopt-highs-node-lp-v2/summary}
-
-The candidate finishes 607 instances (606 solved and one unverified),
-versus 605 (604 solved and one unverified). There are no wrong or error
-results, losses or borderline flips. Both gains are clear:
-\path{ex1244} changes from a 60.41\,s time limit without an incumbent to
-optimal in 18.79\,s; \path{tln6} changes from a 60.42\,s time limit with
-incumbent 17.7 to optimal at 15.3 in 22.36\,s. Candidate node counts are
-5093 and 20676, compared with 3154 and 24213 at the baseline limits.
-Their reported optimality uses the solver's ordinary gap tolerance; these
-are not exact-real equality certificates.
-
-The full/affected CSV SGM ratio is 0.999818. On the 605 common finished
-instances the ratio is 1.003688, so this run does not demonstrate a broad
-speedup on already finished cases. The unchanged-baseline full noise ratio
-is 1.000258 and its common-finished ratio is 1.000814.
-
-Exactly one case exceeds twice the base time while costing more than 5\,s:
-\path{nous1} remains solved but rises from 20.30 to 47.75\,s, a 27.45\,s
-increase. Nodes rise from 11685 to 21862. Its incumbent changes from
-1.567072000036497 to 1.5671719070571384, while bounds are
-1.5670717910507357 and 1.5670719416543728. These values satisfy the
-requested and harness tolerances. The baseline self-comparison takes
-20.30 and 20.40\,s with identical nodes, so the observed slowdown cannot
-be explained by that target's measured within-run variation alone. A
-backend/search investigation below explains a repeatable mechanism.
-The artifact has no solver-output activation trace; node changes alone do
-not establish which internal route ran.
-
-\subsection{Investigation of the required slowdown}
-The frozen optimized candidate was run locally with either engine on the
-original \path{nous1}, using the same deterministic 1000-main-node budget,
-one thread and a nonbinding 300\,s limit. A read-only observer saved copies
-of native inputs, assembled LP arrays and returned LP data. Each engine was
-repeated in a fresh process. Input hashes agree across engines, and all
-non-clock trace fields and result counters agree within each repeated arm.
-No local elapsed time is used as performance evidence.
-
-The root LP objectives are $-0.7587309836663100$ and
-$-0.7587309836663102$, but exported basis status arrays already differ.
-The first observed LP/box difference is at node 6, whose parent is node 5
-in both traces. Different LP primal points, bases and safe dual bounds can
-affect branching; the records establish a changed local trajectory without
-isolating which LP output caused its first branch difference. Both arms
-have zero cut forms, added cuts, uncertified nodes and undecided nodes.
-
-The simplex arm performs 1003 actual LP solves. The HiGHS arm performs
-986 actual HiGHS runs and 179 owning-simplex fallbacks, totaling 1165
-actual solves: 162 more on the same main-node budget. A refused proposal
-can require both engines. The aggregate counters do not determine the
-split between pre-run and post-run refusals, because the changed trees can
-make different numbers of logical LP requests. Reported pivot counts,
-19762 and 15496, omit refused HiGHS work and integer/strong-branch probe
-work; they do not measure total LP effort. Final fixed-work bounds are
-1.1961656391147901 and 1.1938239118603364, with no incumbent in either arm.
-
-On the server, node count rises by 87.1\%, and recorded solver time rises
-from 19.909692 to 47.378805\,s while model loading remains about
-0.0035\,s. The changed search and fallback work provide a concrete adverse
-mechanism. The available server record cannot apportion the regression
-among search, LP setup, audits and fallback work. Wall time per reported
-node is not an LP timing measurement. The local bounded diagnostic is not
-claimed to reproduce the server's tree.
-
-Separate local checks of the gained instances confirm actual HiGHS use:
-\path{ex1244} makes 3607 calls and three fallbacks, and \path{tln6} totals
-17332 calls and 841 fallbacks across two native trees. Both return the
-candidate's reported objectives and gap certificates. The local
-\path{tln6} node count differs from the server count; these checks establish
-local activation and correctness, without supplying missing server telemetry.
-The saved investigation, reproducible commands, losslessly compressed
-\path{nous1} traces and independent counter review are retained under
-\path{data/discopt-highs-node-lp-v2/local/decision-investigation/}.
-
-Independent direct-CSV review confirms the metrics and finds no objective,
-bound or reference inconsistency beyond the harness tolerance. A new
-\path{tloss} primal/dual inversion of $7.11\cdot10^{-15}$ and the unchanged
-inherited sub-tolerance inversions are retained as numerical reporting
-observations, not new wrong classifications.
-
-Among the 1002 cases limited in both arms, incumbent counts are 553 and
-556. Candidate incumbents are better on ten, worse on six, equal on 542
-and missing in both on 444; bounds are better on 97, worse on 40, equal on
-600 and missing in both on 265. Mean final gaps are 0.825029 and
-0.818317, mean primal gaps 0.473781 and 0.470905, and mean dual gaps
-0.705929 and 0.694297. These are paired limit diagnostics; varying search
-work and an earlier stored base prevent attributing each change to LP cost.
-
-\section{Decision and reasoning}
-
-The accepted recommendation is \texttt{on}, matching the numerical rule:
-two additional instances finish, none are lost, no wrong result appears,
-and the full SGM ratio remains below 1.01. This judgment accepts the real
-27.45\,s \path{nous1} regression in exchange for the two clear completions.
-The common-finished SGM is 0.37\% worse, so the evidence does not establish
-a uniform speedup. The adverse permitted \path{nous1} incumbent and all
-paired-limit changes remain part of the decision.
-
-Independent CSV and classification audits reproduce the counts and ratios,
-and the separate investigation review confirms the limited mechanism above.
-The ledger records a recommendation under the user's no-merge instruction.
-The branch retains its \path{simplex} default and the pull request remains
-unmerged. Combining this feature with other accepted recommendations has
-not been measured.
-
-\section{Limitations}
+\subsection{Limitations}
 HiGHS setup and basis import cannot be interrupted inside their C API calls.
 The live deadline and import admission guard do not promise a hard wall-clock
 cutoff for those calls. Unsupported data and basis states fall back, so useful

@@ -1,10 +1,6 @@
-\chapter{SCIP: exact integer graph-square infeasibility}
-\label{ch:scip-integer-energy}
-
 \begin{tabular}{@{}lp{0.72\textwidth}@{}}
 \toprule
 Solver & SCIP \\
-Status & Run completed; assigned audit and written judgment pending. Unmerged. \\
 Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/8}; unmerged \\
 Branch & \path{feat/integer-energy}, from \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
 Implementation & \path{9c08daddb3882bd4403ae370ff2480171a8a1e6b} \\
@@ -12,56 +8,24 @@ Switch & \path{presolving/integerenergy/enabled=TRUE}; default off \\
 \bottomrule
 \end{tabular}
 
-\section{Motivation and mathematics}
+\subsection{Admitted row and contradiction margin}
 
-An integer quadratic row can be impossible even when its continuous
-relaxation has feasible points. This optional presolver proves such a
-contradiction from an exact lower bound on one row's activity.
-Write the row polynomial as
-\[
- q(x)=c+\sum_i(a_i x_i^2+b_i x_i)+\sum_{i<j}d_{ij}x_ix_j,
- \qquad x_i\in\mathbb Z.
-\]
-The coefficient $d_{ij}$ is the coefficient of one cross monomial, rather
-than an entry of a symmetric matrix used in $x^\mathsf{T}Qx$.
-For each nonzero cross coefficient, set $w_{ij}=|d_{ij}|/2$ and
-$s_{ij}=\operatorname{sign}(d_{ij})$. Extend the weights symmetrically,
-$w_{ji}=w_{ij}$, and set absent edge weights to zero. With
-$r_i=a_i-\sum_{j\ne i}w_{ij}$, direct expansion gives
-\[
- q(x)=\sum_{i<j:\ d_{ij}\ne0}w_{ij}(x_i+s_{ij}x_j)^2
-       +c+\sum_i(r_i x_i^2+b_i x_i).
-\]
-The edge squares are nonnegative. If every $r_i\geq0$, dropping them gives
-\[
- q(x)\geq L:=c+\sum_i\min_{t\in\mathbb Z}(r_i t^2+b_i t).
-\]
-This implementation deliberately relaxes all coordinate bounds. For
-$r_i>0$, put $k_i=\lfloor-b_i/(2r_i)\rfloor$ and evaluate $k_i$ and
-$k_i+1$. A convex quadratic decreases up to its real vertex and increases
-after it, so these two integers contain a global integer minimizer. If the
-vertex itself is integral, evaluating its next integer is harmless.
-If $r_i=b_i=0$, the minimum is zero. A negative residual quadratic, or
-$r_i=0$ with $b_i\ne0$, has no finite global lower bound of this form and
-causes refusal.
+SCIP deliberately computes the residual minima over all of $\mathbb Z$,
+ignoring every coordinate bound. For a positive residual quadratic it tests
+$k_i=\lfloor-b_i/(2r_i)\rfloor$ and $k_i+1$; the latter is harmless when
+the vertex is integral. A zero residual quadratic and slope contribute zero.
+Negative residual curvature or a flat nonzero slope causes refusal, even
+when model bounds could provide a finite minimizing endpoint.
 
-The elementary integrality gap explains the target rows. For integer $t$,
-$t(t-1)$ is an even nonnegative integer: either $t\leq0$ or $t\geq1$.
-Thus $\rho t(t-1)\geq0$ for $\rho\geq0$, although its continuous minimum
-for $\rho>0$ is $-\rho/4$. Positive weighted sums of these terms, together
-with the nonnegative graph squares, can contradict a negative row side.
-This is a special case of the univariate minimization above; the code does
-not assume that every residual has this special coefficient pattern.
+For an imposed upper side $q(x)\leq u$, the exact lower-bound difference
+$L_D-u$ must strictly exceed the current \texttt{SCIPfeastol}. Lower sides use
+$-q(x)\leq-\ell$. The independent original and current contradictions,
+explicit integral source and live types, imposed-row flags and shared proof
+budget remain required by the source-authority section below. One impossible
+imposed row suffices regardless of the objective or other constraints. The
+route submits no witness and publishes no optimum, fixing or objective bound.
 
-For an upper side $q(x)\leq u$, $L>u$ proves infeasibility. For a lower
-side $q(x)\geq\ell$, apply the same argument to $-q(x)\leq-\ell$.
-The implemented comparison requires the exact difference to exceed the
-current \texttt{SCIPfeastol}, preserving small-gap numerical controls.
-No objective, feasible witness or variable fixing follows from this test.
-One genuinely imposed impossible row already makes the model infeasible,
-regardless of its other constraints or objective.
-
-\section{Implementation and source authority}
+\subsection{Implementation and source authority}
 
 The code is a native first-round fast presolver, registered in both build
 systems. With its switch off, the callback reads the parameter and returns
@@ -104,7 +68,7 @@ capture. Source visits, cached payload copies, scaling, merging and row-side
 work are charged before execution. These are fixed resource bounds, not a
 preemptive wall-clock guarantee.
 
-\section{Local tests}
+\subsection{Local tests}
 
 The final candidate is clean commit
 \path{9c08daddb3882bd4403ae370ff2480171a8a1e6b}; the local CLI reports
@@ -147,39 +111,3 @@ For every instance, status, objective, bound, node count and each recorded
 LP iteration category are identical across all four solves.
 Commands and outcomes are retained in \path{local-evidence.json}; this
 qualification supports no local timing claim.
-
-\section{Decision run}
-
-The predeclared affected subset is the six available \path{ball_mk3_*}
-and \path{ball_mk4_*} models: \path{ball_mk3_10}, \path{ball_mk3_20},
-\path{ball_mk3_30}, \path{ball_mk4_05}, \path{ball_mk4_10} and
-\path{ball_mk4_15}. Their integer quadratic row structure supplies the
-contradiction above. More generally, admission depends on the bounded
-original/current graph-square proof, not the instance name or reference
-optimum. The full run must reveal recognition overhead and any unexpected
-effects outside this declared family.
-
-Run 40581615311 has completed. Its inputs are \texttt{solver=scip},
-\path{candidate=feat/integer-energy}, \texttt{base=baseline},
-\texttt{set=full}, 60\,s and
-\path{cand_opts=presolving/integerenergy/enabled=TRUE}. Other workflow inputs
-retain their protocol defaults: no base options, no \texttt{fresh\_base},
-and 48 workers. The frozen SCIP baseline is
-\path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b}, whose noise reference is
-self-comparison 40077599340. The four original protocol files are retained.
-Every affected row, the assigned correctness/quality investigation and the
-written recommendation remain pending report integration. No server speed
-claim is inferred from artifact receipt.
-
-\section{Decision and limitations}
-
-No performance decision has been made. The switch remains off and the
-branch remains unmerged. The proof is sufficient rather than complete:
-bounded syntax/arithmetic, negative residual curvature, nonzero unbounded
-linear residuals or an unsupported live representation can refuse useful
-cases. Ignoring coordinate bounds can weaken the test. Recognition has a
-cost on rows that do not yield a contradiction. Graph-parity or cut-gap
-strengthenings, energy-based point optimization and finite network covers
-are separate methods and are not claimed by this chapter. Interactions
-with other feature branches have not been measured. The campaign-wide
-limitations in Chapter~\ref{ch:introduction} also apply.
