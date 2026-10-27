@@ -1,18 +1,24 @@
-# Nine current measured recommendations
+# Eleven current measured recommendations
 
-These outcomes are recommendations under the user’s no-merge instruction. All nine PRs remain unmerged and runtime defaults are unchanged. The later integer-quadratic float-helper concern was resolved by two independent exact-arithmetic contract readings; its original ON remains current, with no source change or repeat. Each run uses its solver’s frozen baseline, full 1609, 60 seconds, 48 workers and the exact declared option. Discopt baseline is 8740242d1688072bd9b444cc106a5b2370ccad86 with self-comparison 40441271447; SCIP baseline is a767087e2e1cc3908eb4fbb9581b2336a9a4529b with self-comparison 40077599340. The eight Discopt decisions have no wrong/error result, loss or borderline flip. The native Boolean decision retains its five inherited wrong/seven inherited errors and two unexplained borderline losses; it has no new correctness failure. HiGHS has one explained slowdown exceeding 2× and costing more than 5 seconds; its real cost is retained in the accepted tradeoff.
+These are recommendations under the user's no-merge instruction: ten ON and one OFF (Discopt integer energy). All PRs remain unmerged and runtime defaults are unchanged. The chronological ledger has twelve feature-decision events because it retains the earlier native Boolean OFF judgment and appends its later ON reassessment. This current view selects the latest event per feature and counts each of eleven features once.
 
-| Feature | Run | Full finished base/candidate | Full SGM base/candidate (s) | Full ratio | Common-finished ratio | Affected result | Recommendation |
+Each primary feature run uses its solver's frozen baseline, full 1609, 60 seconds, 48 workers and the exact declared option. Discopt baseline is 8740242d1688072bd9b444cc106a5b2370ccad86 with self-comparison 40441271447; SCIP baseline is a767087e2e1cc3908eb4fbb9581b2336a9a4529b with self-comparison 40077599340. A separate baseline-only diagnostic 40555497107 is control evidence in three native decisions, not a feature measurement, new baseline event, adjusted effect or replacement noise reference. The original stored comparisons and every raw gain/loss remain unchanged.
+
+The eight Discopt decisions have no wrong/error result, loss or borderline flip. The three native decisions retain five inherited wrong/seven inherited errors and two borderline crude-oil losses each, with no new correctness failure. The diagnostic reproduces those losses without a feature; two independent methodology assessments support accepting residual unquantified contribution in exchange for clear target gains. Neither a unique cause nor random noise or zero overhead is established. HiGHS retains one explained slowdown exceeding 2× and 5 seconds in its accepted tradeoff.
+
+| Feature / solver | Primary feature run | Full finished base/candidate | Full SGM base/candidate(s) | Full ratio | Common-finished ratio | Affected result | Current advice |
 |---|---|---:|---:|---:|---:|---|---|
-| integer-energy | 40456908790 | 605/605 | 23.281523/23.295199 | 1.000587 | 1.001850 | 6 cases; 6 → 6 finished; SGM ratio 0.975961 | off |
-| grid-counts | 40457246063 | 605/610 | 23.281523/23.035832 | 0.989447 | 0.998658 | 6 cases; 1 → 6 finished; SGM ratio 0.035397 | on |
-| diagonal-attainment | 40457775266 | 605/605 | 23.281523/23.294704 | 1.000566 | 1.001783 | nvs09: 9.93 → 0.67 s; 31 → 0 nodes | on |
-| integer-quadratic | 40463321645 | 605/605 | 23.281523/23.172714 | 0.995326 | 0.985343 | 15 cases; 15 → 15 finished; SGM ratio 0.379884 | on |
-| HiGHS node LP | 40526250898 | 605/607 | 23.281523/23.277282 | 0.999818 | 1.003688 | all 1609; two clear gains; nous1 +27.45 s | on |
-| Boolean elimination | 40533898819 | 605/616 | 23.281523/22.707080 | 0.975326 | 0.990086 | 114 cases; 38 → 49 finished; ratio 0.687324 | on |
-| Potts elimination | 40537297722 | 605/605 | 23.281523/23.276981 | 0.999805 | 0.999386 | 24 cases; 21 → 21 finished; ratio 0.942211 | on |
-| SCIP Boolean quotient | 40540761157; initial 40526279754 also used | 796/810 | 13.403075/12.764432 | 0.952351 | 0.977365 | 55 cases;14 →29 finished; ratio 0.239997 | off; unexplained losses |
-| Reflection-section rescue | 40544625075 | 605/610 | 23.281523/23.064243 | 0.990667 | 1.000993 | 6 cases; 1 → 6 finished; ratio 0.052897 | on |
+| Integer energy / discopt | 40456908790 | 605/605 | 23.281523/23.295199 | 1.000587 | 1.001850 | 6 cases; 6 → 6 finished; ratio 0.975961 | off |
+| Ordered-grid counts / discopt | 40457246063 | 605/610 | 23.281523/23.035832 | 0.989447 | 0.998658 | 6 cases; 1 → 6 finished; ratio 0.035397 | on |
+| Diagonal attainment / discopt | 40457775266 | 605/605 | 23.281523/23.294704 | 1.000566 | 1.001783 | Individual-case evidence; see chapter | on |
+| Integer quadratic / discopt | 40463321645 | 605/605 | 23.281523/23.172714 | 0.995326 | 0.985343 | 15 cases; 15 → 15 finished; ratio 0.379884 | on |
+| HiGHS node LP / discopt | 40526250898 | 605/607 | 23.281523/23.277282 | 0.999818 | 1.003688 | Individual-case evidence; see chapter | on |
+| Boolean elimination / discopt | 40533898819 | 605/616 | 23.281523/22.707080 | 0.975326 | 0.990086 | 114 cases; 38 → 49 finished; ratio 0.687324 | on |
+| Potts elimination / discopt | 40537297722 | 605/605 | 23.281523/23.276981 | 0.999805 | 0.999386 | 24 cases; 21 → 21 finished; ratio 0.942211 | on |
+| Boolean quotient DP / scip | 40540761157 | 796/810 | 13.403075/12.764432 | 0.952351 | 0.977365 | 55 cases; 14 → 29 finished; ratio 0.239997 | on |
+| Reflection-section rescue / discopt | 40544625075 | 605/610 | 23.281523/23.064243 | 0.990667 | 1.000993 | 6 cases; 1 → 6 finished; ratio 0.052897 | on |
+| Ordered-grid counts / scip | 40551787665 | 796/799 | 13.403075/13.228540 | 0.986978 | 0.993740 | 6 cases; 2 → 6 finished; ratio 0.002375 | on |
+| Reflection-section rescue / scip | 40548556025 | 796/799 | 13.403075/13.226663 | 0.986838 | 0.998044 | 6 cases; 1 → 6 finished; ratio 0.011901 | on |
 
 Energy’s six affected candidate times and ratio 0.9759607107 exactly match the unchanged-baseline affected observations. Its numerical on default is overridden to off. Grid’s six-case ratio is 0.0353974444 versus self-noise 1.0011703416; five unfinished cases become solved, with no losses. `graphpart_clique-30` ended feasible at 39.73 s in the base, so it must not be described as a 60-second timeout.
 
@@ -26,22 +32,28 @@ A later public-model test of integer-quadratic returned the correct mathematical
 
 Potts elimination has no extra finished instances. Its 24-case ratio is 0.942211 versus noise 1.000708, with four named graphpart cases moving to zero nodes. Full time is effectively neutral (0.999805), and moderate increases on two larger cases remain visible. The recommendation concerns a narrow time benefit, not universal improvement.
 
-SCIP Boolean passes the speed/completion thresholds, with 15 clear replicated target gains, 16 total gains and two borderline losses. The accepted OFF follows the separate loss-explanation gate: crudeoil_lee2_09/crudeoil_lee3_05 retain proof losses and 39.22%/40.19% node deficits without an established cause. Unchanged incumbents and near-cutoff finishes do not explain the deficit. It is a correct, beneficial feature, not a wrong-answer or no-benefit rejection. Initial b056 and main-only 964 measurements both remain USED; wastepaper4 recovery and the borderline packing gain receive no causal policy credit. No further identical repeat/source change is required.
+Native Boolean's earlier OFF decision was real and remains in the ledger, with its original root receipt and matrix record preserved under history/. At that stage the recurrent proof losses had no unchanged-code control. The later baseline-only execution reproduces both losses and the packing gain; every non-cohort final class in Boolean and grid matches that control. Root therefore revised Boolean to ON and accepted grid ON after two independent methodology reviews. Their original full/subset ratios and all raw losses remain unchanged. Packing is not a clear structural benefit and wastepaper recovery receives no causal policy credit.
+
+Native grid's six cases move from 2 to 6 finished with four clear gains; the affected ratio 0.002375 is identical in the initial and main-only rounded target rows, versus noise 1.000595. Full ratio 0.986978 retains two borderline crude-oil losses and one borderline packing gain. Both feature runs remain USED alongside the shared diagnostic in the ledger, with distinct roles.
+
+Native reflection adds five clear completions in its six-case cohort; affected ratio 0.011901 versus noise 1.0 and full 0.986838. It retains both crude-oil losses. Its sole outside-cohort class difference against the control is packing: reflection remains limited while the control finishes near the cutoff. Copied-instance optional activity remains unmeasured because reflection is not main-only. Root explicitly accepts these remaining uncertainties, without a zero-overhead or unique-cause claim. No feature ratios or counts are adjusted by the control.
 
 Reflection-section rescue adds five clear official completions inside its six-name cohort. Candidate times are 1.32–4.37 seconds at zero nodes, including autocorr_bern35-26 objective/bound −55288. Affected ratio 0.052897 is compared with identical subset noise 1.0. Full ratio 0.990667 improves while common-finished ratio 1.000993 remains effectively neutral. Actual baseline overruns 67.18/104.79/84.96 seconds remain visible; unfinished SGM charges 60 seconds by protocol. No loss, wrong/error, borderline flip or qualifying all-class slowdown occurs.
 
-Each feature chapter contains every affected row, full/common-finished/noise metrics, exact run metadata, local activation and repeated off-check evidence, mathematical proof and code reviews, paired-limit diagnostics, and the accepted default-versus-judgment explanation. The JSON beside this file retains exact figures and artifact/review paths. No feature-combination claim follows from these isolated comparisons.
+Each chapter retains every affected row, full/common/subset/noise metrics, exact run metadata, local checks, source/math reviews, paired-limit diagnostics and written judgment. AppendixD contains the separate full diagnostic, four predeclared inspection targets and their exact eight-observation context matrix. The JSON beside this file retains current figures, run roles and decision history. No combined-feature or additive-gain claim follows.
 
-| Feature | Both limited | Incumbents base/candidate | Better/worse incumbents | Better/worse bounds | Mean final gap base/candidate | Mean primal gap base/candidate | Mean dual gap base/candidate |
+| Feature / solver | Both limited | Incumbents base/candidate | Better/worse incumbents | Better/worse bounds | Mean final gap base/candidate | Mean primal gap base/candidate | Mean dual gap base/candidate |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| integer-energy | 1004 | 554/552 | 5/6 | 66/49 | 0.824521/0.823905 | 0.473976/0.475995 | 0.704473/0.704398 |
-| grid-counts | 999 | 549/549 | 4/6 | 59/40 | 0.824306/0.823679 | 0.475948/0.476371 | 0.703620/0.702393 |
-| diagonal-attainment | 1004 | 554/553 | 4/3 | 51/45 | 0.824521/0.825238 | 0.473976/0.475145 | 0.704473/0.704348 |
-| integer-quadratic | 1004 | 554/552 | 8/11 | 52/60 | 0.824521/0.824834 | 0.473976/0.476667 | 0.704473/0.704647 |
-| HiGHS node LP | 1002 | 553/556 | 10/6 | 97/40 | 0.825029/0.818317 | 0.473781/0.470905 | 0.705929/0.694297 |
-| Boolean elimination | 993 | 543/543 | 3/4 | 49/41 | 0.825321/0.826077 | 0.479440/0.479380 | 0.703921/0.703836 |
-| Potts elimination | 1004 | 554/555 | 9/8 | 54/49 | 0.824521/0.824337 | 0.473976/0.474444 | 0.704473/0.704654 |
-| SCIP Boolean repeat | 785 | 619/618 | 5/2 | 68/71 | 0.644813/0.645535 | 0.336647/0.337609 | 0.506888/0.506705 |
-| Reflection-section rescue | 999 | 550/551 | 7/5 | 61/48 | 0.823757/0.822933 | 0.475387/0.474684 | 0.703048/0.702698 |
+| Integer energy / discopt | 1004 | 554/552 | 5/6 | 66/49 | 0.824521/0.823905 | 0.473976/0.475995 | 0.704473/0.704398 |
+| Ordered-grid counts / discopt | 999 | 549/549 | 4/6 | 59/40 | 0.824306/0.823679 | 0.475948/0.476371 | 0.703620/0.702393 |
+| Diagonal attainment / discopt | 1004 | 554/553 | 4/3 | 51/45 | 0.824521/0.825238 | 0.473976/0.475145 | 0.704473/0.704348 |
+| Integer quadratic / discopt | 1004 | 554/552 | 8/11 | 52/60 | 0.824521/0.824834 | 0.473976/0.476667 | 0.704473/0.704647 |
+| HiGHS node LP / discopt | 1002 | 553/556 | 10/6 | 97/40 | 0.825029/0.818317 | 0.473781/0.470905 | 0.705929/0.694297 |
+| Boolean elimination / discopt | 993 | 543/543 | 3/4 | 49/41 | 0.825321/0.826077 | 0.479440/0.479380 | 0.703921/0.703836 |
+| Potts elimination / discopt | 1004 | 554/555 | 9/8 | 54/49 | 0.824521/0.824337 | 0.473976/0.474444 | 0.704473/0.704654 |
+| Boolean quotient DP / scip | 785 | 619/618 | 5/2 | 68/71 | 0.644813/0.645535 | 0.336647/0.337609 | 0.506888/0.506705 |
+| Reflection-section rescue / discopt | 999 | 550/551 | 7/5 | 61/48 | 0.823757/0.822933 | 0.475387/0.474684 | 0.703048/0.702698 |
+| Ordered-grid counts / scip | 796 | 630/627 | 12/5 | 84/63 | 0.644557/0.646103 | 0.333429/0.335389 | 0.508382/0.508173 |
+| Reflection-section rescue / scip | 796 | 630/628 | 9/4 | 80/68 | 0.644029/0.644426 | 0.330841/0.331779 | 0.508161/0.507865 |
 
-Limit-stopped changes are recorded without causal attribution. The declared targets are finished in the candidate; these paired-limit counts include other models and varying time-limited work. The baseline self-comparison itself varies limit incumbents and bounds.
+Limit-stopped changes are retained without per-row causal attribution. No baseline cache, freeze, tag, self-comparison or noise reference changes. All source defaults and PR merge states remain unchanged.
