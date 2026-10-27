@@ -198,43 +198,83 @@ not merged.
 
 ## 4. Decision rules
 
-These rules are fixed before looking at the decision run.
+The rules below are fixed before looking at the decision run. They give a
+default outcome, not the decision. The decision is a judgement, explained in
+the chapter whatever the rules give: why this outcome is right for this
+feature, including anything the rules do not capture, such as gains or losses
+concentrated in one family, an important instance lost, better bounds on
+instances neither arm solves, memory use, or the cost of maintaining the
+code. Such considerations can change the decision either way; when the
+decision differs from the default outcome, the chapter says so and why.
 
-- **Correctness gate.** Every wrong result in either arm is investigated. A
-  new wrong result is a wrong result of the candidate that the investigation
-  attributes to the solver. Wrong results attributed to the MINLPLib reference
-  or the check tolerance, as documented in
-  [README.md](README.md#how-results-are-judged), are recorded in the chapter
-  and do not block. A feature with new wrong results is not merged, not even
-  switched off, until it is fixed; the fix needs a repeat run.
-- **Unexplained losses.** Instances solved by the baseline but not by the
-  candidate, and slowdowns, are compared with the variation in the baseline's
-  self-comparison: its instances gained and lost and its shifted geometric
-  mean times (`summary.json`), and its per-instance times (`instances.csv`).
-  A loss beyond that variation that the chapter cannot explain is an
-  unexplained loss. It blocks `on` and is investigated.
-- **Improvement** means more solved instances or a lower shifted geometric
-  mean time, on `full` or on the declared affected subset; on a small subset
-  it is judged instance by instance.
+### Reading the decision run
+
+The results are read in this order.
+
+1. **Correctness gate.** Every wrong result in either arm is investigated. A
+   new wrong result is a wrong result of the candidate that the investigation
+   attributes to the solver. Wrong results attributed to the MINLPLib
+   reference or the check tolerance, as documented in
+   [README.md](README.md#how-results-are-judged), are recorded in the chapter
+   and do not block. A feature with new wrong results is not merged, not even
+   switched off, until it is fixed; the fix needs a repeat run.
+2. **Solved instances.** The net gain on `full`: instances finished only by
+   the candidate minus instances finished only by the base. On the declared
+   affected subset, instance by instance. An instance finished after 55 s in
+   either arm is borderline: a flip there is noted, not counted as a clear
+   gain or loss.
+3. **Time.** The ratio of shifted geometric means, candidate over base, on
+   `full` over all instances (unfinished solves counted at the time limit),
+   and over the instances finished by both arms, which measures speed alone.
+   The same ratios on the declared affected subset when it is large enough
+   for them to mean something.
+4. **Instances neither arm finishes.** The counts of better and worse
+   incumbents and bounds, from the report's section on solves stopped at a
+   limit.
+
+The number of solved instances comes before time because the shifted
+geometric mean undervalues newly solved instances (an unsolved instance
+already counts as 60 s) and, with a 1 s shift, gives sub-second instances
+much weight.
 
 Shifted geometric means of a subset are computed from `instances.csv` the
 same way `bench.py` computes them for the whole set: with a shift of 1 s,
 taking each solve's time if its class is `solved` or `unverified` and the time
 limit otherwise. (`instances.csv` rounds times to 0.01 s.)
 
+**Losses.** Every instance lost, and every slowdown of more than 2× that costs
+more than 5 s, is explained in the chapter. An unexplained loss blocks `on` and
+is investigated.
+
+### Default outcome
+
+The default outcome is `on` when the correctness gate passes, every loss is
+explained, and either
+
+- the net gain in solved instances on `full` is positive and the ratio on
+  `full` over all instances is at most 1.01, or
+- the net gain is not negative and the ratio over all instances is at most
+  0.98 on `full` or on the declared affected subset, while the ratio on `full`
+  stays at most 1.01.
+
+Otherwise a correct feature defaults to `off`.
+
+Scale: in the self-comparisons, where both arms run the same build in one
+run, no instance changed class and the ratios moved by at most 0.001. A
+decision run reuses base results from an earlier run, and the variation
+between runs has not been measured, so the thresholds are modest; they may
+be revised for later decisions when it is known.
+
 | Outcome | When | Code | Report |
 | --- | --- | --- | --- |
-| Merged, on by default (`on`) | no new wrong results, an improvement, and no unexplained losses | merged into `main`; the default is flipped to on in the pull request before merging, so the merged code and setting are the ones measured | full chapter |
-| Merged, off by default (`off`) | passes the correctness gate but does not meet the rule for `on` | merged into `main` behind its switch | full chapter, including the instances it helps |
+| Merged, on by default (`on`) | correct, and the judgement finds a real improvement with every loss explained | merged into `main`; the default is flipped to on in the pull request before merging, so the merged code and setting are the ones measured | full chapter |
+| Merged, off by default (`off`) | correct, but the judgement does not find it should be on | merged into `main` behind its switch | full chapter, including the instances it helps |
 | Not merged (`not-merged`) | correct, but it helps nothing and only costs time, or it is large, invasive code for no benefit | branch kept and tagged `rejected/<name>`; pull request closed with a link to the chapter | full chapter as a negative result |
 | Withdrawn (`withdrawn`) | the idea itself is wrong (for example, a derivation fails) | branch tagged `withdrawn/<name>`; pull request closed | no chapter; one ledger row with the reason |
 
-Whether a difference is an improvement or a loss beyond noise is a
-judgement, made with the self-comparison as the scale for variation and
-written down in the chapter. An implementation bug is not a reason to
-withdraw: it is fixed and the decision run is repeated. Not merging should be
-rare; merging off by default is the normal outcome for a correct feature that
-does not win.
+An implementation bug is not a reason to withdraw: it is fixed and the
+decision run is repeated. Not merging should be rare; merging off by default
+is the normal outcome for a correct feature that does not win.
 
 ## 5. Branches and merging
 
