@@ -1,0 +1,206 @@
+\chapter{Discopt: exact constrained assignment counts}
+\label{ch:discopt-constrained-counts}
+
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Solver & discopt \\
+Status & Implementation and independent local reviews complete; decision pending. \\
+Pull request & Not created. \\
+Branch & \path{feat/constrained-counts}, from \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
+Reviewed commit & \path{c43cedcc7aa0859406316bcfc92640d74ed300d7} \\
+Switch & \path{DISCOPT_CONSTRAINED_COUNTS=1}; default off \\
+Decision run & Not started. \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and mathematics}
+
+Count quotas and item-dependent costs extend the complete ordered-clique
+assignment problem beyond the separate uniform, unconstrained grid method.
+The retained source ideas are the R201--204 discrete count extensions in
+\path{solver_improvements/}; this implementation was written afresh. The
+argument is exact finite optimization, without a continuous hull or a
+novelty claim.
+
+Let $x_{ig}\in\{0,1\}$ assign item $i=0,\ldots,N-1$ to exactly one of
+$G$ groups. In a common item order, the complete minimized objective is
+\[
+ F(x)=C+\sum_{i,g}c_{ig}x_{ig}
+       +\sum_g\sum_{i<j}h_g(j-i)x_{ig}x_{jg}.
+\]
+Each profile $h_g$ is nondecreasing; its values may have either sign.
+In a verified group order, item costs satisfy the adjacent Monge inequalities
+\[
+ c_{ig}+c_{i+1,g+1}\leq c_{i,g+1}+c_{i+1,g}.
+\]
+All additional rows depend only on counts $k_g=\sum_i x_{ig}$, possibly
+after removing item-row potentials. In detail, an affine coefficient array
+$a_{ig}=p_i+q_g$ gives
+\[
+ a_0+\sum_{i,g}a_{ig}x_{ig}
+ =a_0+\sum_i p_i+\sum_gq_gk_g.
+\]
+Every original row sense and bound is retained in this substitution.
+
+\paragraph{Exact block theorem.}
+For every feasible count vector, a group-sorted consecutive-block assignment
+minimizes $F$ among assignments with those counts. Hence minimizing its block
+cost over all feasible count vectors gives the original global optimum.
+
+\paragraph{Proof.}
+For selected positions $t_1<\cdots<t_k$, integer ordering gives
+$t_b-t_a\geq b-a$. Monotonicity therefore yields
+\[
+ \sum_{a<b}h_g(t_b-t_a)\geq H_g(k),\qquad
+ H_g(k)=\sum_{d=1}^{k-1}(k-d)h_g(d).
+\]
+A consecutive block attains equality, including for signed profiles.
+Summing adjacent Monge inequalities gives every separated two-by-two
+inequality. Exchanging an inverted pair of group labels cannot increase
+the linear cost. Repeating exchanges sorts the labels while preserving all
+counts. The sorted assignment minimizes the linear term and simultaneously
+attains every pair lower bound. Count-only rows preserve its feasibility.
+The proof does not require intermediate exchanges to improve pair costs,
+or require $H_g$ to be convex.\hfill$\square$
+
+Write $P_g(s)=\sum_{i<s}c_{ig}$. A group block of length $k$ after $s$
+items costs $H_g(k)+P_g(s+k)-P_g(s)$. Rows with all group weights equal
+except one become exact intervals on that group's count, using
+$\sum_g k_g=N$; the implementation tests the integers $0,\ldots,N$
+exactly. If all rows reduce this way, the dynamic program uses
+\[
+ D_{g+1,s+k}=\min\{D_{g+1,s+k},\,
+ D_{g,s}+H_g(k)+P_g(s+k)-P_g(s)\},
+\]
+with $D_{0,0}=0$ and the allowed count intervals. It has $O(GN^2)$
+transitions and $O(GN)$ states and witness storage. Genuinely coupled count
+rows instead use complete bounded enumeration. Suffix-weight bounds prune
+only a superset of feasible suffixes. Incomplete search proves nothing;
+an empty count set currently also returns to the ordinary solver.
+
+\section{Recognition, authority and limits}
+
+The original-model reader requires full scalar binary domains, disjoint
+unweighted exactly-one rows covering every column, and complete nonzero
+within-group pair cliques. One strictly increasing profile identifies the
+item order up to reversal; every pair in every group is then checked against
+that same Toeplitz order. Other profiles may be flat or non-strict. Group
+endpoint cost differences propose a Monge group order, and every adjacent
+inequality is checked exactly. Sorting alone is never proof authority.
+At least one nontrivial count quota or nonuniform item cost is required;
+ordinary uniform unconstrained cases decline to their separate topic.
+
+Stored binary64 literals denote exact rational values. The memoized scalar
+DAG reader accepts quadratic polynomial syntax, literal nonzero constant
+division and literal powers 0, 1 or 2. It audits every operand before zero
+multiplication, cancellation or a zero power can erase a domain restriction.
+Foreign variables, shaped expressions, unsupported functions, arbitrary item
+couplings, nonlinear side rows, missing choices and special model semantics
+decline.
+
+Limits are 3--32 items, 2--6 groups, at most 192 variables and 96 rows,
+512-bit rational coefficients, 4,096 terms per polynomial, 400,000 stored
+polynomial records, one million charged source/search work units and 20,000
+complete coupled-count candidates. Literal-sum fanout is limited to 4,096
+before traversal or signature allocation. A one-second optional deadline is
+clamped to the whole solve; deterministic mode uses the existing role-2
+policy and retains the whole remaining solve allowance, with the same work
+and storage caps. Polling is cooperative, not hard preemption.
+
+The hook follows ordinary selector validation and permits only the default
+or explicit \texttt{bb} route, enabled presolve and compatible options.
+Explicit incompatible engines, decomposition, callbacks or backend options
+retain their ordinary route. With the switch off, only the switch is read;
+there is no feature import or source inspection.
+
+Publication requires a complete original point, exact satisfaction of every
+original row, equality between the original objective and the complete count
+minimum, and an exactly representable finite binary64 objective with
+$|F|<10^{19}$, outside the public bound-sentinel range. The adapter rechecks
+audited node signatures, domains, row/column/objective ownership, objective
+sense and additional model semantics. It changes no model and publishes
+matching primal and dual values, zero nodes and
+\path{bound_source=exact_search}. The ordinary result wrapper still validates
+the result. Interrupted or unsupported work publishes nothing.
+
+\section{Local validation}
+
+The final targeted command, from the feature worktree, was
+\begin{quote}\small
+\path{PYTHONPATH=python DISCOPT_MILP_CONCURRENT_CROSS=0}
+\path{/home/sgusev/build-scip/minlp-campaign-20261027/discopt-baseline/venv/bin/python -m pytest -q python/tests/test_constrained_counts.py}
+\end{quote}
+All 36 tests passed. They cover independent original-assignment oracles,
+signed and nonconvex count costs, quotas and item potentials, maximization,
+declaration order, NL activation, zero-hidden domains, DAGs, changed sources,
+truncation, sentinel magnitudes, deterministic deadlines and oversized fanout.
+Ruff and \path{git diff --check} passed. Two independent reviewers accepted
+the exact final commit. Additional independent checks included 160 generated
+models and 75,721 original assignments, and a separate 120-model,
+173,549-assignment oracle with 27 refusal/publication challenges.
+
+The exact option \path{DISCOPT_CONSTRAINED_COUNTS=1} activated three exported
+NL targets. Their original-assignment oracles and final primal/dual values
+were:
+\begin{center}
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Target & Optimum & Oracle assignments & Count search \\
+\midrule
+\path{positive-budget} & $-44$ & 283,407 & coupled enumeration \\
+\path{signed-budget} & $-364$ & 3,517 & coupled enumeration \\
+\path{bounded-monge} & $-38$ & 50,070 & dynamic program \\
+\bottomrule
+\end{tabular}
+\end{center}
+All finished optimal at zero nodes. These 336,994 original feasible
+assignments establish correctness and activation, without a timing claim.
+
+Two baseline and two disabled-candidate processes matched complete records
+for these three targets and \path{nvs01}, \path{nvs02}, \path{ex4_1_1}:
+status, objective, bound, nodes and route. Settings were
+\path{DISCOPT_DETERMINISTIC=1 DISCOPT_MILP_CONCURRENT_CROSS=0}, one thread,
+20 nodes and a nonbinding 600-second limit. The baseline batches
+\path{nvs02} to 31 nodes identically; the repeated records retain that fact.
+
+Required broader checks are reported with their retries. The initial smoke
+run had 3,779 passes, 215 skips and four failures. Three source-line probes
+were invalidated by concurrent review edits; the fourth required the matching
+extension physically in the ignored worktree. After freezing the final
+source and copying the byte-identical baseline extension, all five selected
+rerun cases passed. This is not one clean full-suite run. Adversarial checks
+had 16 passes and three missing-optional-JAX failures, reproduced on the frozen
+baseline. Installing JAX only in an isolated test environment made those
+three cases pass; all 19 distinct cases passed across the recorded runs.
+The shared benchmark environment was not changed. These are local checks,
+not CI results.
+
+\section{Affected declaration and pending decision}
+
+The pre-run structural declaration is the complete binary assignment class
+proved above: common recoverable monotone Toeplitz profiles, verified Monge
+item costs and nontrivial count quotas or nonuniform costs, within all source
+and search caps. It is selected without instance names or reference answers.
+A source-only census of all 1,609 headers skipped 1,147 outside its dimension
+limits and parsed the remaining 462 without reader errors. It admitted zero
+instances. Refusals were 432 domain mismatches, 26 incomplete clique
+structures, two polynomial-storage limits, one nonquadratic source and one
+ordinary uniform unconstrained case. The declared current official affected
+list is therefore empty; no official-library benefit is inferred.
+
+The decision remains pending. The intended single run is discopt,
+\path{feat/constrained-counts} at the full reviewed commit above, base
+\texttt{baseline}, set \texttt{full}, 60\,s and exactly
+\path{cand_opts=DISCOPT_CONSTRAINED_COUNTS=1}, with the remaining workflow
+defaults and stored baseline reuse from self-comparison 40441271447. No run
+identifier, server result, pull request or performance decision exists for
+this feature. The option remains off and no merge is authorized.
+
+The evidence packet is
+\path{/home/sgusev/work/minlp-campaign/constrained-counts/discopt/}:
+\path{implementation.json}, the two final review receipts, census records,
+activation/off-check JSON and complete broader-check logs. The exact
+derivation is also in \path{docs/dev/constrained-counts.md} in the reviewed
+solver commit. Benchmark overhead, useful completed-solve gains and feature
+interactions remain unmeasured. Missing choices, zero pair edges, ambiguous
+all-flat profiles and arbitrary side couplings remain outside this recognizer.

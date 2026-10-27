@@ -1,0 +1,233 @@
+\chapter{SCIP: exact quadratic optimization on a cardinality slice}
+\label{ch:scip-cardinality-core}
+
+\begin{tabular}{@{}p{0.24\linewidth}p{0.70\linewidth}@{}}
+\toprule
+Solver & SCIP \\
+Status & Local qualification complete; both independent reviews approve \\
+Branch & \path{feat/cardinality-core} \\
+Baseline & \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
+Candidate & \path{f16c99e1a160f4fdf04f6318dd9b70032cb8b5c6} \\
+Switch & \path{presolving/cardinalitycore/enabled=TRUE}; default \texttt{FALSE} \\
+Pull request/run & Pending; not merged \\
+Declared official cohort & \path{cardqp_iqp}, retained even when recognition refuses \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and exact reduction}
+
+A fixed cardinality can turn a dense weak-sum quadratic into a linear
+selection problem. A small residual vertex cover extends this reduction
+to a bounded collection of linear selection problems. The retained source
+is the transport r183 fixed-cardinality quartet in
+\path{solver_improvements/}:
+\begin{quote}\small
+\path{cardinality_linearization_r2737.py}\\
+\path{weak_sum_core_r2741.py}\\
+\path{cardinality_core_solver_r2741.py}\\
+\path{source_cardinality_core_r2743.py}
+\end{quote}
+The native implementation was written afresh. This elementary discrete
+reduction has no mathematical novelty claim and does not implement the
+distinct concave rank-one R208 mechanism or a continuous hull.
+
+Let
+\[
+ F(x)=C+\sum_i l_i x_i+\sum_{i<j}q_{ij}x_ix_j,
+ \qquad x\in\{0,1\}^n,\quad \sum_i x_i=k.
+\]
+Each unordered pair occurs once; absent pair coefficients are zero and
+$q_{ji}=q_{ij}$, $R_{ji}=R_{ij}$ denote the symmetric extension. After exact common scaling, all displayed
+coefficients are integers. For arbitrary integer doubled potentials $P_i$,
+write $R_{ij}=2q_{ij}-P_i-P_j$. Every selected vertex has exactly $k-1$
+selected partners, so
+\begin{equation}
+\label{eq:scip-cardinality-identity}
+ 2F(x)=2C+\sum_i\bigl(2l_i+(k-1)P_i\bigr)x_i
+              +\sum_{i<j}R_{ij}x_ix_j.
+\end{equation}
+This identity is valid for every proposal of $P$; a poor proposal can cause
+refusal but cannot change the mathematical answer.
+
+Let $S$ cover every edge with $R_{ij}\ne0$. Fix a binary assignment $u$ on
+$S$ and put $t=\sum_{i\in S}u_i$. No residual edge joins two vertices
+outside $S$. The outside variables must select exactly $k-t$ vertices,
+with exact scores
+\[
+ d_v=2l_v+(k-1)P_v+\sum_{i\in S}R_{iv}u_i,
+ \qquad v\notin S.
+\]
+The branch constant includes $2C$, selected core linear terms and each
+selected core--core residual term once. If $0\le k-t\le n-|S|$, selecting
+the $k-t$ smallest scores minimizes this branch; otherwise the branch is
+infeasible. Exact sorting uses the original index to break ties.
+Enumerating every core assignment therefore gives the global minimum of
+\eqref{eq:scip-cardinality-identity}. The final point is replayed in the original quadratic, its count is
+checked by construction, and its value must equal half the doubled branch
+minimum. No incomplete enumeration supplies a result. The boundary slices
+$k=0,n$ contain a single point and need no cover search.
+
+For each proposal, complete endpoint branching finds a residual cover of
+size at most ten. Every cover contains an endpoint of any uncovered edge;
+a greedy matching supplies a valid lower bound on the remaining cover
+size. Trying sizes from that lower bound through ten finds a minimum cover
+for the proposal, subject to the shared work cap. A star therefore uses
+one core vertex rather than an unnecessary ten. At most $2^{10}=1,024$
+core assignments are enumerated.
+
+Sparse sources with at most $2n$ nonzero pairs first try $P=0$; denser
+sources try that proposal last. Other proposals use all triples among the
+first $\min(n,13)$ positions. For $a<b<c$, set
+\[
+ P_a=q_{ab}+q_{ac}-q_{bc},\qquad P_i=2q_{ai}-P_a\quad(i\ne a).
+\]
+The three anchor edges have zero residual. If $n\ge13$ and an underlying
+weak-sum representation has a residual cover of size at most ten, at least
+three prefix positions lie outside that cover. Their proposal recovers
+the outside potentials and preserves that cover. For $3\le n\le13$, the
+complement of any anchor triple already has size at most ten; for $n=2$,
+the zero proposal needs at most one cover vertex. These statements explain
+the finite proposal family, not recognition completeness under the caps:
+earlier proposals can exhaust the shared budget before a useful one.
+
+\section{Native authority, arithmetic and limits}
+
+The original model must have 2--120 independent binary domains, one
+continuous objective carrier $z$ with sole objective coefficient $\pm1$,
+and exactly two rows. The count row has one common nonzero coefficient on
+every binary variable and represents $\sum_i x_i=k$ by exact comparisons.
+The second row is
+\[
+ L\le p(x)+az\le U,\qquad a\in\{-1,1\},
+\]
+where $p$ has Boolean degree at most two. Original declared integers with
+the exact box $[0,1]$ are accepted because the native NL reader can use
+that type for binary columns; their directly mapped current variables
+must be binary with unchanged full global domains.
+
+Let $c\in\{-1,1\}$ be SCIP's transformed minimization objective direction
+on $z$. Choose $s=L$ when $ca>0$ and $s=U$ otherwise, requiring that side
+finite. The row implies
+\[
+ cz\ge ca\bigl(s-p(x)\bigr).
+\]
+The kernel minimizes the right side. Its reconstructed carrier must lie
+inside both the original and current carrier boxes. The unused ranged
+side follows from $L\le U$. SCIP retains objective offsets. Both
+\path{SCIPcheckSol} and \path{SCIPcheckSolOrig} must accept the complete
+witness before submission. Only the justified global carrier lower or
+upper bound is published; individual binaries are never fixed.
+
+Original variables must map directly to active current variables, and the
+two original rows must map to the two current active, enabled rows.
+Types, objective coefficients, count semantics, nonlinear sides and fresh
+canonical polynomials must agree exactly. Both sets of rows must be
+checked, enforced, nondeleted, nonlocal, nonmodifiable, nondynamic and
+nonremovable. Pricing, Benders decomposition, reoptimization, global
+cliques, per-variable implications or variable bounds, and original,
+global or local domain holes cause refusal. Inactive owner storage must
+also be empty: \path{SCIPgetNFixedVars(scip)==0}. This includes fixed,
+aggregated, multiaggregated and negated owners, including auxiliaries
+introduced only after transformation.
+
+Coefficients are decoded from stored binary64 values as exact dyadics;
+they are never rounded to fit a weak-sum identity. The bounded dyadic
+representation uses numerator magnitude below $2^{50}$ and exponent in
+$[-40,40]$. Final common normalization requires denominator at most
+$2^{30}$ and scaled source absolute-coefficient sum below $2^{40}$.
+Checked signed 64-bit kernel arithmetic remains inside $(-2^{58},2^{58})$.
+The scaled source absolute-coefficient sum below $2^{40}$ bounds every
+source objective numerator, and its power-of-two denominator is at most
+$2^{30}$. These source bounds make the final optimum exactly representable
+as a binary64 carrier; the wider $2^{58}$ limit only protects kernel
+intermediates. Unsupported precision, SCIP-infinite count sides or carrier
+values, and unsupported operators refuse conservatively. Every expression
+child is inspected, including canceled or zero-weight branches.
+
+All proposals, cover searches, score calculations and sort comparisons
+share a 20-million-operation cap. Each original/current expansion allows
+200,000 operations, depth 100, 8,192 terms and 50,000 cached terms; cached
+copies and repeated edges are charged. Count rows allow 1,000 stored
+entries. Extractors poll SCIP stop state on entry and before a charge
+crosses a 256-work-unit bucket; a bulk copy is separately bounded by 8,192
+terms. The kernel polls on entry, every 1,024 charged operations and before
+return. Native checks precede witness creation, follow feasibility checks
+with proper solution cleanup, and follow submission before a bound can be
+published. These are cooperative limits, not a hard wall-clock guarantee.
+The default-off path returns before source construction or allocation.
+
+\section{Validation and review correction}
+
+Both matching native-library Criterion targets pass at the final commit:
+five core test functions and three integration functions contain 1,260
+independent small exhaustive cardinality comparisons and 17 native cases.
+Coverage includes signed costs and ties, nonprefix cores, boundary counts,
+a 120-variable star with minimum cover one, malformed later matrix rows,
+overflow refusal, cancellation, both objective senses, exact dyadics,
+an objective offset, carrier boxes, extra original/current rows, public
+transformed-expression mutation, advisory/disabled rows, hidden tables,
+and native interruption. Production and standalone core compilation with
+\texttt{-std=c++11} pass, preserving the no-Boost Makefile language floor.
+Independent C++11/UBSan oracle checks and additional native carrier,
+type, ordering and ranged-row cases also pass; their exact commands and
+counts are retained in the review receipts.
+
+The first two approvals at \path{f12aceea} were explicitly withdrawn after
+a public retained-owner probe. An earlier callback introduced
+$y\in[0,1]$ only in the transformed model and multiaggregated it as
+$y=x_0+x_1$. Original/active variable and row counts still agreed, while
+the owner remained in inactive storage. On the count-two source
+$-6x_0-6x_1+x_0x_1$, the unrestricted winner $(x_0,x_1)=(1,1)$ has value
+$-11$; the retained bound excludes it and raises the minimum to $-6$.
+The former code submitted the excluded winner. The final empty-owner
+guard and committed public regression require neither a feature bound nor
+an incumbent in that case. Before/after probe logs are preserved. Both
+independent reviewers, including GPT gpt-6.1-sol, approved
+\path{f16c99e1a160f4fdf04f6318dd9b70032cb8b5c6} after rebuilding and
+rerunning the correction. No hypothetical arbitrary check-callback
+mutation failure is asserted.
+
+Three constructed native NL models activate with the exact planned
+candidate option. They solve at zero nodes and zero LP iterations with
+matching primal/dual optima $2$, $4.5$ and $-2$, covering minimization,
+maximization, dyadic scaling and nontrivial residual cores. These establish
+activation and correctness, not a timing result. The prospectively
+declared official cohort remains solely \path{cardqp_iqp}; its final local
+run refuses at the exact \texttt{dyadic numerator limit} guard. It is not
+removed from the cohort because of that outcome, and no official speed
+gain is claimed.
+
+For \path{nvs03}, \path{nvs06}, \path{autocorr_bern20-03} and
+\path{cardqp_iqp}, two baseline runs and two candidate-off runs reproduce
+the same status, objective, bound, node count and total LP iterations.
+The respective tuples are: optimal $(16,16,1,13)$; optimal
+$(1.7703125,1.7703125,1,172)$; optimal $(-72,-72,1,29)$; and node limit
+$(4284.457387155,462.848583789792,3,2013)$.
+The time limit is a nonbinding 3,600 seconds and node limit three;
+\path{lp/threads=1}, \path{parallel/maxnthreads=1} and BLAS/OMP/MKL/BLIS
+thread counts are one. A full decision run must still measure overhead
+and any admitted official cases before a performance decision.
+
+The reproducibility packet is stored at
+\begin{quote}\small
+\path{/home/sgusev/work/minlp-campaign/cardinality-core/scip/}
+\end{quote}
+Its main records are:
+\begin{quote}\small
+\path{manifest.json}, \path{math-design.md}, \path{local-results.json}\\
+\path{local-checks-owner-final.log}, \path{ctest-owner-fix.log}\\
+\path{cxx11-owner-final.log}, \path{review-independent.md}\\
+\path{review-gpt-6.1-sol-owner-followup.md}
+\end{quote}
+No feature-author push, ready entry, workflow dispatch, pull request or
+merge has been performed.
+
+
+\section{Decision run and limitations}
+
+The full protocol run, copied artifacts and every affected-instance table
+are pending. No official activation or speed gain is established; the sole
+declared target currently refuses. Arithmetic/source restrictions and the
+bounded residual cover can miss useful count-slice models. An incomplete
+proposal or enumeration publishes nothing. The branch remains off by default
+and unmerged, with feature interactions unmeasured.

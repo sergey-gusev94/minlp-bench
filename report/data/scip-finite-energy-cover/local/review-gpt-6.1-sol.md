@@ -1,0 +1,69 @@
+# Independent native finite-energy-cover review
+
+Reviewer: GPT gpt-6.1-sol, `/root/sol_protocol_review`, independent of the implementation and committed test authors.
+
+Reviewed commit: `5839c637b7a1c48bac6925962c00fb30fb0d4460`, branch `feat/finite-energy-cover`, against frozen baseline `a767087e2e1cc3908eb4fbb9581b2336a9a4529b`.
+Production module SHA-256: `216becd0f7c0c88c01a120eab33c15a72b7e4e7001e1a6e942a2d183b0f03ff4`.
+
+Verdict: **APPROVED for the protocol decision run at exact commit `5839c637b7a1c48bac6925962c00fb30fb0d4460`**, with no unresolved finding in the reviewed scope. The final qualification addendum below is complete. Earlier commits, including `2d9762c752` and `7aed8c2621`, do not inherit this approval. Publication and workflow authorization remain with root.
+
+I read the complete production module, header, registration/build delta, both complete committed test files, local-check driver, structural census, mathematical arguments and endpoint proof. I reviewed the full implementation at `7aed8c2621` and every production/test change through `5839c637b7`. This review is not limited to the carrier lemma or the final guards.
+
+The scope is one static mathematical optimization problem during a solve, including valid equivalent and optimum-preserving SCIP transformations. Arbitrary event callbacks that change that problem during publication are unsupported. The feature's conservative stock-event whitelist is its implementation choice, not a campaign-wide requirement.
+
+## Complete mathematical argument
+
+For each positive scalar quadratic on the integer line, the floor and ceiling of its real vertex contain every minimum. A strict winner has its cheapest distinct alternative at one of its two neighboring integers. The sum of the coordinate minima is a lower bound on the complete separable resource polynomial, and any changed coordinate incurs at least the least alternative gap. The resource's nonpositive minimum and strict gap/slack check therefore leave one possible integer vector. Native tolerance is included conservatively. The implementation uses the whole integer line, so a minimizer outside the box causes refusal rather than an invalid bounded-domain conclusion. Exact checking of that vector against all bounds and rows is still necessary. An empty singleton cover grants no infeasibility authority.
+
+For the integer network route, every independent variable is exactly one edge with two balance-row occurrences. Equal nonzero coefficients within each row permit normalization. Simplicity and bipartiteness are checked. An integral, bounded, balanced center and exact endpoint potentials for the resource gradient make the linear displacement term vanish on every balanced displacement. The remaining displacement energy is the positive diagonal sum.
+
+Every nonzero integer circulation support has degree at least two at every incident vertex. In a simple bipartite graph, a support with fewer than six edges must be a four-cycle: five edges cannot give minimum degree two on a bipartition with at least five vertices. Four-cycle balance forces alternating equal integer amplitudes. An amplitude of magnitude at least two costs at least four times the sum of the globally cheapest four distinct weights; every other support costs at least the sum of the globally cheapest six distinct weights. Thus `B < min(E6, 4*E4)` leaves the center and signed unit four-cycles. Missing sums are infinite. The implementation's upward tolerance enlargement makes the strict test more conservative. Disconnected graphs do not change this proof.
+
+For a separable objective, each oriented rectangle splits into one positive and one negative column contribution, and its energy splits similarly. Sorting column energies gives precisely the eligible prefix. Its two cheapest distinct negative-column labels suffice to exclude the positive column itself, including equal costs. Ordered choices cover both signs. This computes a lower bound over the full necessary cover, possibly including points excluded by other bounds or rows. It certifies an optimum only when a fully feasible point attains it. Otherwise the explicit scan must finish. For a general quadratic, the gradient plus diagonal increments and every pairwise changed-coordinate term gives the complete objective delta. The scan includes the center and all admitted signed rectangles, filters full feasibility, and may prune only against an already feasible value. A work/point/time refusal discards the partial answer.
+
+The binary route separately supports signed weighted incidences, parallel edges and nonbipartite graphs. Exact propagated row scales are checked around every cycle and convert each edge into opposite endpoint coefficients of one positive amount. Fixing at most eight chord bits determines all forest flows by leaf balance. Each required flow must be zero or the edge amount, and all remaining component residuals must vanish. Every feasible binary assignment has an enumerated chord assignment and is uniquely recovered on its forest. Complete original-row and objective evaluation preserves side constraints, fixed-coordinate effects and cross-component terms. Empty covers decline.
+
+The free-carrier reduction is valid for every admitted sense and coefficient sign. After normalizing to minimization, the slope in `z=a*tau+r(x)` is `k/a`; positive slope chooses finite L and negative slope finite U. Reconstruction is `tau=(side-r(x))/a`, and the full reduced objective is `g(x)+(k/a)*(side-r(x))`. The carrier must be genuinely continuous, free, nonzero in the objective, and occur linearly in exactly one row. Ranged/equality rows and the independent objective remainder are retained. The carrier is uniquely optimizing on its fiber, not uniquely feasible. I separately independently approved the full endpoint note with SHA-256 `da59e65046ddc0f48c92f96231d8d4fb5000638f45005ea7d3f4d7386362f442`; this receipt additionally reviews its actual composition with all native covers.
+
+## Source authority, arithmetic and publication
+
+Exact bounded fractions reduce and cross-cancel before multiplication. Guarded signed arithmetic remains within 2^60; continued-fraction comparison avoids overflowing cross products. Binary64 literals are captured exactly or refused. All source children are parsed before cancellation, including zero-multiplied unsupported expressions. Shared expression DAGs are memoized; depth, copied payload, product work and polynomial terms are bounded. Every final coordinate and the complete original objective must round-trip exactly to finite binary64.
+
+Every original row must have checking/enforcement authority and a current active, enabled, checked, enforced, nondeleted, global, nonmodifiable counterpart. Both exact polynomials and finite sides must agree after fixed substitution and normalization. All current rows and all handler checking arrays must be accounted for. Public attached-expression mutation changes this comparison and refuses. Every original variable has a unique active or genuinely fixed current representative; aggregates, changed types and missing variables refuse. Current active and inactive arrays are both closed: untracked fixed/aggregated owners refuse. Current bounds can tighten original bounds, but local bounds must equal global bounds and all original/global/local holes are refused. Lazy bounds, cliques, implications and VLB/VUB relations refuse, including on the carrier. Free carriers also require original and current implied-integrality type NONE.
+
+The nonconstant current objective must be one positive multiple of the sense-normalized original objective. Additive offsets do not change the minimizing vector; fixed contributions are substituted exactly. Active pricers/Benders, counting and unknown row-free handlers refuse. Strong-dual permission is required; the pinned native dispatcher excludes this ordinary presolver in exact-rational mode. The stock-event whitelist assumes unmodified pinned plugin implementations and data, rather than treating names as authentication against callback replacement.
+
+All cover phases share an operation cap, a soft 50 ms deadline and periodic solver-stop/elapsed-time checks. Capture and publication force stop polls. After the native point check, an expired budget frees the solution before submission. The budget is checked again after solution submission and before fixings. Native API calls and the final fixing sequence are not preempted mid-call. Publication requires a complete nonempty cover, an exact full-model witness and the native checker; only then may optimum-preserving fixings occur. A better existing native incumbent makes the feature refuse. Partial covers never authorize bounds, infeasibility or fixings.
+
+## Findings addressed during this review
+
+At `7aed8c2621`, source closure inspected mapped originals and active variables but not the inactive native array; local-domain and carrier implied-integrality guards were also incomplete. That revision polled only its private deadline, so solver interruption or an exhausted solve budget could be missed. Final `5839c637b7` closes both variable arrays, refuses local-domain differences/holes and implied-integral carriers, and adds stop-aware polls before and after solution submission. The pre-submission refusal path frees the live solution. New regressions cover a transformed-only inactive aggregate, both implied-integrality types, direct interruption and a zero solve-time limit. The aggregate regression is accurately described as conservative refusal of an equivalent bounded auxiliary extension; it is not claimed as a reproduced wrong optimum.
+
+## Independent executable checks
+
+- On final source, reran all **21 native integration groups and 12 kernel groups**, with one test job and OPENBLAS/OMP/MKL/BLIS threads fixed to one. All pass; the complete logs contain no ERROR, invalid-stage or crash diagnostic. Logs: `review-sol-5839-integration.log` and `review-sol-5839-kernel.log`.
+- Independently authored `review-sol-prefix-delta.cpp`, compiled against the actual production module with C++11 and UBSan. It compares 5,000 randomized rational prefix minima against complete ordered-pair enumeration, with distinct labels, ties and multiple groups. It also compares 5,000 random full quadratic evaluations against the sparse four-coordinate delta. All 10,000 cases pass without a UBSan diagnostic. Rebuilt and reran against final source: executable `review-sol-prefix-delta-5839`, log `review-sol-prefix-delta-5839.log`.
+- Reviewed the complete source grammar, exact arithmetic and cover tests, including strict E6/4E4 boundaries, invalid implicit-attainer fallback, point-cap refusal, fixed objective offsets, signed/parallel/disconnected binary cases, native clique metadata, source mutation, ignored row authority, and unknown owner/event admission.
+
+Local qualification is activation and deterministic off-behavior evidence only. This review makes no speed claim, default-setting decision, publication approval or server-run authorization.
+
+## Final qualification addendum
+
+Signed 2026-10-27 by GPT gpt-6.1-sol, `/root/sol_protocol_review`.
+
+Verified clean HEAD `5839c637b7a1c48bac6925962c00fb30fb0d4460`, exact production module hash above, and a clean `git diff --check`. The final manifest and affected-subset record both name this source and the clean CLI marker `5839c637b7`.
+
+Inspected all nine exact-option target records and their clean-marker logs: two actual NL singleton instances, a positive-slack singleton, separable/general-quadratic grids, maximizing hypograph and mixed-objective grids, signed triangle and weighted parallel binary edges. Every run activates the intended route with positive fixings and the expected optimal objective/bound. Independently reran `ball_mk2_10`, `ball_mk2_30` and `grid-12` using the recorded exact commands and single-thread environment; the final marker, activation, status, objective, bound and nodes all match. Logs and commands are in `review-sol-5839-activations.json` and the three corresponding `.log` files.
+
+For each of five off-check instances, the two baseline and two candidate-off records have identical status, objective, bound, node count and all recorded LP-iteration categories. The feature does not activate. Threads are one, node limits are fixed and no solve hits its time budget. The code's disabled branch returns before capture or recognition. This establishes the requested deterministic off behavior without a timing claim.
+
+Reviewed the final structural census driver and binding. It disables only the private recognition wall-clock deadline, retains deterministic resource/admission checks, uses unlimited nodes, and stops before feature publication. Of 1,609 inputs, 860 exceed safe raw dimension limits; 749 are examined, with 744 declines, two admissions (`ball_mk2_10` and `ball_mk2_30`) and three reader errors. The three unsupported tanh reader errors were independently reproduced on the frozen baseline by the qualification owner and are explicitly separated from feature declines. The census therefore does not select its affected set by observed speed or test outcome.
+
+Final evidence SHA-256 bindings:
+
+- `local-evidence.json`: `307383c519f87548548deae00f253ca5c9e6d90ad542993a6db15800d9b298d3`.
+- `affected-subset.json`: `df4eba1cfcbd0f68ea418c94ff6e69221e06c958fe91b21d6d254a99e5350f83`.
+- `census.cpp`: `7ae0d9f063d997576cdccf0c806f47239e1a067a59e3332453a03e4cd1cc48f4`.
+- `census.tsv`: `6d57fd2e1cea9254b54e4e067ea90b322e01deecd0b0b4d6343496a0e305292e`.
+
+The author's final UBSan log also reports all 12 kernel groups passing with no diagnostic. My independently rerun committed tests and final-source randomized driver are listed above. This completes the whole-feature correctness, mathematics and local-qualification review; benchmark performance and the default setting remain undecided.

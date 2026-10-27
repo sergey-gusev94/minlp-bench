@@ -1,0 +1,183 @@
+\chapter{SCIP: exact integer graph-square infeasibility}
+\label{ch:scip-integer-energy}
+
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Solver & SCIP \\
+Status & Local qualification and both independent reviews complete; decision run pending. Unmerged. \\
+Branch & \path{feat/integer-energy}, from \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
+Implementation & \path{9c08daddb3882bd4403ae370ff2480171a8a1e6b} \\
+Switch & \path{presolving/integerenergy/enabled=TRUE}; default off \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and mathematics}
+
+An integer quadratic row can be impossible even when its continuous
+relaxation has feasible points. This optional presolver proves such a
+contradiction from an exact lower bound on one row's activity.
+Write the row polynomial as
+\[
+ q(x)=c+\sum_i(a_i x_i^2+b_i x_i)+\sum_{i<j}d_{ij}x_ix_j,
+ \qquad x_i\in\mathbb Z.
+\]
+The coefficient $d_{ij}$ is the coefficient of one cross monomial, rather
+than an entry of a symmetric matrix used in $x^\mathsf{T}Qx$.
+For each nonzero cross coefficient, set $w_{ij}=|d_{ij}|/2$ and
+$s_{ij}=\operatorname{sign}(d_{ij})$. Extend the weights symmetrically,
+$w_{ji}=w_{ij}$, and set absent edge weights to zero. With
+$r_i=a_i-\sum_{j\ne i}w_{ij}$, direct expansion gives
+\[
+ q(x)=\sum_{i<j:\ d_{ij}\ne0}w_{ij}(x_i+s_{ij}x_j)^2
+       +c+\sum_i(r_i x_i^2+b_i x_i).
+\]
+The edge squares are nonnegative. If every $r_i\geq0$, dropping them gives
+\[
+ q(x)\geq L:=c+\sum_i\min_{t\in\mathbb Z}(r_i t^2+b_i t).
+\]
+This implementation deliberately relaxes all coordinate bounds. For
+$r_i>0$, put $k_i=\lfloor-b_i/(2r_i)\rfloor$ and evaluate $k_i$ and
+$k_i+1$. A convex quadratic decreases up to its real vertex and increases
+after it, so these two integers contain a global integer minimizer. If the
+vertex itself is integral, evaluating its next integer is harmless.
+If $r_i=b_i=0$, the minimum is zero. A negative residual quadratic, or
+$r_i=0$ with $b_i\ne0$, has no finite global lower bound of this form and
+causes refusal.
+
+The elementary integrality gap explains the target rows. For integer $t$,
+$t(t-1)$ is an even nonnegative integer: either $t\leq0$ or $t\geq1$.
+Thus $\rho t(t-1)\geq0$ for $\rho\geq0$, although its continuous minimum
+for $\rho>0$ is $-\rho/4$. Positive weighted sums of these terms, together
+with the nonnegative graph squares, can contradict a negative row side.
+This is a special case of the univariate minimization above; the code does
+not assume that every residual has this special coefficient pattern.
+
+For an upper side $q(x)\leq u$, $L>u$ proves infeasibility. For a lower
+side $q(x)\geq\ell$, apply the same argument to $-q(x)\leq-\ell$.
+The implemented comparison requires the exact difference to exceed the
+current \texttt{SCIPfeastol}, preserving small-gap numerical controls.
+No objective, feasible witness or variable fixing follows from this test.
+One genuinely imposed impossible row already makes the model infeasible,
+regardless of its other constraints or objective.
+
+\section{Implementation and source authority}
+
+The code is a native first-round fast presolver, registered in both build
+systems. With its switch off, the callback reads the parameter and returns
+\texttt{SCIP\_DIDNOTRUN} before inspecting the model.
+
+A proof begins with retained original nonlinear expression syntax and its
+original sides. Only explicitly binary or integer variables, finite values,
+sums, products and actual squares are accepted. All children are inspected
+before zero-factor cancellation; unsupported functions or domains refuse.
+Weak implicit integrality does not supply authority. The corresponding live
+variables must still have explicit binary or integer types. Original and
+current rows must remain checked, enforced, nondeleted and nonmodifiable;
+the current counterpart must also remain enabled, active and nonlinear.
+
+A matching row pointer or lifecycle flags do not establish unchanged
+mathematical semantics. The public \texttt{SCIPsetConstantExprSum} setter
+can alter an attached transformed expression after the original capture.
+Before cutting off, the final implementation therefore independently
+captures the current expression and proves a graph-square contradiction
+against its own current finite sides and integral variables. Both the
+original and current contradictions are required, sharing the work budget.
+This handles changed live syntax without assuming exact equality between
+presolve representations. No incumbent is submitted and no variables are
+fixed by this feature.
+
+Every accepted binary64 value is converted exactly to a dyadic
+$n\,2^e$. A nonzero normalized mantissa is odd, $|n|\leq2^{60}$, and
+$-4096\leq e\leq4096$. Checked integer arithmetic implements coefficient
+addition, multiplication, comparisons and integer floor division. Exponent
+normalization and every arithmetic result are checked before unsafe integer
+operations. An unrepresentable intermediate declines; it is never rounded
+into a proof. This avoids relying on floating-point quadratic
+canonicalization for either contradiction.
+
+Each row capture admits at most 128 variables, 4096 polynomial terms and
+expression depth 64. Models with more than 1024 original rows refuse. One
+shared 50,000-unit allowance covers original/current captures and lower-bound
+work. Exact polynomials are memoized by expression identity within each
+capture. Source visits, cached payload copies, scaling, merging and row-side
+work are charged before execution. These are fixed resource bounds, not a
+preemptive wall-clock guarantee.
+
+\section{Local tests}
+
+The final candidate is clean commit
+\path{9c08daddb3882bd4403ae370ff2480171a8a1e6b}; the local CLI reports
+\texttt{GitHash:9c08daddb3}. Its production source SHA-256 is
+\path{7fc49cdf597a81df6e05b02bfd0e34be604a2549ea6ef05303cddee64ae4e043}.
+Both independent whole-feature reviews bind this revision, including the
+required GPT \texttt{gpt-6.1-sol} review.
+
+The targeted native commands were
+\begin{quote}\small
+\path{OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 BLIS_NUM_THREADS=1 ctest --test-dir /home/sgusev/build-scip/minlp-campaign-20261027/scip-integer-energy/build -R '^unittest-presol-integerenergy(_arithmetic)?$' --output-on-failure}
+\end{quote}
+They pass seven integration groups containing 16 model solves and four
+arithmetic/source-work groups. The four arithmetic groups also pass under
+\path{-fsanitize=undefined -fno-sanitize-recover=all}, without a diagnostic.
+\path{git diff --check} passes. The tests cover both edge signs and row
+orientations, literal binary64 weights, non-half-integral vertices,
+continuous and indefinite refusal, strict tolerance controls, exponent
+limits, nested constant squares, shared DAGs, work refusal, disabled or
+unchecked/unenforced rows, and public transformed-expression mutation.
+Earlier exponent/work and live-expression findings were corrected before
+this final review; their failed receipts remain as superseded evidence.
+
+The exact-option activation and off-check command was
+\begin{quote}\small
+\path{python3 /home/sgusev/work/minlp-campaign/integer-energy/scip/run_checks.py}.
+\end{quote}
+The script uses the pinned original NL inputs. With
+\path{presolving/integerenergy/enabled=TRUE}, all six declared targets
+activate and finish infeasible with zero nodes and no LP iterations.
+SCIP's displayed $+10^{20}$ objective/bound values are infeasibility
+sentinels, not finite objective certificates.
+
+For the off-check, the script runs \path{ball_mk3_10}, \path{ball_mk4_05},
+\path{nvs01}, \path{nvs18} and \path{nvs23} twice with the baseline and
+twice with the candidate default off. All 20 solves use
+\path{lp/threads=1 parallel/maxnthreads=1 limits/nodes=10 limits/time=600},
+with BLAS/OpenMP thread variables set to one. The time limit does not bind.
+For every instance, status, objective, bound, node count and each recorded
+LP iteration category are identical across all four solves.
+Commands and outcomes are retained in \path{local-evidence.json}; this
+qualification supports no local timing claim.
+
+\section{Decision run}
+
+The predeclared affected subset is the six available \path{ball_mk3_*}
+and \path{ball_mk4_*} models: \path{ball_mk3_10}, \path{ball_mk3_20},
+\path{ball_mk3_30}, \path{ball_mk4_05}, \path{ball_mk4_10} and
+\path{ball_mk4_15}. Their integer quadratic row structure supplies the
+contradiction above. More generally, admission depends on the bounded
+original/current graph-square proof, not the instance name or reference
+optimum. The full run must reveal recognition overhead and any unexpected
+effects outside this declared family.
+
+The planned run uses \texttt{solver=scip},
+\path{candidate=feat/integer-energy}, \texttt{base=baseline},
+\texttt{set=full}, 60\,s and
+\path{cand_opts=presolving/integerenergy/enabled=TRUE}. Other workflow inputs
+retain their protocol defaults: no base options, no \texttt{fresh\_base},
+and 48 workers. The frozen SCIP baseline is
+\path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b}, whose noise reference is
+self-comparison 40077599340. Decision data, every affected row, correctness
+investigations and the recommendation remain pending. No server speed
+claim is made here.
+
+\section{Decision and limitations}
+
+No performance decision has been made. The switch remains off and the
+branch remains unmerged. The proof is sufficient rather than complete:
+bounded syntax/arithmetic, negative residual curvature, nonzero unbounded
+linear residuals or an unsupported live representation can refuse useful
+cases. Ignoring coordinate bounds can weaken the test. Recognition has a
+cost on rows that do not yield a contradiction. Graph-parity or cut-gap
+strengthenings, energy-based point optimization and finite network covers
+are separate methods and are not claimed by this chapter. Interactions
+with other feature branches have not been measured. The campaign-wide
+limitations in Chapter~\ref{ch:introduction} also apply.

@@ -1,0 +1,207 @@
+\chapter{Discopt: exact quadratic optimization on a binary count slice}
+\label{ch:discopt-cardinality-core}
+
+\begin{tabular}{@{}p{0.22\textwidth}p{0.73\textwidth}@{}}
+\toprule
+Solver & discopt \\
+Status & Implementation and local checks complete; performance decision pending \\
+Branch & \path{feat/cardinality-core} \\
+Baseline & \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
+Reviewed commit & \path{3971fe7e6cdda65d3edc451833fb1c47df9b0fba} \\
+Switch & \path{DISCOPT_CARDINALITY_CORE=1}, default off \\
+Pull request/run & Pending; not merged \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and mathematics}
+
+A quadratic objective on binary variables can be difficult for an ordinary
+search even when a fixed total makes most pair interactions linear. This
+feature recognizes a complete original model with $2\leq n\leq120$ independent
+coordinates in $\{0,1\}$, one equality $\sum_i x_i=k$, and a quadratic
+objective. Declared integers with the exact box $[0,1]$ have the same admitted
+domain. A second supported form uses one scalar continuous variable with a
+unit objective coefficient and an improving epigraph or hypograph row; its
+reconstructed optimum must satisfy its original bounds exactly.
+
+The idea comes from the transport R183 fixed-cardinality quartet:
+\path{cardinality_linearization_r2737.py}, \path{weak_sum_core_r2741.py},
+\path{cardinality_core_solver_r2741.py} and
+\path{source_cardinality_core_r2743.py}. This is distinct from the concave
+rank-one R208 mechanism. The implementation and proofs were written and checked
+again against the frozen baseline. No historical timing result is inherited,
+and the following identity is elementary rather than a novelty claim.
+
+Write the objective in minimization form as
+\[
+ F(x)=c+\sum_i l_i x_i+\sum_{i<j}q_{ij}x_ix_j.
+\]
+For arbitrary doubled potentials $P_i$, define
+$R_{ij}=2q_{ij}-P_i-P_j$. Every selected coordinate has exactly $k-1$
+selected partners. Consequently, on the count slice,
+\[
+ 2F(x)=2c+\sum_i\bigl(2l_i+(k-1)P_i\bigr)x_i
+              +\sum_{i<j}R_{ij}x_ix_j.
+\]
+No sign or curvature assumption is needed. Zero residuals give a linear
+problem on the count slice. More generally, let $C$ cover every nonzero
+residual edge. After fixing its bits $b$, no residual interaction remains
+between coordinates outside $C$. Their exact scores are
+\[
+ A_i=2l_i+(k-1)P_i+\sum_{j\in C}R_{ij}b_j,\qquad i\notin C.
+\]
+The branch constant includes $2c$, the selected cover linear terms, and each
+selected cover--cover residual once. A feasible branch must select exactly
+$k-\sum_{j\in C}b_j$ outside coordinates. Selecting that many smallest scores
+is therefore optimal for the branch. Exhausting every cover assignment gives
+the global optimum on the complete count slice. Ties and negative scores are
+allowed. The cases $k=0$ and $k=n$ each have one point.
+
+The cover search branches on both endpoints of an uncovered edge, because
+every cover contains at least one endpoint. A greedy matching supplies a valid
+lower bound on the additional cover size. Searching sizes from that bound
+through ten finds a minimum cover for the particular potential proposal.
+A search stopped by a resource guard supplies no certificate.
+
+The fixed proposal family tries zero potentials and triples among the first
+$\min(n,13)$ coordinates. For distinct anchors $a,b,d$, it sets
+$P_a=q_{ab}+q_{ad}-q_{bd}$ and $P_i=2q_{ai}-P_a$ for $i\ne a$.
+The three mutual anchor residuals vanish. When $n\geq13$ and some weak-sum
+representation has a residual cover of size at most ten, three of the first
+thirteen coordinates lie outside that cover. Their proposal recovers the
+original potentials outside the cover, so the same cover remains valid.
+For $3\leq n\leq13$, the complement of any anchor triple has size at most ten
+and covers every residual edge. At $n=2$, the zero proposal needs at most one
+cover vertex. These are conditional coverage statements: the finite work
+budget can expire before the successful proposal is reached. The method
+does not find a globally smallest cover across all potential proposals.
+
+\section{Implementation}
+
+The solver is \path{python/discopt/solvers/cardinality_core.py}. Its optional
+hook in \path{python/discopt/solver.py} runs before model transformations.
+The disabled path reads only its switch. Unsupported rows, builder storage,
+logical or other extra source semantics, expression domains, callbacks,
+alternate solver routes, explicit warm starts and explicit typed tuning cause
+refusal. A refusal leaves the model unchanged and resumes the ordinary solver.
+No Rust source or native extension changes are required.
+
+Recognition uses exact rational values of stored binary64 constants.
+Its closed expression grammar preserves supported indexing, broadcasting,
+complete sums and vector/matrix products. It inspects operands even beneath
+zero multiplication or zero powers, so unsupported domains cannot disappear
+by cancellation. Boolean idempotence applies to binary coordinates; nonlinear
+products involving the continuous objective carrier are refused.
+
+The normalized objective must have a power-of-two denominator at most
+$2^{128}$ and a scaled absolute-coefficient sum of at most 256 bits.
+Intermediate rational numerator and denominator lengths sum to at most 512
+bits. Separate expression, array, polynomial and cache guards bound parsing.
+All proposals, cover searches, scoring, sorting and source replays share a
+three-million-operation budget. The optional two-second wall allowance is
+captured before the lazy import and bounded by the complete solve deadline.
+These are cooperative guards; they do not promise a hard process deadline.
+
+After optimization, a fresh source capture must reproduce variable identity,
+order, names, types, shapes and bounds, objective sense and coefficients, and
+all row identities, senses and polynomials. The winning point must satisfy
+every original row and bound exactly and replay the exact original objective.
+The ordinary original-model verifier supplies an additional numerical check.
+Direct publication requires exactly representable finite coordinates and
+objective, within the public objective range. Otherwise the solver declines.
+An accepted result has zero tree nodes and bound provenance
+\path{exact_search}; it does not modify model rows or bounds.
+
+\section{Local checks and independent reviews}
+
+The committed targeted command, from the feature worktree, was
+\begin{verbatim}
+env PYTHONPATH=python OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  MKL_NUM_THREADS=1 RAYON_NUM_THREADS=1 \
+  /home/sgusev/build-scip/minlp-campaign-20261027/\
+discopt-baseline/venv/bin/python \
+  -m pytest python/tests/test_cardinality_core.py -q
+\end{verbatim}
+All 26 tests passed. They include 260 exact signed quadratic/count comparisons
+with exhaustive enumeration, all boundary counts, a nonprefix residual core,
+a 120-column star, dyadic coefficients, vector and matrix operations, carrier
+sources, both objective senses,
+mutation and unsupported-source refusal, exact output representation, and
+disabled-path and warm-start/tuning contracts. Ruff checks, formatting and
+\texttt{git diff --check} passed. Pytest emitted the local missing
+\path{pytest-timeout} configuration warning; no project-wide suite was run.
+
+The baseline and candidate used the matching baseline native extension. The
+fresh-process qualification command was
+\begin{verbatim}
+/home/sgusev/build-scip/minlp-campaign-20261027/\
+discopt-baseline/venv/bin/python \
+  /home/sgusev/work/minlp-campaign/cardinality-core/discopt/checks.py
+\end{verbatim}
+The worker fixed numeric threads to one,
+\path{DISCOPT_DETERMINISTIC=1} and
+\path{DISCOPT_MILP_CONCURRENT_CROSS=0}.
+Three constructed complete models activated with the exact planned
+\path{DISCOPT_CARDINALITY_CORE=1} option. Each returned a verified original
+point, the expected exact objective and bound, and zero nodes:
+
+\begin{center}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Constructed model & Binary coordinates & Count & Objective = bound \\
+\midrule
+\texttt{core20} & 20 & 10 & $-23$ \\
+\texttt{core32} & 32 & 16 & $-55$ \\
+\texttt{core50} & 50 & 25 & $115$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The generator has an attaining selection that simultaneously reaches the
+linear lower bound, activates all negative residual edges and avoids positive
+ones. These cases establish activation and correctness, not a timing gain.
+
+The off-check used \path{DISCOPT_CARDINALITY_CORE=0}, deterministic mode,
+one thread, a three-node limit and a nonbinding 3,600-second time limit.
+For each of \texttt{nvs03}, \texttt{nvs06} and \texttt{cardqp\_iqp}, the
+baseline ran twice and the disabled candidate ran twice. All four outcomes
+per instance had identical status, objective, bound and node count.
+
+Two independent whole-code and mathematical reviews accepted the exact
+reviewed commit. The receipt \path{review-independent.md} records 26 passing
+tests, 48 additional exhaustive structured-core comparisons and eight
+carrier/sign/source-order checks. The separate GPT gpt-6.1-sol receipt,
+\path{review-gpt-6.1-sol.md}, records 26 passing tests and 64 independent full
+original-source oracle models with dimensions up to 16. These are separate
+checks, not an aggregate count of distinct tests. Compatibility and import
+budget findings were corrected before acceptance.
+
+\section{Declared affected subset and decision status}
+
+The prospectively declared official cohort consists of complete models with
+2--120 declared binary variables, no continuous variables, one linear
+cardinality equality and a quadratic objective. Its metadata-defined member
+is \texttt{cardqp\_iqp}, with 50 binary variables and count ten. The source
+recognizer captures its objective and equality, but the fixed proposal family
+finds no admitted residual cover of size at most ten. It therefore supplies
+no direct optimum and does not activate. This instance stays in the affected
+table; refusal is not grounds for removing it after seeing the outcome.
+
+No official-library gain has been demonstrated. The protocol decision run
+remains to be recorded in this draft: discopt, candidate
+\path{feat/cardinality-core}, base \path{baseline}, set \path{full}, 60 seconds,
+\path{cand_opts=DISCOPT_CARDINALITY_CORE=1}, and other inputs at their defaults,
+without \path{fresh_base}. The final chapter must add the retained artifact
+identities, full-set side-effect results, every affected-instance result, and
+the explained decision. No on/off performance decision follows from the local
+qualification alone, and no pull request is merged by this chapter.
+
+\section{Limitations}
+
+The source grammar and exact arithmetic limits are deliberately bounded.
+Finite proposal, cover, work and wall caps may refuse a model within the
+mathematical low-cover class. Unrepresentable output declines rather than
+rounding both certificate endpoints into a false zero gap. The constructed
+targets are development cases, and the official cohort currently gives
+negative activation evidence. Neither local runs nor historical scratch
+measurements establish solve-speed improvement. There is no held-out set;
+interactions with other optional features have not been measured.

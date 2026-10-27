@@ -1,0 +1,357 @@
+\chapter{SCIP: exact Boolean complement-quotient DP}
+\label{ch:scip-boolean-lowreach}
+
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Solver & SCIP \\
+Status & Both corrected reviews approved; corrected remote head and decision measurement pending. Unmerged. \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/2}; remote head still the superseded revision \\
+Branch & \path{feat/boolean-lowreach} \\
+Frozen baseline & \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
+Corrected local commit & \path{b056113e71052358c3950b30ba12d7ac83f466c3} \\
+Switch & \path{presolving/booleanlowreach/enabled=TRUE}; default \texttt{FALSE} \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and mathematics}
+
+Some Boolean polynomial objectives have short interaction windows and exact
+complement symmetries. Quotienting these symmetries reduces the width of an
+exact dynamic program. A bound on the polynomial and feasibility of its
+minimizing point have separate contracts. A box minimum can remain a valid
+lower bound when further restrictions exclude its attaining point; such a
+point must not become an incumbent.
+
+The proof uses one current nonlinear ranged row
+\[
+ L\leq p(x)+az\leq U,
+\]
+which must be active, enabled, checked, enforced, global, nonmodifiable and
+nondeleted. The kernel variables $x$ have full binary domains. The continuous
+carrier $z$ has the sole nonzero transformed objective coefficient $c$, and
+$a,c\in\{-1,1\}$. Require $L\leq U$. Set $s=U$ when $ca<0$ and $s=L$
+otherwise, requiring the selected side to be finite. The imposed row implies
+\[
+ cz\geq f(x):=ca(s-p(x)).
+\]
+Consequently $m=\min_{x\in\{0,1\}^n}f(x)$ lower-bounds the variable objective
+contribution $cz$. If the transformed objective is $\kappa+cz$, its lower
+bound includes the offset $\kappa$; SCIP retains that offset and its ordinary
+sense and scale conversion. The feature publishes an implied lower or upper
+bound on $z$, not an independent original-objective certificate or an
+individual Boolean fixing.
+
+A minimizing $x^*$ gives the candidate $z^*=cm$. At this point
+$p(x^*)+az^*=s$, so the unused ranged side holds because $L\leq U$.
+The carrier must lie inside its live bounds. The complete point must also
+pass both the current and original SCIP checks before submission. This
+original-point check supplies incumbent validation, not the mathematical
+authority for the bound. The bound is re-derived from the live imposed row;
+it does not depend on an original/live canonical-polynomial identity.
+
+\subsection{Exact parity representation}
+
+Write the integral multilinear source as
+$f(x)=\sum_M b_M\prod_{i\in M}x_i$, with degree $d\leq4$ and $D=2^d$.
+Since $x_i=(1-(-1)^{x_i})/2$,
+\[
+ Df(x)=\sum_S w_S(-1)^{\oplus_{i\in S}x_i},
+ \qquad
+ w_S=\sum_{M\supseteq S}b_M2^{d-|M|}(-1)^{|S|}.
+\]
+Let $C=\sum_S w_S$ and $A_S=-2w_S$ for nonempty $S$. Then
+\[
+ Df(x)=C+\sum_{S\ne\varnothing}A_S
+                     \left(\bigoplus_{i\in S}x_i\right).
+\]
+Zero coefficients disappear. The implementation retains $D=2^d$ and performs
+no common-gcd normalization. Every odd-cardinality Walsh coefficient must
+vanish. Linear independence of the Walsh characters proves that this test
+establishes invariance under complementing every source bit; the symmetry
+is not inferred from sampled points.
+
+\subsection{One or two complement gauges}
+
+Use $g=2$ when every retained support has even cardinality separately in
+the even and odd position classes; otherwise use $g=1$. Define
+$y_i=x_i\mathbin{\mathrm{XOR}}x_{i+g}$ for $0\leq i<n-g$.
+Pair consecutive support positions within each residue class modulo $g$.
+For a pair $\ell<u$,
+\[
+ x_\ell\mathbin{\mathrm{XOR}}x_u
+   =\bigoplus_{j=\ell,\ell+g,\ldots,u-g}y_j.
+\]
+The chain intervals for these pairs are disjoint within each residue class;
+their union masks therefore agree with their XOR. Every original parity
+term becomes an exactly equivalent parity term in $y$.
+
+Conversely, every $y$ assignment extends to $x$ by choosing the final $g$
+anchors and reconstructing backwards. Those $2^g$ choices are objective
+symmetries, so choosing zero anchors loses no objective value. A nonempty
+source support of inclusive span at most $W$ yields a quotient support of
+span at most $W-g$. Admission requires $W\leq16$ and quotient width at most
+15. The quotient describes the independent box optimization; its chosen
+attainer still needs the separate full-model feasibility checks.
+
+\subsection{Local costs, dynamic program and traceback}
+
+Assign each quotient parity term to its largest position $t$. In a common
+window of width $w\geq2$, let $a_t[M]$ be the coefficient at local support
+mask $M$ and $B_t=\sum_M a_t[M]$. A Walsh--Hadamard transform computes
+\[
+ H_t[v]=\sum_M a_t[M](-1)^{\operatorname{parity}(M\mathbin{\&}v)},
+ \qquad G_t[v]=\frac{B_t-H_t[v]}2.
+\]
+Each numerator is even, and $G_t$ is the exact local parity cost.
+
+Before introducing $y_t$, a state records the preceding $w-1$ bits, with
+zero padding at negative positions. Only the all-zero initial state has
+finite cost. Append either new bit, add its full-window cost, discard the
+oldest bit, and minimize over the two discarded predecessors for each next
+state. Every term is charged once at its largest position, and future terms
+depend on history only through the retained state. Induction gives the
+minimum-prefix-cost invariant. Recorded predecessor bits and the final
+state reconstruct a quotient optimizer and then a source assignment.
+Width-one costs use width-two padding, and constant and zero-length quotient
+cases obey the same bounded conventions.
+
+The source polynomial is evaluated again at the reconstructed assignment.
+Its scaled value must equal the dynamic-program numerator, and that numerator
+must divide exactly by $D$. Neither a partial trace nor an interrupted
+kernel supplies an exact result.
+
+\subsection{Arithmetic and work bounds}
+
+Let $B=\sum_M|b_M|<2^{46}$. Expanding degree-at-most-four monomials gives
+$\sum_S|w_S|\leq DB$. More specifically, evaluating the parity representation
+at zero shows $C=Db_\varnothing$. A nonconstant monomial of degree $r$
+contributes at most $2D(1-2^{-r})|b_M|$ to the nonempty parity-coefficient
+absolute sum. Hence
+\[
+ \begin{split}
+ |C|+\sum_{S\ne\varnothing}|A_S|
+ &\leq D|b_\varnothing|+
+        2D\sum_{M\ne\varnothing}|b_M|\\
+ &\leq2DB<2^{51}.
+ \end{split}
+\]
+Every path cost and Walsh intermediate is bounded by its corresponding
+coefficient absolute sum; the local Walsh numerator is below $2^{52}$.
+Checked source additions and multiplications refuse before signed overflow.
+The finite infinity sentinel is never added to a cost. The final integral
+source value lies in the exact binary64 integer range.
+
+For $q=n-g$ quotient variables, width $w$ and $T$ parity terms, the kernel
+uses $O(qw2^w+Tw)$ integer work and $O(q2^{w-1}+2^w+T)$ storage including
+traceback. The implemented estimate is $q2^w(w+3)$, with both outputs of
+each Walsh butterfly included. It must not exceed 30 million; DP arrays
+must not exceed 8 MiB. The dimension and width maxima do not imply that
+every combination is admitted. For example, width 15 with 120 original
+variables exceeds the operation cap.
+
+\section{Implementation and publication guards}
+
+The feature is implemented in
+\path{src/scip/presol_booleanlowreach.cpp} and the internal exact kernel
+\path{src/scip/booleanlowreach_internal.hpp}. It reads the current variables,
+objective coefficients, expression, row sides and global bounds. The model
+must have exactly one current row satisfying the lifecycle conditions above.
+Additional current rows, active pricers and active Benders decompositions
+refuse. The supported contract is a static mathematical problem: ordinary
+semantics-preserving presolve transformations are supported when the source
+passes the guards. Callbacks that change the mathematical problem during
+publication are outside this contract.
+
+Current and original variable counts must agree, and
+\path{SCIPgetNFixedVars} must be zero. This excludes retained fixed,
+aggregated, multiaggregated and negated owners, including transformed-only
+owners. Native cliques and original domain holes refuse. Every current
+variable, including the objective carrier, is scanned for implications,
+variable lower bounds, variable upper bounds, and global or local holes;
+any such store causes refusal. These stores are not all checked by ordinary
+\path{SCIPcheckSol}, so complete current-point checking alone is insufficient.
+
+The source grammar admits finite integral constants, sums, products and
+integer powers from zero through four. Every current expression child is
+inspected even under zero coefficients or zero powers. Unsupported domains
+cannot be dropped by algebraic cancellation. Boolean idempotence does not
+apply to the continuous carrier. Further caps cover 2--120 binaries, degree
+four, natural reach 16, quotient width 15, source visits and depth, polynomial
+expansion, cached terms and copied cached terms.
+
+The complete candidate passes both \path{SCIPcheckSol} and
+\path{SCIPcheckSolOrig} before \path{SCIPtrySolFree}. The original checker
+validates the point while the imposed live-row inequality supplies bound
+authority. Tests exercise handlers with \path{NeedsCons=FALSE} and active
+counting; those are not inferred safe merely from the visible row count.
+
+Source traversal and cached copies, kernel source phases, DP stages and
+Walsh strides poll the solve stop condition. Publication checks stopping
+before point creation, between feasibility checks, before submission and
+immediately after submission before bound tightening. Check or stop refusal
+frees any raw solution. Once a validated solution is submitted,
+\path{SCIPtrySolFree} owns it. If submission itself triggers stopping, that
+valid incumbent may remain stored, but no new carrier bound is tightened.
+These are cooperative checkpoints, not preemptive interruption inside an
+individual solver or user callback. Planning refusal adds neither point
+nor bound.
+
+Disabled execution returns before recognition, allocation, random draws or
+model mutation. CMake and Make both register the plugin independently of
+PaPILO. The corrected production and standalone kernel pass direct C++11
+syntax compilation.
+
+\section{Local qualification and reviews}
+
+The corrected packet is
+\path{/home/sgusev/work/minlp-campaign/scip-boolean/ownership-review/}.
+Commands actually run include
+\begingroup\small
+\begin{verbatim}
+cmake --build /home/sgusev/work/minlp-campaign/scip-boolean/build \
+  --target scip unittest-presol-booleanlowreach \
+  unittest-presol-booleanlowreach_core -j2
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+BLIS_NUM_THREADS=1 ctest \
+  --test-dir /home/sgusev/work/minlp-campaign/scip-boolean/build \
+  -R '^unittest-presol-booleanlowreach(_core)?$' --output-on-failure
+python3 /home/sgusev/work/minlp-campaign/scip-boolean/\
+ownership-review/qualify_fixed.py
+\end{verbatim}
+\endgroup
+The candidate executable reports \texttt{GitHash: b056113e71}.
+Both test targets pass: four core functions and eleven integration functions,
+including 720 exact comparisons with exhaustive source enumeration.
+
+The core tests exercise both gauges, constant and padded cases, bounded
+refusals, traceback and cooperative cancellation before and during DP.
+Integration coverage includes senses and row signs, true activation, disabled
+mode, asymmetric and fractional sources, unsupported logarithm expressions,
+nonlinear carriers, finite carrier boxes, original and transformed extra rows,
+and nonzero ranged sides. Corrective tests cover four native coupling
+creation paths, a \path{NeedsCons=FALSE} handler, counting mode, a bounded
+inactive multiaggregated owner, unchecked-only and unenforced-only source
+rows, and the disabled-row counterexample. The earlier six-test registration
+check without \texttt{SCIP\_WITH\_PAPILO} remains historical evidence; it is
+not a fresh corrected full solver rebuild without PaPILO.
+
+The refreshed real qualification uses the exact candidate option string
+\path{presolving/booleanlowreach/enabled=TRUE}. Every solve has
+\path{lp/threads=1}, \path{parallel/maxnthreads=1},
+\path{limits/nodes=50} and a nonbinding \path{limits/time=3600}.
+Dependency variables \path{OPENBLAS_NUM_THREADS}, \path{OMP_NUM_THREADS},
+\path{MKL_NUM_THREADS} and \path{BLIS_NUM_THREADS} are explicitly one.
+All three enabled targets activate and finish optimal:
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Instance & Objective & Bound & Nodes & LP iterations \\
+\midrule
+\path{autocorr_bern20-05} & $-416$ & $-416$ & 0 & 0 \\
+\path{autocorr_bern25-06} & $-960$ & $-960$ & 0 & 0 \\
+\path{autocorr_bern30-08} & $-2952$ & $-2952$ & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Each off-check instance was solved twice by the frozen baseline and twice by
+the disabled candidate. All four results match in status, objective, bound,
+node count and LP iterations; none activates the feature:
+\begin{center}\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Instance & Status & Objective & Nodes & LP iterations \\
+\midrule
+\path{nvs03} & optimal & 16 & 1 & 13 \\
+\path{nvs06} & optimal & 1.7703125 & 1 & 172 \\
+\path{autocorr_bern20-03} & optimal & $-72$ & 1 & 29 \\
+\path{autocorr_bern25-06} & node limit & $-960$ & 50 & 15064 \\
+\bottomrule
+\end{tabular}
+\end{center}
+For the optimal rows the bound equals the objective; the last row's bound
+is $-3482.16718229765$. The displayed LP-iteration column sums the primal, dual, lex dual, barrier
+and diving/probing rows. A separate audit of all 16 saved off-check logs
+compares calls and iterations for every reported LP-table row, including
+strong branching, its root subset, diving/probing and conflict analysis.
+All rows match across builds and repetitions; see
+\path{qualification/lp-counts-check.json}.
+These are correctness, activation and disabled-mode checks, with no local
+timing claim.
+
+A fresh independent whole-feature review accepts
+\path{b056113e71052358c3950b30ba12d7ac83f466c3}; its receipt is
+\path{review-independent.md}. The required GPT \texttt{gpt-6.1-sol} reviewer also approves that source in
+\path{review-gpt-6.1-sol-b056113e71.md}. The old standard-named receipt remains
+withdrawn; these are fresh corrected-source approvals, not reinstatements of
+the earlier verdicts. The independent checks separately include
+native-publication probes, a transformed-only retained owner, the legal
+row-lifecycle probe, 81 high-word/120-variable value-and-witness cases, and
+objective-offset cases. Separate suites are not summed as unique test
+coverage.
+
+\section{Declared subset and decision measurement}
+
+The prospective cohort remains unchanged at 55 pinned-metadata matches:
+44 \path{autocorr_bern}, six \path{hadamard}, and five
+\path{sporttournament} instances. Its exact filter is
+\begin{verbatim}
+2 <= nbinvars <= 120; nintvars = 0; nsemi = 0;
+and either
+  ncontvars = 1, ncons = 1, nobjnz = 1, nobjnlnz = 0
+or
+  ncontvars = 0, ncons = 0, nobjnlnz > 0.
+\end{verbatim}
+All names remain in \path{affected.txt}, including refusals caused by source,
+native metadata, row lifecycle, symmetry, reach, auxiliary bounds or work
+limits. The cohort is fixed before the decision run and is neither an
+activation census nor a subset selected by measured gains. Every listed
+instance belongs in the final affected table; the full-set view captures
+other effects.
+
+The old approvals of \path{be1b1b909f59308ec032199cd3b8ae4cdf15c1ca}
+were withdrawn. Legal earlier presolvers could replace original relations
+by equivalent native cliques, implications or VLB/VUB metadata that the
+ordinary current-point checker omitted. The former path could then store
+an invalid $-1$ incumbent although the original optimum was zero. A separate
+row-lifecycle probe retained a row object while disabling it and making it
+unchecked and unenforced: the old ON path returned $-1$, while OFF proved
+$-10$. The corrected metadata, retained-owner, original-point and lifecycle
+guards refuse these states. The quotient/DP mathematics was unchanged.
+
+Queued workflow \texttt{40459304534} was canceled before any server step.
+It produced no solves or retained benchmark artifact and is not a decision
+measurement. The open PR's remote head remains the superseded
+\path{be1b1b909f59308ec032199cd3b8ae4cdf15c1ca}; the corrected commit is local.
+A corrected remote head and body, coordinator authorization, and a complete
+decision measurement remain pending. No measured result or ledger
+outcome is assigned here.
+
+The coordinator controls submission of the corrected candidate. The planned
+workflow inputs are
+\begin{verbatim}
+solver=scip
+candidate=feat/boolean-lowreach
+base=baseline
+set=full
+time_limit=60
+cand_opts=presolving/booleanlowreach/enabled=TRUE
+\end{verbatim}
+Other inputs retain their defaults, including 48 workers and stored baseline
+reuse without \path{fresh_base}. The frozen baseline's noise reference is
+\texttt{40077599340}. The final chapter must copy the run data, report the
+full and declared-subset tables, investigate every new wrong result and loss,
+and explain the written protocol decision. The user requires the PR to
+remain unmerged.
+
+\section{Decision and limitations}
+
+The performance decision remains pending. The local switch remains off and
+no merge is authorized. Recognition costs, metadata refusals, benefits from
+the exact kernel and full-library side effects require measurement.
+This bounded method is distinct from Discopt's general graph
+factor-elimination route and supplies no general constrained Boolean
+optimizer. Current-row authority and incumbent validation are separate;
+SCIP's normal numerical solve is not an independent formal exact-real
+certificate. Standard single-run, exposed-development-set, reused-baseline
+and unmeasured feature-interaction limitations remain.

@@ -1,0 +1,25 @@
+# Four accepted measured recommendations
+
+These outcomes are recommendations under the user’s no-merge instruction. All four PRs remain unmerged and their measured branch switches remain off. Every run uses frozen Discopt baseline `8740242d1688072bd9b444cc106a5b2370ccad86`, full 1609 instances, 60 seconds, 48 workers, the exact declared candidate option, and stored base results from self-comparison 40441271447. No run has a wrong/error result, lost instance, borderline flip or slowdown exceeding 2× and costing more than 5 seconds.
+
+| Feature | Run | Full finished base/candidate | Full SGM base/candidate (s) | Full ratio | Common-finished ratio | Affected result | Recommendation |
+|---|---|---:|---:|---:|---:|---|---|
+| integer-energy | 40456908790 | 605/605 | 23.281523/23.295199 | 1.000587 | 1.001850 | 6 cases; 6 → 6 finished; SGM ratio 0.975961 | off |
+| grid-counts | 40457246063 | 605/610 | 23.281523/23.035832 | 0.989447 | 0.998658 | 6 cases; 1 → 6 finished; SGM ratio 0.035397 | on |
+| diagonal-attainment | 40457775266 | 605/605 | 23.281523/23.294704 | 1.000566 | 1.001783 | nvs09: 9.93 → 0.67 s; 31 → 0 nodes | on |
+| integer-quadratic | 40463321645 | 605/605 | 23.281523/23.172714 | 0.995326 | 0.985343 | 15 cases; 15 → 15 finished; SGM ratio 0.379884 | on |
+
+Energy’s six affected candidate times and ratio 0.9759607107 exactly match the unchanged-baseline affected observations. Its numerical on default is overridden to off. Grid’s six-case ratio is 0.0353974444 versus self-noise 1.0011703416; five unfinished cases become solved, with no losses. `graphpart_clique-30` ended feasible at 39.73 s in the base, so it must not be described as a 60-second timeout.
+
+Diagonal’s numerical default is off because one case does not justify an aggregate subset threshold. The accepted on judgment is limited to nvs09: 9.26 s saved, zero search nodes, unchanged 9.93 s self-comparison observations, full ratio 1.000566, no new wrong/loss/qualifying slowdown. It does not establish a broad speedup. Q03’s 15-case ratio is 0.3798836571 versus self-noise 0.9972097894; all 15 remain solved, nine move from positive nodes to zero. Its three inherited sub-tolerance primal/dual inversions are unchanged.
+
+Each feature chapter contains every affected row, full/common-finished/noise metrics, exact run metadata, local activation and repeated off-check evidence, mathematical proof and code reviews, paired-limit diagnostics, and the accepted default-versus-judgment explanation. The JSON beside this file retains exact figures and artifact/review paths. No feature-combination claim follows from these isolated comparisons.
+
+| Feature | Both limited | Incumbents base/candidate | Better/worse incumbents | Better/worse bounds | Mean final gap base/candidate | Mean primal gap base/candidate | Mean dual gap base/candidate |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| integer-energy | 1004 | 554/552 | 5/6 | 66/49 | 0.824521/0.823905 | 0.473976/0.475995 | 0.704473/0.704398 |
+| grid-counts | 999 | 549/549 | 4/6 | 59/40 | 0.824306/0.823679 | 0.475948/0.476371 | 0.703620/0.702393 |
+| diagonal-attainment | 1004 | 554/553 | 4/3 | 51/45 | 0.824521/0.825238 | 0.473976/0.475145 | 0.704473/0.704348 |
+| integer-quadratic | 1004 | 554/552 | 8/11 | 52/60 | 0.824521/0.824834 | 0.473976/0.476667 | 0.704473/0.704647 |
+
+Limit-stopped changes are recorded without causal attribution. The declared targets are finished in the candidate; these paired-limit counts include other models and varying time-limited work. The baseline self-comparison itself varies limit incumbents and bounds.

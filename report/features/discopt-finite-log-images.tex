@@ -1,0 +1,302 @@
+\chapter{Finite integer logarithm images in discopt}
+\label{ch:discopt-finite-log-images}
+
+
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Solver & discopt \\
+Status & Two independent final reviews approved; measurement pending. Not merged. \\
+Branch & \path{feat/finite-log-images}, from \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
+Implementation commit & \path{fb07c4b8fa65517722616e3d56b06ec6d22518a8} \\
+Switch & \path{DISCOPT_FINITE_LOG_IMAGES=1}; default off \\
+\bottomrule
+\end{tabular}
+
+The feature converts a small finite integer image of each affine logarithm
+argument into binary selectors. This can remove strict-domain holes from
+nonlinear search and allow a validated LP relaxation to finish at the root.
+Two synthetic sources demonstrate this behavior. The current MINLPLib
+\texttt{full} set contains no admitted sources, so the pending standard run
+can measure overhead and side effects but cannot establish an affected-set
+speed improvement.
+
+The implementation is on \path{feat/finite-log-images}, created from frozen
+baseline \path{8740242d1688072bd9b444cc106a5b2370ccad86}. The final reviewed
+commit is \path{fb07c4b8fa65517722616e3d56b06ec6d22518a8}. The switch is
+\path{DISCOPT_FINITE_LOG_IMAGES=1}, off by default. The pull request and
+decision run are pending; the user requires every pull request to remain
+unmerged.
+
+\section{Motivation and mathematics}
+
+The admitted objective is a minimization
+\[
+ f(x)=c_0+\sum_i c_i x_i+
+       \sum_j w_j\log\left(a_{j0}+\sum_i a_{ji}x_i\right),
+ \qquad l_i\leq x_i\leq u_i,\quad x_i\ \mathrm{integer},
+\]
+with ordinary affine constraints. Every source number denotes its exact
+stored binary64 rational value. This interpretation preserves the source
+coefficients, including near ties and cancellation; no decimal literal or
+exponent is replaced by a nearby mathematical constant.
+
+For one argument, let $D$ be the common denominator of its variable
+coefficients, $b_i=Da_i$, $g=\gcd_i|b_i|$, $m_i=b_i/g$ and $s=g/D$;
+take $g=1$ if all $b_i$ vanish. Exact convolution over the integer boxes
+computes
+\[
+ T=\left\{\sum_i m_i x_i:l_i\leq x_i\leq u_i,
+                      \ x_i\ \mathrm{integer}\right\}.
+\]
+For each $t\in T$ with $v_t=a_0+st>0$, introduce binary $y_t$ and impose
+\[
+ \sum_t y_t=1,\qquad \sum_i m_i x_i=\sum_t t y_t.
+\]
+Every original feasible integer point has a lift selecting its actual
+argument value. Conversely, an integral lift selects a strictly positive
+original argument. Keeping all original affine rows therefore preserves
+their feasible integer projection exactly. The box image may include values
+removed by other rows; this only enlarges the intermediate image and does
+not remove a feasible original point. Empty positive images cause refusal,
+rather than importing a native infeasibility assertion.
+
+Directed rational-to-Decimal division at precision 80 encloses every positive
+$v$ by decimal $d_-\leq v\leq d_+$. Decimal logarithms are correctly rounded;
+the adjacent outward decimal neighbors of $\log d_-$ and $\log d_+$,
+combined with monotonicity, give rational $L(v)\leq\log v\leq U(v)$.
+The case $\log 1=0$ is exact. Multiplication by negative $w$ reverses the
+endpoints. Round each weighted lower endpoint down to binary64 $q_t$.
+Thus $q_t\leq w\log v_t$ for either sign of the weight.
+
+For table $j$, choose $r_j=\min_t q_{jt}$. The one-hot equation makes $r_j$
+a common constant. Round each difference down to binary64
+$d_{jt}\leq q_{jt}-r_j$ and set $C=c_0+\sum_j r_j$. Finally multiply the
+remaining costs by one exact positive power of two $S$. The normalized
+linear objective $c^Tz$, for original and selector variables $z$, satisfies
+\[
+ C+\frac{c^Tz}{S}\ \leq\ f(x)
+\]
+on every original feasible point and its lift. This inequality already
+includes both downward rounding steps. There is no unaccounted table error
+and no reliance on a native MIP lower bound.
+
+\subsection{Exact boxed LP certificate}
+
+Floating LP multipliers are suggestions. The feature separately constructs
+exact rational data for costs, finite boxes $\ell_i\leq z_i\leq u_i$, and
+rows $L_r\leq A_rz\leq U_r$ of the normalized table relaxation. Interpret
+each finite binary64 multiplier $y_r$ as an exact rational. A nonnegative
+multiplier uses $b_r=L_r$; a negative multiplier uses $b_r=U_r$. Missing or
+nonfinite suggestions, or signs requiring a missing row side, are replaced
+by zero. For every retained row and every feasible $z$,
+$y_r(b_r-A_rz)\leq0$. Therefore
+\[
+ \mathcal L(y)=\sum_r y_rb_r+
+  \sum_i\min\left\{(c-A^Ty)_i\ell_i,(c-A^Ty)_i u_i\right\}
+\]
+is a lower bound on the LP optimum. The first inequality follows by adding
+nonpositive row terms to $c^Tz$; the second follows by minimizing the
+resulting separable linear expression over the entire finite column box.
+This proof requires neither dual feasibility nor LP convergence. All
+residuals, products, sums and minima are exact rational calculations against
+the independently built data. A deadline stop keeps a completed row prefix,
+equivalently zero multipliers on the remaining rows, and retains validity.
+The published original lower bound is
+\[
+ B=\left\lfloor C+\mathcal L(y)/S\right\rfloor_{\mathrm{binary64}},
+\]
+where the floor means downward binary64 conversion verified against the
+exact rational. Native MIP bounds, optimality flags and infeasibility flags
+supply no mathematical authority. Native MIP is used only to propose
+primal points if the LP point does not finish the solve.
+
+For an original box of at most 256 points and coordinate magnitudes at most
+$2^{40}$, optional complete enumeration supplies a separate certificate.
+Every point is checked against exact original rows and strict log domains.
+The minimum of all feasible objective interval lower endpoints is a valid
+global lower bound; no feasible points proves infeasibility. Only complete
+coverage contributes either conclusion. Interrupted enumeration contributes
+no global authority. A completed enumeration bound may strengthen $B$.
+
+Every proposed incumbent coordinate must lie within $10^{-6}$ of an integer;
+the rounded point must satisfy the original box and every affine row
+exactly. Directed original objective evaluation gives $[F_-,F_+]$.
+Optimality is certified only if $d=F_+-B\geq0$ and
+\[
+ d\leq\varepsilon_{\mathrm{abs}}\quad\hbox{or}\quad
+ d\leq\varepsilon_{\mathrm{rel}}
+       \max\{|F_+|,|B|,10^{-10}\}.
+\]
+These comparisons use exact rationals and the actual downward-published
+bound. Rounded objective equality does not close a gap. The public
+\path{Model.solve} layer re-evaluates the original DAG in float64; the
+feature also requires this value to agree with the rigorous interval within
+the requested accuracy. Severe cancellation can therefore reject an
+otherwise mathematically good incumbent for publication. Augmented selector
+duals and KKT data are not presented as original-model diagnostics.
+
+\section{Implementation and admission}
+
+The route lives in \path{python/discopt/_relax/finite_log_images.py}, with a
+guarded hook in \path{python/discopt/solver.py} after ordinary option and
+route validation. Disabled mode reads the environment switch without
+importing the feature module. No \path{SolverTuning} field or new arithmetic
+dependency is added. The implementation is written afresh from the finite
+image idea; archived prototypes supply no production code or measured result.
+
+Admission requires 1--32 scalar variables explicitly declared integer or
+binary, finite integral box width at most 16, at most 256 normalized affine
+rows, and a parameter-free minimizing affine-plus-weighted-log objective.
+There are at most 16 logs, at most 64 reachable values per log, and at most
+256 positive selectors in total. At least one image contains a nonpositive
+value, selecting the strict-domain-hole application scope. Source and image
+rationals have a 512-bit cap; expression traversal has depth 128 and 4096
+visit caps with shared-DAG memoization. Intermediate image convolution has
+at most 2048 proposed combinations. Native affine and link coefficients
+must round-trip exactly through binary64; nonzero normalized objective
+coefficients have magnitude ratio at most one million.
+
+Both operands are visited before simplifying zero multiplication or a zero
+power. A zero-weight log still requires a positive original argument, and a
+hidden invalid divisor cannot disappear. Parameters, vectors, unknown
+operators, variable divisors, non-affine rows, unsupported model structures,
+inexact native transport and exhausted budgets cause refusal. Explicit
+solver/backend choices, NLP-BB, custom NLP options, callbacks, decompositions,
+warm starts and thread counts other than one retain the ordinary route.
+Recognition, LP work, complete enumeration and primal MIP share the caller's
+complete-solve deadline. The original model is unchanged. Returned bounds
+use the existing \path{root_relaxation} source with exact-validation
+telemetry; selector diagnostics are not transferred.
+
+\section{Local tests and independent review}
+
+The following commands were run from
+\path{/home/sgusev/worktrees/minlp-discopt-finite-log}:
+\begingroup\small
+\begin{verbatim}
+ruff check python/discopt/_relax/finite_log_images.py \
+  python/tests/test_finite_log_images.py --output-format concise
+PYTHONPATH=python DISCOPT_MILP_CONCURRENT_CROSS=0 \
+  /home/sgusev/build-scip/minlp-campaign-20261027/discopt-baseline/\
+venv/bin/python -m pytest python/tests/test_finite_log_images.py -q
+git diff --check
+\end{verbatim}
+\endgroup
+All 32 tests pass, as do lint and whitespace checks. The existing environment
+lacks the pytest-timeout plugin and emits one unknown \texttt{timeout}
+configuration warning. Tests cover source/domain contracts, signed and
+tiny-scale intervals, shared DAGs, exact rows, route validation, image links,
+arbitrary or interrupted dual suggestions, complete infeasibility coverage,
+and original value/gap publication. Strict-zero-gap and default-gap
+cancellation regressions establish why a floating native tree bound cannot
+be treated as exact authority. For example, with $w=10^{15}$ and binary64
+$a$ formed by \path{math.nextafter(w*math.log(2),-math.inf)}, the factored source
+$a(x-1)-w\log x$ on integer $[-1,2]$ has a true improving value about
+$-0.1844172321$ at $x=2$. The corrected public route retains a valid negative
+bound and does not falsely certify the reportable value zero at $x=1$.
+
+Exact-option activation uses
+\begingroup\small
+\begin{verbatim}
+PYTHONPATH=python DISCOPT_FINITE_LOG_IMAGES=1 \
+  DISCOPT_MILP_CONCURRENT_CROSS=0 OPENBLAS_NUM_THREADS=1 \
+  OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  /home/sgusev/build-scip/minlp-campaign-20261027/discopt-baseline/\
+venv/bin/python \
+  /home/sgusev/work/minlp-campaign/finite-log/discopt/activate.py
+\end{verbatim}
+\endgroup
+The script exports and re-reads actual \texttt{.nl} files. For eight binary
+variables and $s=\sum_i x_i$, objectives $s-3\log(s-1.5)$ and
+$s-4\log(2^{-60}(s-1.5))$ each activate one table with seven selectors.
+Both finish optimal at zero tree nodes using the exact validated LP bound.
+The first objective is $1.241711094513896$, with bound
+$1.2417110945138958$. The second objective and bound are both
+$166.33901374728177$. Enumeration of $s=2,\ldots,8$
+independently verifies the optima. These checks provide no timing claim.
+
+The off-check command is
+\begingroup\small
+\begin{verbatim}
+python3 /home/sgusev/work/minlp-campaign/finite-log/discopt/run_offcheck.py
+\end{verbatim}
+\endgroup
+Each of \texttt{chance}, \texttt{nvs03} and \texttt{prob03} is solved twice
+with the frozen baseline and twice with the disabled candidate. Settings are
+\path{DISCOPT_FINITE_LOG_IMAGES=0},
+\path{DISCOPT_MILP_CONCURRENT_CROSS=0}, deterministic mode, one thread,
+\path{max_nodes=20} and a nonbinding 600\,s time limit. Required observables
+agree exactly in all four observations of each instance:
+\begin{center}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Instance & Status & Objective & Bound & Nodes \\
+\midrule
+chance & optimal & 29.894378166613393 & 29.89437815425806 & 0 \\
+nvs03 & optimal & 16 & 16 & 3 \\
+prob03 & optimal & 10 & 9.999999999989 & 7 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Two independent reviewers approved the full final source, tests and proof,
+including GPT gpt-6.1-sol. Their receipts are
+\path{review-gpt-6.1-sol.md} and \path{review-independent.md} in the feature
+packet. In addition to rerunning all 32 tests, the required-model reviewer
+checked 300 boxed models and 1050 arbitrary, invalid-sign, nonfinite or
+prefix-dual bounds, 40 original source models, 362 log enclosures and both
+\texttt{.nl} activations. The second reviewer checked 400 additional
+signed-row boxed models and expired-prefix cases, 72 original models against
+140-digit enumeration, and the public cancellation regressions. No blocker
+remains at the final commit. The approved derivation SHA-256 is
+\path{80e72233babc674bbadae7984ead69f92140c5b21a7771e982576b43cd1dc9ee}.
+
+\section{Affected subset and pending decision}
+
+The declared affected structure is the complete source admission contract
+above, fixed independently of speed or run outcomes. The census command is
+\begingroup\small
+\begin{verbatim}
+PYTHONPATH=python \
+  /home/sgusev/build-scip/minlp-campaign-20261027/discopt-baseline/\
+venv/bin/python /home/sgusev/work/minlp-campaign/finite-log/discopt/scan.py
+\end{verbatim}
+\endgroup
+It screens all 1609 frozen \texttt{full} names: 1155 are skipped by header
+dimensions, 454 sources are loaded and checked, and none is admitted. There
+are no scan errors. The affected name list \path{affected.txt} is empty.
+This is an absence of current library coverage, not a measured speed result.
+
+The planned decision workflow uses solver \texttt{discopt}, candidate
+\path{feat/finite-log-images}, base \texttt{baseline}, set \texttt{full},
+60\,s and \path{cand_opts=DISCOPT_FINITE_LOG_IMAGES=1}, with other inputs at
+their defaults, no \path{base_opts} and no \path{fresh_base}. The frozen
+baseline noise reference is run 40441271447. No feature decision run has
+been made for this packet; there are no used or superseded server runs and
+no performance decision. Local implementation revisions
+\path{e248b4bf44b5375be0534ee4023d2decea947349},
+\path{2790a087c6dce4fd35fa610aad3ffa1ce542a89c} and
+\path{931d3fbe53a350f2549623545d36a72a91efa71e} were superseded before any
+server run. Their native-bound authority was replaced by the exact
+certificate above. Publication, run artifacts, full-set correctness and loss
+investigation, and the protocol decision remain pending. No merge is
+authorized by this chapter.
+
+\section{Limitations}
+
+There is no current official-library admission or local solver-speed claim.
+A nonzero validated LP gap can prevent certification outside complete small
+boxes even when native MIP reports optimal. Conservative source, image,
+arithmetic and publication guards may decline useful equivalent formulations;
+vector ASTs, continuous log images, variable divisors and broad lazy-table
+policies are outside scope. The original float64 evaluator can prevent
+publication of a high-quality cancellation-sensitive point. Cooperative
+deadline checks and finite caps do not imply preemptive interruption inside
+an individual library operation.
+
+The campaign has seen both \texttt{dev} and \texttt{full}; there is no
+held-out set. Each arm is solved once per standard run, and stored base
+results were obtained earlier rather than alongside the candidate. Baseline
+self-comparison measures within-run variation, not between-run variation.
+Feature combinations remain unmeasured here, and all pull requests remain
+unmerged at the user's request.

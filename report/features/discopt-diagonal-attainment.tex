@@ -1,0 +1,199 @@
+\chapter{Discopt: finite-integer diagonal attainment}
+\label{ch:discopt-diagonal-attainment}
+
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Solver & discopt \\
+Status & Decision: recommend on. Branch default off; PR unmerged. \\
+Pull request & \url{https://github.com/sergey-gusev94/discopt-dev/pull/3} \\
+Branch & \path{feat/diagonal-attainment}, from \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
+Implementation commit & \path{546f119c5b118e8566d8afc99c71b0dbf7907106} \\
+Switch & \path{DISCOPT_DIAGONAL_ATTAINMENT=1}; default off \\
+Decision run & \href{https://github.com/sergey-gusev94/minlp-bench/actions/runs/40457775266}{40457775266} \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and mathematics}
+
+A symmetric finite-integer objective can attain its global minimum on a
+small diagonal, allowing a complete proof without branch and bound. Let
+$D$ be a nonempty finite set of positive integers and let $n\geq2$ variables
+range independently over the same $D$. The admitted complete minimized
+objective has the form
+\[
+ F(x)=C+\sum_{i=1}^n f(x_i)
+       +\sum_j c_j\left(\beta_j\prod_{i=1}^n x_i\right)^{p_j},
+ \qquad c_j<0,\quad\beta_j>0.
+\]
+Each $p_j$ is the supplied finite real constant. All original expressions
+must be defined throughout the admitted domain; $f$ need not be convex.
+There are no extra constraints.
+
+Set $s_i=\log x_i$ and
+$H_j(s)=c_j\exp(p_j\log\beta_j+p_js)$. Then
+\[
+ H_j''(s)=c_jp_j^2\exp(p_j\log\beta_j+p_js)\leq0.
+\]
+Jensen's inequality therefore gives
+\[
+ H_j\!\left(\sum_i s_i\right)
+    \geq\frac1n\sum_i H_j(ns_i).
+\]
+Writing $d(v)=F(v,\ldots,v)$ and summing proves
+\[
+ F(x)\geq\frac1n\sum_i d(x_i)\geq\min_{v\in D}d(v).
+\]
+Every minimizing diagonal attains this bound, so testing the diagonal is a
+complete global optimization argument for the admitted objective.
+
+The implementation encloses each $d(v)$ in an interval $[L_v,U_v]$ and
+acts only when one $v^*$ satisfies $U_{v^*}<L_v$ for all $v\ne v^*$.
+This proves a unique minimizing diagonal. Any other vector contains a
+coordinate with $d(x_i)>d(v^*)$, making the Jensen average strictly larger
+than $d(v^*)$. Thus $(v^*,\ldots,v^*)$ is the unique global minimizer.
+This last conclusion requires neither strict concavity of $H_j$ nor
+convexity of $f$.
+
+\section{Implementation}
+
+The whole-model recognizer admits 2--64 scalar integer variables with an
+identical independent positive integer domain, at most 64 values and upper
+endpoint at most $10^6$. Every additive term is constant, has the same exact
+univariate template under variable renaming, or is a negative multiple of a
+power of a positive full-variable product. Each full product contains every variable
+exactly once. Explicit rows, mutable parameters, unsupported atoms, opaque
+builders, special model semantics and unsupported solve options cause
+refusal. Every source node is inspected, including nodes beneath zero
+coefficients, preserving domain restrictions.
+
+Each binary64 literal is captured exactly with \texttt{Decimal.from\_float}.
+In particular a source exponent written as binary64 \texttt{0.2} is not
+replaced by $1/5$. Arithmetic uses isolated directed decimal contexts.
+Correctly rounded logarithm and exponential results are widened by their
+adjacent decimal values; other interval operations use outward rounding.
+The arithmetic relies on the
+\href{https://docs.python.org/3.12/library/decimal.html}{Python 3.12 decimal
+contract} for \texttt{ln}, \texttt{exp} and exact \texttt{from\_float}.
+Noninteger powers use $\exp(p\log x)$ on positive interval bases; bounded
+integer powers use repeated squaring and, when needed, reciprocals.
+
+The selected interval is converted outward to binary64. Its lower endpoint
+is a global lower bound and its upper endpoint bounds the exact objective
+at the reconstructed integer point. Publication requires the caller's
+actual absolute-or-relative gap criterion and the ordinary final original
+objective/point guard. The route records
+\path{bound_source="exact_search"}, added to the branch's closed provenance
+vocabulary, and does not change source
+bounds or the objective. Callback and explicit backend contracts retain
+their ordinary behavior. With the switch off, the optional module remains
+unimported. Outward-rounded values at or beyond the public bound-sentinel
+range are refused before publication.
+
+Caps include 4096 source nodes, depth 192, 100,000 evaluation
+node-times-domain units, exponent magnitude at most 1024 and 8192-bit
+scalar coefficient rationals. Ordinarily an attempt is checked against a
+0.1\,s internal allowance inside the complete solve's remaining budget;
+deterministic mode retains the complete deadline and work caps while
+disabling this internal allowance. Polling is cooperative, so an in-flight
+operation is not preempted. Overflow, a domain failure, an
+unresolved enclosure, a tie or exhaustion causes refusal.
+
+\section{Local tests}
+
+The final targeted command, from the feature worktree, was
+\begin{quote}\small
+\path{PYTHONPATH=python /home/sgusev/build-scip/minlp-campaign-20261027/discopt-baseline/venv/bin/python -m pytest python/tests/test_diagonal_attainment.py python/tests/test_1244_bound_valid.py::test_an_unknown_bound_source_is_refused -q}.
+\end{quote}
+It passed 25 tests: 24 new module contracts and the existing bound-source
+contract. Tests cover exhaustive small boxes, exact exponent semantics,
+multiple aggregates, negative powers, asymmetric and missing factors,
+heterogeneous/constrained/continuous models, hidden domains, ties,
+exhaustion, ambient decimal settings, source preservation, conservative
+publication and option compatibility. Independent mathematical review also
+checked the Jensen and strict-uniqueness arguments against exact small-box
+enumeration.
+
+The activation command ran the recorded \texttt{offcheck.py} script with
+exactly \path{DISCOPT_DIAGONAL_ATTAINMENT=1} and
+\path{DISCOPT_MILP_CONCURRENT_CROSS=0}. Two \path{nvs09} repetitions returned
+optimal objective $-43.1343369180353$, bound $-43.13433691803531$, zero nodes
+and route \path{diagonal_attainment}. The attaining point assigns nine to
+each of the ten variables. The source model remains unchanged.
+
+For the off-check, the same script solved \path{nvs02}, \path{nvs03},
+\path{nvs09} and \path{ex2_1_1} twice per build, using one thread,
+\path{deterministic=True,max_nodes=3,time_limit=600} and
+\path{DISCOPT_MILP_CONCURRENT_CROSS=0}. Baseline Python used \texttt{-I};
+the feature process used its worktree with the switch off and the matching
+baseline native extension. Repeats and cross-build comparisons agreed
+exactly in status, objective, bound and node count. The time limit did not
+bind. No local timing claim is made.
+
+\section{Decision run}
+
+The prospective affected subset consists of models meeting the complete
+source contract above. The MINLPLib metadata prefilter gives five candidates
+with zero rows, 2--64 variables, all integer, and minimization:
+\path{gear}, \path{nvs04}, \path{nvs06}, \path{nvs09} and \path{nvs16}.
+Exact source recognition admits only \path{nvs09}. This one-instance
+affected subset requires an individual comparison rather than aggregate
+subset timing statistics. Full-set measurement must account for refusal
+overhead and other effects.
+
+Run 40457775266 completed for discopt, candidate \path{feat/diagonal-attainment},
+base \texttt{baseline}, \texttt{full}, 60\,s,
+\path{cand_opts=DISCOPT_DIAGONAL_ATTAINMENT=1} and all other inputs at
+protocol defaults. The prospective declaration and two final review receipts
+are preserved in \path{data/discopt-diagonal-attainment/declaration/}.
+The base was reused from self-comparison 40441271447; the four protocol files
+are retained in \path{data/discopt-diagonal-attainment/40457775266/}.
+No measurement is superseded.
+
+\input{features/generated/discopt-diagonal-attainment/summary}
+\input{features/generated/discopt-diagonal-attainment/affected}
+
+Both arms finish 605 instances: 604 solved and one unverified. There are
+1004 limited results in each arm and no wrong or error results, gains,
+losses, borderline flips or slowdowns exceeding twice the base time and
+costing more than 5\,s. The full CSV SGM ratio is 1.000566; the ratio on
+605 common finished instances is 1.001783. The corresponding full baseline
+self-comparison ratio is 1.000258.
+
+The single declared target, \path{nvs09}, remains solved and falls from
+9.93\,s and 31 nodes to 0.67\,s and zero nodes, saving 9.26\,s. Its two
+baseline self-comparison observations are both 9.93\,s. This is an individual
+model comparison, not aggregate subset evidence. Local exact-option checks
+establish the diagonal mechanism and attaining answer; the run artifact
+contains no feature activation trace.
+
+Among the 1004 cases limited in both arms, incumbent counts are 554 and
+553. Candidate incumbents are better on four, worse on three, equal on
+548 and missing in both on 449; bounds are better on 51, worse on 45,
+equal on 639 and missing in both on 269. Mean final gaps are 0.824521
+and 0.825238, mean primal gaps 0.473976 and 0.475145, and mean dual
+gaps 0.704473 and 0.704348. These time-limited changes are not attributed
+to a mechanism that recognizes only the declared target.
+
+\section{Decision and reasoning}
+
+The numerical default is \texttt{off}: there is no additional completion or
+2\,\% full-set time improvement, and a one-instance cohort supplies no
+meaningful aggregate threshold. The individual target improvement is clear:
+9.26\,s saved, with zero search nodes and stable self-comparison timing.
+The accepted judgment is to recommend \texttt{on}, overriding the numerical
+default for this large individual benefit. There is no new completion,
+wrong result, loss or qualifying slowdown, and full-set SGM remains well
+inside the 1.01 side-effect ceiling. This narrow recommendation does not
+claim a broad speedup. Independent data review confirms the calculations.
+The ledger records the recommendation; the measured branch switch remains
+off by default and the pull request remains unmerged at the user's request.
+
+\section{Limitations}
+
+The source contract is intentionally syntactic and can miss equivalent
+algebraic forms. It supplies no constrained-diagonal theorem, unequal
+weights, heterogeneous domains, partial certificate or fixing under an
+unresolved tie. Finite decimal precision can refuse difficult comparisons.
+The theorem is ordinary Jensen diagonal attainment; no novelty claim is
+made. Feature interactions remain untested and the standard campaign
+limitations apply.

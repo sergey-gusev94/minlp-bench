@@ -22,3 +22,13 @@ solver output on the server, under
 `~/minlp-bench-data/runs/<run-id>-<solver>-<set>/work/`, and stores it here
 as `activated.txt`, one instance per line; the chapter states how the list
 was obtained.
+
+The October 27 campaign also preserves evidence separate from server runs:
+
+- `<name>/declaration/` snapshots the prospective PR description, affected list and review receipts before submission. A later correction does not make an old declaration approve the new source.
+- `<name>/local/` stores source proofs, local tests and independent reviews, with a file-hash index. Local wall times are not solver-speed measurements.
+- `campaign-scope/` records source selection and distinct remaining methods; archived component timings are not current benchmark evidence.
+- `campaign-execution/` separates completed runs from submissions canceled while queued without any solves.
+- `baseline-audit/` and `report-calculator/` preserve reproducible calculations and independent data/mathematics reviews.
+
+The feature chapter and original run metadata identify the measured commit and settings. A source-only census, local activation or review approval does not establish server activation, a performance result or a merge.

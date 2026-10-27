@@ -1,0 +1,112 @@
+\chapter{Discopt: unused LP primal preparation}
+\label{ch:discopt-lp-unused-prework}
+
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Solver & discopt \\
+Status & Two independent final reviews approved; measurement pending. Not merged. \\
+Branch & \path{feat/lp-unused-prework}, from \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
+Implementation commit & \path{d5fb5860f7352f14b4188de854523091c83e4589} \\
+Switch & \path{DISCOPT_LP_UNUSED_PREWORK=1}; default off \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and correctness argument}
+
+The default HiGHS route for a pure continuous LP does not consume the
+initial point produced by generic QUBO or trivial-primal preparation.
+Avoiding that preparation can leave more time for solving the same LP.
+The relevant argument is a dependency proof rather than a new optimization
+theorem. Under the admission predicate below, the skipped preparation leaves mathematical
+model data and LP options unchanged. It can populate evaluator caches, but
+its candidate seed is unused: the next owning consumer calls the existing
+LP solver with the model, solve start and time limit, and no outcome of
+that consumer reads the discarded seed.
+
+Consequently the same mathematical model produces the same standard-form
+arrays, solver options and primal/dual verification. This holds for optimal,
+infeasible, unbounded and incomplete LP outcomes. The remaining time allowance
+can increase, so the argument does not promise identical outcomes under a
+binding wall limit. No new bound or infeasibility authority is introduced.
+
+\section{Implementation}
+
+The predicate requires default solver selection, the HiGHS backend, a model
+classified as pure continuous LP at the existing generic dispatch point,
+and no lazy-constraint or incumbent feasibility callback. Native LP, QP,
+MILP, explicitly selected solver and feasibility-callback routes retain
+ordinary preparation. Existing option rejection, callback warnings and
+whole-solve timing stay at their owning sites. Off reads the new tuning
+flag and preserves the prior gates. The new field is keyword-only, keeping
+all existing positional \texttt{SolverTuning} meanings.
+
+The frozen baseline already skips LP convexity work and defaults trivial
+primal preparation off. Its remaining eligible work is mainly QUBO gate/import
+and immediate structural rejection. The larger archived LP gains included
+work already absent from this baseline. They are not new evidence for this
+small change. Tests force trivial seeds on to check the elimination contract;
+that does not demonstrate savings on a default workload.
+
+\section{Local tests}
+
+The focused final command was
+\begin{quote}\small
+\path{env PYTHONPATH=/home/sgusev/worktrees/minlp-lp-unused-prework/python DISCOPT_MILP_CONCURRENT_CROSS=0 /home/sgusev/build-scip/minlp-campaign-20261027/discopt-baseline/venv/bin/python -m pytest -q python/tests/test_lp_unused_prework.py}.
+\end{quote}
+Eight tests passed, including positional compatibility. The earlier combined
+command also selected \path{python/tests/test_843_qubo_primal.py}; its
+optional JAX-dependent module was skipped. It is not counted as executed
+QUBO regression coverage. Tests compare the full supplied CSC standard form
+bit for bit, original optimum/primal/bound checks, actual seed-gate calls,
+backend/callback refusals, tuning precedence and unchanged warnings.
+
+The recorded \texttt{local\_check.py lp-only} command used exactly
+\path{DISCOPT_LP_UNUSED_PREWORK=1}, matching baseline Python/native code,
+feature-source \texttt{PYTHONPATH}, deterministic mode and concurrency-cross
+disabled. It imported an NL model for
+\[
+ \min -3x_0-2x_1+x_2,\quad 0\leq x_i\leq10,\quad
+ x_0+x_1+x_2\leq6,\quad2x_0+x_1\leq8.
+\]
+The optimum $(2,4,0)$ has value $-14$: adding the two row inequalities gives
+$3x_0+2x_1+x_2\leq14$, hence the objective is at least
+$-14+2x_2\geq-14$, attained by that point. The actual solve returned
+optimal objective $-14$, bound $-14.000000000015$, zero nodes and the
+verified HiGHS LP route, with both seed-gate counts zero.
+
+The same script repeated the constructed LP, \path{nvs01}, \path{nvs02}
+and \path{ex4_1_1} twice per build under one thread, deterministic mode,
+20 nodes and a nonbinding 600\,s limit. All four records agree exactly in
+status, objective, bound, nodes, route and seed-gate entries. Existing node
+batching reports 31 nodes on \path{nvs02} in all arms. Independent boundary
+probes also preserve maximization and rowless LP results. A fixed-product
+source remains classified QP and keeps both seed gates, showing that
+algebraic reducibility to an LP alone does not activate this hook.
+
+Two independent final reviews approved the complete feature at the recorded
+commit, including GPT \texttt{gpt-6.1-sol}. The compatibility review verified
+all 77 prior constructor parameter orders and kinds. No local
+timing claim follows from these checks.
+
+\section{Decision run}
+
+The affected subset is defined at post-normalization/presolve dispatch:
+pure continuous LPs with default solver selection, HiGHS and no feasibility
+callback. Original MINLPLib metadata lists zero LPs, but that does not prove
+this runtime subset empty after transformations. No official target reaching
+this hook has been established. A prospective instance list or conservative
+full-set superset must be settled before measurement; it cannot be selected
+from observed speedups. The full run and artifact are pending.
+
+\section{Decision and reasoning}
+
+No speed or default recommendation is made. The remaining redundant work
+may be too small or too rarely reached to improve completed solves. The
+branch remains off by default and unmerged.
+
+\section{Limitations}
+
+The dependency proof concerns one existing dispatch route. It cannot justify
+removing seeds from other engines or callback paths. Tests with forced-on
+preparation and historic convexity-removal timings do not establish present
+default-workload impact. Standard campaign and interaction limits apply.
