@@ -21,10 +21,12 @@ re-derived or re-measured under this protocol.
 GitHub Actions are disabled in the solver repositories, so their tests run
 locally.
 
-The user starts, or explicitly approves, every server run. Beyond the one
-decision run per pull request (section 3), a repeat or any additional run,
-for example a longer time limit on a custom `sets/<name>.txt`, happens only by
-the user's decision.
+Server runs are kept to what a decision needs: normally the one decision run
+per pull request (section 3). A repeat or an additional run, for example a
+longer time limit on a custom `sets/<name>.txt`, is made when it is needed,
+and the chapter records why. Agents start server runs and merge pull requests
+with the user's approval, which can be given in advance as an instruction,
+for example to carry a feature through its checks and decision and merge it.
 
 ## 2. Baselines
 
