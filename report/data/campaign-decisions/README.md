@@ -1,6 +1,6 @@
-# Eight current measured recommendations
+# Nine current measured recommendations
 
-These outcomes are recommendations under the user’s no-merge instruction. All eight PRs remain unmerged and runtime defaults are unchanged. The later integer-quadratic float-helper concern was resolved by two independent exact-arithmetic contract readings; its original ON remains current, with no source change or repeat. Each run uses its solver’s frozen baseline, full 1609, 60 seconds, 48 workers and the exact declared option. Discopt baseline is 8740242d1688072bd9b444cc106a5b2370ccad86 with self-comparison 40441271447; SCIP baseline is a767087e2e1cc3908eb4fbb9581b2336a9a4529b with self-comparison 40077599340. The seven Discopt decisions have no wrong/error result, loss or borderline flip. The native Boolean decision retains its five inherited wrong/seven inherited errors and two unexplained borderline losses; it has no new correctness failure. HiGHS has one explained slowdown exceeding 2× and costing more than 5 seconds; its real cost is retained in the accepted tradeoff.
+These outcomes are recommendations under the user’s no-merge instruction. All nine PRs remain unmerged and runtime defaults are unchanged. The later integer-quadratic float-helper concern was resolved by two independent exact-arithmetic contract readings; its original ON remains current, with no source change or repeat. Each run uses its solver’s frozen baseline, full 1609, 60 seconds, 48 workers and the exact declared option. Discopt baseline is 8740242d1688072bd9b444cc106a5b2370ccad86 with self-comparison 40441271447; SCIP baseline is a767087e2e1cc3908eb4fbb9581b2336a9a4529b with self-comparison 40077599340. The eight Discopt decisions have no wrong/error result, loss or borderline flip. The native Boolean decision retains its five inherited wrong/seven inherited errors and two unexplained borderline losses; it has no new correctness failure. HiGHS has one explained slowdown exceeding 2× and costing more than 5 seconds; its real cost is retained in the accepted tradeoff.
 
 | Feature | Run | Full finished base/candidate | Full SGM base/candidate (s) | Full ratio | Common-finished ratio | Affected result | Recommendation |
 |---|---|---:|---:|---:|---:|---|---|
@@ -11,7 +11,8 @@ These outcomes are recommendations under the user’s no-merge instruction. All 
 | HiGHS node LP | 40526250898 | 605/607 | 23.281523/23.277282 | 0.999818 | 1.003688 | all 1609; two clear gains; nous1 +27.45 s | on |
 | Boolean elimination | 40533898819 | 605/616 | 23.281523/22.707080 | 0.975326 | 0.990086 | 114 cases; 38 → 49 finished; ratio 0.687324 | on |
 | Potts elimination | 40537297722 | 605/605 | 23.281523/23.276981 | 0.999805 | 0.999386 | 24 cases; 21 → 21 finished; ratio 0.942211 | on |
-| SCIP Boolean quotient | 40540761157; initial 40526279754 also used | 796/810 | 13.403075/12.764432 | 0.952351 | 0.977365 | 55 cases;14 →29 finished; ratio0.239997 | off; unexplained losses |
+| SCIP Boolean quotient | 40540761157; initial 40526279754 also used | 796/810 | 13.403075/12.764432 | 0.952351 | 0.977365 | 55 cases;14 →29 finished; ratio 0.239997 | off; unexplained losses |
+| Reflection-section rescue | 40544625075 | 605/610 | 23.281523/23.064243 | 0.990667 | 1.000993 | 6 cases; 1 → 6 finished; ratio 0.052897 | on |
 
 Energy’s six affected candidate times and ratio 0.9759607107 exactly match the unchanged-baseline affected observations. Its numerical on default is overridden to off. Grid’s six-case ratio is 0.0353974444 versus self-noise 1.0011703416; five unfinished cases become solved, with no losses. `graphpart_clique-30` ended feasible at 39.73 s in the base, so it must not be described as a 60-second timeout.
 
@@ -27,6 +28,8 @@ Potts elimination has no extra finished instances. Its 24-case ratio is 0.942211
 
 SCIP Boolean passes the speed/completion thresholds, with 15 clear replicated target gains, 16 total gains and two borderline losses. The accepted OFF follows the separate loss-explanation gate: crudeoil_lee2_09/crudeoil_lee3_05 retain proof losses and 39.22%/40.19% node deficits without an established cause. Unchanged incumbents and near-cutoff finishes do not explain the deficit. It is a correct, beneficial feature, not a wrong-answer or no-benefit rejection. Initial b056 and main-only 964 measurements both remain USED; wastepaper4 recovery and the borderline packing gain receive no causal policy credit. No further identical repeat/source change is required.
 
+Reflection-section rescue adds five clear official completions inside its six-name cohort. Candidate times are 1.32–4.37 seconds at zero nodes, including autocorr_bern35-26 objective/bound −55288. Affected ratio 0.052897 is compared with identical subset noise 1.0. Full ratio 0.990667 improves while common-finished ratio 1.000993 remains effectively neutral. Actual baseline overruns 67.18/104.79/84.96 seconds remain visible; unfinished SGM charges 60 seconds by protocol. No loss, wrong/error, borderline flip or qualifying all-class slowdown occurs.
+
 Each feature chapter contains every affected row, full/common-finished/noise metrics, exact run metadata, local activation and repeated off-check evidence, mathematical proof and code reviews, paired-limit diagnostics, and the accepted default-versus-judgment explanation. The JSON beside this file retains exact figures and artifact/review paths. No feature-combination claim follows from these isolated comparisons.
 
 | Feature | Both limited | Incumbents base/candidate | Better/worse incumbents | Better/worse bounds | Mean final gap base/candidate | Mean primal gap base/candidate | Mean dual gap base/candidate |
@@ -39,5 +42,6 @@ Each feature chapter contains every affected row, full/common-finished/noise met
 | Boolean elimination | 993 | 543/543 | 3/4 | 49/41 | 0.825321/0.826077 | 0.479440/0.479380 | 0.703921/0.703836 |
 | Potts elimination | 1004 | 554/555 | 9/8 | 54/49 | 0.824521/0.824337 | 0.473976/0.474444 | 0.704473/0.704654 |
 | SCIP Boolean repeat | 785 | 619/618 | 5/2 | 68/71 | 0.644813/0.645535 | 0.336647/0.337609 | 0.506888/0.506705 |
+| Reflection-section rescue | 999 | 550/551 | 7/5 | 61/48 | 0.823757/0.822933 | 0.475387/0.474684 | 0.703048/0.702698 |
 
 Limit-stopped changes are recorded without causal attribution. The declared targets are finished in the candidate; these paired-limit counts include other models and varying time-limited work. The baseline self-comparison itself varies limit incumbents and bounds.
