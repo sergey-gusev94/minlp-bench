@@ -8,7 +8,7 @@ from discopt._relax.finite_energy_cover import solve_finite_energy_cover
 root=Path('/home/sgusev/work/minlp-campaign/finite-energy-cover/discopt')
 names=Path('/home/sgusev/repo/minlp-bench/sets/full.txt').read_text().split()
 nl=Path('/home/sgusev/minlp-bench-data/minlplib/nl')
-report={'feature_commit':'725f4bb22c887c62e1698da3d1cf45f8829afb2e','method':'Read source only, no Model.solve calls. Header excludes inputs outside fixed 256-scalar-variable/128-row capture caps. Nonbinding 60 s per recognizer call retains all fixed term/work/bit limits. This census is structural eligibility, not a timing claim or a held-out evaluation.','checked':0,'header_skips':0,'matches':{},'errors':{}}
+report={'feature_commit':'a6a7e1078063bbf381527bbad86020be07c19d14','method':'Read source only, no Model.solve calls. Header excludes inputs outside fixed 256-scalar-variable/128-row capture caps. Nonbinding 60 s per recognizer call retains all fixed term/work/bit limits. This census is structural eligibility, not a timing claim or a held-out evaluation.','checked':0,'header_skips':0,'matches':{},'errors':{}}
 for name in names:
     path=nl/(name+'.nl')
     with path.open('rb') as f:

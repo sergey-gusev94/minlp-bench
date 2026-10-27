@@ -1,3 +1,5 @@
+Latest final review: [bounded midpoint extension](review-gpt-6.1-sol-midpoint.md), approved at `a6a7e1078063bbf381527bbad86020be07c19d14`. The predecessor whole-feature review is preserved below and is supplemented by that complete meaning-delta receipt.
+
 # Independent whole-feature review: discopt finite energy cover
 
 Reviewer: GPT gpt-6.1-sol, independent of the implementation author and the other whole-feature reviewer. No production source or committed tests authored or edited by this reviewer.

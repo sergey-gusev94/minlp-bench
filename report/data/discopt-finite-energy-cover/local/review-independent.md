@@ -2,9 +2,9 @@
 
 Reviewer: `/root/integer_energy/math_review`, independent of the feature author.
 
-Reviewed commit: `725f4bb22c887c62e1698da3d1cf45f8829afb2e`, branch `feat/finite-energy-cover`, frozen discopt baseline `8740242d1688072bd9b444cc106a5b2370ccad86`.
+Reviewed commit: `a6a7e1078063bbf381527bbad86020be07c19d14`, branch `feat/finite-energy-cover`, frozen discopt baseline `8740242d1688072bd9b444cc106a5b2370ccad86`.
 
-Implementation: `python/discopt/_relax/finite_energy_cover.py`, SHA-256 `a98f12e2f1dea3204ab9ae2fb17826b2c18f27bb8664a008c7ffc56f5575feb5`. Also reviewed the complete solver integration, appended tuning field, `BOUND_SOURCES` addition and tests. The worktree was clean when this binding was checked.
+Implementation: `python/discopt/_relax/finite_energy_cover.py`, SHA-256 `e26677be07b754e7465277a78cf9ac87b6a8537aff1e7d9b2d42e655ea304d6b`. Also reviewed the complete solver integration, appended tuning field, `BOUND_SOURCES` addition and tests. The worktree was clean when this binding was checked.
 
 Verdict: **approved for protocol benchmarking, no remaining correctness finding in the reviewed scope**. The specifically required `gpt-6.1-sol` review is separate; this receipt does not claim that model designation. No solver-speed or novelty claim is established.
 
@@ -74,3 +74,31 @@ The intermediate 49d633 commit moves the existing necessary continuous-layout pr
 ## Final binding and review independence
 
 The complete implementation was reviewed at c54 and every change through final 725f4b was independently reviewed. Both scoped follow-ups, metadata admission at 49d633 and sentinel-safe objective publication at 725f4b, were reviewed in full. The final worktree was clean and its source hash was checked. This final code approval therefore supersedes `review-independent-49d633.md` and `review-independent-c54.md`; the earlier extensive checks retain their actual revision identity. The carrier endpoint receipt by this reviewer counts as an independent other-author proof review. A reviewer who helped propose that carrier formula must not be counted as its independent reviewer; the separate required gpt whole-proof review remains necessary.
+
+
+## Final bounded-midpoint extension: whole-review binding
+
+The complete prior feature review above and a complete independent review of every source/test change through final `a6a7e1078063bbf381527bbad86020be07c19d14` approve the **whole final implementation**, not only the arithmetic primitive. The final worktree is clean and its production source SHA-256 is `e26677be07b754e7465277a78cf9ac87b6a8537aff1e7d9b2d42e655ea304d6b`. The earlier code receipt is preserved at `review-independent-725f4bb2.md`; its test and local-run revisions retain their actual identities in the historical sections above. No previous-source activation is silently relabeled as a new run.
+
+The controller-authored complete midpoint proof is independently approved in `../midpoint-proof-review-math-review.md`, final note SHA-256 `a139fd97b0347a9cd30d645742f779df65eccdba3bbd7ab4139215442a5c7ee8`. Exactly oriented original necessary rows are averaged with exact nonnegative one-half multipliers, so their mean is necessary. Only cross-free rows with positive diagonal on every remaining independent coordinate qualify; the free-carrier owner is excluded. Fixed substitutions/current domains and all prior source/publication authority remain unchanged. Each combined row must pass the existing singleton or complete C4 test anew. Every original row remains in final point filtering. A merely feasible higher objective still requires a complete scan unless it reaches a completely computed lower bound. The fallback adds no infeasibility authority.
+
+I independently inspected eligibility scans, source order, the first 32 unordered-pair cap, coefficient-payload charges, exact halving/addition, lazy one-candidate handling, overflow/bit/term checks, original-route priority, shared work/deadline checks, and every new test. No derived row is recursively paired, no budget is reset, and no constraint is inserted into the user model. Successful prior paths never enter the pair helper. All full original point/objective, source-recapture or current-row identity, selector/callback, numerical publication and final deadline contracts remain in force.
+
+Discopt specifics: the old singleton/binary/C4 dispatch was factored without changing order or algorithms. Optional energy_rows arguments expose the same necessary-resource tests without replacing prepared original rows. Eligible pairs retain original polynomial references and orientation signs; checked _sum_polys with factors+/-1/2 charges both payload copies and combinations. The graph is recognized at most once in the fallback, and the whole helper retains the same remaining _Work object through proof and fresh semantic source capture. The carrier row is already absent from prepared resource rows but remains in original publication checks.
+
+Independently ran all 90 tests at final a6: all passed, one existing pytest unavailable-timeout-option warning. The final five test cases add pair 32/pair 33 boundary, exact unit-gap alternatives and shared work/deadline refusal without any production-source change from 13956adf. No test is claimed to run against an earlier implementation.
+
+An independent public-helper exact oracle checked 80 shifted weighted 2x3/3x3 midpoint network models with opposite nonpotential source gradients, additional original rows, either objective sense and separable/general quadratic objectives. All 80 attained original optima matched complete bounded integer enumeration: 19 midpoint implicit and 61 complete filtered scans. Artifacts are in `../midpoint-experiment/reviewer-math/check_discopt_midpoint.py`. Prior full source/parser/publication checks still apply to unchanged code.
+
+The author is refreshing the final midpoint packet. Its local solves used 13956adf, whose production helper is byte-identical to final test-only a6; that exact provenance must be retained. The previous 725 packet above remains historical evidence until the midpoint records are independently verified in an addendum. This receipt approves final code and whole mathematics; operational qualification still needs that final packet and the separate designated GPT final-revision review.
+
+
+## Final a6 qualification addendum
+
+The final midpoint packet is now independently checked against clean commit `a6a7e1078063bbf381527bbad86020be07c19d14`, production source SHA-256 `e26677be07b754e7465277a78cf9ac87b6a8537aff1e7d9b2d42e655ea304d6b`. Manifest and final source census bind a6. This is byte-identical production source to 13956adf, followed by final test-only boundary regressions. I independently reran all 90 final tests, inspected the complete meaning delta, and checked every new local record. No code or test change remains unreviewed.
+
+All seven exact environment-option public NL activations have matching expected objective/bound, optimal status, exact_search provenance, certified gap and zero nodes. The two new midpoint targets use their original opposing resource rows and concave objectives; they do not include an explicitly supplied average. The separate final deterministic comparison, retained in pair-midpoint-experiment/final-activation.json, has both frozen-baseline n12/n24 cases finish optimally at objective/bound 0 in one node, while the new candidate returns the same original optimum in zero nodes through midpoint-unique-energy-minimum. The older explicit-average experiment is retained as preimplementation scope evidence; the linear-objective public-route bypass is recorded rather than hidden. None is a timing or prevalence claim.
+
+All twelve repeated off-check solves still match their corresponding build repeats and opposite arm in status, objective, bound and nodes; none activates the feature. The final source-only census, now including midpoint fallback, still accounts for 749 checked inputs and 860 necessary raw-header exclusions with zero reader errors and exactly the same two ball_mk2 admissions. These assertions were checked directly from the final JSON packet.
+
+The complete final implementation and local qualification packet are therefore approved with no remaining finding in this independent review's scope. The specifically designated GPT final meaning-delta review remains a separate requirement, not implied by the old 725 receipt. This addendum supersedes the pending-packet statement above and preserves every older record's actual source identity.

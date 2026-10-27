@@ -1,0 +1,242 @@
+\chapter{Discopt: exact uniform-clique assignment flow}
+\label{ch:discopt-assignment-flow}
+
+\begin{tabular}{@{}lp{0.68\textwidth}@{}}
+\toprule
+Solver & discopt \\
+Status & Implemented and independently reviewed; protocol decision pending; unmerged \\
+Pull request & \url{https://github.com/sergey-gusev94/discopt-dev/pull/14} \\
+Branch & \path{feat/assignment-flow} \\
+Baseline & \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
+Reviewed implementation & \path{799ba42248d473407090c14c63677e9044035be9} \\
+Switch & \path{DISCOPT_ASSIGNMENT_FLOW=1}; default \texttt{0} \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and mathematics}
+
+A quadratic assignment model can admit an exact network formulation when
+its pair interactions are uniform within each group. Item $i$ chooses one
+allowed group $g\in A_i$, with $x_{ig}\in\{0,1\}$ and
+$\sum_{g\in A_i}x_{ig}=1$. The sets $A_i$ are nonempty and may differ.
+Unary costs $c_{ig}$ may have either sign and need no common ordering or
+Monge property. If every group has a complete uniform pair interaction
+$b_g\geq0$, its count $k_g=\sum_{i:g\in A_i}x_{ig}$ has cost
+\[
+ H_g(k_g)=b_g\frac{k_g(k_g-1)}2.
+\]
+Thus the complete objective is
+\[
+ F(x)=C+\sum_i\sum_{g\in A_i}c_{ig}x_{ig}+\sum_g H_g(k_g).
+\]
+Write $U_g=|\{i:g\in A_i\}|$. These are availability limits, not extra
+capacity constraints. This implementation adds no count bounds or other
+rows. An isolated choice with no pair interaction is represented as its
+own group with $b_g=0$, preserving the objective exactly.
+
+\subsection{Integral network formulation}
+
+Create a source, one vertex per item, one per group, and a sink. Each
+source--item arc has capacity one and cost zero. An allowed item--group
+arc has capacity one and cost $c_{ig}$. Group $g$ has $U_g$ unit arcs to
+the sink, with costs $0,b_g,\ldots,(U_g-1)b_g$.
+An integral flow of value $N$ selects exactly one allowed choice per item.
+Conversely, every assignment extends to such a flow. For count $k$, the
+cheapest $k$ group arcs cost
+\[
+ \sum_{j=0}^{k-1}b_gj=H_g(k).
+\]
+These marginal costs are nondecreasing. Consequently the minimum flow
+cost plus $C$ equals the minimum original assignment objective. Unit
+augmentations preserve integral flows, including when unary costs are
+negative. Tied zero-curvature slots do not require unique identities.
+
+\subsection{Independent compact price certificate}
+
+For arbitrary group prices $p_g$, define
+\[
+ \alpha_i=\min_{g\in A_i}(c_{ig}+p_g),\qquad
+ \beta_g=\min_{k\in\{0,\ldots,U_g\}}\bigl(H_g(k)-p_gk\bigr).
+\]
+For every original assignment,
+\[
+ \begin{split}
+ F(x)
+ &=C+\sum_i(c_{i,a(i)}+p_{a(i)})
+       +\sum_g\bigl(H_g(k_g)-p_gk_g\bigr)\\
+ &\geq C+\sum_i\alpha_i+\sum_g\beta_g.
+ \end{split}
+\]
+The prices cancel because each selected item contributes once to its
+group count. An assignment attains this lower bound if its selected group
+minimizes each adjusted unary cost and its actual count minimizes each
+adjusted count cost.
+
+The consecutive differences of the latter cost are $b_gk-p_g$ and are
+nondecreasing. Its actual count $k_g$ is therefore a global minimizer
+exactly when the available adjacent inequalities hold:
+\[
+ \begin{array}{ll}
+ b_g(k_g-1)\leq p_g,&\quad k_g>0,\\
+ p_g\leq b_gk_g,&\quad k_g<U_g.
+ \end{array}
+\]
+The omitted inequality at a boundary corresponds to an unavailable count.
+This covers $k_g=0$, $k_g=U_g$, zero curvature, arbitrary signed unary
+costs, missing choices and ties. Equal attained lower and upper values
+prove a global optimum and one attaining assignment; they imply no
+uniqueness.
+
+The construction supplies prices from residual potentials. If every
+residual arc satisfies $c_{uv}+\pi_u-\pi_v\geq0$, set
+$p_g=\pi_t-\pi_g$. A selected item--group arc has a reverse residual arc,
+which bounds its adjusted cost above by $\pi_t-\pi_i$. An unselected
+alternative has a forward residual arc and bounds its adjusted cost
+below by the same value. Used and unused marginal group arcs imply the
+count inequalities. The publication checker verifies these finite
+inequalities directly from the captured source costs and reconstructed
+assignment; it does not trust the path algorithm, residual network or
+reported flow cost. It then recomputes the complete original objective
+and checks exact equality with the attained lower bound.
+
+\subsection{Exact shortest augmentations}
+
+The Python implementation uses rational reduced costs and Dijkstra.
+Initially item potentials are zero, a group potential is the smaller of
+zero and its cheapest incoming unary cost, and the sink potential is the
+smallest group potential. Every forward residual reduced cost is then
+nonnegative, including for negative unary costs.
+After computing shortest reduced distances, reachable vertex potentials
+increase by those distances; an unreachable potential increases by the
+largest finite distance. Reduced costs remain nonnegative: the shortest
+path inequality covers reachable endpoints, a reachable-to-unreachable
+residual arc cannot exist, and the largest-distance update covers an
+unreachable-to-reachable arc. Each shortest-path arc has zero reduced
+cost before reversal, so the augmentation preserves feasible potentials.
+This gives minimum cost at each integral flow value. Independently checked
+compact prices remain the sole optimality authority used for publication.
+
+\section{Implementation}
+
+The whole original model must contain scalar BINARY or INTEGER variables
+with complete exact domains $[0,1]$, and only disjoint unweighted
+exactly-one equalities covering every variable. Row sizes may differ.
+The minimized scalar quadratic objective is captured exactly. Every
+positive pair component must be a complete clique with one uniform
+coefficient and at most one choice from each item. At least one positive pair term is required; an entirely
+linear assignment model is outside this route. Nonuniform or negative
+pair costs, extra rows and unsupported model semantics refuse. Unary
+costs are arbitrary and binary squares contribute to them. This method
+does not require the common item order or Monge unary costs of the
+separate count-allocation features.
+
+Every finite binary64 literal is interpreted as its exact rational
+value. Accepted operators are addition, subtraction, negation,
+multiplication, division by a nonzero literal constant, and literal
+powers zero, one or two. A fresh traversal visits every operand before
+cancellation, detects cycles, and refuses unsupported domains even under
+zero multipliers or powers. Additive scales accumulate in topological
+order; completed factors are memoized. Opaque builders, extra relations
+and guarded model semantics refuse.
+
+A complete assignment is reconstructed without changing the model.
+Every original assignment is checked exactly, and its exact original
+polynomial must equal the compact certified cost plus $C$. Publication
+requires a finite exactly binary64-representable objective inside the
+public bound range. The result has zero branch-and-bound nodes and
+\path{bound_source="exact_search"}. A refusal or incomplete computation
+publishes no bound or infeasibility claim.
+
+Limits are 512 variables, 100 items, 64 recognized groups, 10,000 terms,
+50,000 pending source frames, 16 nested factors, 512-bit rational
+numerators and denominators, and two million counted work units. Optional
+work checks a one-second deadline inside the remaining solve budget;
+this is cooperative polling, not preemption. Explicit alternative
+solver/decomposition/NLP requests and callbacks keep their ordinary route.
+With the switch off, the feature execution path reads only the switch.
+No tuning field or positional argument meaning changes.
+
+\section{Local tests}
+
+From the feature worktree, the targeted command was
+\begin{quote}\small
+\path{PYTHONPATH=python OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 DISCOPT_MILP_CONCURRENT_CROSS=0}
+\path{/home/sgusev/build-scip/minlp-campaign-20261027/discopt-baseline/venv/bin/python -m pytest -q python/tests/test_assignment_flow.py}
+\end{quote}
+All 27 tests passed. The exact flow loop compares 81 admitted random
+instances, from 90 generated cases, against complete assignment
+enumeration. Other contracts cover arbitrary unary costs, missing choices,
+scaled rows, binary squares, isolated zero-curvature groups, source and
+compact-certificate refusals, cycles, shared DAGs, fanout, deadlines,
+public activation, explicit routes and the disabled switch. The existing
+missing \texttt{pytest-timeout} configuration warning is retained. Ruff
+and \path{git diff --check} passed.
+
+The evidence script
+\path{/home/sgusev/work/minlp-campaign/assignment-flow/discopt/check_local.py}
+was run with \texttt{activation} and \texttt{offcheck}. Activation used
+exactly \path{DISCOPT_ASSIGNMENT_FLOW=1} on three newly exported
+\path{assignment-target-1.nl}, \path{assignment-target-2.nl} and
+\path{assignment-target-3.nl}. Their optimal objectives and bounds were
+$-15$, $-11$ and $-55$, each at zero nodes. All three original points
+passed \path{verify_point}; independent complete assignment enumeration
+gave the same optima.
+
+The off-check used
+\path{DISCOPT_DETERMINISTIC=1 DISCOPT_MILP_CONCURRENT_CROSS=0} and
+\path{Model.solve(time_limit=600,threads=1,deterministic=True,max_nodes=1)}.
+Each of \path{nvs03}, \path{nvs04}, \path{ex3_1_1} and
+\path{graphpart_clique-20} had two baseline and two candidate-off solves.
+Status, objective, bound and node count were identical across each
+four-solve group; within-build repeats were checked and no time budget
+bound. The Python-only feature used the matching freshly built frozen
+baseline native extension. These checks support no local timing claim.
+
+Both independent whole-feature reviewers approved the exact implementation
+commit above, including GPT gpt-6.1-sol. Separate checks included 233
+original-model exact optima and 240 kernel/price cases for one reviewer,
+and 235 original models and 360 rational kernel cases for the other.
+These are distinct suites, not a summed unique coverage count. Receipts,
+commands, raw local records and generators are in
+\path{/home/sgusev/work/minlp-campaign/assignment-flow/discopt/}.
+
+\section{Decision run and affected subset}
+
+The subset was defined structurally before measurement: complete models
+meeting the assignment, uniform positive clique, arbitrary unary,
+missing-choice and bounded-source contracts above. Recognition uses no
+instance names, reference solutions or measured outcomes.
+A source-only census called recognition without flow or optimization on
+69 metadata-compatible members of \path{sets/full.txt}: original
+variable count 4--512, no continuous variables and 2--100 constraints.
+There were no reader failures and no admissions. Thus the inspected
+expected affected subset of the standard full set is empty. The three
+constructed activations establish a useful exact mechanism on that
+scope; they do not establish an official-library speed gain.
+
+The protocol decision run is pending: solver \texttt{discopt}, candidate
+\path{feat/assignment-flow}, base \texttt{baseline}, set \texttt{full},
+60\,s, and \path{cand_opts=DISCOPT_ASSIGNMENT_FLOW=1}; other inputs remain
+default, with no base options or \texttt{fresh\_base}. The baseline noise
+reference is run 40441271447. No server timing, speed ratio, loss count or
+default recommendation is asserted here.
+
+\section{Decision and reasoning}
+
+Pending the protocol run, correctness investigation, explanations of every
+loss or large slowdown, and the code-maintenance tradeoff. An empty
+inspected official subset makes refusal overhead especially relevant.
+The default remains off and the pull request remains unmerged, as the
+user requested. Results and the decision must be added from retained
+benchmark artifacts.
+
+\section{Limitations}
+
+This is a narrow complete-model method, not a general quadratic
+relaxation. It excludes additional count rows, nonunit item loads,
+negative or heterogeneous pair curvature and arbitrary side constraints.
+Unsupported syntax, nonrepresentable publication values and exhausted
+budgets conservatively refuse. No official admission or whole-solver
+speed improvement has been observed locally. Standard campaign limits
+also apply: development-exposed sets, one solve per arm, possible reuse
+of an earlier baseline, and unmeasured feature interactions.

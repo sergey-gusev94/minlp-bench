@@ -1,0 +1,131 @@
+\chapter{Discopt: exact refusal of futile separable expansion}
+\label{ch:discopt-separable-refusal}
+
+\begin{tabular}{@{}lp{0.70\textwidth}@{}}
+\toprule
+Solver & discopt \\
+Status & Two complete independent reviews passed; decision measurement pending. Not merged. \\
+Pull request & \url{https://github.com/sergey-gusev94/discopt-dev/pull/17}; unmerged \\
+Branch & \path{feat/separable-refusal}, from \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
+Candidate & \path{a53059b274ba2b2a35736de4f7e5a3e5ec11d4c1} \\
+Switch & \path{DISCOPT_SEPARABLE_REFUSAL=1}; default off \\
+\bottomrule
+\end{tabular}
+
+\input{features/theory/discopt-separable-refusal}
+
+\section{Implementation}
+
+The guard lives in \path{discopt/_relax/separable_refusal.py}, called from
+\path{discopt/_relax/milp_relaxation.py} only after the exact univariate
+matcher has declined a raw term and only in integer-power expansion mode.
+Its exact mixed-difference and conservative dyadic coefficient checks prove
+that the expanded matcher cannot return an accepted bound. An inconclusive
+probe retains the existing computation. A successful refusal returns
+\texttt{None} from that optional bound attempt, and the ordinary solver
+continues through its existing fallback. The feature neither changes the
+model nor grants a bound, feasibility, infeasibility or optimality certificate.
+
+The hook reads the default-off environment switch before importing the new
+module. The feature changes Python only and uses the matching frozen-baseline
+native extension. There are no new dependencies or tuning fields.
+
+\section{Local tests}
+
+The final candidate's new suite ran with
+\begin{quote}\small
+\path{PYTHONPATH=python /home/sgusev/build-scip/minlp-campaign-20261027/discopt-baseline/venv/bin/python -m pytest -q python/tests/test_separable_refusal.py}
+\end{quote}
+and passed 20 tests. The suite includes 60 independent exact dyadic
+mixed-difference comparisons and legacy matcher refusals, preservation of the
+unexpanded-square bound, exact-univariate priority, unsupported domains,
+coefficient limits, scalar source ownership, cycles and shared-source caps,
+default-off behavior, and the upper expansion allowance. Targeted Ruff and
+whitespace checks passed. Three selected existing exact polynomial-floor
+contracts were requested separately: two passed, one was skipped and seven
+other existing tests were deselected by repository gates. The skipped test
+is not counted as a pass.
+
+The recorded \texttt{check\_local.py} script solves four instances twice
+per build in fresh processes. It uses deterministic mode, one thread,
+\path{DISCOPT_DETERMINISTIC=1},
+\path{DISCOPT_MILP_CONCURRENT_CROSS=0}, five nodes and a nonbinding
+600\,s time limit. Baseline imports use \texttt{python -I}; the candidate
+off build uses its own Python source and the identical native extension.
+Within-build and cross-build status, objective, bound and node count all
+match exactly:
+\begin{center}\small
+\begin{tabular}{@{}p{0.28\textwidth}lrrr@{}}
+\toprule
+Instance & Status & Objective & Bound & Nodes \\
+\midrule
+\path{nvs03} & optimal & 16 & 16 & 3 \\
+\path{nvs08} & optimal & 23.449727356690495 & 23.449727347181057 & 5 \\
+\path{autocorr_bern20-03} & optimal & $-72$ & $-72$ & 1 \\
+Constructed 64-variable negative square & optimal & $-4096$ & $-4096.000000000084$ & 3 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Every reported point passes original-model \texttt{verify\_point}.
+
+Whole-solver target activation uses the exact planned option
+\path{DISCOPT_SEPARABLE_REFUSAL=1}. The three constructed objectives are
+$-(\sum_{i=1}^{64}x_i)^2$, $-(\sum_{i=1}^{80}x_i)^2$, and
+$-\tfrac12(\sum_{i=1}^{64}x_i)^2$, with declared integer boxes
+$x_i\in[-1,1]$. Their exact optima are respectively $-4096$, $-6400$ and
+$-2048$, attained at a uniform endpoint assignment. Each whole solve
+records three successful early refusals and returns the known optimum with
+a point passing \texttt{verify\_point}. The 64-variable enabled solve also
+matches its baseline/off tuple. These are functional and activation checks;
+no local timing claim is made.
+
+\section{Prospective affected subset and decision run}
+
+The prospective affected footprint consists of all 313 full-set models with
+32 through 128 original scalar coordinates. This size-based definition
+includes unsupported and no-refusal controls and is independent of timing,
+gains and optimization outcomes. Actual calls apply the stricter source,
+coefficient and expansion tests. All overhead and solve-time transformations
+outside this original-model footprint remain visible in the full-set view.
+
+A separate static scan of original objective and row raw terms performed no
+optimization. It found zero qualifying original terms. Six instances met
+an earlier additive-flattening recursion failure:
+\path{autocorr_bern35-09}, \path{autocorr_bern60-08},
+\path{edgecross10-060}, \path{edgecross10-070},
+\path{edgecross10-080} and \path{graphpart_clique-30}.
+These errors occur before the guard and are preserved as limitations, not
+counted as guard activation or repaired solves. Actual server activation
+cannot be inferred from the static scan. Public solver speed remains
+unestablished until measurement.
+
+The planned protocol run uses solver discopt, candidate
+\path{feat/separable-refusal}, base \texttt{baseline}, set \texttt{full},
+60\,s, and \path{DISCOPT_SEPARABLE_REFUSAL=1}. Other inputs retain defaults,
+including 48 workers, no base options and no \texttt{fresh\_base}.
+Two complete independent reviews approve the candidate named above.
+The GPT gpt-6.1-sol receipt is \path{review-gpt-6.1-sol.md}; it records 72
+independent exact coefficient-map lane checks, 71 guard admissions all
+rejected by the frozen legacy matcher, five accepted-bound controls, and a
+separate full replay of the local checks. The second receipt,
+\path{review-independent.md}, records 120 exact/legacy quadratic comparisons,
+12 preservation controls and ten fresh-process whole solves. Both reviewers
+ran the committed 20-test suite, checked the complete source and derivation,
+and found no unresolved issue. The required model also ran the selected
+existing exact-floor contracts. These receipts support correctness and
+compatibility, not a performance decision.
+
+The linked PR is published; the run ID, copied data and performance
+judgement remain pending.
+
+\section{Decision and limitations}
+
+No performance decision has been made. The branch remains off and unmerged.
+A zero witness does not prove separability, and the admitted grammar and
+resource envelopes are deliberately conservative. The guard does not repair
+earlier raw-term flattening or exact-univariate recursion. Constructed
+activation demonstrates a skipped futile computation without establishing
+library-wide speed improvement. The decision run must assess recognition
+overhead, solved instances and every material loss or slowdown under the
+fixed protocol. Standard campaign limitations and untested feature
+interactions also apply.

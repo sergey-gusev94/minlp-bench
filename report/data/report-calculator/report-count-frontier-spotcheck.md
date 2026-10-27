@@ -1,0 +1,22 @@
+Independent report spot-check: Discopt count frontier
+
+Mathematics and authority PASS for source `10e73b336cc44b802d879c5f1f8251b974dcb3fc`, chapter SHA256 `e11486fa48bb772651ed479fc6fa10ad31f30515807f3f809fcb772c1efee2a0`, and derivation SHA256 `7300a3cbb02129936e3f9db2b76afdd20536dd00b007a436cb05643e4aeff31c`. This is a narrow independent report-only read against the final derivation, manifest, both whole-feature receipts, qualification and census. No solver, tests, replay, shared report or production edits were performed; existing whole-code reviews remain separate.
+
+The recurrence is correct. Charging each monomial at its last variable ensures every other member remains in the entering frontier. The state retains the complete introduced resource total, including forgotten bits. Prefixes with equal retained assignment and total have identical possible future contributions, so keeping the least charged cost is valid by induction. The constant is charged once, the last frontier is empty, and the final-only resource interval gives the constrained minimum. Signed prefixes must not be filtered by the final interval; the stated (-2,2) example demonstrates why. Copying an attaining full prefix witness preserves both cost and total, including ties and bit63. Empty, interrupted and refused tables grant no published infeasibility or partial bound.
+
+Primitive resource normalization has the correct sign, positive gcd and signed floor/ceiling directions. Equality takes both bounds; proportional sides must share the entire primitive vector. The free unit-coefficient carrier has the correct sense-dependent pressure toward the feasible endpoint. Substitution retains the original constant and constrained resource. It asserts an optimizing representative, rather than that loose inequality-carrier values are infeasible. Original row/objective replay and complete-point verification remain required. The completed-node/final-polynomial coefficient L1 bound below2^46 bounds every finite DP path and makes final integer objective/carrier values exactly binary64-representable; temporary factors use exact Python arithmetic with separate caps. The sentinel is not added. Cooperative resource/deadline wording does not claim hard interruption.
+
+The constructed path argument is sound: count32 forces at least one disagreement; at least two cost at least256-3*32=160; one disagreement admits just the two end blocks. Their field sums give optima64 and139, both below160. The draft explicitly distinguishes these two epigraph proof gains from the already-solved direct-objective control and from official speed evidence. Both54-test receipts, the additional two provenance checks, four-input2+2 OFF comparison and ten-member/zero-DP-admission census are represented with their qualifications. Superseded changing-source smoke failures are not relabeled as a clean full-suite pass. The natural-order method is correctly distinguished from native elimination-tree messages without a superiority claim.
+
+One wording correction is advisable before integration: replace “Both operands are audited before cancellation, a zero multiplier or a zero power can erase an unsupported expression” with “Every operand is audited before cancellation or applying a zero multiplier or zero power; an unsupported expression causes refusal.” The intended eager-audit contract is correct in the derivation and reviews; the current comma splice obscures it. No mathematical or authority blocker was found.
+
+The draft's pending-publication/root-authorization statements are prepublication metadata, known to the coordinator and outside this mathematical acceptance. They must be updated to the current authorized PR/run state before integration. This receipt supplies no new performance decision, publication authority, default change or merge authorization.
+
+Evidence SHA256 bindings:
+- `chapter-draft.tex`: `e11486fa48bb772651ed479fc6fa10ad31f30515807f3f809fcb772c1efee2a0`.
+- `derivation.md`: `7300a3cbb02129936e3f9db2b76afdd20536dd00b007a436cb05643e4aeff31c`.
+- `manifest.json`: `33fa353fdbb27568634eaf8a4fb41423f67b6ae0b1eaabb979450654afed8ac6`.
+- `review-gpt-6.1-sol.md`: `e116279ca6c0a8005169c60397a3497ae353ad5d806ab612976ebc5282fcb833`.
+- `review-independent.md`: `5ea9aadbff08b9d22cdedfe14638ad5356f325cf4ae0622cf591ec209bde361a`.
+- `affected-structure.json`: `5814fee4177fbe3cab7d9064f47250179b45872199a7c5ee54d557cca83fc835`.
+- `local-results.json`: `19f27ae3f0964368dfee2ba58dbbe63d3f8ddf67826f399a989583f8a9019875`.

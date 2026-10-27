@@ -35,5 +35,12 @@ write('weighted-parallel',[('binary','x0',-1,0,1),('binary','x1',-4,0,1)],[
 variables=[('integer',f'x{i}',-1,-1,1) for i in range(3)]
 rows=['  [nonlinear] <energy>: '+'+'.join(f'(<x{i}>)^2+(-0.987420882906575)*<x{i}>' for i in range(3))+' <= 0.00390625;']
 write('positive-slack-fiber',variables,rows);cases['positive-slack-fiber']=0
+for name,allowance in [('midpoint-zero',0),('midpoint-positive',0.75)]:
+ variables=[('integer',f'x{i}',-1,-2,2) for i in range(12)]
+ squares='+'.join(f'(<x{i}>)^2' for i in range(12))
+ linear='+'.join(f'<x{i}>' for i in range(12))
+ rows=[f'  [nonlinear] <plus>: {squares}+2*({linear}) <= {allowance};',
+       f'  [nonlinear] <minus>: {squares}-2*({linear}) <= {allowance};']
+ write(name,variables,rows);cases[name]=0
 (root/'references.json').write_text(json.dumps(cases,indent=2)+'\n')
 print(json.dumps(cases))

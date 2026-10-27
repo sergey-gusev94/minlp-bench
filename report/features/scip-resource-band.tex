@@ -1,0 +1,270 @@
+% Native SCIP resource-band chapter, outside the shared report.
+% Candidate 842a7f9fdcba2bd9dd33be6e36f0821859e5b499; reviews approved, decision pending.
+\chapter{Dense binary resource bands in native SCIP}
+\label{ch:scip-resource-band}
+
+\begin{tabular}{@{}p{0.20\linewidth}p{0.74\linewidth}@{}}
+\toprule
+Solver & SCIP \\
+Outcome & Pending benchmark decision \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/16}; unmerged \\
+Branch & \path{feat/resource-band} \\
+Frozen baseline & \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
+Candidate & \path{842a7f9fdcba2bd9dd33be6e36f0821859e5b499} \\
+Switch & \path{presolving/resourceband/enabled}, default \texttt{FALSE} \\
+Decision options & \path{presolving/resourceband/enabled=TRUE} \\
+Decision run & Pending; no decision ledger entry \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and mathematics}
+
+A positive rank-one binary quadratic objective can have a large number of
+binary assignments but a simple ordered resource set.  This feature uses
+bounds on the exact fee change at each resource carry to retain at most
+three candidate resources.  It does not assume that the fee curve is convex
+or that the complete objective is unimodal.  Local checks establish native
+activation and correct answers; they establish no timing improvement.
+The derivation is fresh for this campaign.  The earlier finite resource-band
+notes supplied ideas, without supplying current performance evidence.
+
+Consider
+\[
+ \min\ F(z)=D+\sum_i p_i z_i+A r^2,\qquad
+ r=\sum_i w_i z_i\leq C,\qquad z_i\in\{0,1\},\quad A>0.
+\]
+Weights are nonnegative integers.  A linear resource term $B r$ can be
+absorbed into $p_i$; setting $B=0$ in the implementation is a choice of
+representation.  Zero-weight coordinates take value one for negative fees and zero
+otherwise.
+
+Group equal positive weights $v_k$ with multiplicities $m_k$, in increasing
+weight order.  Within group $k$, sort fees $f_{k,c}$ by fee and original
+column index.  A fixed count $c$ has a cheapest prefix.  The source must obey
+\[
+ v_k=v_0+\sum_{j<k}m_jv_j.
+\]
+Induction gives $v_k/v_0=\prod_{j<k}(m_j+1)$.  Thus group counts are unique
+mixed-radix digits: their resources are exactly the consecutive values
+$v_0q$, where
+\[
+ q=0,\ldots,Q,\qquad
+ Q=\left\lfloor\frac{\min(C,\sum_i w_i)}{v_0}\right\rfloor.
+\]
+Replacing a fixed count by its cheapest fee prefix preserves its resource
+and minimizes its objective.  It suffices to optimize this canonical
+resource curve, whose fee sequence can be nonconvex.
+
+An edge $q\longrightarrow q+1$ increments some group $k$ to count $c$ and
+resets every lower group to zero.  Its fee change is
+\[
+ \Delta_{k,c}=f_{k,c}-\sum_{j<k}\sum_{a=1}^{m_j}f_{j,a}.
+\]
+This carry occurs in the capacity prefix exactly when
+$1\leq c\leq\min(m_k,\lfloor C/v_k\rfloor)$.  Let
+$\Delta_{\min},\Delta_{\max}$ be the extrema over those carries, and set
+$T=2Av_0^2>0$ and $O=Av_0^2$.  The complete objective edge equals
+\[
+ F(q+1)-F(q)=Tq+O+\Delta(q).
+\]
+
+\paragraph{Inclusive window theorem.}
+Every globally minimizing resource lies in the interval
+\[
+ \begin{array}{rcl}
+ \mathrm{lo}&=&\mathrm{clip}_{[0,Q]}
+       \left(-\left\lfloor(O+\Delta_{\max})/T\right\rfloor\right),\\[2mm]
+ \mathrm{hi}&=&\mathrm{clip}_{[0,Q]}
+       \left(\left\lfloor(-O-\Delta_{\min})/T\right\rfloor+1\right).
+ \end{array}
+\]
+Here clipping moves a value to the nearest point of the closed interval.
+For every omitted left edge $q<\mathrm{lo}$,
+$Tq+O+\Delta(q)<0$, so moving toward the retained interval strictly improves
+the objective.  For every omitted right edge $q\geq\mathrm{hi}$, the edge
+is strictly positive, so moving away strictly worsens it.  This proves the
+claim, including both ends of a zero edge.  The two endpoints are clipped
+independently; an optimum can lie at a domain boundary even when the
+unbounded quadratic prefers a resource outside the domain.
+
+If more than three vertices remain, the producer performs one local pass.
+For group $k$, write $P=v_k/v_0$ and $R=m_k+1$.  A carry on an internal edge
+$q\in[\mathrm{lo},\mathrm{hi}-1]$ has $q+1=Pt$ and incremented digit
+$c=t\bmod R\ne0$.  Put
+\[
+ t_L=\left\lceil\frac{\mathrm{lo}+1}{P}\right\rceil,\qquad
+ t_U=\left\lfloor\frac{\mathrm{hi}}{P}\right\rfloor.
+\]
+Digit $c=1,\ldots,m_k$ occurs exactly when
+\[
+ \left\lceil\frac{t_L-c}{R}\right\rceil
+ \leq\left\lfloor\frac{t_U-c}{R}\right\rfloor.
+\]
+Checking these residues visits at most one value per binary coordinate,
+not every resource ordinal.  Their exact local fee extrema give the same
+sign bounds, now clipped to the old interval.  The contraction retains all
+its minimizers, hence all global minimizers.  There is no further pass.
+A final interval containing more than three vertices causes a refusal.
+In particular, a four-way flat minimum is a valid refusal, not infeasibility.
+
+At most three retained ordinals are decoded from the largest weight group
+downward.  The producer evaluates their complete original polynomials and
+chooses the cheapest point, breaking ties by original numeric mask.  This
+proves the optimum of the containing capacity relaxation.  Every extra
+original row is then evaluated exactly.  If the chosen point satisfies all
+of them, it attains the relaxation lower bound and is an original optimum.
+Otherwise the feature declines without fixing, publishing a bound or
+claiming infeasibility.
+
+\section{Implementation and proof authority}
+
+The fresh implementation is \path{src/scip/presol_resourceband.c}, registered
+as a presolver behind its default-off parameter.  Its off path reads the
+switch and returns.  Source admission requires a minimization model with
+explicit binary or integer $[0,1]$ coordinates, affine rows, and one free
+continuous objective carrier $e$.  Its coefficient is one in the native
+objective and minus one in the unique nonlinear row $f(z)-e\leq0$.
+
+The effective polynomial includes native linear objective coefficients on
+binary columns.  Given a capacity direction, the recognizer infers integral
+$A=q_{ij}/(2w_iw_j)>0$ from a positive-weight pair and verifies every pair
+coefficient, including all zero-weight interactions.  It sets
+$p_i=l_i-Aw_i^2$.  The carrier at the winner is the certified assignment
+cost minus its native binary linear objective.  An original objective offset
+stays with SCIP and does not affect the optimizer.  Every accepted carrier
+value is an exactly represented integer; a feasibility-check callback does
+not provide its certificate.
+
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Admission or work limit & Value \\
+\midrule
+Binary coordinates / total columns & 32 / 33 \\
+Original rows & 64 \\
+Affine rows attempted, in source order & 4 \\
+Capacity after exact gcd normalization & 257--8190 \\
+Final candidate resources & 3 \\
+Charged source/search checkpoints & 200,000 \\
+Expression recursion depth & 64 \\
+Installed constraint handlers & 256 \\
+Absolute integer coefficients and intermediates & $2^{40}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The parser accepts everywhere-defined sums and quadratic monomials.
+Products of sums, fractional coefficients, arithmetic beyond the bound and
+unsupported domains decline.  Every operand is inspected, including under
+a zero scale.  The work limit counts charged checkpoints, rather than every
+arithmetic operation or a preemptive time budget; SCIP's stop state is also
+polled.  The integer scope is narrower than the rational carry theorem.
+
+Before fixing, the complete original source must equal a fresh capture of
+the mapped live source.  The row mapping is bijective.  Every row must be
+global, active, enabled, checked, enforced, nonmodifiable and nondeleted;
+every handler's checked rows must belong to this captured set.  Variables
+remain loose with unchanged bounds and objective.  An INTEGER-to-BINARY
+conversion on $[0,1]$ preserves the admitted explicit finite domain; a weakly
+implied continuous variable does not.
+
+Unknown row-free feasibility handlers, active solution counting, pricing
+and Benders cause refusal.  Native cliques, fixed or aggregated extra
+columns, variable-bound relations (VLB/VUB), both implication lists and all
+original/global/local holes cause refusal, including metadata on $e$.
+These stores can impose restrictions absent from explicit source rows.
+The feature uses no \texttt{SCIPcheckSol} callback as proof authority.
+Its contract is a static model; arbitrary callbacks that mutate the source
+during fixing are outside the supported model.
+
+\section{Local tests and evidence}
+
+All 29 committed tests pass.  They include 60 fresh dense source models
+against independent exhaustive original-mask oracles, the known
+$[0,200]\to[200,200]$ contraction, signed and tied fees, zero weights,
+reordered columns, native objective terms and offsets, scaled and equality
+capacities, and incomplete or unsupported proofs.  Ownership regressions
+cover ignored or disabled rows, live row weakening, attached expression
+mutation, weakly implied continuous coordinates, hidden cliques and carrier
+implications, a bounded inactive multiaggregated extra column, unknown
+row-free checkers and active solution counting.  The producer and test
+translation unit also pass all 29 tests under UBSan; the shared SCIP library
+was not instrumented in that check.
+
+\begin{verbatim}
+resource_root=/home/sgusev/build-scip/minlp-campaign-20261027
+resource_build="$resource_root/scip-resource-band"
+cmake --build "$resource_build" \
+  --target scip unittest-presol-resourceband -j 2
+"$resource_build/tests/presol/unittest-presol-resourceband" --verbose
+\end{verbatim}
+
+Three actual NL fixtures activate with the exact declared option and
+finish with zero nodes and every LP iteration category zero:
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Constructed target & Exact original-mask optimum \\
+\midrule
+\path{local-contraction} & $-40000$ \\
+\path{native-linear} & $-18788$ \\
+\path{grouped-ties} & $-14387$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The generator expands quadratic terms explicitly and independently
+enumerates original masks.  The first target needs the local pass; the
+second tests the native linear split and a constant; the third tests repeated
+weights and tied fees.  The evidence packet retains the generator,
+\path{local-results.json}, all logs and exact sanitizer commands.
+
+The off-check runs the frozen baseline and branch binaries twice each on
+\path{local-contraction}, \path{nvs01}, \path{nvs02} and \path{ex4_1_1}.
+It fixes LP and parallel threads to one, node limit to one, and a nonbinding
+1000-second time limit, with BLAS/OpenMP threads also one.  All 16 observations
+match within each model in status, primal objective, dual bound, nodes and
+all LP iteration categories.  The constructed baseline/off case stops at
+node one with incumbent $-40000$ and bound $-40203.3333333$; the enabled
+case completes exactly.  This is a search-work observation, not a timing
+claim.  Both full independent reviewers, including GPT gpt-6.1-sol, approve
+the exact candidate commit without required code changes.  The GPT reviewer
+also checks 1200 varied grouped models against 12,019,712 original masks
+under UBSan, including every carry edge and both band extrema: 744 accepted,
+456 legitimate wide-band refusals and 565 local passes.  Seven additional
+safety/integration probes and independent enumeration of all three public
+NL targets pass.  Their receipts remain in the local evidence packet.
+
+\section{Affected subset and pending decision}
+
+A fixed raw NL header gate uses at most 32 variables and 63 rows before
+source inspection.  Of 1609 official headers, 448 pass and 1161 are skipped.
+Of those selected, 447 parse; two have complete source capture
+(\path{st_test5}, \path{st_test6}); zero pass the resource proof and full
+original attainment.  The separate reader error is
+\path{ann_fermentation_tanh}, whose tanh is unsupported by the native reader.
+This census performs no transformation, presolve or optimization and uses
+no elapsed deadline.  Deadline-censored count is zero.
+
+The affected structure is the exact admitted source with the fixed caps
+and complete original/live ownership above.  \path{affected.txt} is empty
+among successfully parsed gated cases.  No official-family activation or
+benefit is claimed.  Constructed positive cases demonstrate native admission,
+without establishing official coverage.
+
+No decision run has started.  The planned inputs are SCIP, base
+\texttt{baseline}, candidate \path{feat/resource-band}, set \texttt{full},
+a 60-second limit and the declared candidate option; other defaults apply.
+The comparison must reuse stored base results from SCIP self-comparison
+\texttt{40077599340}, without \texttt{fresh\_base}.  There are no used or
+superseded server runs, result tables or decision ledger row for this feature.
+The reviewed PR is published and its measurement is queued separately.  The branch is off by default and unmerged.
+
+Admission is narrower than the mathematics: it requires dense mixed-radix
+weights, integral curvature and fees, exact bounded arithmetic, supported
+syntax and full attainment of extra rows by one canonical relaxed winner.
+Nonuniform resource midpoint methods are not implemented here.  A smaller
+finite proof does not by itself establish solver speed.  Feature interactions
+remain unmeasured; dev and full have been seen during development and are
+not held-out sets.  A later decision must retain the protocol's single-solve
+and reused-base limitations.

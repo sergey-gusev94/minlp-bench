@@ -1,0 +1,269 @@
+\chapter{SCIP: exact uniform-clique assignment flow}
+\label{ch:scip-assignment-flow}
+
+\begin{tabular}{@{}lp{0.68\textwidth}@{}}
+\toprule
+Solver & SCIP \\
+Status & Reviewed; measurement pending; unmerged \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/13} \\
+Branch & \path{feat/assignment-flow} \\
+Baseline & \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
+Reviewed implementation & \path{eb7d412a6ff2f3c44d185ebe5f0a9ad700a2dc5f} \\
+Switch & \path{presolving/assignmentflow/enabled=TRUE}; default \texttt{FALSE} \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and mathematics}
+
+A quadratic assignment model can admit an exact network formulation when
+its pair interactions are uniform within each group. Item $i$ chooses one
+allowed group $g\in A_i$, with $x_{ig}\in\{0,1\}$ and
+$\sum_{g\in A_i}x_{ig}=1$. The sets $A_i$ are nonempty and may differ.
+Unary costs $c_{ig}$ may have either sign and need no common ordering or
+Monge property. If every group has a complete uniform pair interaction
+$b_g\geq0$, its count $k_g=\sum_{i:g\in A_i}x_{ig}$ has cost
+\[
+ H_g(k_g)=b_g\frac{k_g(k_g-1)}2.
+\]
+Thus the complete objective is
+\[
+ F(x)=C+\sum_i\sum_{g\in A_i}c_{ig}x_{ig}+\sum_g H_g(k_g).
+\]
+Write $U_g=|\{i:g\in A_i\}|$. These are availability limits, not extra
+capacity constraints. This implementation adds no count bounds or other
+rows. An isolated choice with no pair interaction is represented as its
+own group with $b_g=0$, preserving the objective exactly.
+
+\subsection{Integral network formulation}
+
+Create a source, one vertex per item, one per group, and a sink. Each
+source--item arc has capacity one and cost zero. An allowed item--group
+arc has capacity one and cost $c_{ig}$. Group $g$ has $U_g$ unit arcs to
+the sink, with costs $0,b_g,\ldots,(U_g-1)b_g$.
+An integral flow of value $N$ selects exactly one allowed choice per item.
+Conversely, every assignment extends to such a flow. For count $k$, the
+cheapest $k$ group arcs cost
+\[
+ \sum_{j=0}^{k-1}b_gj=H_g(k).
+\]
+These marginal costs are nondecreasing. Consequently the minimum flow
+cost plus $C$ equals the minimum original assignment objective. Unit
+augmentations preserve integral flows, including when unary costs are
+negative. Tied zero-curvature slots do not require unique identities.
+
+\subsection{Independent compact price certificate}
+
+For arbitrary group prices $p_g$, define
+\[
+ \alpha_i=\min_{g\in A_i}(c_{ig}+p_g),\qquad
+ \beta_g=\min_{k\in\{0,\ldots,U_g\}}\bigl(H_g(k)-p_gk\bigr).
+\]
+For every original assignment,
+\[
+ \begin{split}
+ F(x)
+ &=C+\sum_i(c_{i,a(i)}+p_{a(i)})
+       +\sum_g\bigl(H_g(k_g)-p_gk_g\bigr)\\
+ &\geq C+\sum_i\alpha_i+\sum_g\beta_g.
+ \end{split}
+\]
+The prices cancel because each selected item contributes once to its
+group count. An assignment attains this lower bound if its selected group
+minimizes each adjusted unary cost and its actual count minimizes each
+adjusted count cost.
+
+The consecutive differences of the latter cost are $b_gk-p_g$ and are
+nondecreasing. Its actual count $k_g$ is therefore a global minimizer
+exactly when the available adjacent inequalities hold:
+\[
+ \begin{array}{ll}
+ b_g(k_g-1)\leq p_g,&\quad k_g>0,\\
+ p_g\leq b_gk_g,&\quad k_g<U_g.
+ \end{array}
+\]
+The omitted inequality at a boundary corresponds to an unavailable count.
+This covers $k_g=0$, $k_g=U_g$, zero curvature, arbitrary signed unary
+costs, missing choices and ties. Equal attained lower and upper values
+prove a global optimum and one attaining assignment; they imply no
+uniqueness.
+
+The construction supplies prices from residual potentials. If every
+residual arc satisfies $c_{uv}+\pi_u-\pi_v\geq0$, set
+$p_g=\pi_t-\pi_g$. A selected item--group arc has a reverse residual arc,
+which bounds its adjusted cost above by $\pi_t-\pi_i$. An unselected
+alternative has a forward residual arc and bounds its adjusted cost
+below by the same value. Used and unused marginal group arcs imply the
+count inequalities. The publication checker verifies these finite
+inequalities directly from the captured source costs and reconstructed
+assignment; it does not trust the path algorithm, residual network or
+reported flow cost. It then recomputes the complete original objective
+and checks exact equality with the attained lower bound.
+
+\subsection{Exact shortest augmentations}
+
+The native implementation uses integer Bellman--Ford shortest residual
+paths and augments one unit at a time. The initial forward network is
+acyclic, so it has no negative cycle despite signed unary costs.
+A shortest augmentation preserves minimum cost at the new flow value:
+the difference from any hypothetical cheaper new flow decomposes into
+an augmenting path and cycles in the old residual network. The old
+minimum-cost flow has no negative residual cycle, and the chosen path
+is no more expensive than that alternative path.
+A final zero-cost super-source Bellman--Ford pass obtains feasible
+residual potentials, or refuses on a negative cycle, arithmetic failure
+or exhausted work. The independent compact checker above remains the
+publication authority; it does not rely on successful path construction
+alone.
+
+\section{Implementation}
+
+The whole original model must minimize one free continuous epigraph
+variable $t$ of native objective coefficient one, together with arbitrary
+bounded integer unary objective coefficients on the Boolean choices.
+Every other original variable is explicitly BINARY or INTEGER with exact
+original bounds $[0,1]$. At least two disjoint nonempty unit one-hot
+linear equalities cover all Boolean choices, and the sole nonlinear row
+is $P(x)-t\leq0$. All explicit constraints are global, checked, enforced
+and nonmodifiable. Positive quadratic components are complete uniform
+cliques containing at most one choice from each item; missing choices
+and varying row sizes are allowed. At least one positive pair is required.
+
+The native grammar accepts nested sums of integer polynomial monomials,
+products of monomial factors, value/variable leaves and powers zero,
+one or two, with degree at most two. It accepts scalar single-child sums
+inside monomials and deliberately does not distribute products of
+multichild sums. Every operand is visited even under zero coefficients
+or exponents, so hidden unsupported domains refuse. Boolean squares
+are folded exactly; epigraph products and squares refuse. Fractional
+coefficients are outside this native scope.
+
+The complete unary cost includes both captured $P(x)$ terms and native
+objective columns. The epigraph value is separately recomputed as
+$P(x)$; it is not confused with the total objective. SCIP owns objective
+offsets, which do not change the optimizer and are excluded from the
+diagnostic variable-objective log.
+
+Unlike a direct result that leaves the model untouched, this presolver
+fixes one attaining global optimum. It therefore requires strong dual
+reductions and complete source ownership. A snapshot binds original
+variable identities to loose live variables, domains, native objective
+coefficients and exact original/live polynomial captures. Mapped current
+assignment rows must retain the same variables, unit coefficients and
+equality sides one, and all required lifecycle flags.
+
+Active pricing or Benders decomposition, fixed or aggregated extra
+variables, clique tables, VLB and VUB relations, implications, and original,
+global or local domain holes cause refusal; the scan includes the epigraph. Current and original
+SCIP point checks are separate safeguards and do not replace those native
+store guards. After the external point checkers return, the code captures
+the original source again and repeats exact source, live ownership and
+metadata checks before fixing. A regression covers a checker callback
+that changes the objective while reporting feasibility. A fixed optimum
+preserves an optimum, not every feasible point or every optimum; ties
+confer no uniqueness.
+
+Limits are 256 original variables including the epigraph, 64 items,
+128 groups, expression depth 64 and 100,000 visits per capture. Repeated
+shared references count against this cap. At most four bounded captures
+are used: original and live before construction and after the external
+checks. The network has at most 194 vertices and 1,152 directed residual
+arcs. All shortest augmentations and the final potential pass share five
+million residual-edge visits. Source coefficients, arithmetic
+intermediates, prices and published integers must stay within $2^{45}$,
+inside int64 and exact binary64 range.
+SCIP's cooperative stop condition is polled during extraction and flow
+and immediately before fixing; owning checker calls are not preempted.
+Refusal keeps ordinary search. With the execution switch off, the
+callback reads it and returns.
+
+\section{Local tests}
+
+The Release CLI and matching shared library used the harness dependency
+versions, including SoPlex 8.1.0, PaPILO 3.0.2 and Ipopt 3.14.20.
+The targeted commands were
+\begin{quote}\small
+\path{cmake --build /home/sgusev/build-scip/minlp-campaign-20261027/scip-assignment-flow --target scip unittest-presol-assignmentflow -j4}
+\path{ctest --test-dir /home/sgusev/build-scip/minlp-campaign-20261027/scip-assignment-flow -R '^unittest-presol-assignmentflow$' --output-on-failure}
+\path{bash /home/sgusev/work/minlp-campaign/assignment-flow/scip/verify-debug.sh}
+\end{quote}
+All 12 committed contracts passed in Release and with Debug SCIP API
+checks and UndefinedBehaviorSanitizer. They include 48 additional random
+exhaustive assignment models, alternating native and epigraph unary
+representations; incorrect price certificates; nonuniform cliques;
+hidden domains; native hidden stores and owners; current-row/objective
+changes; active pricing; generic expression mutation; mutation during
+solution checking; and work/arithmetic refusal.
+
+\path{python3 /home/sgusev/work/minlp-campaign/assignment-flow/scip/check-local.py}
+used exactly \path{presolving/assignmentflow/enabled=TRUE} on the three
+fresh \path{assignment-target-1.nl}, \path{assignment-target-2.nl} and
+\path{assignment-target-3.nl} inputs. With
+\path{lp/threads=1 parallel/maxnthreads=1 limits/nodes=100 limits/time=1000},
+their primal and dual values were $-15$, $-11$ and $-55$, respectively,
+each at zero nodes and zero LP iterations. Independent enumeration of
+the original assignments gave the same optima. These targets include
+native unary columns and genuine missing choices.
+
+The off-check used the default-off feature,
+\path{lp/threads=1 parallel/maxnthreads=1 limits/nodes=1 limits/time=1000}.
+Each of \path{nvs01}, \path{nvs02}, \path{nvs03}, \path{nvs04} and
+\path{graphpart_clique-20} had two baseline and two candidate solves.
+Status, objective, bound, node count and all eight LP iteration categories
+were identical across each four-solve group, including within-build
+repeats. The time limit did not bind. All final local subprocesses set
+\path{OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 BLIS_NUM_THREADS=1}.
+These checks support correctness and activation, not a timing comparison.
+
+Two independent whole-code and mathematical reviewers approved the exact
+commit above, including GPT gpt-6.1-sol. Separate additional checks
+included 120 exhaustive cases and ten objective-offset solves for one
+reviewer, and 180 exhaustive cases plus final CLI/off-check inspection
+for the other. A separate mathematical review checked 242 cases and
+controls; it does not replace the whole-feature reviews. These suites
+are distinct and are not summed as unique coverage. All receipts, raw
+statistics, commands and source identities are retained under
+\path{/home/sgusev/work/minlp-campaign/assignment-flow/scip/}.
+
+\section{Decision run and affected subset}
+
+The prospective subset consists of complete models satisfying the native
+assignment, integer unary, uniform positive clique, missing-choice and
+bounded ownership contracts above. No instance name, reference value or
+measured result enters recognition.
+A source-only native original-model census inspected 63 metadata-compatible
+members of \path{sets/full.txt}: original variable count 3--255, no
+original continuous variables, and 2--64 original constraints. The native
+NL reader contributes the epigraph variable and row. The census did not
+transform, build flows, optimize or compare timing. There were no read
+failures and zero admissions; the inspected expected affected subset
+is empty. This is a material practical limit. The constructed activations
+do not establish an official-library speed gain.
+
+The pending protocol run uses solver \texttt{scip}, candidate
+\path{feat/assignment-flow}, base \texttt{baseline}, set \texttt{full},
+60\,s and
+\path{cand_opts=presolving/assignmentflow/enabled=TRUE}; all other inputs
+remain default, with no base options or \texttt{fresh\_base}. The baseline
+noise reference is run 40077599340. No run ID, server timing, speed ratio,
+loss count or default recommendation is asserted in this draft.
+
+\section{Decision and reasoning}
+
+Pending the protocol measurement, correctness investigation, explanations
+of every loss or large slowdown, and the code-maintenance tradeoff.
+The empty inspected official subset makes refusal overhead especially
+relevant. The feature remains off by default and the pull request stays
+unmerged at the user's request. The final decision and its evidence must
+be added from retained run artifacts.
+
+\section{Limitations}
+
+The native recognizer is narrower than the mathematical assignment
+problem: whole-model integer coefficients, one free objective epigraph,
+restricted polynomial syntax and strict original/live ownership.
+Additional count rows, nonunit loads, negative or heterogeneous pair
+curvature, hidden native stores and unsupported source shapes refuse.
+No official admission or whole-solver speed improvement was observed
+locally. Full and development sets are development-exposed; protocol
+runs solve each arm once and normally reuse an earlier baseline.
+Interactions with other features remain unmeasured.

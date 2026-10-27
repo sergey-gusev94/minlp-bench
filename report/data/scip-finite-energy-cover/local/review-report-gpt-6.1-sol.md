@@ -1,5 +1,7 @@
 # Independent whole-report mathematics and source review
 
+Current final report approval: **`cc121dcaf6eb27db3402931326b03c08b73c5b0e647e20e3f34e661e6c2cdd71`**, describing source commit **`a86d6f2cfb2c7c43e7fa7e4d97c818c8d4337e37`**. The final whole-report recheck below supersedes the earlier draft binding retained as history.
+
 Reviewer: GPT gpt-6.1-sol, `/root/sol_protocol_review`, independent of the implementation and chapter authors.
 Date: 2026-10-27.
 
@@ -30,3 +32,21 @@ The new paragraph correctly identifies an inherited numerical reporting limitati
 This concrete evidence therefore requires the report caveat now present, rather than a source guard or withdrawal of the correct fixing proof. It is not a general exemption for future candidate-specific numerical regressions: any such decision-run result still requires the protocol's correctness investigation. The report makes no broader exact-native-reporting guarantee.
 
 No mathematical, source-description or evidence-attribution correction remains in the reviewed chapter. The PDF build log reports a clean six-page output. Publication, benchmark dispatch, performance conclusions and default-setting decisions remain outside this receipt.
+
+## Final whole-report recheck after the midpoint extension
+
+Signed 2026-10-27 by GPT gpt-6.1-sol, `/root/sol_protocol_review`.
+
+Verdict: **APPROVED** for the complete final seven-page chapter with SHA-256 `cc121dcaf6eb27db3402931326b03c08b73c5b0e647e20e3f34e661e6c2cdd71`. I reread the entire updated chapter, not only the added paragraph. Its exact final implementation is `a86d6f2cfb2c7c43e7fa7e4d97c818c8d4337e37`, production module SHA-256 `6e0d88a94b443b0294d7883711627ae4006e920fd8495fb3660db6df7c519832`. The matching whole-feature code/qualification receipt is `review-gpt-6.1-sol-a86d.md`.
+
+All original singleton, energy-support threshold, implicit prefix, full quadratic delta, signed weighted chord and pressure-compatible carrier derivations remain sound, with normalized objective signs, complete independent objective remainder, explicit band consistency and full witness requirements retained. The current-subproblem wording correctly accounts for valid prior strong-dual transformations rather than claiming to recover discarded original alternatives.
+
+The added midpoint section proves necessity by exact nonnegative averaging of already oriented inequalities, includes constants and finite sides, preserves positive diagonal eligibility, excludes the free-carrier owning row and freshly checks center/potential/gap/energy conditions. It correctly distinguishes the derived necessary cover from the full original feasibility filter. An infeasible relaxed minimizer does not authorize a higher feasible point without complete filtering or a feasible tie at a proved lower bound. The 32-pair deterministic fallback, shared budgets, no recursive pairing and no user-model insertion agree with final source. The proof is independently bound to the final midpoint note SHA-256 `a139fd97b0347a9cd30d645742f779df65eccdba3bbd7ab4139215442a5c7ee8` in `../review-midpoint-gpt-6.1-sol.md`.
+
+The constructed opposite-gradient rows provide the claimed new scope: each individual resource fails the singleton test, while their average forces zero for the stated subunit budgets. No balance rows permit an earlier network certificate. The report correctly excludes the historical weaker-threshold R229 example as new evidence. The bounded comparisons distinguish prior one-node completion from new zero-node presolve completion, without turning this small constructed result into a timing or official-library prevalence claim. I checked the retained comparison records and independently reran the final two source-level midpoint activations.
+
+Final source/hash/marker and review paths are accurate. The chapter's 23 integration groups/38 fixtures, 16 kernel groups, 16 author UBSan groups, eleven activations and twenty off-check solves match the final packet. Attribution of ordinary test reruns and separate reviewer sanitizer drivers is accurate. The refreshed census invokes the fallback and retains the same two admitted original inputs, 744 declines, three baseline-reproduced reader errors and 860 safe dimension exclusions; the report does not choose its affected set by measured improvement. I verified those exact final artifacts in the code receipt.
+
+The complete source-authority, native hidden-store/owner closure, static-model callback scope, soft budgets, inherited objective-cancellation caveat and pending performance/default decision remain correctly stated. The cancellation evidence exercises an unchanged earlier route and does not imply exact native objective reporting. Neither the new midpoint proof nor this report recheck changes that limitation.
+
+No report mathematics, implementation-scope or evidence-attribution correction remains at the final hash. The old draft approval above is retained as history and does not substitute for this final whole-report binding. Publication and server-run authorization remain outside the receipt.

@@ -28,7 +28,7 @@ def run(path, source, enabled, mode, number):
     return result
 
 records={'activation':{},'off':{}}
-for name,expected in [('separable-2',-9),('separable-12',-529),('signed-triangle',-3),('ball_mk2_10',0),('ball_mk2_30',0)]:
+for name,expected in [('separable-2',-9),('separable-12',-529),('signed-triangle',-3),('ball_mk2_10',0),('ball_mk2_30',0),('midpoint-12',0),('midpoint-24',0)]:
     path=NL/(name+'.nl') if name.startswith('ball_') else ROOT/'models'/(name+'.nl')
     rec=run(path,SOURCE,True,'on',0)
     assert rec['status']=='optimal' and rec['objective']==rec['bound']==expected and rec['node_count']==0

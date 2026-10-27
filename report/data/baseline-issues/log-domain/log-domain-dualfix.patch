@@ -1,0 +1,169 @@
+From ec33d40bebcce693c4abaccf40acca7020d642ae Mon Sep 17 00:00:00 2001
+From: Sergey Gusev <94sergey.gusev@gmail.com>
+Date: Tue, 27 Oct 2026 11:06:11 -0400
+Subject: [PATCH] Protect logarithm domains when propagating rounding locks
+
+---
+ src/scip/expr_log.c                  |  7 ++-
+ tests/src/cons/nonlinear/locks.c     | 23 +++++++++
+ tests/src/cons/nonlinear/logdomain.c | 75 ++++++++++++++++++++++++++++
+ tests/src/expr/monotonicity.c        |  9 ++++
+ 4 files changed, 113 insertions(+), 1 deletion(-)
+ create mode 100644 tests/src/cons/nonlinear/logdomain.c
+
+diff --git a/src/scip/expr_log.c b/src/scip/expr_log.c
+index c313fb45ae..cda1afd2f4 100644
+--- a/src/scip/expr_log.c
++++ b/src/scip/expr_log.c
+@@ -586,7 +586,12 @@ SCIP_DECL_EXPRMONOTONICITY(monotonicityLog)
+    assert(result != NULL);
+    assert(childidx == 0);
+ 
+-   *result = SCIP_MONOTONE_INC;
++   /* A downward change of the child may leave the logarithm's domain. In this case, reporting increasing
++    * monotonicity would omit a down-lock and allow dual fixing to a nonpositive argument.
++    */
++   SCIP_CALL( SCIPevalExprActivity(scip, SCIPexprGetChildren(expr)[0]) );
++   *result = SCIPexprGetActivity(SCIPexprGetChildren(expr)[0]).inf > 0.0
++      ? SCIP_MONOTONE_INC : SCIP_MONOTONE_UNKNOWN;
+ 
+    return SCIP_OKAY;
+ }
+diff --git a/tests/src/cons/nonlinear/locks.c b/tests/src/cons/nonlinear/locks.c
+index b3db7d721b..b7c1b8b468 100644
+--- a/tests/src/cons/nonlinear/locks.c
++++ b/tests/src/cons/nonlinear/locks.c
+@@ -149,6 +149,29 @@ Test(locks, sum)
+    SCIP_CALL( SCIPreleaseCons(scip, &cons) );
+ }
+ 
++/* A log child that can cross zero needs locks in both directions, even for a one-sided row. */
++Test(locks, logdomain)
++{
++   SCIP_CALL( chgBounds(-2.0, 2.0, -2.0, 2.0) );
++   SCIP_CALL( SCIPparseCons(scip, &cons, "[nonlinear] <test>: log(<x> + <y>) <= 1.0",
++      TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, &success) );
++   cr_assert(success);
++
++   SCIP_CALL( SCIPaddConsLocks(scip, cons, 1, 0) );
++   cr_expect( checkVarLocks(1, 1, 1, 1) );
++   SCIP_CALL( SCIPaddConsLocks(scip, cons, -1, 0) );
++   cr_expect( checkVarLocks(0, 0, 0, 0) );
++
++   /* Once the complete argument box is positive, the usual increasing locks suffice. */
++   SCIP_CALL( chgBounds(1.0, 2.0, 0.0, 2.0) );
++   SCIP_CALL( SCIPaddConsLocks(scip, cons, 1, 0) );
++   cr_expect( checkVarLocks(1, 0, 1, 0) );
++   SCIP_CALL( SCIPaddConsLocks(scip, cons, -1, 0) );
++   cr_expect( checkVarLocks(0, 0, 0, 0) );
++
++   SCIP_CALL( SCIPreleaseCons(scip, &cons) );
++}
++
+ /* test for changing bounds between locking of a single constraint */
+ Test(locks, chg_bounds)
+ {
+diff --git a/tests/src/cons/nonlinear/logdomain.c b/tests/src/cons/nonlinear/logdomain.c
+new file mode 100644
+index 0000000000..b5bd67683a
+--- /dev/null
++++ b/tests/src/cons/nonlinear/logdomain.c
+@@ -0,0 +1,75 @@
++/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
++/*                                                                           */
++/*                  This file is part of the program and library             */
++/*         SCIP --- Solving Constraint Integer Programs                      */
++/*                                                                           */
++/*  Copyright (c) 2002-2026 Zuse Institute Berlin (ZIB)                      */
++/*                                                                           */
++/*  Licensed under the Apache License, Version 2.0 (the "License");          */
++/*  you may not use this file except in compliance with the License.         */
++/*  You may obtain a copy of the License at                                  */
++/*                                                                           */
++/*      http://www.apache.org/licenses/LICENSE-2.0                           */
++/*                                                                           */
++/*  Unless required by applicable law or agreed to in writing, software      */
++/*  distributed under the License is distributed on an "AS IS" BASIS,        */
++/*  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. */
++/*  See the License for the specific language governing permissions and      */
++/*  limitations under the License.                                           */
++/*                                                                           */
++/*  You should have received a copy of the Apache-2.0 license                */
++/*  along with SCIP; see the file LICENSE. If not visit scipopt.org.         */
++/*                                                                           */
++/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
++
++/**@file   logdomain.c
++ * @brief  regression for dual fixing through a logarithm's strict domain
++ */
++
++#include "scip/scip.h"
++#include "scip/scipdefplugins.h"
++#include "include/scip_test.h"
++
++Test(nonlinear_logdomain, dualfix, .timeout = 30)
++{
++   SCIP* scip;
++   SCIP_VAR* x;
++   SCIP_VAR* y;
++   SCIP_VAR* z;
++   SCIP_CONS* cons;
++   SCIP_SOL* sol;
++   SCIP_Bool success;
++
++   SCIP_CALL( SCIPcreate(&scip) );
++   SCIP_CALL( SCIPincludeDefaultPlugins(scip) );
++   SCIP_CALL( SCIPcreateProbBasic(scip, "log-domain-dualfix") );
++   SCIP_CALL( SCIPsetIntParam(scip, "display/verblevel", 0) );
++   SCIP_CALL( SCIPcreateVarBasic(scip, &x, "x", -2.0, 2.0, 0.0, SCIP_VARTYPE_INTEGER) );
++   SCIP_CALL( SCIPcreateVarBasic(scip, &y, "y", -2.0, 2.0, 0.0, SCIP_VARTYPE_INTEGER) );
++   SCIP_CALL( SCIPcreateVarBasic(scip, &z, "z", -200.0, 200.0, 1.0, SCIP_VARTYPE_CONTINUOUS) );
++   SCIP_CALL( SCIPaddVar(scip, x) );
++   SCIP_CALL( SCIPaddVar(scip, y) );
++   SCIP_CALL( SCIPaddVar(scip, z) );
++   SCIP_CALL( SCIPparseCons(scip, &cons, "[nonlinear] <objective>: <z> - log(<x> + <y>) >= 0",
++      TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, &success) );
++   cr_assert(success);
++   SCIP_CALL( SCIPaddCons(scip, cons) );
++   SCIP_CALL( SCIPreleaseCons(scip, &cons) );
++
++   /* x+y is a positive integer at every feasible point. Thus z>=0, attained at x=1,y=0,z=0.
++    * Previously dualfix fixed both x and y to -2 and falsely certified the trivial incumbent z=200.
++    */
++   SCIP_CALL( SCIPsolve(scip) );
++   cr_assert_eq(SCIPgetStatus(scip), SCIP_STATUS_OPTIMAL);
++   sol = SCIPgetBestSol(scip);
++   cr_assert_not_null(sol);
++   cr_expect_float_eq(SCIPgetSolOrigObj(scip, sol), 0.0, 1e-6);
++   cr_expect_float_eq(SCIPgetDualbound(scip), 0.0, 1e-6);
++   cr_expect_geq(SCIPgetSolVal(scip, sol, x) + SCIPgetSolVal(scip, sol, y), 1.0 - 1e-6);
++
++   SCIP_CALL( SCIPreleaseVar(scip, &z) );
++   SCIP_CALL( SCIPreleaseVar(scip, &y) );
++   SCIP_CALL( SCIPreleaseVar(scip, &x) );
++   SCIP_CALL( SCIPfree(&scip) );
++   cr_expect_eq(BMSgetMemoryUsed(), 0);
++}
+diff --git a/tests/src/expr/monotonicity.c b/tests/src/expr/monotonicity.c
+index 079ee1cefa..9cd9cb6895 100644
+--- a/tests/src/expr/monotonicity.c
++++ b/tests/src/expr/monotonicity.c
+@@ -217,6 +217,15 @@ Test(monotonicity, log)
+    SCIP_CALL( createExpr("log(<x>[C])", "log") );
+ 
+    SCIP_CALL( chgBounds(x, -SCIPinfinity(scip), SCIPinfinity(scip)) );
++   SCIP_CALL( testMonotonicity(0, SCIP_MONOTONE_UNKNOWN) );
++
++   SCIP_CALL( chgBounds(x, 0.0, 2.0) );
++   SCIP_CALL( testMonotonicity(0, SCIP_MONOTONE_UNKNOWN) );
++
++   SCIP_CALL( chgBounds(x, -2.0, -1.0) );
++   SCIP_CALL( testMonotonicity(0, SCIP_MONOTONE_UNKNOWN) );
++
++   SCIP_CALL( chgBounds(x, 1.0, SCIPinfinity(scip)) );
+    SCIP_CALL( testMonotonicity(0, SCIP_MONOTONE_INC) );
+ }
+ 
+-- 
+2.43.0
+
