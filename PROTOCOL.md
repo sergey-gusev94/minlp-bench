@@ -98,12 +98,7 @@ results, and a ledger row (`outcome=frozen`, the harness commit in the note).
 | Solver | `baseline` commit | Status | Self-comparison |
 | --- | --- | --- | --- |
 | SCIP | `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` | frozen | run 40077599340 (`full`, 60 s) |
-| discopt | `c8bf6b0eb08c8abb8260f37faa87eb45a691377a` | not yet frozen; one more move is possible | run 40138410938 (`full`, 60 s) |
-
-Run 40138410938 compared the current discopt baseline with itself, both arms
-solved, with harness commit `172fd51`. It serves as the discopt
-self-comparison if discopt is frozen at `c8bf6b0e` without a change to the
-harness; a further move needs a new one.
+| discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | frozen | run 40441271447 (`full`, 60 s) |
 
 ## 3. Feature lifecycle
 
