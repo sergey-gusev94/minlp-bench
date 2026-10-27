@@ -1,0 +1,250 @@
+\chapter[Concave cardinality in discopt]{Exact concave rank-one cardinality presolve in discopt}
+\label{ch:discopt-concave-cardinality}
+
+This chapter records local qualification. Coordinator-supplied PR and decision-run metadata will be inserted after
+publication. The performance decision is pending. The switch remains off, and the user requires
+the pull request to remain unmerged.
+
+\section{Motivation and mathematics}
+
+The admitted binary problem is
+\[
+ \min_{x\in\{0,1\}^n} F(x),\qquad
+ F(x)=c+a^\top x-A(t^\top x)^2,\quad A>0,\quad
+ L\leq\mathbf{1}^\top x\leq U,
+\]
+where $0\leq L\leq U\leq n$. All source rows must describe that complete count
+interval. Signed weights and costs are allowed. Maximization is negated first
+and admitted only when the resulting complete quadratic is negative rank one.
+SCIP stores the equivalent form $A=1/D$, $t=u$, with $D>0$.
+
+\subsection{An attained chord can certify the optimum}
+For each allowed count, the smallest and largest sums of weights are the
+corresponding prefixes after sorting $t$ increasingly and decreasingly.
+Comparing those sums across all allowed counts gives the exact feasible extrema
+$l$ and $h$ of $r=t^\top x$. For $l\leq r\leq h$,
+\[
+ -Ar^2\geq-A(l+h)r+Alh,
+ \qquad A(r-l)(h-r)\geq0.
+\]
+Thus $c+Alh+\sum_i(a_i-A(l+h)t_i)x_i$ is a global affine lower bound.
+Its minimum is found by sorting its coefficients and checking every allowed
+prefix count. A minimizing witness of weight $l$ or $h$ attains the bound, so
+it is globally optimal. Among tied linear coefficients at a prefix boundary,
+increasing and decreasing weight order give the smallest and largest attainable
+weight. They therefore find an endpoint attainer whenever one exists.
+The formula also covers $l=h$. This certificate costs $O(n\log n)$ arithmetic
+operations. Failure to attain it leads to the complete sweep below.
+
+\subsection{Why interval prefixes contain a global optimum}
+Define
+\[
+ G(x,\lambda)=c+\frac{\lambda^2}{4A}
+                +(a-\lambda t)^\top x.
+\]
+Completing the square gives
+\[
+ -Ar^2=\min_{\lambda\in\mathbb R}
+       \left\{\frac{\lambda^2}{4A}-\lambda r\right\},
+ \qquad \lambda_*=2Ar.
+\]
+The finite binary minimum commutes with this real minimum. For fixed $\lambda$
+and count $k$, minimizing $G$ selects the $k$ smallest affine scores
+$a_i-\lambda t_i$.
+
+Let $x_*$ be any global optimum and put $\lambda_*=2At^\top x_*$. If $x_*$ did
+not minimize the affine scores at its count, a lower-score vector $y$ would give
+$F(y)\leq G(y,\lambda_*)<G(x_*,\lambda_*)=F(x_*)$, a contradiction.
+For any tied affine minimizer $y$ of that count,
+\[
+ F(y)=\min_\lambda G(y,\lambda)
+       \leq G(y,\lambda_*)=G(x_*,\lambda_*)=F(x_*).
+\]
+Global optimality forces equality. Therefore any adjacent open interval's
+selected prefix at $\lambda_*$ is an optimum. It remains affine-minimizing at
+the breakpoint by continuity of the finitely many scores. This proves that
+simultaneous ties cannot hide an isolated optimum that requires enumerating
+all tied subsets. Identical lines have the same $a_i$ and $t_i$, so their
+stable index order changes neither cost nor weight.
+
+\subsection{The complete simultaneous-event sweep}
+Construct every crossing $(a_i-a_j)/(t_i-t_j)$ for $t_i\ne t_j$ and group equal
+rational event values exactly. Before the first event, increasing $(t_i,a_i,i)$
+is the correct order: weight dominates at minus infinity, followed by cost for
+parallel lines. At an event, connect every crossing pair. Every nontrivial
+connected component has one score height and occupies a contiguous block of
+the current total order. Identical copies join a component whenever another
+slope crosses them. If no other slope crosses, their stable order is harmless.
+Distinct components can have different heights and occupy disjoint blocks.
+
+The implementation verifies exact score equality and contiguity. Immediately
+after the event, each block is ordered by decreasing weight, then stable index.
+All blocks at that parameter are applied together; arbitrary sequential pair
+swaps would not be equivalent. Starting from the correct initial order, this
+operation gives the correct order in every successive open interval, including
+the right unbounded interval after the final event. With no crossings the
+initial order covers the whole line.
+
+A reordered block changes only prefixes cutting through that block. A prefix
+before it contains none of the block; a prefix after it contains the whole
+block and has unchanged membership, cost and weight. All allowed initial
+prefixes are evaluated. At each event, every affected allowed prefix is
+reevaluated; all other candidates are identical to ones already checked.
+Induction therefore covers all interval/count candidates needed by the
+optimality argument. The objective is evaluated at those actual binary
+prefixes, rather than approximated from a parameter optimum.
+
+For each strict improvement, record only its event and count. Discopt then
+reconstructs one witness by an exact one-sided score sort; SCIP replays to the
+recorded event. A direct exact source-objective evaluation checks attainment.
+Budget exhaustion or any failed invariant cannot publish a partial-search
+certificate. No uniqueness claim is made.
+
+Let $E\leq n(n-1)/2$ be the number of crossing pairs. Every vertex of a
+nontrivial event component is incident to a pair at that event, so total
+component size across all events is at most $2E$. Sorting the events and blocks
+costs $O(n^2\log n)$ arithmetic comparisons; touched-block checks, prefix updates
+and candidate evaluations total $O(n^2)$, apart from SCIP's disjoint-set factor.
+The kernel stores $O(n^2)$ event data. Rational bit complexity is separate in
+Discopt; SCIP bounds its proof integers explicitly. These are kernel bounds,
+not a whole-solver timing claim.
+
+\section{Implementation}
+
+Branch \texttt{feat/concave-cardinality} starts from frozen discopt baseline
+\path{8740242d1688072bd9b444cc106a5b2370ccad86}. The candidate is
+\path{efc711c59354eaa56cc56eb9a3890396a82bd999}. The default-off switch is
+\texttt{DISCOPT\_CONCAVE\_CARDINALITY=1}. The off path only reads its switch.
+The source module is \path{python/discopt/solvers/concave_cardinality.py}; the
+complete derivation and contracts are in \path{docs/dev/concave-cardinality.md}.
+There are no native or dependency changes.
+
+The hook follows solver-selector and callback validation and precedes
+declared-box tightening. Callbacks, explicit alternative engines, engine option
+dictionaries, decomposition and warm starts retain ordinary dispatch. The
+complete source parser audits every operand before cancellation, including
+zero multipliers and powers. Unsupported syntax cannot disappear under a zero.
+It accepts finite scalar polynomial syntax through degree two, retains diagonal
+quadratic terms and verifies exact rank-one reconstruction. Every finite
+binary64 literal is interpreted as its exact rational value. For a negative
+square coefficient $q_{pp}$, put $A=-q_{pp}$, $t_p=1$ and
+$t_i=-q_{pi}/(2A)$ for $i\ne p$. Acceptance requires
+\[
+ q_{ii}=-At_i^2,\qquad q_{ij}=-2At_it_j\quad(i<j)
+\]
+for every coefficient, including absent terms. Binary squares are not folded
+into linear costs before this test. Equivalent Boolean functions using another
+diagonal representation can consequently decline.
+
+All registered variables must be distinct scalar variables owned by the source
+model, with explicit integer or binary type and complete bounds $[0,1]$.
+All rows must contain every variable with one common nonzero coefficient;
+negative scaling reverses the inequality. Builder payloads, complementarity,
+disjunction and additional domain semantics decline. Parameters and unsupported
+operators decline even below a zero multiplier or power. The parser audits the
+whole source DAG, propagates additive weights topologically and memoizes
+factors; it never uses a numerical coefficient fit. The final binary witness is
+checked against every admitted source row and the full source objective. The
+model is not modified, and no callback is invoked by this route.
+
+Caps are 70 variables, eight rows, 5,000 polynomial terms, one million charged
+work units, 256 numerator-plus-denominator bits per retained rational, factor
+depth 16 and a one-second cooperative deadline clipped to the remaining solve
+allowance. Graph and arithmetic loops poll that deadline; individual operations
+are not preempted, so this is not a strict wall-time guarantee. Every
+intermediate source-evaluation sum is capped. Exhaustion declines to the
+existing path.
+Successful results require an exactly representable binary64 objective with
+absolute value below the public certificate sentinel threshold $10^{29}$.
+They report equal primal and dual values, zero nodes and provenance
+\texttt{exact\_search}.
+
+\section{Local tests}
+
+The recorded Python executable is
+\path{/home/sgusev/build-scip/minlp-campaign-20261027/discopt-baseline/venv/bin/python}.
+Writing that path as \texttt{campaign\_python}, the focused command from the
+candidate worktree is:
+\begin{verbatim}
+PYTHONPATH=python DISCOPT_MILP_CONCURRENT_CROSS=0 \
+  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  "$campaign_python" -m pytest -q \
+  python/tests/test_concave_cardinality.py \
+  python/tests/test_1244_bound_valid.py \
+  -k 'concave_cardinality or bound_source'
+\end{verbatim}
+From the evidence directory, the actual NL driver commands are
+\texttt{python3 local\_checks.py activation} and
+\texttt{python3 local\_checks.py offcheck}. Their per-solve options are recorded
+below; they do not measure solver speed.
+
+
+The focused suite passes 45 tests, with 63 existing tests deselected. It includes
+44 feature tests and one existing provenance test. Author checks include 45
+complete-model exhaustive cases and an independent interval-sorting oracle for
+the kernel. Regressions cover signed and dyadic data, simultaneous event blocks,
+identical lines, min/max, count endpoints, chord attainment and sweep fallback,
+source domains, builder payloads, parameters, budgets, rational growth, public
+sentinels, explicit routes, callbacks and the off switch. Only the unavailable
+pytest-timeout configuration plugin warns. Focused lint and whitespace checks
+pass. Two independent final whole-code and mathematical reviews approve this
+exact candidate, including GPT gpt-6.1-sol. Both receipts and their independent
+oracle evidence are retained in the evidence directory.
+
+Six constructed NL targets activate using the exact candidate option and return
+verified optimal status at zero nodes. The small min/max/count-range and fallback
+objectives are $-1$, $1$, $-1$ and $-3$. A 70-variable target attains the chord
+at $-41427$. A separate 70-variable kinetic target attains $-35000483$; its
+independent dominance proof bounds every other subset's linear-cost increase
+below by more than the entire possible improvement in its squared-weight term.
+These are activation and correctness checks, not local timing claims.
+
+The off-check uses a constructed small target, \texttt{nvs01}, \texttt{nvs02}
+and \texttt{ex4\_1\_1}. Two baseline and two candidate-off solves per instance
+reproduce exactly in status, objective, bound, nodes and route. Settings are
+deterministic mode, cross-concurrency disabled, one thread, 20 nodes and a
+nonbinding 600-second allowance. Numerical-library threads are one. Existing
+node batching reports 31 nodes on \texttt{nvs02} in every arm.
+
+\section{Decision run and limitations}
+
+The exact source structure above is the mathematical target. All 1,609 actual
+NL headers were screened without a type filter. Of 290
+dimension-eligible sources, none passes exact recognition; no census budget
+was exhausted. The source-match list is empty. The pre-run declared coverage
+superset contains all 1,609 full-set instances, covering recognition overhead
+and potentially reachable normalized structure. It is fixed before outcomes
+and is not an activation list. No official-instance activation or full-set speed improvement is
+claimed.
+
+The planned protocol run uses \texttt{full}, 60 seconds, the frozen baseline,
+the reviewed candidate and its exact environment switch, with all other inputs
+at their defaults. Baseline self-comparison run 40441271447 supplies the frozen
+reference. This outside draft does not include decision-run artifacts or a
+performance recommendation.
+The final chapter must add its run, copied data, correctness/loss investigation
+and decision before making a performance claim.
+
+Historical R208 measurements supplied motivation only. The development and full
+sets have been seen; neither is held out. A protocol run solves each arm once,
+and reused baseline results come from an earlier run. Feature interactions and
+combinations remain outside this isolated comparison. The switch remains off
+and the pull request must remain unmerged.
+
+\section{Source and review provenance}
+
+The exact source Git identity is stated above. Local evidence is rooted at
+\path{/home/sgusev/work/minlp-campaign/concave-cardinality/discopt}. The final whole-code and mathematical review
+receipts are bound to that source identity:
+\begin{quote}
+\small
+GPT gpt-6.1-sol: \path{review-gpt-6.1-sol.md}, SHA-256
+\path{3e793ab10917019d57b2cbfecf6e243a3c10fb047096f96455d93a9628ead6d3}.
+
+second independent reviewer: \path{review-independent.md}, SHA-256
+\path{b70be0b31f03d974816d2daae19bee57a22c63cd0828a6f8ffbf34ac3b8ff0c8}.
+\end{quote}
+The declared full-set coverage list has SHA-256
+\path{db359b6ee0538402923ce951dd3120eeb6590a5eeac95e9e148472b47bfb2c0a}.
+It is a coverage superset, not an activation list. The report-only spotcheck
+receipt and chapter hash are recorded separately; no solver rerun is implied.

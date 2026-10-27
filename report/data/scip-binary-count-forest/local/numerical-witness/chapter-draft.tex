@@ -1,0 +1,358 @@
+\chapter{SCIP: exact binary interaction-count forests}
+\label{ch:scip-binary-count-forest}
+
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Solver & SCIP \\
+Status & Numerical-witness correction locally checked; both renewed whole reviews approve. Publication and decision run pending; default off and unmerged. \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/17}; open at the earlier head, awaiting the reviewed correction. \\
+Branch & \path{feat/binary-count-forest}, from frozen baseline \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
+Implementation commit & \path{2cf0392d952bf755dcb2b094d632c8e49599138f} \\
+Switch & \path{presolving/binarycountforest/enabled=TRUE}; default \texttt{FALSE} \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and exact count reduction}
+
+A quadratic binary objective can have a wide variable frontier even when its
+interaction patterns have a small forest quotient. The feature solves that
+count problem exactly. It also handles ordinary interaction forests by using
+singleton classes. It does not require the individual unary costs in an
+interaction class to coincide.
+
+Normalize the objective sense to minimization and write the exact source as
+\[
+ f(x)=c+\sum_i a_i x_i+\sum_{i<j}q_{ij}x_ix_j,
+ \qquad x_i\in\{0,1\}.
+\]
+Square terms first reduce by $x_i^2=x_i$. Two coordinates have the same
+interaction type if their weights to every other coordinate agree,
+excluding the compared pair. This relation is reflexive and symmetric.
+For transitivity, equality at each external coordinate is transitive; on
+three distinct compared coordinates the same conditions force their three
+mutual weights to coincide. Thus interaction types are equivalence classes.
+Every internal pair of class $g$ has one weight $w_{gg}$, and every pair
+between classes $g,h$ has one weight $w_{gh}$. The implementation separately
+checks this identity for every original pair, including zero weights,
+after proposing the classes.
+
+Sort each class's unary coefficients, breaking ties by original coordinate
+index, and let $P_g(k)$ be the sum of its $k$ cheapest coefficients. For
+fixed class counts $k_g$, all pair contributions are fixed. The unary sum
+is minimized by those cheapest members. Consequently the binary-cube
+minimum equals the finite count minimum of
+\[
+ c+\sum_g\left(P_g(k_g)+w_{gg}\frac{k_g(k_g-1)}2\right)
+   +\sum_{g<h}w_{gh}k_gk_h,
+ \qquad 0\leq k_g\leq s_g,
+ \quad k_g\in\mathbb Z,
+\]
+where $s_g$ is the size of class $g$. Every binary assignment has a value
+at least its count expression, and choosing the cheapest members attains
+that expression for every count vector. These two inequalities prove the
+reduction. Internal weights may be positive and the optimal count may be
+strictly between zero and the class size.
+
+\section{Forest messages and reconstruction}
+
+Join two classes when their cross weight is nonzero. This quotient graph
+must be a forest. Root each component and let $A_g(l)$ contain the local
+count cost at $g$ and all minimized child messages. The message to parent
+$p$ is
+\[
+ M_{g\to p}(k)=\min_{0\leq l\leq s_g}
+                 \{A_g(l)+w_{gp}kl\}.
+\]
+Removing the parent edge separates the child subtree from the rest of the
+forest. Given the parent count, its only remaining interaction is the
+term $w_{gp}kl$. Induction from leaves proves the recurrence. Minimize
+each root table, sum the component minima with $c$, and trace the stored
+minimizing child counts downward. Choosing each class's cheapest members
+then gives a binary assignment attaining the computed minimum. The full
+source polynomial is independently evaluated at that assignment and must
+agree exactly with the DP value.
+
+Full count-table messages suffice at the selected limits; no monotone
+matrix-search implementation is claimed. For a dense quotient forest with
+$n\leq128$ coordinates and $t\leq8$ classes, the number of state-pair
+queries is at most
+\[
+ \sum_{gh\in E}(s_g+1)(s_h+1)
+ \leq n^2/4+(t-1)n+(t-1)\leq4999.
+\]
+Indeed, a forest is bipartite, so its sum of $s_gs_h$ over edges is at most
+the product of the two side populations, at most $n^2/4$. The remaining
+linear terms are at most $(t-1)n$, and there are at most $t-1$ edges.
+An ordinary singleton forest uses four state pairs per edge.
+
+\section{Original and current model authority}
+
+The native source has 1--128 original integer or binary coordinates with
+exact original box $[0,1]$, one free continuous objective carrier and at most
+24 supported original rows. All rows use the scalar linear/quadratic
+sum, product and powers zero, one or two grammar. Every operand is inspected
+before simplification, including an operand multiplied by zero. Finite
+binary64 constants retain their exact dyadic rational values.
+
+For original objective $c_e e+\sum_i c_ix_i+c_0$, sense sign $s$, and
+unique carrier row $ae+p(x)\leq r$, require $k=-sc_e/a>0$. The carrier
+occurs nowhere else and has no quadratic term. Its binding value
+$e=(r-p(x))/a$ gives the signed reduced objective
+\[
+ f(x)=k(p(x)-r)+s\sum_i c_ix_i+sc_0.
+\]
+Carrier elimination can introduce nondyadic rational coefficients. One
+exact positive common denominator clears the entire reduced objective;
+all message arithmetic then uses bounded integers.
+
+The DP optimizes a containing binary cube, rather than the constraints.
+Its complete value is therefore a lower bound for the original feasible
+subset. If its reconstructed binary point and exact carrier satisfy every
+original row, that feasible point attains the lower bound and is a global
+original optimum. Otherwise the optional method refuses. It does not
+search for a constrained count optimum or another feasible tie, infer
+constrained infeasibility, or publish a partial bound.
+
+Original optimality alone cannot authorize a current SCIP fixing. Strong
+dual reductions must be allowed, which also excludes reoptimization.
+Active pricing, Benders, solution counting and optional exact-solving mode
+are refused. Unknown handlers that can constrain a problem without
+constraint objects are refused. Original rows must be checked, enforced,
+nondeleted, nonlocal and nonmodifiable. Current rows must additionally be
+active and enabled, use a supported handler and satisfy the exact full
+point. Every finite canonical original row side must remain identically
+among the current row sides. This conservative retention check refuses
+changed, deleted or weakened originals.
+
+Each original coordinate and the carrier must map to a supported current
+variable. Integer types stay integer; the carrier stays explicitly
+continuous with no implied integrality. Current boxes cannot expand source
+boxes, and the exact point must satisfy global and local bounds. Every
+active or fixed/aggregated current variable must belong to this map.
+Original/global/local holes, cliques, variable bounds and binary
+implications are refused because they can own feasibility outside the
+explicit rows. The objective on unfixed coordinates must retain one common
+positive proportional mapping of the signed source objective. These checks
+close the supported current model before any reduction is made.
+
+\subsection{Numerical witness admission before fixing}
+
+The exact polynomial proof remains the authority for optimality. It does
+not by itself establish that an unreduced native expression can evaluate
+the attaining point. A raw child erased by multiplication by zero can
+still produce \texttt{SCIP\_INVALID}, while canonical polynomial and
+simplified live-row checks see an ordinary finite value.
+
+Before fixing, the corrected validator separately replays every original
+and live row in binary64 arithmetic. It visits every child, including
+children erased by zero multiplication, power zero or exact cancellation.
+The supported sum child order, product order and powers zero, one and two
+preserve the stock arithmetic order. Replay also visits product children
+that the stock evaluator may skip after a zero, so it can conservatively
+refuse a point that ordinary native evaluation would accept. Every
+arithmetic intermediate must be finite and have absolute value strictly
+below \texttt{SCIP\_INVALID}.
+This is necessary even when exact rational replay would return zero:
+ordered binary64 evaluation of $2^{59}+1-2^{59}-1$ gives $-1$, and subsequent
+large scalings can invalidate that otherwise canceled child.
+
+The exact full point must first have magnitude below \texttt{SCIPinfinity}
+before conversion. Its rounded binary64 coordinates must remain finite and
+strictly below that threshold, satisfy original, current global and
+current local bounds under SCIP's feasibility comparisons, and satisfy
+every raw original and live row under those comparisons. The carrier may
+be rounded for this separate numerical admission check; rounded equality
+never replaces an exact equality in the mathematical proof. This replay
+uses no solution checker, expression callback or user feasibility callback,
+so it adds no callback window in which the captured model can change.
+It shares the existing operation and recursion limits. Any failure refuses
+before a coordinate is fixed.
+
+The retained earlier-head fixture wraps an ordinary two-bit objective row
+with a zero-weight chain of 30 scalings by $2^{39}$. The original native
+point check fails because the hidden child evaluates to
+\texttt{SCIP\_INVALID}, yet revision \path{c8905fdb6325eaf892ede7c18166145a61b46855}
+fixes the two mathematically optimal coordinates. Its subsequent ordinary
+solve reports the expected optimum near $-2$; this fixture does not
+demonstrate a wrong optimum or status. The correction closes the numerical
+witness-admission gap while preserving the exact forest kernel.
+The earlier head was held before its first server run. There is no
+superseded decision run.
+
+Only the 0/1 coordinates are fixed. The free carrier remains for SCIP's
+ordinary model; no rounded rational objective is installed as a global
+bound. The exact carrier need not be binary64-representable for the
+optimum-preserving fixing proof, but its rounded point must pass the
+separate numerical checks above.
+
+\section{Resource and build policy}
+
+Capture, recognition, arithmetic, DP and validation share a 262144-operation
+allowance. Rational numerators/denominators and integer values have a
+4096-bit limit; expression depth is at most 64 and a polynomial has at most
+8400 monomials. Stop requests are checked at entry, every 256 charged
+operations and before fixing. These are bounded-work safeguards, not a
+hard wall-clock guarantee. Any incomplete attempt publishes no reduction.
+There are at most 24 original and current constraints. Ordinary forests
+share the 128-coordinate ceiling; the archived 512-coordinate continuation
+is not claimed.
+
+Header-only Boost.Multiprecision is optional. CMake and Makefile builds
+preserve the disabled-feature path without Boost. Explicit enabling in
+such a build reports the missing support, resets the switch to false and
+returns \texttt{SCIP\_INVALIDCALL}. With the feature off, its callback only
+reads the switch.
+
+\section{Local verification}
+
+The final candidate was built and checked with
+\begin{quote}\small
+\path{cmake --build /home/sgusev/build-scip/minlp-campaign-20261027/scip-binary-count-forest/build --target scip unittest-presol-binarycountforest -j4}
+
+\path{ctest --test-dir /home/sgusev/build-scip/minlp-campaign-20261027/scip-binary-count-forest/build -R '^unittest-presol-binarycountforest$' --output-on-failure}.
+\end{quote}
+All 22 Criterion cases pass on the corrected candidate. The 19 retained
+cases include 32 deterministic eight-bit instances compared with a separate
+exhaustive search over original binary assignments, dense counts with
+unequal unary costs, scaled maximization, and refusals for unsupported
+topology, domains, original rows or dual reductions. Further cases cover
+reoptimization, hidden rowless handlers, counting, disabled or unchecked
+rows, native cliques, variable bounds, implications, unknown fixed
+variables, and an added transformed restriction.
+
+Three new public-presolver cases exercise the correction. A zero-weight
+30-level chain of $2^{39}$ scalings must refuse. A separate chain starts
+with the exact-zero but binary64-nonzero sum
+$2^{59}+1-2^{59}-1$ and must also refuse. Both cases independently fail
+against a preserved earlier-head library, which fixes both coordinates
+although the original point check fails. A finite-child control using 30
+scalings by 2 still fixes both coordinates and passes the original point
+check. These tests distinguish visiting the raw operands from merely
+rechecking a canonical exact polynomial. Their external old-library hashes,
+commands and expected-failure logs are retained in
+\path{numerical-witness-tests/}.
+
+The final no-Boost plugin object build and a fresh C++11 stub executable
+pass. The stub compiles the final source with optional support disabled
+and links the reusable frozen-baseline Debug library. It verifies that
+explicit enable fails and the switch stays false. This is not a fresh full
+Debug solver rebuild. The final source/object and runtime command logs are
+retained separately.
+
+Both renewed whole-code and mathematical reviews approve
+\path{2cf0392d952bf755dcb2b094d632c8e49599138f}. The required GPT gpt-6.1-sol
+review reran all 22 cases, 280 exact core comparisons, eight literal
+conversion checks and numerical replay controls. The independent review
+also reran all 22 cases and compared 240 rational typed forests against
+all 27,120 original binary assignments. Sixteen 128-coordinate stars
+matched an independent two-center-state formula, and sixteen
+128-coordinate cliques matched an independent sorted-count formula.
+All 272 models passed with the exact-core producer translation unit
+instrumented by UBSan, without a diagnostic.
+
+That review additionally ran nine public fixtures against the matching
+final Release library: ordinary and finite-child controls, underflow and
+the value immediately below \texttt{SCIP\_INVALID} still activate;
+large zero-weight operands, product-zero and power-zero variants,
+binary64 cancellation and the sentinel itself refuse. All runs finish
+normally with zero tracked memory remaining. The Release shared library
+used for these public fixtures is not claimed to be UBSan-instrumented.
+One extra native-infinity fixture failed in \path{SCIPparseExpr} before
+the feature was reached; its diagnostic is retained, and it is not counted
+as a successful feature test. The exact preconversion magnitude guard is
+covered by inspection, not a claimed infinity-boundary behavioral probe.
+The final independent off-check audit also verifies all nine LP categories
+in all 20 retained observations.
+
+The two current-head receipts are
+\path{review-numerical-gpt-6.1-sol.md} and
+\path{review-numerical-independent.md}; their evidence records bind
+commands, source and method hashes. These approvals do not authorize
+publication, a server run, a default change or a merge.
+
+The earlier \path{c8905fdb} reviews separately matched 750 and 280
+original-binary exhaustive references, including 500 typed forests, 250
+sparse forests and 128-coordinate clique/star boundaries. Those results
+remain historical evidence for the unchanged kernel; they are not fresh
+corrected-head executions. The numerical-witness revision and final
+qualification have separate source, test and review bindings.
+
+\path{python /home/sgusev/work/minlp-campaign/binary-count-forest/scip/numerical-witness/run_local.py}
+uses the exact planned candidate switch, one LP/search thread, 1000 nodes
+and a nonbinding 600\,s allowance for activation. Constructed 32- and 64-bit
+\texttt{.nl} objectives
+\[
+ \sum_{i=0}^{n-1}(i-n/2)x_i+4\sum_{i<j}x_ix_j
+\]
+activate and close at zero B\&B nodes. A separate count calculation gives
+$-34$ at count 4 for $n=32$ and $-119$ at count 7 for $n=64$; the solver
+answers agree. Actual MINLPLib \path{st_test1} also activates and closes
+at zero nodes. Its exact binary-source minimum is zero: after Boolean
+reduction its unary costs are $92,6,3,2.5,45$, and the all-zero point
+satisfies its row. SCIP reports primal and dual values $-10^{-9}$ for the
+remaining free carrier, within its ordinary feasibility tolerance. That
+numerical carrier value is not an exact scalar bound published by the
+feature; the exact proof concerns the optimal binary coordinates. The
+generated source, generator,
+actual commands, option file, results and final candidate identity are
+preserved in the evidence packet. These observations establish activation
+and correctness, not a local timing ratio.
+
+The feature-off check repeats \path{nvs03}, \path{nvs15}, \path{nvs18},
+\path{st_miqp1} and \path{st_test1} twice with the frozen baseline and twice
+with the candidate. Both use five nodes, 600\,s, one LP/search thread, and
+\path{OPENBLAS_NUM_THREADS=1}, \path{OMP_NUM_THREADS=1},
+\path{MKL_NUM_THREADS=1}, \path{BLIS_NUM_THREADS=1}. All four records per
+instance agree in status, objective, bound and nodes, and all nine raw LP
+call/iteration categories agree. The final post-parse record is
+\path{numerical-witness/offcheck-full-lp.json}; no time allowance binds.
+
+\section{Prospective affected subset and decision}
+
+The structural source census, declared before any decision run, contains
+\path{st_miqp1}, \path{st_test1}, \path{st_test5} and \path{st_test6}.
+All four have ordinary interaction forests: respectively 5, 5, 10 and 10
+coordinates. The census first uses the production bounded source capture, including
+its work, bit, depth and monomial limits, then checks exact interaction
+topology. Capture refusals are outside this declared cohort. Membership does
+not depend on a chosen witness, DP completion, solve outcome or timing.
+Later DP and current-model resource or authority refusals remain in the
+cohort. Dense interaction-type
+compression is currently demonstrated on the constructed targets; the
+public census does not establish its prevalence.
+
+PR 17 remains open and unmerged at the earlier head while the reviewed
+numerical-witness correction awaits root's exact-head authorization and
+publication. The planned decision run uses \path{solver=scip},
+\path{candidate=feat/binary-count-forest}, \path{base=baseline},
+\path{set=full}, \path{time_limit=60} and exact candidate options
+\path{presolving/binarycountforest/enabled=TRUE}. Other inputs retain their
+defaults, including 48 workers, no base options and no \path{fresh_base}.
+The frozen baseline is the opening-table SHA and its self-comparison is
+run 40077599340. No decision run of this feature has occurred.
+
+After measurement, the report must add every declared affected row with
+both classes, times, final gaps and nodes, the full-set side-effect view,
+the corresponding self-comparison, all wrong-result investigations, every
+loss and each greater-than-twofold slowdown costing more than 5\,s, and
+an explained decision. Local checks provide no timing claim or default
+recommendation. The branch remains off by default and unmerged.
+Interactions with other feature branches have not been measured.
+
+\section{Historical source and limitations}
+
+The source of ideas is the archived
+\path{solver_improvements/unpacked/discopt-latest/discopt/docs/performance-research/binary-count-forest.tex},
+particularly its theory at lines 14--74. Its selected constructed panel
+changed 57 to 66 of 72 certificates, while its 40-model public comparison had
+no successful count proof. Those old results motivate the mechanism;
+none is reused as a campaign measurement or fresh speed claim. The present
+implementation was derived and reviewed separately.
+
+The containing-cube witness rule intentionally refuses constrained models
+whose selected cube minimizer is infeasible. Exact capture, current-source
+retention and resource caps can refuse some mathematically equivalent
+representations; the coordinate limit does not guarantee completion of
+large expanded sources. Full constrained count allocation, 512-coordinate
+ordinary forests, monotone message search, continuous hulls and OBBT are
+outside this implementation.

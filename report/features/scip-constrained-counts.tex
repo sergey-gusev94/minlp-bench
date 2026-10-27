@@ -1,23 +1,20 @@
+% Native SCIP chapter draft. Kept outside the shared report.
+% Current code: 3f0b65a2af82ba16749d962ff78b6d308a1a5c25; renewed whole-code reviews approved.
+% No server decision data or performance outcome is available yet.
+
 \chapter{Constrained assignment counts in native SCIP}
 \label{ch:scip-constrained-counts}
 
-The previously reviewed source and local evidence below remain valid for
-their narrower contract. Before the first measurement, an R204 interval-
-prefix count-DP extension is being added to cover a distinct larger-case
-opportunity. Dispatch is held for its new source and review packet; this
-is a scope extension, not withdrawal of the earlier correctness review.
-
-\begin{tabular}{@{}lp{0.65\textwidth}@{}}
+\begin{tabular}{@{}p{0.20\linewidth}p{0.74\linewidth}@{}}
 \toprule
 Solver & SCIP \\
 Outcome & Pending benchmark decision \\
-Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/10}; unmerged \\
+Pull request & \href{https://github.com/sergey-gusev94/scip-dev/pull/10}{SCIP PR 10}, open \\
 Branch & \path{feat/constrained-counts} \\
 Frozen baseline & \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
-Candidate & \path{1d1bd4258cb81e6adbca544c73f96ac8a8924f71} \\
-Switch & \path{presolving/constrainedcounts/enabled} \\
-Default & \texttt{FALSE} \\
-Enable & \path{presolving/constrainedcounts/enabled=TRUE} \\
+Candidate & \path{3f0b65a2af82ba16749d962ff78b6d308a1a5c25} \\
+Switch & \path{presolving/constrainedcounts/enabled}, default \texttt{FALSE} \\
+Decision options & \path{presolving/constrainedcounts/enabled=TRUE} \\
 Decision run & Pending; no decision ledger entry \\
 \bottomrule
 \end{tabular}
@@ -103,11 +100,41 @@ terminal optimum at $(G,N)$.  After prefix and block preprocessing, this
 count algorithm uses $O(GN^2)$ integer operations and $O(GN)$ state storage.
 Source recognition and verification are separate bounded work.
 
-General coupled count rows use complete count enumeration.  Every candidate
-count vector is checked against every retained row.  A completed search
-establishes the minimum; an interrupted search confers no fixing or bound
-authority.  The implementation also declines on an empty count domain,
-leaving infeasibility detection to ordinary SCIP.
+\paragraph{Interval-quota frontier.}
+A coupled row is eligible for the new R204 path when its group coefficients,
+in the verified Monge order, equal $b+\delta\,1_{[s,t]}(g)$ for a contiguous
+interval and $\delta\ne0$.  Trying the other coefficient level also recognizes
+its complement.  When both are contiguous, choose the prefix interval:
+$S_0=0$ needs no remembered value.  Subtracting $bN$ from finite sides and
+using signed integer ceiling/floor division gives exactly
+\[
+ L\ \leq\ \sum_{g=s}^{t}k_g=S_{t+1}-S_s\ \leq\ U.
+\]
+Bounds are intersected with $[0,N]$.  An impossible interval supplies no point;
+it does not authorize an infeasibility result.
+
+Before processing group $j$, the frontier key stores $S_j$ and every distinct
+$S_s$ with $s>0$, $s<j$, for which some interval starting at $s$ has not closed.
+Rows sharing a start share one value.  A row starting at $j$ uses the current
+$S_j$; a row starting at zero uses zero.  For each allowed $k_j$, add the same
+exact block cost, test every row ending at $j$ using $S_j+k_j-S_s$, retain newly
+opened start values and forget starts whose last row has closed.
+
+At a fixed boundary, equal keys have identical future block costs because
+their used totals agree.  They also have identical future quota tests: every
+past start still needed is retained, closed rows have already been tested,
+and future starts will use future used totals.  Their feasible continuations
+are therefore identical.  Keeping the cheapest prefix for each key loses no
+optimum, including for signed, nonconvex count costs.  Induction gives an
+exact terminal optimum using all $N$ items.  Seven bits per group retain one
+full count history, avoiding storage of every DP layer.
+
+All rows must normalize and at most two distinct nonzero starts may be open
+at any boundary.  These conditions are checked before optimization.  If they
+fail, general weighted or noninterval rows use the old complete enumeration.
+A partial interval DP never switches to enumeration and grants no fixing or
+bound authority.  Empty count domains also decline, leaving infeasibility
+detection to ordinary SCIP.
 
 \section{Implementation and proof authority}
 
@@ -132,9 +159,9 @@ shifted from both finite row sides.  Exact floor and ceiling division produce
 single-count intervals, reversing inequalities for negative coefficients.
 Rows that are tautologies on the whole count simplex are ignored: the exact
 row extrema there are $N\min_g\beta_g$ and $N\max_g\beta_g$ after normalization.
-At least one nontrivial count row or linear-cost variation beyond removable
-item potentials is required.  A loose row such as $k_0\leq N$ cannot authorize
-an otherwise uniform unconstrained model for this extension.
+At least one nontrivial count row or a nonzero item--group interaction in
+the unary costs is required.  Additive costs $c_{ig}=u_i+v_g$ alone do not
+authorize this extension, nor does a loose row such as $k_0\leq N$.
 
 \begin{table}[htbp]
 \centering
@@ -145,13 +172,18 @@ an otherwise uniform unconstrained model for this extension.
 \toprule
 Quantity & Limit \\
 \midrule
-Total original columns, including the epigraph & 257 \\
+Total original columns, including the epigraph & 513 \\
 Items / groups & 64 / 8 \\
 Original constraints & 96 \\
-Stored nontrivial count rows & 24 \\
+Stored nontrivial count rows & 32 \\
 Complete enumerated count vectors & 20,000 \\
-Charged source/search steps & 500,000 \\
+Charged source/ordinary-search steps & 500,000 \\
+Open nonzero interval starts & 2 \\
+States per interval frontier & 100,000 \\
+Interval transition/hash-probe checkpoints & 5,000,000 \\
+Hash slots & 262,144 \\
 Expression recursion depth & 64 \\
+Installed constraint handlers & 256 \\
 Absolute integer coefficients and intermediates & $2^{40}$ \\
 \bottomrule
 \end{tabular}
@@ -164,7 +196,14 @@ unsupported operations, products of sums and expressions with restricted
 domains.  Every operand is inspected even under a zero scale.  Boolean
 square folding is restricted to verified binary domains.  The work limit
 counts charged steps; it does not count every arithmetic operation or
-set a preemptive time budget.  SCIP's stop state is also polled.
+set a preemptive time budget.  SCIP's stop state is also polled.  The interval budget is separate: each
+transition pays its initial hash lookup and each extra collision probe pays
+another checkpoint.  The key uses base $N+1$ and at most three digits, so it
+is injective and below $65^3$.  Two bounded frontier arrays and the hash are
+freed on every return; allocation, state or work exhaustion grants no result.
+The column cap rises from 257 to 513 for a full $40\times8$ assignment.
+The quota cap rises from 24 to 32 because native NL stores lower and upper
+sides separately: that target contains 26 genuine rows.
 
 The linear objective stored on native integer columns is included in the
 assignment cost.  Its contribution at the winner is subtracted when
@@ -177,6 +216,7 @@ transformed variable, with the same bounds and objective and an explicit
 integer/binary type where required.  Weakly implied continuous integrality
 does not suffice.  A bijection of original and live constraints is required,
 with active, enabled, checked, enforced, global and nonmodifiable live rows.
+Local bounds must equal global bounds on each mapped column.
 Mapped linear coefficients and sides must agree exactly.  The live epigraph
 is independently reparsed and compared with the captured polynomial.  This
 prevents a weakened live row or a generic expression setter from invalidating
@@ -190,30 +230,60 @@ Benders decompositions, global cliques, fixed or aggregated extra variables,
 variable lower/upper bound stores, both implication lists, and original,
 global or local holes on every mapped column, including the epigraph.
 Full solution checks do not certify these native stores.  Their absence is
-checked before and after the solution callbacks.  Strong dual reductions
+checked before source revalidation and immediately before fixing; a final
+SCIP stop check also precedes fixing.  Strong dual reductions
 must also be allowed.  Only then does fixing preserve one proved optimum of
 the supported original and live model.
 
+\paragraph{Callback-authority correction.}
+Review of the R204 candidate \texttt{6b638881} reproduced a separate inherited
+wrong answer: an unknown row-free checker weakened live exactly-one rows
+during \texttt{SCIPcheckSol}, after source validation, so the old optimizer
+was fixed despite a better point in the weakened model.  That revision is
+superseded.  The corrected source does not invoke solution-check callbacks
+during publication.  Exact assignment, quota and polynomial evaluation
+already establish the point.  Every checked-handler row must belong to the
+captured live inventory; unknown row-free feasibility handlers and active
+solution counting cause refusal.  Understood row-free names denote pinned
+stock semantics.  The supported model is static; arbitrary mutation during
+fixing and custom plugins impersonating stock handlers remain outside it.
+
+\paragraph{Raw arithmetic witness.}
+The following revision \texttt{cc181ed1} exposed a numerical scope gap:
+zero times a 30-level SUM tower with factors $2^{40}$ passed coefficient
+collection while its hidden child evaluated to \texttt{SCIP\_INVALID}.
+This is not a demonstrated wrong optimum; it violates the intended bounded
+raw witness.  The corrected source independently evaluates original and live
+objective ASTs at the candidate with pure integer operations.  Every child is
+visited before its parent coefficient is applied, even under zero.  All
+values, sums, products and powers remain within $2^{40}$, under the existing
+source work and depth limits.  Both epigraph residuals must equal zero.
+No evaluation or feasibility callback grants authority.  The public regression
+fails the vulnerable revision and passes the corrected source.
+
 \section{Local tests and independent review}
 
-The final CMake-built targeted suite passed all 25 tests.  A separate UBSan
-build of the producer and test translation unit also passed all 25 cases;
-the whole SCIP library is not claimed sanitizer-instrumented.  Tests cover
-original-assignment oracles, signed and coupled count rows, item potentials,
-Monge costs, objective offsets, incomplete searches and source refusals.
-They also cover live row/objective/expression mutations, weakly implied
-continuous domains, active pricing/Benders, disabled rows, hidden cliques
-and epigraph implications.  The implication test checks refusal of inference
-metadata; it does not treat that metadata as a separately enforced row.
+The current CMake-built suite passes all 38 committed tests, including all
+earlier source and native ownership regressions.  The producer and test
+translation unit also pass all 38 under UBSan; the shared SCIP library is not
+claimed sanitizer-instrumented.  New tests enumerate tiny original
+assignments and independently enumerate larger bounded count choices,
+checking the source-to-block theorem and interval DP without reusing its
+frontier.  They solve all four requested source sizes, show that old complete
+enumeration exceeds its cap on $40\times8$ while the new method completes,
+check 26-row split-side source parity, preserve weighted/noninterval and
+three-open-start fallback, and reject partial-frontier authority.  Two additional public regressions reject the
+mutating row-free checker and active solution counting even while strong
+dual reductions are allowed.  A further raw-tree regression rejects
+overflowing hidden arithmetic below a zero scale.
 
-Both independent whole-code and mathematical reviewers approve the exact
-final candidate.  One reviewer is GPT \texttt{gpt-6.1-sol}.  Its independent
-checks also cover 100 actual native models against 138,432 original
-assignments and eight additional metadata probes under UBSan.  A legal
-earlier-presolver probe creates a bounded inactive multiaggregated variable
-while preserving the inspected active rows and columns; the fixed-extra
-guard refuses that omitted owner.  The final receipts and their hashes are
-recorded in the local evidence packet's \path{manifest.json}.
+Both renewed full code and mathematics reviews, including GPT
+\texttt{gpt-6.1-sol}, approve the current exact SHA with no unresolved
+findings.  Their current R204 receipts bind the complete producer, retained
+algorithms, interval frontier and both publication corrections.  Earlier
+\texttt{1d1bd425} qualification and its receipts are archived under
+\path{superseded-1d1bd425-before-r204}; they are not reused as approval of
+this extension.  The hidden-native-owner guards they motivated remain.
 
 The following local commands build the code, run its committed tests and
 repeat the target/off checks.  The baseline Python environment is used only
@@ -222,7 +292,7 @@ to generate NL inputs and run the checking script.
 count_build=/home/sgusev/build-scip/\
 minlp-campaign-20261027/scip-constrained-counts
 count_evidence=/home/sgusev/work/minlp-campaign/\
-constrained-counts/scip
+constrained-counts/scip/r204
 count_python=/home/sgusev/build-scip/\
 minlp-campaign-20261027/discopt-baseline/venv/bin/python
 cmake --build "$count_build" --target scip \
@@ -233,47 +303,63 @@ cmake --build "$count_build" --target scip \
 "$count_python" "$count_evidence/check-local.py"
 \end{verbatim}
 
-All three activation inputs have nine items and three groups, with
-$C=-11$ and $c_{ig}=11g-gi$.  The bounded and budget cases use
-$p_g(d)=(g+1)d^2+1$; the signed case uses $p_g(d)=d-15-g$.
-Each independent oracle enumerates all $3^9$ original assignments.
-The checking script parses the exact planned option string
-\path{presolving/constrainedcounts/enabled=TRUE} into SCIP settings.
+Four actual NL targets use $C=-17$,
+$c_{ig}=5g-2gi+(i\bmod3)-1$ and
+$p_g(d)=d-N-G-3-g$.  Declarations permute item and group order.  The rows
+include overlapping intervals, signed scales, complements and removable item
+potentials.  A separate bounded-count reference produces exact optima and
+original binary witnesses; the checker also reconstructs the actual SCIP
+solution files and checks every encoded affine row, domain, exactly-one row
+and the complete original objective.
 
 \begin{table}[htbp]
 \centering
 \small
-\caption{Constructed NL activation checks; these are not timing comparisons.}
+\caption{Constructed NL checks under the exact candidate option; no timing claim.}
 \label{tab:scip-constrained-counts-activation}
-\begin{tabular}{@{}llrrr@{}}
+\begin{tabular}{@{}lrrr@{}}
 \toprule
-Input & Count restriction & Exact optimum & Nodes & LP iterations \\
+Items/groups & Exact optimum & Nodes & LP iterations \\
 \midrule
-\texttt{bounded} & $2\leq k_0\leq4$ & 66 & 0 & 0 \\
-\texttt{budget} & $2k_0+k_1\leq5$ & 241 & 0 & 0 \\
-\texttt{signed} & $2k_0+k_1\leq5$ & $-377$ & 0 & 0 \\
+12/4 & $-829$ & 0 & 0 \\
+24/4 & $-5031$ & 0 & 0 \\
+40/8 & $-12144$ & 0 & 0 \\
+30/6 & $-7456$ & 0 & 0 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The feature-off comparison uses \texttt{bounded.nl}, \texttt{nvs01},
+All four logs confirm interval-quota DP activation with
+\path{presolving/constrainedcounts/enabled=TRUE}.
+The $40\times8$ target retains $3\leq k_g\leq7$ and all its overlapping
+quotas; $30\times6$ uses $0\leq k_g\leq10$.  An initial NL diagnostic
+correctly refused the earlier 24-quota cap because its split sides make 26
+rows.  The cap and a committed source regression were corrected rather than
+weakening that source.  Superseded split-side and temporary upper-only
+experiments remain in the local evidence; they are not selected results.
+
+The feature-off comparison uses \path{interval-12x4.nl}, \texttt{nvs01},
 \texttt{nvs02} and \path{ex4_1_1}.  Baseline and candidate are each repeated
 twice with \path{lp/threads=1}, \path{parallel/maxnthreads=1}, node limit 1
 and nonbinding time limit 1000 seconds.  OpenMP and BLAS thread counts are
 one.  Status, objective, bound, nodes and every reported LP-iteration
 category agree across all four observations of every instance.  The local
 candidate uses GCC 13.3 and the baseline uses its recorded benchmark build;
-these checks support no timing comparison.
+these checks support no timing comparison.  The logs retain the precommit
+banner \texttt{cc181ed117-dirty}; producer/test byte hashes captured before
+and after the checks match final \texttt{3f0b65a2}.  Only those two tracked
+files change from that predecessor; build integration is unchanged.
 
 \section{Affected subset and pending decision run}
 
 The affected subset is declared by the complete assignment, ordered
 Toeplitz-profile, Monge-cost and count-row structure above, with a nontrivial
-count restriction or nonuniform cost and the fixed caps.  It is defined
+count restriction or a nonzero item--group interaction in unary costs,
+and the fixed caps.  It is defined
 independently of improvements in any run.
 
 A source-only census read all 1,609 NL headers using the fixed gate of at
-most 256 declared variables and 95 declared constraints, allowing room for
+most 512 declared variables and 95 declared constraints, allowing room for
 the native objective epigraph.  It used no solver optimization or elapsed
 deadline.  The results are:
 
@@ -282,9 +368,9 @@ deadline.  The results are:
 \toprule
 Category & Instances \\
 \midrule
-Outside the header gate & 894 \\
-Within the header gate & 715 \\
-Successfully parsed within the gate & 713 \\
+Outside the header gate & 874 \\
+Within the header gate & 735 \\
+Successfully parsed within the gate & 733 \\
 Accepted by the exact producer & 0 \\
 Ordinary native reader errors within the gate & 2 \\
 \bottomrule
@@ -295,14 +381,16 @@ The reader errors are \path{ann_compressor_tanh} and
 \path{ann_fermentation_tanh}; they remain separate from source declines.
 The affected-instance list is empty among the successfully parsed cases.
 The census therefore establishes no new official-family coverage.  Inputs,
-logs and the exact gate are retained in \path{census.json},
+logs and the exact gate are retained under \path{r204/}, in \path{census.json},
 \path{census-inputs.txt}, \path{census-output.log} and
 \path{source-census.c} in the local evidence packet.
 
 No decision run has been started.  The planned inputs are SCIP, base
 \texttt{baseline}, candidate \path{feat/constrained-counts}, set
 \texttt{full}, a 60-second limit and the declared candidate option.
-Other workflow defaults apply.  The comparison will reuse the stored base
+Other workflow defaults apply. The coordinator updated PR10 to this
+reviewed source before its first measurement. The comparison will reuse
+the stored base
 from SCIP self-comparison \texttt{40077599340}; it will not request
 \texttt{fresh\_base}.  This feature has no used or superseded server runs.
 No tables of solved instances, wrong results, losses, gaps or shifted
@@ -313,7 +401,7 @@ required loss before recording an outcome.
 \section{Decision and limitations}
 
 The decision is pending.  The branch remains off by default, unmerged and
-without a feature decision ledger row.  Correctness review and the reduced
+without a feature decision ledger row.  Local correctness checks and the reduced
 finite state space establish no solver-time improvement.  In particular,
 the successful constructed inputs do not supply evidence of benefit on
 the official full set, where the source census found no accepted input.

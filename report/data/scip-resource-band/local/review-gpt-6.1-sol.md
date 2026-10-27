@@ -2,7 +2,12 @@
 
 Reviewer: GPT gpt-6.1-sol, `/root/sol_counts_review`.
 Date: 2026-10-27.
-Verdict: **approve for the protocol decision run; no blocking findings or required code changes.**
+Verdict: **publication approval withdrawn pending the raw-AST witness repair and exact-SHA re-review.**
+
+The prior approval below does not qualify the current repair. A concrete
+erased-child raw-arithmetic overflow bypass was reproduced on this revision.
+The carry-band theorem remains valid; the final receipt will record the
+original/live bounded witness repair and fresh independent checks.
 This is local mathematical and implementation approval, not a performance
 decision, publication authorization, or permission to merge.
 

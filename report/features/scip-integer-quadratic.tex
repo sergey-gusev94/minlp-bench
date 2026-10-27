@@ -1,124 +1,301 @@
-\chapter{SCIP: exact small integer quadratic fixing}
+\chapter{SCIP: exact integer quadratic fixing and scope qualification}
 \label{ch:scip-integer-quadratic}
+\label{ch:scip-integer-quadratic-qualified}
 
-\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\begin{tabular}{@{}p{0.24\linewidth}p{0.72\linewidth}@{}}
 \toprule
 Solver & SCIP \\
-Status & Two independent reviews approved the corrected source; measurement pending. Not merged. \\
 Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/3}; unmerged \\
-Branch & \path{feat/integer-quadratic}, from \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
-Implementation commit & \path{b67082bb0c61ccc71269f28c00b6e3eb228eb4c1} \\
-Switch & \path{presolving/integerquadratic/enabled=TRUE}; default \texttt{FALSE} \\
+Baseline & \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
+Initial measured candidate & \path{b67082bb0c61ccc71269f28c00b6e3eb228eb4c1} \\
+Published candidate & \path{e7656bcdfcac49d6eeed20e714bc23d7b609976e} \\
+Option & \path{presolving/integerquadratic/enabled=TRUE}; default \texttt{FALSE} \\
+Status & Initial measurement used; qualification reviewed; one repeat pending \\
 \bottomrule
 \end{tabular}
 
-\input{features/theory/integer-quadratic}
+\section{Mathematics and original-source scope}
 
-\section{Implementation and live-source authority}
+The method supplies a complete optimization proof for a small bounded
+integer quadratic model. It admits one to ten explicitly declared integer
+or binary coordinates, finite boxes inside $[-10^6,10^6]$, supported scalar
+degree-at-most-two rows and one free continuous objective carrier. The
+binary64 coefficients denote exact dyadic rationals. Unsupported children
+refuse even under zero multipliers or powers.
 
-The earlier source omitted rowless global feasibility handlers. A subsequent
-independent probe found an incorrect enabled result, so its approval was
-withdrawn before any server run. The corrected source above now has two
-renewed independent approvals. It requires explicit-row authority and
-exclusion of unsupported hidden feasibility owners. The open PR now publishes the corrected revision; the superseded
-source supplies no decision measurement.
-
-The native presolver admits 1--10 declared integer or binary coordinates
-in finite boxes within $[-10^6,10^6]$, scalar linear/quadratic rows and at
-most one free continuous objective carrier. If the signed objective is
-$s(c_e e+\sum_i c_ix_i+c_0)$ and its unique carrier row is
-$ae+p(x)\leq r$, require $k=-sc_e/a>0$. The carrier appears nowhere else.
-Its binding value is $e=(r-p(x))/a$, giving
+Normalize the objective sense by $s=1$ for minimization and $s=-1$ for
+maximization. For objective $s(c_e e+\sum_i c_i x_i+c_0)$ and unique
+carrier row $ae+p(x)\le r$, require $k=-sc_e/a>0$. The carrier is free and
+appears nowhere else. Its binding value is $e=(r-p(x))/a$, yielding
 \[
  q(x)=k(p(x)-r)+s\sum_i c_ix_i+sc_0.
 \]
-All other finite row sides become exact polynomial inequalities.
-Binary64 coefficients retain their exact dyadic values. Unsupported operands
-refuse even under zero coefficients or powers. Pricing, Benders, domain
-holes, local and modifiable constraints are outside scope.
+Every other finite row side becomes an exact polynomial inequality.
 
-The native implementation uses rational LDL and visits candidates in
-increasing distance from each conditional center. Source optimality alone
-does not authorize a live fixing.
-Before publication, every original coordinate must map to a supported
-active/fixed transformed variable; unknown new variables and rows refuse.
-Integer types remain integer; the carrier must be explicitly continuous
-and cannot acquire implied integrality. Unknown fixed or aggregated owners
-refuse. Live boxes
-are contained in source boxes and no live domain hole is allowed. The full
-rational point must satisfy every live row exactly. Every finite original
-row side must also remain identically among the live canonical inequalities,
-refusing deleted, changed and weakened originals. Unsupported rowless
-handlers, active solution counting and unaccounted native implication,
-clique or variable-bound metadata must also refuse. Local/global holes and
-optional exact-solving mode are excluded. These checks prove live
-feasibility is contained in the region for which the lower bound was proved.
+Write $q(x)=x^TQx+b^Tx+c$, $Q=Q^T$. Split each off-diagonal monomial
+coefficient equally between the two symmetric entries. Exact rational
+factorization $Q=LDL^T$, with unit lower-triangular $L$ and all $D_i>0$,
+proves positive definiteness. Nonpositive pivots refuse. Solve
+$Qu=-b/2$ and set $m=q(u)$. Completing the square gives
+\[
+ q(x)=m+\sum_i D_i\left(x_i-u_i+
+                 \sum_{j>i}L_{ji}(x_j-u_j)\right)^2.
+\]
+Every identity is rational and exact; the energy identity is also checked
+at enumerated leaves.
 
-On unfixed coordinates, live objective coefficients must be one common
-positive scaling of the signed original coefficients. Offsets and fixed
-terms are constant. Thus the retained point is live-feasible and attains a
-valid lower bound for the same objective ordering. Only then, with strong
-dual reductions allowed, are integer coordinates fixed. The carrier remains
-free; no rounded rational objective is installed as a global bound, and
-the carrier need not be binary64-representable for the proof.
+The clipped adjacent integer cell around $u$ provides at most $2^{10}$
+seed candidates. Every source row is checked exactly. If none is feasible,
+the method refuses. A feasible seed supplies incumbent $B$. Assign
+coordinates in descending order. For a fixed suffix, let $E$ be its
+accumulated nonnegative energy and
+\[
+ h_i=u_i-\sum_{j>i}L_{ji}(x_j-u_j).
+\]
+Every completion with $x_i=t$ has
+$q(x)\ge m+E+D_i(t-h_i)^2$. A strict improvement therefore requires
+\[
+ E+D_i(t-h_i)^2<B-m.
+\]
+Values are visited on either side of $h_i$ in nondecreasing distance order.
+Once a side fails the inequality, more distant values on that side fail
+too. Improved incumbents only shrink the allowed ellipsoid. Every leaf is
+checked against every original row. A finished search thus visits or
+validly excludes every strict improvement; the retained feasible winner
+is globally optimal on the source integer box. Equal-optimum alternatives
+need not be enumerated because preserving one optimum suffices.
 
-Limits are 78 polynomial terms, depth 64, 4096-bit rational components,
-200,000 counted rational operations, 16,384 sphere nodes and 24 original
-and live constraints. Stop checks run every 256 operations. Any incomplete
-attempt publishes no fixing or frontier bound. Header-only
-Boost.Multiprecision is optional; without it, the off path works and explicit
-enable returns an explanatory \texttt{SCIP\_INVALIDCALL}, resetting the
-parameter to false.
+\section{Live authority and raw numerical qualification}
 
-\section{Local tests}
+An original proof alone cannot fix a point excluded by the current model.
+Every original coordinate must map to a supported active or fixed
+transformed variable. Unknown active/fixed variables, widened boxes,
+relaxed types or unsupported live rows refuse. Integer coordinates remain
+integer; the free carrier stays continuous without implied integrality.
+Global/local holes, native clique/implication/variable-bound restrictions,
+unknown rowless feasibility handlers, active counting, pricing, Benders,
+local/modifiable rows and exact-solving mode are excluded.
 
-The native build and selected CTest commands were
-\begin{quote}\small
-\path{cmake --build /home/sgusev/build-scip/minlp-campaign-20261027/scip-integer-quadratic/build --target scip unittest-presol-integerquadratic -j4}
+The full rational winner, including the completed carrier, must satisfy
+all current rows and current/global/local boxes exactly. Current owning
+rows are active, enabled, checked, enforced and nondeleted. Every finite
+original inequality must still occur identically among current canonical
+inequalities. This conservatively detects deletion, weakening or
+in-place mathematical changes. The live objective must be a common
+positive scaling of the signed original coefficients on unfixed
+coordinates. These conditions prove current feasibility is contained in
+the source region and that the retained point attains a valid lower bound
+with the same objective ordering.
 
-\path{ctest --test-dir /home/sgusev/build-scip/minlp-campaign-20261027/scip-integer-quadratic/build -R '^unittest-presol-integerquadratic$' --output-on-failure}.
-\end{quote}
-All 24 Criterion contracts passed. They cover exact one-ULP coefficients,
-constrained minima, both senses, off mode, unsupported objectives/types,
-carrier direction/reuse, strong-dual policy, active pricing and legal
-presolving-stage additions, changes, weakening and type relaxation.
-Separate no-Boost configuration and executable/library stub compilation
-passed, and explicit enable failure was executed. Both independent
-reviewers approved the corrected source. Legal hidden-handler, disabled-row,
-native-table, implied-carrier and inactive-owner regressions cover the
-withdrawn revision's ownership failures.
+Fixing also requires SCIP's strong-dual permission. The supported model
+is static and uses the pinned stock-handler semantics; arbitrary source
+mutation during fixing is outside this contract.
 
-\path{python3 /home/sgusev/work/minlp-campaign/integer-quadratic/scip/run_local.py}
-used the exact candidate setting, one LP/search thread, 1000 nodes and a
-nonbinding 600\,s time limit. \path{nvs18}, \path{nvs23} and \path{nvs24}
-activated, returned optimal values $-778.4$, $-1125.2$ and $-1033.2$ and
-finished at zero B\&B nodes.
+The qualified candidate adds a distinct numerical condition before any
+fixing. A callback-free traversal replays all original and current raw
+linear/nonlinear row expressions at the converted point. It visits every
+operand, including zero-erased children. Literals, coefficients,
+coordinates and arithmetic intermediates must be finite with absolute
+value strictly below \texttt{SCIP\_INVALID}. Supported operations are
+explicit sums, products and powers zero through two; every node, edge,
+coordinate lookup and linear term is charged before further work. No
+pending-child buffer is expanded ahead of that charge.
 
-The off-check repeated \path{nvs03}, \path{nvs15}, \path{nvs18},
-\path{nvs23} and \path{nvs24} twice per build under five nodes, 600\,s,
-one LP/search thread and single-thread BLAS/OpenMP settings. All four
-records per instance matched exactly in status, objective, bound, nodes and
-LP iteration rows; the time limit did not bind. No local timing claim is made.
+The converted point must satisfy original/global/local boxes and raw
+row sides under ordinary scalar feasibility comparisons. Integer
+coordinates are exactly representable. The rational carrier can be
+rounded for this additional numerical qualification; that rounded value
+does not replace the exact rational proof or become an independently
+certified optimal solution. Explicit sequential replay is conservative,
+rather than a claim of bit-identical native handler evaluation. It invokes
+neither expression-evaluation callbacks, arbitrary constraint checking nor
+solution callbacks. The ordinary solver retains the carrier and all rows.
 
-\section{Decision run}
+The concrete motivation is a zero-scaled SUM chain with 30 multipliers
+$2^{40}$, whose exact value $2^{1200}$ fits the rational cap. In initial
+source b670, canonical source capture, exact search and live validation
+accepted the correct point $x=2,e=0$, while the raw chain and both owning
+row trees evaluated to \texttt{SCIP\_INVALID}. A legal early callback
+observation recorded an integer fixing. A finite $2^{300}$ control passed.
+All complete ON/OFF/control solves still returned the correct optimum
+within native tolerance. This establishes a raw numerical witness-scope
+gap, not a false exact-polynomial theorem or demonstrated wrong final
+optimum/status. The qualification refuses the overflow examples while
+retaining the finite control.
 
-The prospective structural/Schur-complement census declares the same 15
-small finite SPD instances listed in
-Chapter~\ref{ch:discopt-integer-quadratic}, with the native source contract
-and 24-constraint allowance. Source capture and the independent positive-
-definiteness test select the cohort before any seed or timing result.
-Conservative live-source and resource refusals remain in the cohort.
-The protocol full run and artifact are pending.
+\section{Deployment and resource bounds}
 
-\section{Decision and reasoning}
+The enabled callback now refuses proof work when its private per-plugin
+copied marker is set or public sub-SCIP depth is positive, before source
+capture/search. The copy callback marks the target; the free callback
+releases its data. Provenance persists across transformations, including
+a copied plugin used in a fresh depth-zero problem.
 
-Pending measurement, correctness investigation and explanations of every
-loss or large slowdown. The branch remains off by default and unmerged.
+This restricts ordinary copied-plugin/problem paths. It is not a universal
+detector for arbitrary fresh auxiliary factories. The known default-plugin
+LP-row neighborhood factory can create depth zero, but its affine source
+independently fails the positive-definite quadratic test before sphere
+enumeration. Registration, dispatch and refused-source work are not
+claimed absent. The narrower deployment may discard unmeasured child
+benefits; it is not a measured repair for the initial losses.
+
+The unchanged exact LDL/sphere kernel is byte-identical to b670.
+Limits remain 78 polynomial terms, recursion depth 64, 4,096-bit rational
+components, 200,000 shared charged operations for proof and replay,
+16,384 sphere nodes and at most 24 original/current rows. Stop checks occur every 256
+charges, with a final stop check before fixing. Any incomplete or
+unsupported proof declines before publication. No partial bound or
+rounded rational objective is installed in SCIP. With the feature off,
+the callback returns before deployment/source inspection. The optional
+Boost availability behavior is unchanged.
+
+\section{Local checks and fresh review}
+
+\begingroup\small
+\begin{verbatim}
+PREFIX=/home/sgusev/build-scip/minlp-campaign-20261027
+BUILD=$PREFIX/scip-integer-quadratic/build
+EVIDENCE=/home/sgusev/work/minlp-campaign/integer-quadratic/scip
+cmake --build "$BUILD" --target scip unittest-presol-integerquadratic -j4
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+ BLIS_NUM_THREADS=1 "$BUILD/tests/presol/unittest-presol-integerquadratic" --verbose
+python3 "$EVIDENCE/run_local.py"
+\end{verbatim}
+\endgroup
+
+All 29 contracts pass. The five added contracts cover original-and-live
+raw overflow, distinct live-only overflow from an existing SUM constant
+edit, finite control, copied-plugin provenance at depth zero across
+repeated transformations and separate public-depth exclusion. Against the
+immutable b670 producer, both overflow-refusal assertions fail because it
+fixes one coordinate, while the finite control passes, with no fixture
+crashes. The existing exact/source/native-owner tests remain included.
+
+The exact planned option activates on \path{nvs18}, \path{nvs23} and
+\path{nvs24}, returning $-778.4$, $-1125.2$ and $-1033.2$ with zero search
+nodes. Checks use one LP/search thread, 1,000 nodes and nonbinding 600
+seconds. The off-check repeats baseline and candidate-off twice each on
+\path{nvs03}, \path{nvs15}, \path{nvs18}, \path{nvs23} and \path{nvs24},
+with five nodes, nonbinding 600 seconds and single-thread BLAS/OpenMP.
+All 20 records match status, objective, bound, nodes and every LP
+count/iteration category. Local runs support no timing claim.
+
+Two fresh whole-code/mathematical reviews approve the exact qualified head:
+GPT gpt-6.1-sol and a separate independent reviewer. The unchanged
+15-name structural/Schur declaration is retained; it includes
+seed/resource and stricter publication refusals rather than filtering
+after performance results.
+
+\section{Initial measurement and pending combined-scope repeat}
+
+Initial run
+\href{https://github.com/sergey-gusev94/minlp-bench/actions/runs/40530506259}{40530506259}
+remains a USED measurement of b670, not a measurement of the qualified
+head. It reused frozen baseline records from October 24; its candidate
+ran October 27. Independent raw reclassification reproduces every copied
+CSV class. The same five wrong and seven error records have identical
+class, status, objective, bound and nodes as baseline/self-comparison.
+
+\input{features/generated/scip-integer-quadratic/summary}
+
+The 794 common finished cases have CSV SGM ratio 0.985213. The frozen
+full baseline self-comparison ratios are 0.999508 overall and 0.998672
+on its 796 common finished cases. The full CSV SGM ratio is 0.994543,
+while the 15-case ratio is 0.053276. These rounded CSV calculations are
+distinct from raw-time summary precision.
+
+The subset self-comparison ratio is 1.001267. Eleven subset candidates
+end at zero nodes, including nine positive-to-zero changes and two
+already-zero cases; final node counts alone do not prove activation.
+
+% Generated by report/tools/analyze_run.py; every declared affected instance.
+\begingroup\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{longtable}{@{}p{0.28\textwidth}llrrrrrr@{}}
+\caption{Initial b670 run 40530506259: every declared affected instance. Times are seconds; gap is shown only for limit results.}\label{tab:scip-integer-quadratic-initial-b670-affected}\\
+\toprule
+ & \multicolumn{2}{c}{Class} & \multicolumn{2}{c}{Time (s)} & \multicolumn{2}{c}{Gap} & \multicolumn{2}{c}{Nodes} \\
+Instance & Base & Cand. & Base & Cand. & Base & Cand. & Base & Cand. \\
+\midrule
+\endfirsthead
+\toprule
+ & \multicolumn{2}{c}{Class} & \multicolumn{2}{c}{Time (s)} & \multicolumn{2}{c}{Gap} & \multicolumn{2}{c}{Nodes} \\
+Instance & Base & Cand. & Base & Cand. & Base & Cand. & Base & Cand. \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\path{nvs03} & solved & solved & 0.03 & 0.03 & -- & -- & 1 & 1 \\
+\path{nvs10} & solved & solved & 0.03 & 0.03 & -- & -- & 1 & 0 \\
+\path{nvs11} & solved & solved & 0.06 & 0.03 & -- & -- & 1 & 0 \\
+\path{nvs12} & solved & solved & 0.12 & 0.03 & -- & -- & 5 & 0 \\
+\path{nvs13} & solved & solved & 0.36 & 0.03 & -- & -- & 21 & 0 \\
+\path{nvs15} & solved & solved & 0.06 & 0.06 & -- & -- & 1 & 1 \\
+\path{nvs17} & solved & solved & 2.27 & 0.03 & -- & -- & 90 & 0 \\
+\path{nvs18} & solved & solved & 0.67 & 0.03 & -- & -- & 62 & 0 \\
+\path{nvs19} & solved & solved & 3.27 & 0.03 & -- & -- & 167 & 0 \\
+\path{nvs23} & solved & solved & 6.22 & 0.06 & -- & -- & 343 & 0 \\
+\path{nvs24} & solved & solved & 13.34 & 0.06 & -- & -- & 986 & 0 \\
+\path{st_miqp1} & solved & solved & 0.03 & 0.03 & -- & -- & 0 & 0 \\
+\path{st_test6} & solved & solved & 0.03 & 0.03 & -- & -- & 0 & 0 \\
+\path{st_testgr1} & solved & solved & 0.11 & 0.11 & -- & -- & 12 & 12 \\
+\path{st_testph4} & solved & solved & 0.03 & 0.03 & -- & -- & 1 & 1 \\
+\end{longtable}
+\endgroup
+
+The full run has two crude-oil solved-to-limit changes and one packing
+limit-to-solved change. All are borderline under the 55-second rule.
+Both crude-oil incumbents remain unchanged. Their nodes fall
+$204\to127$ and $413\to202$; upper bounds remain 102.800238963156 and
+85.9201176841668, leaving gaps 1.58139\% and 0.54842\%. Packing retains its
+incumbent and closes the bound at node 11,498 versus 11,124 at baseline's
+limit. The raw wall differences are about $+0.2098$, $+0.2899$ and
+$-0.1099$ seconds. No slowdown exceeds both 2 times and 5 seconds.
+
+All three main sources exceed Q03's immutable original-size caps.
+Unlike grid, Q03 sets \texttt{DIDNOTFIND} before source refusal, consuming
+its one counted attempt. Early \texttt{DIDNOTRUN} returns and fresh copied
+lifecycles remain separate; a one-round setting alone does not prove one
+whole-solve dispatch. Initial b670 did not exclude copied proof work.
+
+The artifact lacks solver/subsolver traces and cannot identify the cause
+of the material node differences. These are proof-completion observations,
+not an identical search shifted slightly in time, and not a proven causal
+feature slowdown. Similar flips in separate Boolean/grid candidates share
+the older baseline but are not replicates. The scope qualification does
+not relabel the initial result as wrong-code or establish that those
+losses are repaired.
+
+The five inherited wrong classifications are the exact names and values
+listed in Chapter~\ref{ch:scip-boolean-lowreach}: \path{emfl050_5_5},
+\path{ex7_3_5}, \path{hybriddynamic_fixedcc},
+\path{hybriddynamic_varcc} and \path{sepasequ_convent}. Their individual
+reference/tolerance explanations and the seven unchanged reader/LP errors
+apply to these identical records. No new wrong, error or qualifying
+all-class wall-time slowdown appears.
+
+Of 800 cases limited in both arms, 758 have references.
+Incumbents are present on 634 base and 632 candidate cases: 9
+improve, 3 worsen, 622 agree and 166 are absent in both.
+Bounds improve on 68, worsen on 84, agree on 587 and are absent
+in both on 61. Mean final gaps are 0.645295 and 0.645032;
+primal gaps 0.333472 and 0.335877; dual gaps 0.509483 and 0.509252. These
+are paired limit-work observations, without per-row causal attribution.
+
+Root plans one combined-scope repeat after the fresh exact-head approvals
+and renewed operational authorization. PR3 now contains the qualified
+revision; its one repeat is pending: baseline versus this branch, \texttt{full},
+60 seconds, the same option, all other inputs default, no fresh baseline.
+Initial and repeat data must both remain explicit. Final default judgment
+is pending; the PR must remain unmerged.
 
 \section{Limitations}
 
-The small exact source and neighboring-cell seed restrict coverage.
-Canonical live-row retention intentionally refuses some equivalent changed
-representations. Only an optimum-preserving strong dual fixing is supplied;
-no partial bound or general continuous quadratic solver is added. Feature
-interactions remain unmeasured and the standard campaign limits apply.
+Small dimension, SPD structure, an adjacent-cell feasible seed and fixed
+resource limits constrain coverage. Canonical source retention rejects
+some equivalent changed representations. Raw replay adds conservative
+floating-point range/feasibility refusals and is not a substitute for the
+exact mathematical proof. Copied deployment scope is deliberately
+narrower and fresh auxiliary provenance is not universally discoverable.
+Feature interactions and the qualified candidate's full-set performance
+remain unmeasured.

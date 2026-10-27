@@ -1,3 +1,7 @@
+PUBLICATION APPROVAL WITHDRAWN — RAW-WITNESS CORRECTION REQUIRED
+
+The old842a7f9 approval below is superseded by the concrete raw-expression validation finding. The canonical resource proof and exact polynomial point check accepted a source whose hidden zero-scaled subtree evaluates to SCIP_INVALID at that point. No wrong optimum/status was demonstrated, but original/native candidate validation is incomplete. A raw original/live expression guard, regressions and renewed final-SHA review are required before publication.
+
 Independent whole-code and mathematics review — native SCIP resource band
 
 Approved exact commit `842a7f9fdcba2bd9dd33be6e36f0821859e5b499` in `/home/sgusev/worktrees/minlp-scip-resource-band`, from frozen SCIP baseline `a767087e2e1cc3908eb4fbb9581b2336a9a4529b`. Reviewer authored none of the native implementation or tests and edited no native feature file. The reviewer authored the earlier read-only resource-band preparation and the separate Discopt implementation; this review rederived the native algorithm and read its complete code independently. No remaining mathematical, native-source authority, arithmetic or memory-safety blocker was found in the stated static-model contract.

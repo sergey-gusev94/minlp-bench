@@ -14,3 +14,15 @@ python3 report/tools/analyze_run.py report/data/feature/run-id \
 The affected list must be fixed by the structural declaration before the run. Add `--summarize-affected` only when its size and structure warrant aggregate statistics; a one-instance subset should use its individual row instead. The summary then includes the same affected subset in the baseline self-comparison, so subset noise can be compared directly with the feature result.
 
 Times come from the copied CSV, rounded to 0.01 s. The shifted geometric mean uses a 1 s shift and the run's time limit for every result outside `solved` or `unverified`. The common-finished view uses only instances finished by both arms. Gains and losses include unverified finishes and retain flips after 55 s as explicitly marked borderline cases. Wrong-result classification does not establish attribution: every wrong row, loss and large slowdown still needs human investigation in the chapter. Full paired limit comparisons are copied from the harness summary, which knows objective sense.
+
+Large-slowdown auditing uses the actual serialized CSV wall times across every result class, including unfinished solves. Both thresholds are strict: more than twice the base time and more than five added seconds. Exact fractions prevent decimal boundary roundoff; this does not change unfinished SGM penalties. The five narrow regression tests run with `python3 -m unittest discover -s report/tools -p test_analyze_run.py -v`.
+
+The original numerical review binds tool hash `a8adda75…`. Subsequent grouped table headers and the all-class/exact-threshold audit have separately bound focused reviews in `data/report-calculator/`; no statistical values changed on the eight retained analyses checked during that correction. Later decision runs use the corrected tool.
+
+`decision_impact_table.py` renders the compact measured-evidence overview from the decision JSON, preserving borderline counts and historical qualification status:
+
+```sh
+python3 report/tools/decision_impact_table.py \
+  report/data/campaign-decisions/measured-decisions.json \
+  --out report/features/generated/decision-impact.tex
+```

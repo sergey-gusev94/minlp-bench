@@ -22,7 +22,7 @@ record={'commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd='/home/s
         'parsed':sum(s.startswith('PARSED\t') for s in lines),'captured':sum(s.startswith('CAPTURED\t') for s in lines),
         'accepted':[s for s in lines if s.startswith('ACCEPT\t')],
         'read_errors':[s for s in lines if s.startswith('READ_ERROR\t')],
-        'deadline_censored':0,'scope':'fixed raw NL header nvars<=32 and nrows<=63; bounded full-source capture, first four affine rows and complete <=3-candidate resource certificate; no transformation, presolve, optimization, or elapsed deadline'}
+        'deadline_censored':0,'scope':'fixed raw NL header nvars<=32 and nrows<=63; bounded full-source capture, first four affine rows and complete <=3-candidate resource certificate and bounded original raw AST witness; no transformation, presolve, optimization, or elapsed deadline'}
 (HERE/'census.json').write_text(json.dumps(record,indent=2)+'\n')
 (HERE/'affected.txt').write_text(''.join(s.split('\t')[1].rsplit('/',1)[-1].removesuffix('.nl')+'\n' for s in record['accepted']))
 print(json.dumps(record,indent=2))

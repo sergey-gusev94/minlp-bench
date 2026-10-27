@@ -1,0 +1,293 @@
+\chapter{SCIP concave rank-one cardinality models}
+\label{ch:scip-concave-cardinality}
+
+\begin{tabular}{@{}ll@{}}
+\toprule
+Solver & SCIP \\
+Outcome & Pending protocol decision; default remains off \\
+Pull request & Not published by the implementation author \\
+Branch & \texttt{feat/concave-cardinality} \\
+Switch & \texttt{presolving/concavecardinality/enabled=TRUE} \\
+Decision run & Pending; no local timing claim \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and mathematics}
+
+The admitted binary problem is
+\[
+ \min_{x\in\{0,1\}^n} F(x),\qquad
+ F(x)=c+a^\top x-A(t^\top x)^2,\quad A>0,\quad
+ L\leq\mathbf{1}^\top x\leq U,
+\]
+where $0\leq L\leq U\leq n$. All source rows must describe that complete count
+interval. Signed weights and costs are allowed. Maximization is negated first
+and admitted only when the resulting complete quadratic is negative rank one.
+SCIP stores the equivalent form $A=1/D$, $t=u$, with $D>0$.
+
+\subsection{An attained chord can certify the optimum}
+For each allowed count, the smallest and largest sums of weights are the
+corresponding prefixes after sorting $t$ increasingly and decreasingly.
+Comparing those sums across all allowed counts gives the exact feasible extrema
+$l$ and $h$ of $r=t^\top x$. For $l\leq r\leq h$,
+\[
+ -Ar^2\geq-A(l+h)r+Alh,
+ \qquad A(r-l)(h-r)\geq0.
+\]
+Thus $c+Alh+\sum_i(a_i-A(l+h)t_i)x_i$ is a global affine lower bound.
+Its minimum is found by sorting its coefficients and checking every allowed
+prefix count. A minimizing witness of weight $l$ or $h$ attains the bound, so
+it is globally optimal. Among tied linear coefficients at a prefix boundary,
+increasing and decreasing weight order give the smallest and largest attainable
+weight. They therefore find an endpoint attainer whenever one exists.
+The formula also covers $l=h$. This certificate costs $O(n\log n)$ arithmetic
+operations. Failure to attain it leads to the complete sweep below.
+
+\subsection{Why interval prefixes contain a global optimum}
+Define
+\[
+ G(x,\lambda)=c+\frac{\lambda^2}{4A}
+                +(a-\lambda t)^\top x.
+\]
+Completing the square gives
+\[
+ -Ar^2=\min_{\lambda\in\mathbb R}
+       \left\{\frac{\lambda^2}{4A}-\lambda r\right\},
+ \qquad \lambda_*=2Ar.
+\]
+The finite binary minimum commutes with this real minimum. For fixed $\lambda$
+and count $k$, minimizing $G$ selects the $k$ smallest affine scores
+$a_i-\lambda t_i$.
+
+Let $x_*$ be any global optimum and put $\lambda_*=2At^\top x_*$. If $x_*$ did
+not minimize the affine scores at its count, a lower-score vector $y$ would give
+$F(y)\leq G(y,\lambda_*)<G(x_*,\lambda_*)=F(x_*)$, a contradiction.
+For any tied affine minimizer $y$ of that count,
+\[
+ F(y)=\min_\lambda G(y,\lambda)
+       \leq G(y,\lambda_*)=G(x_*,\lambda_*)=F(x_*).
+\]
+Global optimality forces equality. Therefore any adjacent open interval's
+selected prefix at $\lambda_*$ is an optimum. It remains affine-minimizing at
+the breakpoint by continuity of the finitely many scores. This proves that
+simultaneous ties cannot hide an isolated optimum that requires enumerating
+all tied subsets. Identical lines have the same $a_i$ and $t_i$, so their
+stable index order changes neither cost nor weight.
+
+\subsection{The complete simultaneous-event sweep}
+Construct every crossing $(a_i-a_j)/(t_i-t_j)$ for $t_i\ne t_j$ and group equal
+rational event values exactly. Before the first event, increasing $(t_i,a_i,i)$
+is the correct order: weight dominates at minus infinity, followed by cost for
+parallel lines. At an event, connect every crossing pair. Every nontrivial
+connected component has one score height and occupies a contiguous block of
+the current total order. Identical copies join a component whenever another
+slope crosses them. If no other slope crosses, their stable order is harmless.
+Distinct components can have different heights and occupy disjoint blocks.
+
+The implementation verifies exact score equality and contiguity. Immediately
+after the event, each block is ordered by decreasing weight, then stable index.
+All blocks at that parameter are applied together; arbitrary sequential pair
+swaps would not be equivalent. Starting from the correct initial order, this
+operation gives the correct order in every successive open interval, including
+the right unbounded interval after the final event. With no crossings the
+initial order covers the whole line.
+
+A reordered block changes only prefixes cutting through that block. A prefix
+before it contains none of the block; a prefix after it contains the whole
+block and has unchanged membership, cost and weight. All allowed initial
+prefixes are evaluated. At each event, every affected allowed prefix is
+reevaluated; all other candidates are identical to ones already checked.
+Induction therefore covers all interval/count candidates needed by the
+optimality argument. The objective is evaluated at those actual binary
+prefixes, rather than approximated from a parameter optimum.
+
+For each strict improvement, record only its event and count. Discopt then
+reconstructs one witness by an exact one-sided score sort; SCIP replays to the
+recorded event. A direct exact source-objective evaluation checks attainment.
+Budget exhaustion or any failed invariant cannot publish a partial-search
+certificate. No uniqueness claim is made.
+
+Let $E\leq n(n-1)/2$ be the number of crossing pairs. Every vertex of a
+nontrivial event component is incident to a pair at that event, so total
+component size across all events is at most $2E$. Sorting the events and blocks
+costs $O(n^2\log n)$ arithmetic comparisons; touched-block checks, prefix updates
+and candidate evaluations total $O(n^2)$, apart from SCIP's disjoint-set factor.
+The kernel stores $O(n^2)$ event data. Rational bit complexity is separate in
+Discopt; SCIP bounds its proof integers explicitly. These are kernel bounds,
+not a whole-solver timing claim.
+
+\section{Implementation}
+The branch starts from frozen baseline
+\path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b}; the final reviewed commit is
+\path{dda08aca5abdcdc59a718176babdf4b84dbf26ed}. The switch is false by default.
+The disabled presolver returns after reading that switch. Coordinator-supplied
+PR and decision-run metadata will be inserted after publication. CMake and the legacy
+Makefile both register the feature.
+
+There are at most 70 explicit integer or binary coordinates with bounds exactly
+$[0,1]$, one free continuous carrier, and 32 full cardinality rows. Uniformly
+negative unit rows are reversed before deriving integer count bounds. SCIP's
+NL reader may leave linear objective costs on the original variables and place
+only the nonlinear part behind the carrier. The proof includes both parts.
+Maximization is sign-normalized and accepted only when the resulting Hessian is
+negative rank one. Objective offsets remain with SCIP: an additive constant does not change the
+optimizing binary vector, and ordinary SCIP includes it in its final objective.
+
+The parser accepts bounded integer literals, variables, sums, products and powers
+0, 1 or 2. All operands are traversed before applying zero coefficients or
+exponents. Unsupported source domains are not cancelled away. Square terms are
+retained during rank recognition. If $H_{ii}=2q_{ii}$ and $H_{ij}=q_{ij}$,
+choose a negative pivot $H_{pp}$, set $u_i=H_{pi}$ and $D=-2H_{pp}$, and check
+$H_{ij}H_{pp}=u_i u_j$ for every pair. This proves the full factorization,
+including zero rows and columns.
+
+Source and accumulated coefficients have magnitude at most $2^{40}$. The
+Hessian and weights are at most $2^{41}$, and $D\le2^{42}$. Prefix linear sums
+are below $2^{47}$ and weight sums below $2^{48}$; objective and chord numerators
+are below $2^{97}$. Rank products and event comparisons are below $2^{85}$.
+Signed 128-bit arithmetic therefore suffices. Platforms lacking it decline the
+feature. Term vectors are capped at 8192 entries, depth at 64, and charged work
+at 200,000 units. Every 64 charged units, the implementation polls stop status
+and a 0.1-second solving-clock allowance. Fixed-size sorts
+and native feasibility checks do not have a strict wall-time guarantee.
+
+Every original variable must map to exactly one loose live variable; every
+original constraint must map to an active, enabled, checked, enforced, global,
+nonmodifiable live constraint of the same handler. Full row
+variable sets, unit orientation and bounds, the nonlinear polynomial, and the
+entire normalized objective vector are checked exactly. Current objective
+coefficients must equal the original vector after sense normalization; other
+rescalings conservatively decline. The raw carrier-row polynomial is compared
+separately from the original linear objective costs. Extra or inactive variables,
+pricing, Benders, reoptimization, cliques, bounds through other variables,
+implications, holes,
+foreign handlers without constraint objects, and active solution counting are
+refused. Original integer $[0,1]$ coordinates may become binary during native
+transformation; both domains are exactly $\{0,1\}$. No continuous or implied
+integer substitute is accepted.
+
+The continuous carrier must remain free and have no implied-integrality
+metadata; a hidden integrality restriction would change the proof. Any local
+bound change, active or inactive extra variable, clique, variable-bound relation,
+implication or original/global/local domain hole declines.
+
+The witness passes complete original and live feasibility checks. The admitted
+constraint handlers are the built-in linear and nonlinear handlers; the owner
+audit excludes arbitrary foreign checkers. Unknown handlers acting without
+constraint objects are refused; all admitted objects belong to the built-in
+linear or nonlinear handler. Handler names are unique and their feasibility
+callbacks have no public replacement setter under the supported plugin contract.
+The audit therefore cannot silently introduce an arbitrary user checker between
+the authority check and Boolean fixing. SCIP's expression evaluator computes
+the carrier value for checking. Only Boolean coordinates are fixed, with strong
+dual reduction permission. No carrier, bound or incumbent is published by this
+feature. It preserves one optimum, not every feasible or optimizing point.
+
+\section{Local tests}
+
+The Release test command is:
+\begin{verbatim}
+ctest --test-dir \
+  /home/sgusev/build-scip/minlp-campaign-20261027/\
+scip-concave-cardinality \
+  -R '^unittest-presol-concavecardinality$' \
+  --output-on-failure
+\end{verbatim}
+From the evidence directory, \texttt{bash verify-debug.sh} compiles the exact
+source/tests against the matching baseline Debug library with undefined-behavior
+checks; \texttt{python3 check\_local.py} runs the actual NL activation and repeated
+off-check panel. These are correctness checks, not timing experiments.
+
+All 25 committed contracts pass in Release and with undefined-behavior checks
+linked to the matching baseline Debug SCIP library. The latter compiles the
+exact candidate source and tests; it is not a separate full candidate Debug
+library build. Contracts include 160 exhaustive kernel instances checked
+against complete Boolean enumeration through both optimization routes, simultaneous events, identical lines, source parsing and
+budget boundaries, coefficient limits, zero/full counts, split native objective
+costs, min/max and offset cases, and legal earlier-presolver mutations of rows,
+objectives and hidden stores. Every fallible SCIP API call uses fatal test
+assertions. The final clean build has no compiler warnings and reports hash
+\texttt{dda08aca5a}.
+
+Two independent whole-code and mathematical reviews approve the final commit.
+The GPT reviewer additionally checked 180 complete original-input models and
+10 offset solves; reviewer 2 checked 500 independent exhaustive rank-one cases,
+all committed contracts, the six NL activations and 16 fresh off-check solves.
+Their receipts are stored with the campaign evidence.
+
+The exact candidate option activates on six constructed NL inputs:
+\begin{center}
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Input & Objective and bound & Nodes & Certificate \\
+\midrule
+\texttt{rank4-min} & $-1$ & 0 & Chord \\
+\texttt{rank4-max} & $1$ & 0 & Chord \\
+\texttt{rank4-range} & $-1$ & 0 & Kinetic sweep \\
+\texttt{rank3-fallback} & $-3$ & 0 & Kinetic sweep \\
+\texttt{rank70} & $-41427$ & 0 & Chord \\
+\texttt{rank70-sweep} & $-35000483$ & 0 & Kinetic sweep \\
+\bottomrule
+\end{tabular}
+\end{center}
+These are constructed targets, not official benchmark activations.
+
+The baseline and candidate with the switch off were each run twice on
+\texttt{rank4-min}, \texttt{nvs01}, \texttt{nvs02} and \texttt{ex4\_1\_1}.
+Status, objective, bound, nodes and LP iterations match exactly in every record.
+Both thread settings are one, with a 100-node limit and a nonbinding 600-second
+limit. Numerical-library threads are also one. Local results support no timing
+claim. Commands and records are in the PR packet's \texttt{check\_local.py},
+\texttt{verify-debug.sh}, test logs and \texttt{local-results.json}.
+
+\section{Decision run and declaration}
+No decision run has been started by the implementation author. The planned run
+uses SCIP, this exact reviewed candidate, frozen baseline, \texttt{full}, 60 seconds,
+the exact enabled parameter above, and all other protocol defaults. The baseline
+self-comparison is run 40077599340; stored base results must be reused without
+\texttt{fresh\_base}.
+
+The structural subset consists of complete source models satisfying the contract
+above and the closed live-model audit. An outcome-independent census reads the
+actual NL headers without a type filter. There are 492 dimension-eligible inputs
+among the 1609 full-set instances. The baseline reader parses 491; exact source
+recognition finds zero matches. The remaining input,
+\texttt{ann\_fermentation\_tanh}, uses an unsupported native-reader operator and
+cannot reach this feature. No official activation is claimed. The source-match
+list is empty. The final pre-run coverage declaration conservatively includes
+all 1,609 full-set instances, covering recognition overhead and potentially
+reachable normalized structure. It is fixed before outcomes and is not an
+activation list. The earlier 135-input metadata census is preserved as
+superseded local evidence because the broader header census replaces it.
+
+\section{Decision and limitations}
+The protocol decision and performance tables are pending. The switch remains
+off and the branch remains unmerged, as requested by the user. The constructed
+cases establish correctness and reachability but no official-set speed benefit.
+The source census alone cannot support a speedup claim from this benchmark.
+Any measured gain needs activation or mechanism evidence before attribution.
+Unsupported coefficients or model forms retain ordinary SCIP processing.
+
+The development and full sets are known, not held out. The planned protocol run
+solves each arm once and may reuse base measurements made earlier. Interactions
+with other features are not tested here. Native objective evaluation remains
+numerical even though the structural proof is exact. Historical prototype
+measurements are not measurements of this branch.
+
+\section{Source and review provenance}
+
+The exact source Git identity is stated above. Local evidence is rooted at
+\path{/home/sgusev/work/minlp-campaign/concave-cardinality/scip}. The final whole-code and mathematical review
+receipts are bound to that source identity:
+\begin{quote}
+\small
+GPT gpt-6.1-sol: \path{review-gpt-6.1-sol.md}, SHA-256
+\path{7519e3286d0d67aab5e6cc71a5c15c2bdcd5de58d5197750d003c2fa9c32bc53}.
+
+second independent reviewer: \path{review-independent.md}, SHA-256
+\path{10521f65ca092795e64110981543e886d26924dd7a585aafca4a3672b3043c87}.
+\end{quote}
+The declared full-set coverage list has SHA-256
+\path{db359b6ee0538402923ce951dd3120eeb6590a5eeac95e9e148472b47bfb2c0a}.
+It is a coverage superset, not an activation list. The report-only spotcheck
+receipt and chapter hash are recorded separately; no solver rerun is implied.

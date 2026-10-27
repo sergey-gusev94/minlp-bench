@@ -4,10 +4,10 @@
 \begin{tabular}{@{}lp{0.72\textwidth}@{}}
 \toprule
 Solver & SCIP \\
-Status & Local checks and independent reviews complete; decision measurement pending. Not merged. \\
-Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/17}; unmerged \\
+Status & Numerical-witness correction locally checked; both renewed whole reviews approve. Reviewed correction published; first decision run pending; default off and unmerged. \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/17}; updated to the reviewed correction; unmerged. \\
 Branch & \path{feat/binary-count-forest}, from frozen baseline \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
-Implementation commit & \path{c8905fdb6325eaf892ede7c18166145a61b46855} \\
+Implementation commit & \path{2cf0392d952bf755dcb2b094d632c8e49599138f} \\
 Switch & \path{presolving/binarycountforest/enabled=TRUE}; default \texttt{FALSE} \\
 \bottomrule
 \end{tabular}
@@ -135,10 +135,55 @@ explicit rows. The objective on unfixed coordinates must retain one common
 positive proportional mapping of the signed source objective. These checks
 close the supported current model before any reduction is made.
 
+\subsection{Numerical witness admission before fixing}
+
+The exact polynomial proof remains the authority for optimality. It does
+not by itself establish that an unreduced native expression can evaluate
+the attaining point. A raw child erased by multiplication by zero can
+still produce \texttt{SCIP\_INVALID}, while canonical polynomial and
+simplified live-row checks see an ordinary finite value.
+
+Before fixing, the corrected validator separately replays every original
+and live row in binary64 arithmetic. It visits every child, including
+children erased by zero multiplication, power zero or exact cancellation.
+The supported sum child order, product order and powers zero, one and two
+preserve the stock arithmetic order. Replay also visits product children
+that the stock evaluator may skip after a zero, so it can conservatively
+refuse a point that ordinary native evaluation would accept. Every
+arithmetic intermediate must be finite and have absolute value strictly
+below \texttt{SCIP\_INVALID}.
+This is necessary even when exact rational replay would return zero:
+ordered binary64 evaluation of $2^{59}+1-2^{59}-1$ gives $-1$, and subsequent
+large scalings can invalidate that otherwise canceled child.
+
+The exact full point must first have magnitude below \texttt{SCIPinfinity}
+before conversion. Its rounded binary64 coordinates must remain finite and
+strictly below that threshold, satisfy original, current global and
+current local bounds under SCIP's feasibility comparisons, and satisfy
+every raw original and live row under those comparisons. The carrier may
+be rounded for this separate numerical admission check; rounded equality
+never replaces an exact equality in the mathematical proof. This replay
+uses no solution checker, expression callback or user feasibility callback,
+so it adds no callback window in which the captured model can change.
+It shares the existing operation and recursion limits. Any failure refuses
+before a coordinate is fixed.
+
+The retained earlier-head fixture wraps an ordinary two-bit objective row
+with a zero-weight chain of 30 scalings by $2^{39}$. The original native
+point check fails because the hidden child evaluates to
+\texttt{SCIP\_INVALID}, yet revision \path{c8905fdb6325eaf892ede7c18166145a61b46855}
+fixes the two mathematically optimal coordinates. Its subsequent ordinary
+solve reports the expected optimum near $-2$; this fixture does not
+demonstrate a wrong optimum or status. The correction closes the numerical
+witness-admission gap while preserving the exact forest kernel.
+The earlier head was held before its first server run. There is no
+superseded decision run.
+
 Only the 0/1 coordinates are fixed. The free carrier remains for SCIP's
 ordinary model; no rounded rational objective is installed as a global
-bound. The exact carrier need not be binary64-representable for this
-optimum-preserving fixing proof.
+bound. The exact carrier need not be binary64-representable for the
+optimum-preserving fixing proof, but its rounded point must pass the
+separate numerical checks above.
 
 \section{Resource and build policy}
 
@@ -166,26 +211,73 @@ The final candidate was built and checked with
 
 \path{ctest --test-dir /home/sgusev/build-scip/minlp-campaign-20261027/scip-binary-count-forest/build -R '^unittest-presol-binarycountforest$' --output-on-failure}.
 \end{quote}
-All 19 Criterion cases passed. They include 32 deterministic eight-bit
-instances compared with a separate exhaustive search over original binary
-assignments; dense unequal-unary counts; scaled maximization; nonforest,
-domain, original-row and dual-reduction refusals; reoptimization; hidden
-rowless handlers; counting; disabled/unchecked rows; native cliques,
-variable bounds and implications; unknown fixed variables; and a
-transformed-only restriction. A focused no-Boost CMake configuration built
-both plugin objects, and a C++11 stub executable verified explicit enable
-failure and the retained false switch.
+All 22 Criterion cases pass on the corrected candidate. The 19 retained
+cases include 32 deterministic eight-bit instances compared with a separate
+exhaustive search over original binary assignments, dense counts with
+unequal unary costs, scaled maximization, and refusals for unsupported
+topology, domains, original rows or dual reductions. Further cases cover
+reoptimization, hidden rowless handlers, counting, disabled or unchecked
+rows, native cliques, variable bounds, implications, unknown fixed
+variables, and an added transformed restriction.
 
-Two independent whole-code and mathematical reviewers approved the exact
-candidate above, including GPT gpt-6.1-sol. Their separate exact rational
-core checks match all 750 and 280 original-binary exhaustive references.
-The first covers 500 typed forests and 250 sparse forests, plus 128-coordinate
-clique/star boundaries. The GPT review also checks exact literal conversion
-and a public bounded multiaggregated-owner refusal. Final-SHA receipts and
-source/proof hashes are in the evidence manifest; no unresolved finding
-remains.
+Three new public-presolver cases exercise the correction. A zero-weight
+30-level chain of $2^{39}$ scalings must refuse. A separate chain starts
+with the exact-zero but binary64-nonzero sum
+$2^{59}+1-2^{59}-1$ and must also refuse. Both cases independently fail
+against a preserved earlier-head library, which fixes both coordinates
+although the original point check fails. A finite-child control using 30
+scalings by 2 still fixes both coordinates and passes the original point
+check. These tests distinguish visiting the raw operands from merely
+rechecking a canonical exact polynomial. Their external old-library hashes,
+commands and expected-failure logs are retained in
+\path{numerical-witness-tests/}.
 
-\path{python /home/sgusev/work/minlp-campaign/binary-count-forest/scip/run_local.py}
+The final no-Boost plugin object build and a fresh C++11 stub executable
+pass. The stub compiles the final source with optional support disabled
+and links the reusable frozen-baseline Debug library. It verifies that
+explicit enable fails and the switch stays false. This is not a fresh full
+Debug solver rebuild. The final source/object and runtime command logs are
+retained separately.
+
+Both renewed whole-code and mathematical reviews approve
+\path{2cf0392d952bf755dcb2b094d632c8e49599138f}. The required GPT gpt-6.1-sol
+review reran all 22 cases, 280 exact core comparisons, eight literal
+conversion checks and numerical replay controls. The independent review
+also reran all 22 cases and compared 240 rational typed forests against
+all 27,120 original binary assignments. Sixteen 128-coordinate stars
+matched an independent two-center-state formula, and sixteen
+128-coordinate cliques matched an independent sorted-count formula.
+All 272 models passed with the exact-core producer translation unit
+instrumented by UBSan, without a diagnostic.
+
+That review additionally ran nine public fixtures against the matching
+final Release library: ordinary and finite-child controls, underflow and
+the value immediately below \texttt{SCIP\_INVALID} still activate;
+large zero-weight operands, product-zero and power-zero variants,
+binary64 cancellation and the sentinel itself refuse. All runs finish
+normally with zero tracked memory remaining. The Release shared library
+used for these public fixtures is not claimed to be UBSan-instrumented.
+One extra native-infinity fixture failed in \path{SCIPparseExpr} before
+the feature was reached; its diagnostic is retained, and it is not counted
+as a successful feature test. The exact preconversion magnitude guard is
+covered by inspection, not a claimed infinity-boundary behavioral probe.
+The final independent off-check audit also verifies all nine LP categories
+in all 20 retained observations.
+
+The two current-head receipts are
+\path{review-numerical-gpt-6.1-sol.md} and
+\path{review-numerical-independent.md}; their evidence records bind
+commands, source and method hashes. These approvals do not authorize
+publication, a server run, a default change or a merge.
+
+The earlier \path{c8905fdb} reviews separately matched 750 and 280
+original-binary exhaustive references, including 500 typed forests, 250
+sparse forests and 128-coordinate clique/star boundaries. Those results
+remain historical evidence for the unchanged kernel; they are not fresh
+corrected-head executions. The numerical-witness revision and final
+qualification have separate source, test and review bindings.
+
+\path{python /home/sgusev/work/minlp-campaign/binary-count-forest/scip/numerical-witness/run_local.py}
 uses the exact planned candidate switch, one LP/search thread, 1000 nodes
 and a nonbinding 600\,s allowance for activation. Constructed 32- and 64-bit
 \texttt{.nl} objectives
@@ -211,8 +303,9 @@ The feature-off check repeats \path{nvs03}, \path{nvs15}, \path{nvs18},
 with the candidate. Both use five nodes, 600\,s, one LP/search thread, and
 \path{OPENBLAS_NUM_THREADS=1}, \path{OMP_NUM_THREADS=1},
 \path{MKL_NUM_THREADS=1}, \path{BLIS_NUM_THREADS=1}. All four records per
-instance agree in status, objective, bound, nodes and LP counts/iterations.
-The time allowance does not bind.
+instance agree in status, objective, bound and nodes, and all nine raw LP
+call/iteration categories agree. The final post-parse record is
+\path{numerical-witness/offcheck-full-lp.json}; no time allowance binds.
 
 \section{Prospective affected subset and decision}
 
@@ -228,12 +321,22 @@ cohort. Dense interaction-type
 compression is currently demonstrated on the constructed targets; the
 public census does not establish its prevalence.
 
-The published pull request remains unmerged. Its protocol full 60\,s
-decision measurement and result artifacts are pending.
-The report will add every affected row and the full-set side-effect view,
-investigate correctness and losses, and explain the decision. The branch
-remains off by default and unmerged. Interactions with other feature
-branches have not been measured.
+PR17 is open and unmerged at the reviewed numerical-witness correction,
+with root authorization for its first measurement. The planned decision run uses \path{solver=scip},
+\path{candidate=feat/binary-count-forest}, \path{base=baseline},
+\path{set=full}, \path{time_limit=60} and exact candidate options
+\path{presolving/binarycountforest/enabled=TRUE}. Other inputs retain their
+defaults, including 48 workers, no base options and no \path{fresh_base}.
+The frozen baseline is the opening-table SHA and its self-comparison is
+run 40077599340. No decision run of this feature has occurred.
+
+After measurement, the report must add every declared affected row with
+both classes, times, final gaps and nodes, the full-set side-effect view,
+the corresponding self-comparison, all wrong-result investigations, every
+loss and each greater-than-twofold slowdown costing more than 5\,s, and
+an explained decision. Local checks provide no timing claim or default
+recommendation. The branch remains off by default and unmerged.
+Interactions with other feature branches have not been measured.
 
 \section{Historical source and limitations}
 
