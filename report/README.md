@@ -8,8 +8,8 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The current snapshot has 20 accepted feature recommendations: 16 `on` and four
-`off`, recorded by 21 chronological feature-decision events. The earlier native
+The current snapshot has 21 accepted feature recommendations: 16 `on` and five
+`off`, recorded by 22 chronological feature-decision events. The earlier native
 Boolean `off` event remains history. Current summaries select the latest event
 for each solver and feature. Pending work is identified separately.
 
