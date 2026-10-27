@@ -1,8 +1,8 @@
 # Report
 
 The cumulative report of the SCIP and discopt development campaign: one
-chapter per decided feature, the baselines they were measured against, and
-the final comparison. [PROTOCOL.md](../PROTOCOL.md) defines the process the
+chapter per reviewed feature, with measured recommendations and pending
+measurements distinguished, the frozen baselines, and the comparison. [PROTOCOL.md](../PROTOCOL.md) defines the process the
 report follows.
 
 ## Building
