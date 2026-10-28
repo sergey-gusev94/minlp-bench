@@ -1,83 +1,41 @@
-name: Benchmark
+name: Recover existing Discopt control artifacts
 
 on:
   workflow_dispatch:
     inputs:
-      solver:
-        description: Solver
+      confirm_original_run:
+        description: Export existing files only; do not execute a benchmark
         type: choice
-        options: [discopt, scip]
+        options: ["40644002760"]
         required: true
-      candidate:
-        description: Candidate branch, tag or commit
-        type: string
-        required: true
-      base:
-        description: Base branch, tag or commit
-        type: string
-        default: baseline
-      set:
-        description: Test set, the name of a list in sets/ (smoke, dev, full or your own)
-        type: string
-        default: smoke
-      time_limit:
-        description: Time limit per solve in seconds
-        type: string
-        default: "60"
-      workers:
-        description: Maximum number of concurrent solves
-        type: string
-        default: "24"
-      cpus:
-        description: Optional CPU pinning list, e.g. 0-23 (blank lets Linux choose placement)
-        type: string
-        default: ""
-      base_opts:
-        description: Base options K=V, space separated (discopt env vars or SCIP parameters)
-        type: string
-        default: ""
-      cand_opts:
-        description: Candidate options K=V, space separated
-        type: string
-        default: ""
-      fresh_base:
-        description: Solve the base again instead of reusing stored results
-        type: boolean
-        default: false
+
+permissions:
+  contents: read
 
 jobs:
-  bench:
+  artifact-recovery:
+    if: inputs.confirm_original_run == '40644002760' && github.ref == 'refs/heads/ops/recover-discopt-control-40644002760'
     runs-on: [self-hosted, minlp-bench]
-    timeout-minutes: 4320
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - name: Run benchmark
-        env:
-          SOLVER: ${{ inputs.solver }}
-          BASE: ${{ inputs.base }}
-          CAND: ${{ inputs.candidate }}
-          SET: ${{ inputs.set }}
-          TIME_LIMIT: ${{ inputs.time_limit }}
-          WORKERS: ${{ inputs.workers }}
-          BASE_OPTS: ${{ inputs.base_opts }}
-          CAND_OPTS: ${{ inputs.cand_opts }}
-          CPUS: ${{ inputs.cpus }}
-          FRESH_BASE: ${{ inputs.fresh_base }}
-          SOLVER_REPO_TOKEN: ${{ secrets.SOLVER_REPO_TOKEN }}
-        run: |
-          out="${BENCH_HOME:-$HOME/minlp-bench-data}/runs/${GITHUB_RUN_ID}-${SOLVER}-${SET}"
-          echo "RUN_DIR=$out" >> "$GITHUB_ENV"
-          python3 bench.py run --solver "$SOLVER" --base "$BASE" --cand "$CAND" --set "$SET" \
-            --time-limit "$TIME_LIMIT" --workers "$WORKERS" ${CPUS:+--cpus "$CPUS"} --out "$out" \
-            --base-opt $BASE_OPTS --cand-opt $CAND_OPTS $([ "$FRESH_BASE" = true ] && echo --fresh-base)
-          cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        if: always() && env.RUN_DIR != ''
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          name: bench-${{ github.run_id }}
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Copy and hash original files without executing benchmark code
+        env:
+          CONFIRM_ORIGINAL_RUN: ${{ inputs.confirm_original_run }}
+        run: python3 tools/recover_discopt_control_artifact.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: recovered-bench-40644002760-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: |
-            ${{ env.RUN_DIR }}/run.json
-            ${{ env.RUN_DIR }}/results.jsonl
-            ${{ env.RUN_DIR }}/report.md
-            ${{ env.RUN_DIR }}/summary.json
-            ${{ env.RUN_DIR }}/instances.csv
+            ${{ runner.temp }}/discopt-control-recovery-40644002760-${{ github.run_id }}-${{ github.run_attempt }}/original/run.json
+            ${{ runner.temp }}/discopt-control-recovery-40644002760-${{ github.run_id }}-${{ github.run_attempt }}/original/results.jsonl
+            ${{ runner.temp }}/discopt-control-recovery-40644002760-${{ github.run_id }}-${{ github.run_attempt }}/original/report.md
+            ${{ runner.temp }}/discopt-control-recovery-40644002760-${{ github.run_id }}-${{ github.run_attempt }}/original/summary.json
+            ${{ runner.temp }}/discopt-control-recovery-40644002760-${{ github.run_id }}-${{ github.run_attempt }}/original/instances.csv
+            ${{ runner.temp }}/discopt-control-recovery-40644002760-${{ github.run_id }}-${{ github.run_attempt }}/recovery-receipt.json
+          if-no-files-found: error
+          overwrite: false
