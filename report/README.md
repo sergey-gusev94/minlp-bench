@@ -8,7 +8,7 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The current main view has 22 incorporated performance recommendations: 16 `on` and six `off`. The measured master retains 23 recommendations, including the archived OFF result. The ledger keeps all 24 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The current main view has 24 incorporated performance recommendations: 16 `on` and eight `off`. The measured master retains 25 recommendations, including the archived OFF result. The ledger keeps all 26 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 Compiled documents: [main report](main.pdf) and [heuristic archive](heuristics.pdf).
 
