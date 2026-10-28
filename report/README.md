@@ -124,7 +124,7 @@ unmeasured combinations outside the final integrated comparison.
 
 The root-authorized scope record is [data/heuristic-scope/root-scope-decision.json](data/heuristic-scope/root-scope-decision.json). Main generators must select `document=main` explicitly from the master topic map. Historical records and paths remain shared, but archived methods are excluded from main recommendations, counts and include graphs. A verified optimum, bound, valid cut, optimum-preserving reduction or justified solver improvement remains eligible under its stated contract; an incumbent-only primal proposal does not. Callback names and incomplete untrusted proposal searches do not decide this distinction.
 
-The archive preserves conditional theory, implementation, local reviews, all measured gains and adverse outcomes, and complete provenance. Its PR is not planned; actual closure is pending archival publication and remote confirmation. The source branch and original performance OFF decision remain intact. Scope exclusion does not invalidate the theory or relabel the results.
+The archive preserves conditional theory, implementation, local reviews, all measured gains and adverse outcomes, and complete provenance. Its [PR9](https://github.com/sergey-gusev94/discopt-dev/pull/9) was closed as not planned at `2026-10-28T00:26:29Z`, after archival publication, and remains unmerged. The branch and archival tag retain the measured source. The source branch and original performance OFF decision remain intact. Scope exclusion does not invalidate the theory or relabel the results.
 
 Regenerate the main impact table with the explicit scope selection:
 
