@@ -10,9 +10,10 @@
 
 Each instance is solved once by the base build and once by the candidate
 build. Base results are stored and reused by later runs with the same base
-commit, build recipe, options, instances, time limit, workers and host;
---fresh-base solves the base again, side by side with the candidate, and
-replaces them. Solves run one per physical core, with a hard wall-clock kill.
+commit, build recipe, options, instances, time limit, workers, CPU placement
+and host. --fresh-base solves the base again, side by side with the candidate, and
+replaces them. Solvers default to one thread, with optional CPU pinning and
+a hard wall-clock kill.
 Every result is checked against the MINLPLib reference bounds before timing is
 compared; see `classify`.
 
@@ -186,15 +187,6 @@ def build(solver, sha):
 
 # ---------------------------------------------------------------- solving
 
-def physical_cpus():
-    """One logical CPU per physical core, in core order."""
-    first = set()
-    for d in Path("/sys/devices/system/cpu").glob("cpu[0-9]*"):
-        sib = (d / "topology/thread_siblings_list").read_text().strip()
-        first.add(int(re.split("[,-]", sib)[0]))
-    return sorted(first)
-
-
 def parse_cpus(spec):
     out = []
     for part in spec.split(","):
@@ -214,7 +206,7 @@ def clean_env(extra):
 
 
 def solve(task, cpu, run):
-    """Run one solve pinned to `cpu` and return its record."""
+    """Run one solve, optionally pinned to `cpu`, and return its record."""
     solver, tl = run["solver"], run["time_limit"]
     arm = run["arms"][task["arm"]]
     nl = DATA / "nl" / f"{task['name']}.nl"
@@ -232,10 +224,12 @@ def solve(task, cpu, run):
         cmd = [f"{arm['build']}/build/bin/scip", "-s", str(settings), "-c", f"read {nl}",
                "-c", "optimize", "-c", "quit"]
         env = clean_env({"LD_LIBRARY_PATH": f"{run['scip_deps']}/lib"})
+    if cpu is not None:
+        cmd = ["taskset", "-c", str(cpu), *cmd]
     hard = 1.5 * tl + 30
     t0 = time.monotonic()
     with open(work / "out.txt", "w") as out:
-        p = subprocess.Popen(["taskset", "-c", str(cpu), *cmd], stdout=out, stderr=subprocess.STDOUT,
+        p = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT,
                              env=env, cwd=work, start_new_session=True)
         try:
             rc, killed = p.wait(timeout=hard), False
@@ -297,6 +291,13 @@ def parse_scip(text):
 
 
 def run_bench(a):
+    if a.workers < 1:
+        sys.exit("workers must be at least 1")
+    cpus = parse_cpus(a.cpus) if a.cpus else None
+    if cpus is not None:
+        if len(cpus) < a.workers:
+            sys.exit(f"CPU list has {len(cpus)} entries for {a.workers} workers")
+        cpus = cpus[:a.workers]
     names = load_set(a.set)
     missing = [n for n in names if not (DATA / "nl" / f"{n}.nl").exists()]
     if missing:
@@ -309,7 +310,7 @@ def run_bench(a):
     results_recipe = recipe(a.solver, ["solvers/discopt_worker.py"] if a.solver == "discopt" else [])
     key = {"solver": a.solver, "sha": shas["base"], "recipe": results_recipe, "opts": opts["base"],
            "instances": sorted(names), "time_limit": a.time_limit, "workers": a.workers, "memory_mb": a.memory_mb,
-           "host": socket.gethostname()}
+           "cpus": cpus, "host": socket.gethostname()}
     if a.solver == "scip":  # discopt records come from discopt_worker.py, which is in the recipe
         key["parse"] = SCIP_PARSE
     stored = HOME / "baselines" / a.solver / hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
@@ -317,14 +318,14 @@ def run_bench(a):
         else json.loads((stored / "source.json").read_text())
 
     arms = ["cand"] if reused else ["base", "cand"]
-    builds = {arm: str(build(a.solver, shas[arm])) for arm in arms}
-    cpus = parse_cpus(a.cpus) if a.cpus else physical_cpus()[:a.workers]
-    if len(cpus) < a.workers:
-        sys.exit(f"only {len(cpus)} CPUs available for {a.workers} workers")
-    cpus = cpus[:a.workers]
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     out = Path(a.out or HOME / "runs" / f"{stamp}-{a.solver}-{a.set}")
     out.mkdir(parents=True, exist_ok=True)
+    if (out / "run.json").exists():
+        previous = json.loads((out / "run.json").read_text())
+        if previous["workers"] != a.workers or previous["cpus"] != cpus:
+            sys.exit(f"{out}: workers or CPU placement differ from the existing run; use a new output directory")
+    builds = {arm: str(build(a.solver, shas[arm])) for arm in arms}
     run = {
         "solver": a.solver, "set": a.set, "time_limit": a.time_limit, "memory_mb": a.memory_mb,
         "workers": a.workers, "cpus": cpus, "dir": str(out), "shift": SHIFT,
@@ -373,7 +374,8 @@ def run_bench(a):
                 counter[0] += 1
                 print(f"[{counter[0]}/{total}] {t['name']} {t['arm']}: {rec['status']} {rec['wall']:.1f}s", flush=True)
 
-    threads = [threading.Thread(target=worker, args=(c,)) for c in cpus]
+    threads = [threading.Thread(target=worker, args=(c,))
+               for c in (cpus if cpus is not None else [None] * a.workers)]
     for th in threads:
         th.start()
     for th in threads:
@@ -638,7 +640,7 @@ def main():
     r.add_argument("--set", required=True)
     r.add_argument("--time-limit", type=float, default=60)
     r.add_argument("--workers", type=int, default=48)
-    r.add_argument("--cpus", help="explicit CPU list, e.g. 0-43 (default: one per physical core)")
+    r.add_argument("--cpus", help="pin workers to a CPU list, e.g. 0-47 (default: Linux chooses placement)")
     r.add_argument("--memory-mb", type=int, default=16000, help="SCIP memory limit per solve")
     r.add_argument("--base-opt", nargs="*", default=[])
     r.add_argument("--cand-opt", nargs="*", default=[])
