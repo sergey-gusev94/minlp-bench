@@ -136,6 +136,18 @@ Audits of older artifacts read the harness Git object named by the measured
 identifiers can be null in the automatic epoch; historical pinned audits
 remain applicable to their original records.
 
+For this campaign, the user requested two supplementary baseline controls
+per solver, four workflows in total, after the aggregate-row stage and after
+the constrained-counts stage. Each compares the frozen baseline with itself
+on `full` at 60 seconds, using 24 workers, automatic placement, empty options
+and no `fresh_base`. The matching cached BASE stays fixed; each control CAND
+is a fresh later observation. Existing jobs finish before each pair, and
+further feature submissions resume after its data and profiles are audited.
+These temporal controls do not replace noise references, add freeze or
+feature-decision events, or automatically rescore earlier outcomes. Record
+source IDs, actual windows, intervening features and workload mix in the
+baseline methodology and measurement registry, preserving all adverse data.
+
 ### Current status
 
 | Solver | `baseline` commit | Status | Self-comparison |

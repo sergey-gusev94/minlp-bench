@@ -43,6 +43,7 @@ to the sources. Build products are ignored by [.gitignore](.gitignore).
 | `data/campaign-decisions/measured-decisions.json` | current incorporated recommendations and their evidence links |
 | `data/campaign-scope/` | source inventories used for selection, separate from benchmark evidence |
 | `data/baseline-audit/` | reproducible calculations from committed self-comparisons |
+| `data/supplementary-baseline-controls/` | user-authorized temporal control plans, execution roles and later measurement context |
 | `data/topic-restructure/` | immutable pre-migration sources and ledger, with path-migration receipts |
 | `decisions.csv` | append-only decision and baseline-event ledger |
 
@@ -109,6 +110,13 @@ from its copied `instances.csv`, listing every affected instance. Use subset
 aggregates only when meaningful; a singleton needs an individual comparison.
 Artifacts contain no solver output. Server activation evidence requires the
 user-extracted `activated.txt` list and an explanation of its origin.
+
+The supplementary temporal controls are described in the
+[baseline methodology](chapters/baselines.tex) and their
+[authorization packet](data/supplementary-baseline-controls/root-authorization.json).
+Their plans and results are measurement context, with no new freeze or
+feature-decision row. Preserve the cached BASE's single observation, each
+fresh control CAND, actual windows, intervening developments and workload mix.
 
 Preserve the decision gates: investigate every wrong result in either arm,
 explain every lost instance and every slowdown exceeding both 2 times and 5 s,
