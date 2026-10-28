@@ -24,5 +24,19 @@ The original numerical review binds tool hash `a8adda75…`. Subsequent grouped 
 ```sh
 python3 report/tools/decision_impact_table.py \
   report/data/campaign-decisions/measured-decisions.json \
+  --topic-map report/data/campaign-execution/topic-map.json --document main \
   --out report/features/generated/decision-impact.tex
 ```
+
+Document selection is explicit: `main` excludes archived methods according to the master topic map. The historical performance master and all ledger events remain intact. A scope disposition does not generically suppress legitimate later performance decisions.
+
+The archived historical view was also checked with the same selector:
+
+```sh
+python3 report/tools/decision_impact_table.py \
+  report/data/campaign-decisions/measured-decisions.json \
+  --topic-map report/data/campaign-execution/topic-map.json --document heuristics \
+  --out /tmp/heuristics-impact-selection-check.tex
+```
+
+The standalone archive uses the original retained result and full provenance inputs. This selector check returns its one historical OFF row; it does not make the archived method active again.

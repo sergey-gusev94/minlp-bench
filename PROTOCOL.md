@@ -5,6 +5,24 @@ discopt are developed, measured against a frozen baseline, decided on and
 reported. The harness itself is described in [README.md](README.md); this
 document refers to it rather than repeating it.
 
+The main report covers mathematical developments intended to make the
+solvers faster: proved optima or bounds, valid inequalities,
+optimum-preserving reductions, exact reformulations, and solver algorithm
+improvements with a justified correctness argument. State each method's
+assumptions and solver-specific numerical contract. Do not present uncertain
+theory as an established result.
+
+Incumbent-only heuristic search and repair are outside this scope. Preserve
+any existing work and measurements in a separate archival document; they do
+not count as active developments in the main report.
+
+Classify a method by the authority for its published conclusion, rather than
+its callback or function name. An untrusted proposal is acceptable only when
+a complete independent check establishes the claimed mathematical
+consequence under the stated numerical contract. Failure or interrupted work
+must leave the ordinary solver valid and must not publish an unsupported
+consequence. Such a proposal does not itself supply proof authority.
+
 ## 1. Where things live
 
 | Place | Contents |
@@ -347,6 +365,15 @@ and obsolete versions in linked supporting sections or appendices, with enough
 detail to trace every measurement and earlier decision. They must remain
 available without dominating the explanation of the final method.
 
+When work is removed from scope, preserve its source, measurements and
+decision history in the separate archival document, with links from the
+scope record and ledger. Keep earlier ledger events unchanged and append the
+scope decision. A pull request closed as not planned because its method is
+outside scope is recorded as `not-merged`, with the scope reason stated
+explicitly. This does not withdraw a sound derivation or reinterpret an
+earlier performance decision. Report closure as completed only after remote
+verification.
+
 ### Run data
 
 After each decision run (and each baseline run), download the artifact with
@@ -370,7 +397,10 @@ baseline event. It starts with the baselines in place when this protocol was
 adopted; their earlier history is in [README.md](README.md) and the git log.
 Append a new row when a decision changes; retain earlier events and their
 order. Current summaries use the latest decision for each (`solver`, `name`)
-pair. Several solver or feature rows may point to the same topic chapter.
+pair within the active document scope. Archived work retains its earlier
+performance decision separately from its later scope disposition and is not
+counted as an active recommendation. Several solver or feature rows may
+point to the same topic chapter.
 
 A chapter-path migration may update the `chapter` references while all other
 ledger fields and the row order remain unchanged, including earlier outcomes,

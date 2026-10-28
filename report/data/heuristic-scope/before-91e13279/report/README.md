@@ -1,0 +1,120 @@
+# Report
+
+The cumulative report of the SCIP and discopt development campaign is organized
+into 24 mathematical topics covering 43 solver-specific implementations. Each
+topic explains the problem and expected work reduction, states the shared
+mathematics, presents each solver's implementation and evidence, and discusses
+the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process.
+Grouping features into a topic does not combine their pull requests, checks,
+runs or decisions.
+
+The current snapshot has 21 accepted feature recommendations: 16 `on` and five
+`off`, recorded by 22 chronological feature-decision events. The earlier native
+Boolean `off` event remains history. Current summaries select the latest event
+for each solver and feature. Pending work is identified separately.
+
+## Building
+
+```sh
+cd report
+latexmk -pdf main.tex
+```
+
+The compiled `main.pdf` is committed; rebuild and commit it with every change
+to the sources. Build products are ignored by [.gitignore](.gitignore).
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `main.tex` | document root; includes topic chapters in order |
+| `chapters/` | introduction, baselines, selection boundary, topic overview, final comparison and supporting appendices |
+| `topics/<topic>.tex` | chapter wrapper; includes shared mathematics, each solver's implementation and results, and the joint discussion |
+| `topics/theory/<topic>.tex` | self-contained problem, motivation, assumptions, theorem and proof; separate derivations for different algorithm variants |
+| `features/<solver-feature>.tex` | current solver-specific admission, arithmetic, implementation, publication authority and local qualification |
+| `results/<solver-feature>.tex` | current run evidence, numerical default, accepted judgment or pending status, and limitations |
+| `topics/discussion/<topic>.tex` | comparison of solver coverage, results, acceptance differences, plausible mechanisms and unresolved causes |
+| `provenance/<solver-feature>.tex` | complete supporting evidence, earlier used or superseded runs, revision reasons and decision history; included by the measurement-provenance appendix |
+| `features/TEMPLATE.tex` | topic wrapper and authoring instructions for its component files |
+| `features/generated/` | generated evidence tables and decision summaries |
+| `data/<name>/<run-id>/` | copied run artifacts; see [data/README.md](data/README.md) |
+| `data/campaign-execution/topic-map.json` | canonical topic order and paths; maps every solver feature to one topic |
+| `data/campaign-decisions/measured-decisions.json` | current incorporated recommendations and their evidence links |
+| `data/campaign-scope/` | source inventories used for selection, separate from benchmark evidence |
+| `data/baseline-audit/` | reproducible calculations from committed self-comparisons |
+| `data/topic-restructure/` | immutable pre-migration sources and ledger, with path-migration receipts |
+| `decisions.csv` | append-only decision and baseline-event ledger |
+
+## Updating a topic
+
+Use [the topic map](data/campaign-execution/topic-map.json) for identifiers,
+chapter order and component paths. [features/TEMPLATE.tex](features/TEMPLATE.tex)
+shows the structure. Keep chapter commands and topic or implementation labels in
+the wrapper; component inputs use section or subsection headings at the level
+needed by that wrapper. A topic with one solver has one implementation section.
+Different source feature names, such as native Boolean lowreach, retain their
+own identifiers within the shared topic.
+
+Explain the final method without requiring the reader to reconstruct its
+history. Share only mathematics that applies to the implementations covered.
+State different assumptions and algorithms explicitly, with separate proofs
+when needed. Keep solver-specific source capture, numerical contracts,
+original/live ownership, publication permissions, caps and refusal behavior in
+the implementation leaves. A source optimum, a carrier bound, a primal proposal
+and a fixing that preserves one optimum have different authority.
+
+Keep evidence separate for each solver. Preserve full measured commits,
+baselines, settings, prospective structural declarations, local commands and
+outcomes, exact-options activation and reproducible off-checks. Before a server
+run, the protocol requires the applicable local checks and two independent
+reviews, including GPT `gpt-6.1-sol`. Revisions renew the applicable reviews and
+checks; repeat measurement when changed code affects its evidence. Local tests,
+source admission and constructed activation do not establish server activation
+or speed. Pending performance remains unknown.
+
+The default decision run is `full`, 60 s, against the frozen `baseline`, with the
+feature-on `cand_opts`, no `base_opts` or `fresh_base`, and all other inputs at
+protocol defaults, including 48 workers. Record reused-base identity and every
+run's role. Retain separate baseline-only controls, used earlier measurements
+and superseded measurements with their reasons. Server runs and merges follow
+the authorization requirements in [PROTOCOL.md](../PROTOCOL.md).
+
+Copy `summary.json`, `instances.csv`, `report.md` and `run.json` immediately after
+each run because artifacts expire. Build each solver's full and affected views
+from its copied `instances.csv`, listing every affected instance. Use subset
+aggregates only when meaningful; a singleton needs an individual comparison.
+Artifacts contain no solver output. Server activation evidence requires the
+user-extracted `activated.txt` list and an explanation of its origin.
+
+Preserve the decision gates: investigate every wrong result in either arm,
+explain every lost instance and every slowdown exceeding both 2 times and 5 s,
+and retain incumbent/bound changes where neither arm finishes. Mark flips after
+55 s as borderline. State the protocol's numerical default and the accepted
+judgment separately, explaining any override. A new solver-attributed wrong
+result blocks merging until fixed and rerun; an unexplained loss blocks `on`.
+The protocol defines the exact thresholds and SGM convention.
+
+Joint discussion compares the separate observations without adding isolated
+gains or claiming combined performance. State supported explanations and causal
+unknowns, including missing expected speedups and adverse outcomes. The final
+integrated comparison is the evidence for feature interactions. Keep complete
+provenance available in supporting sections without allowing obsolete methods or
+historical status statements to replace the current method and decision.
+
+## Ledger and publication status
+
+[decisions.csv](decisions.csv) has one row per feature-decision or baseline
+event, with columns defined in [PROTOCOL.md](../PROTOCOL.md#ledger). Append new
+decisions, retain earlier rows and their order, and use the latest decision per
+`(solver, name)` for current summaries. Several rows may point to one topic.
+A chapter-path migration changes only chapter references and retains the
+immutable prior ledger and a mapping receipt. Withdrawn ideas retain their
+ledger event and have no feature exposition; negative measured outcomes remain
+covered.
+
+For this campaign, `on` and `off` are accepted recommendations. All solver pull
+requests remain unmerged at the user's request, and each implementation states
+its actual branch switch default. An `on` recommendation changes neither the
+code default nor merge status. Publication retains the protocol limitations:
+development-exposed sets, one solve per arm, reused earlier baselines and
+unmeasured combinations outside the final integrated comparison.

@@ -99,9 +99,20 @@ def render(records):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("records", type=Path)
+    parser.add_argument("--topic-map", type=Path, required=True)
+    parser.add_argument("--document", choices=("main", "heuristics"), required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     records = json.loads(args.records.read_text())
+    topics = json.loads(args.topic_map.read_text())["topics"]
+    known = {feature["id"] for topic in topics for feature in topic["features"]}
+    selected = {
+        feature["id"] for topic in topics if topic["document"] == args.document
+        for feature in topic["features"]
+    }
+    if any(record["feature"] not in known for record in records):
+        raise ValueError("A measured feature is missing from the document map")
+    records = [record for record in records if record["feature"] in selected]
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(render(records))
 

@@ -1,33 +1,32 @@
 # Report
 
 The cumulative report of the SCIP and discopt development campaign is organized
-into 24 mathematical topics covering 43 solver-specific implementations. Each
+into 23 active mathematical topics covering 42 solver-specific implementations. One incumbent-only method is preserved in the separate [heuristic archive](heuristics.pdf), built from [heuristics.tex](heuristics.tex). Each
 topic explains the problem and expected work reduction, states the shared
 mathematics, presents each solver's implementation and evidence, and discusses
 the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process.
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The current snapshot has 21 accepted feature recommendations: 16 `on` and five
-`off`, recorded by 22 chronological feature-decision events. The earlier native
-Boolean `off` event remains history. Current summaries select the latest event
-for each solver and feature. Pending work is identified separately.
+The current main view has 20 incorporated performance recommendations: 16 `on` and four `off`. The measured master retains 21 recommendations, including the archived OFF result. The ledger keeps all 22 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 ## Building
 
 ```sh
 cd report
 latexmk -pdf main.tex
+latexmk -pdf heuristics.tex
 ```
 
-The compiled `main.pdf` is committed; rebuild and commit it with every change
+Both `main.pdf` and `heuristics.pdf` are committed; rebuild the affected document and commit it with every change
 to the sources. Build products are ignored by [.gitignore](.gitignore).
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `main.tex` | document root; includes topic chapters in order |
+| `main.tex` | active main document; includes 23 topic chapters in order |
+| `heuristics.tex` | standalone archive; reuses one retained topic and its complete provenance |
 | `chapters/` | introduction, baselines, selection boundary, topic overview, final comparison and supporting appendices |
 | `topics/<topic>.tex` | chapter wrapper; includes shared mathematics, each solver's implementation and results, and the joint discussion |
 | `topics/theory/<topic>.tex` | self-contained problem, motivation, assumptions, theorem and proof; separate derivations for different algorithm variants |
@@ -38,7 +37,7 @@ to the sources. Build products are ignored by [.gitignore](.gitignore).
 | `features/TEMPLATE.tex` | topic wrapper and authoring instructions for its component files |
 | `features/generated/` | generated evidence tables and decision summaries |
 | `data/<name>/<run-id>/` | copied run artifacts; see [data/README.md](data/README.md) |
-| `data/campaign-execution/topic-map.json` | canonical topic order and paths; maps every solver feature to one topic |
+| `data/campaign-execution/topic-map.json` | master topic order/paths and explicit main/archive document membership |
 | `data/campaign-decisions/measured-decisions.json` | current incorporated recommendations and their evidence links |
 | `data/campaign-scope/` | source inventories used for selection, separate from benchmark evidence |
 | `data/baseline-audit/` | reproducible calculations from committed self-comparisons |
@@ -118,3 +117,15 @@ its actual branch switch default. An `on` recommendation changes neither the
 code default nor merge status. Publication retains the protocol limitations:
 development-exposed sets, one solve per arm, reused earlier baselines and
 unmeasured combinations outside the final integrated comparison.
+
+## Scope and archival publication
+
+The root-authorized scope record is [data/heuristic-scope/root-scope-decision.json](data/heuristic-scope/root-scope-decision.json). Main generators must select `document=main` explicitly from the master topic map. Historical records and paths remain shared, but archived methods are excluded from main recommendations, counts and include graphs. A verified optimum, bound, valid cut, optimum-preserving reduction or justified solver improvement remains eligible under its stated contract; an incumbent-only primal proposal does not. Callback names and incomplete untrusted proposal searches do not decide this distinction.
+
+The archive preserves conditional theory, implementation, local reviews, all measured gains and adverse outcomes, and complete provenance. Its PR is not planned; actual closure is pending archival publication and remote confirmation. The source branch and original performance OFF decision remain intact. Scope exclusion does not invalidate the theory or relabel the results.
+
+Regenerate the main impact table with the explicit scope selection:
+
+```sh
+python tools/decision_impact_table.py data/campaign-decisions/measured-decisions.json --topic-map data/campaign-execution/topic-map.json --document main --out features/generated/decision-impact.tex
+```
