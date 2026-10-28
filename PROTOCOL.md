@@ -214,7 +214,7 @@ measurement ID and the recovery-workflow ID with distinct roles.
 
 | Solver | Current `baseline` tag commit | Status | Self-comparison |
 | --- | --- | --- | --- |
-| SCIP | `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` | moved; fresh self queued, freeze pending | run 40779254550 (queued; `full`, 60 s, fresh) |
+| SCIP | `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` | moved; fresh self running, freeze pending | run 40779254550 (running; `full`, 60 s, fresh) |
 | discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | frozen, unchanged | run 40441271447 (`full`, 60 s) |
 
 Source `820448400fca8c211672399974035ce8f2b3eeac` failed required comparison
@@ -237,7 +237,7 @@ costs and adverse quality. DATA acceptance does not claim a performance gain.
 The annotated `baseline` tag now points to AB5 through object
 `b0175d15e49f19ee8fde6ecb7bcd66b28cd6edfb`; the old tag is archived. Actual
 moved ledger row 42 was recorded before fresh self-comparison `40779254550`
-was submitted. That self is queued, with no self DATA approval or freeze
+was submitted. That self is running, with no self DATA approval or freeze
 claimed. Two independent self DATA reviews and the actual freeze/cache/noise
 evidence remain mandatory before SCIP feature execution. The former frozen
 source `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` and its 48-worker

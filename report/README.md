@@ -10,11 +10,11 @@ runs or decisions.
 
 The recorded main view has 34 incorporated performance recommendations: 16 `on` and eighteen `off`. The measured master retains 35 recommendations, including the archived OFF result. The ledger keeps all 36 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
-**The corrected SCIP baseline tag has moved; its fresh self-comparison is queued.**
+**The corrected SCIP baseline tag has moved; its fresh self-comparison is running.**
 The annotated tag now points to `ab5d7f0d`, after two independent DATA reviews
 of comparison `40771432260`. Actual move row 42 is recorded; the old tag and
 all failed 820 evidence remain archived. Fresh self-comparison `40779254550`
-is queued. No self result, new noise reference or freeze is claimed, and
+has entered its workflow. No self result, new noise reference or freeze is claimed, and
 SCIP feature execution remains held until the required self/freeze gates pass.
 
 The baseline chapter now explains the final correctness rules and finite
@@ -40,10 +40,16 @@ incorporated as original measurement `40644002760`; administrative recovery
 observation. The aggregate-row judgment is OFF, overriding numerical ON.
 All three gained finishes remain; the only clear one also occurs under the
 unchanged-source control, while the two exposure-screen gains are borderline
-and common finished time costs about 2.95% more. Two requested SCIP controls remain unexecuted. Discopt control 2 has
-completed its workflow; its accepted saved evidence is reserved for a
-separate update. The remaining plan has 26 benchmark workflows, including
-the running finite-log comparison and queued required SCIP self. Data
+and common finished time costs about 2.95% more. Two requested SCIP controls remain unexecuted. Both Discopt controls are
+incorporated as descriptive observations. Against the single origin BASE,
+control 2 has no severe slowdown and retains two increases over five
+seconds and 37 adverse directions across 36 cases. The separate comparison
+between the two fresh control CAND arms has one severe slowdown and three
+increases over five seconds. These pairs remain distinct; three fresh
+24-worker arms do not establish a timing distribution or automatically
+rescore any earlier recommendation. The remaining plan has 25 benchmark workflows, including
+the running required SCIP self. The finite-log workflow completed; its
+DATA audits and final judgment remain pending. Data
 review and report work proceed in parallel. The failed comparison remains
 a separate completed measurement. No PR is merged.
 
