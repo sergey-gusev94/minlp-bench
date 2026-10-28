@@ -8,26 +8,34 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The recorded main view has 30 incorporated performance recommendations: 16 `on` and fourteen `off`. The measured master retains 31 recommendations, including the archived OFF result. The ledger keeps all 32 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 31 incorporated performance recommendations: 16 `on` and fifteen `off`. The measured master retains 32 recommendations, including the archived OFF result. The ledger keeps all 33 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 **SCIP baseline transition:** all 15 recorded SCIP recommendations (eight
 ON, seven OFF) are historical `a767` results pending corrected-baseline
-validation. All 20 SCIP PRs require rebase and requalification; all 15 full
-comparisons will be repeated, and five first decisions use the corrected
-baseline. Final corrected source `82044840` is approved and published on
-the dedicated fix and SCIP holding branches. Its production is the fully
-reviewed `15634418`; the final amendment changes only an entropy test. The
-baseline tag, solver `main`, comparison, self-comparison and freeze remain
-separate; no new benchmark or frozen-baseline outcome is claimed. Old
-roots, measurements and ledger rows remain unchanged. Discopt's baseline
-is unchanged. Its first control completed the solver step but artifact
-upload failed. Administrative recovery `40655812264` exported the identical
-original files for measurement `40644002760`, without a benchmark rerun or
-new observation. The other three control slots and global feature hold
-remain in place. The recovered header matches the requested profile;
-the assigned raw/base identity audit is complete, while final assessment
-and result integration remain pending.
-The remaining benchmark plan has 31 jobs.
+validation. All 20 local rebases have passed author qualification and two
+final reviews; nine fixture amendments are test-only. All 20 exact reviewed
+heads are published, with the SCIP PRs targeting the holding branch. All 15 full comparisons
+will be repeated, and five first decisions use the corrected baseline.
+Final source `82044840` is approved and published on the fix and SCIP
+holding branches. Its production is the reviewed `15634418`; the final
+amendment changes one entropy test. The old-to-fixed comparison
+`40742083242` completed and its artifacts are preserved; the two independent
+audits and result/cache validation remain pending.
+No tag promotion, new self-comparison or freeze is claimed. Two confirmed
+framework API defects remain unfixed; no Release wrong answer or default
+campaign trigger is established. The baseline chapter records that limited
+scope. Old roots, measurements and ledger rows remain unchanged.
+
+Discopt's baseline is unchanged. Its first supplementary control is
+incorporated as original measurement `40644002760`; administrative recovery
+`40655812264` exported identical files after upload failure and adds no
+observation. The aggregate-row judgment is OFF, overriding numerical ON.
+All three gained finishes remain; the only clear one also occurs under the
+unchanged-source control, while the two exposure-screen gains are borderline
+and common finished time costs about 2.95% more. Three requested control
+slots remain, with their prospective windows recorded in the baseline
+chapter. The remaining benchmark plan has 31 jobs, including the source-transition
+comparison now awaiting its audits. No PR is merged.
 
 Compiled documents: [main report](main.pdf) and [heuristic archive](heuristics.pdf).
 
