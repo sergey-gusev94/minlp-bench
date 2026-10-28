@@ -42,7 +42,7 @@ gh workflow run bench.yml -R sergey-gusev94/minlp-bench \
 
 Inputs: `solver` (`discopt` or `scip`), `candidate`, `base` (default
 `baseline`), `set` (the name of any list in `sets/`), `time_limit` in seconds,
-`workers` (default 48), an optional `cpus` list for CPU pinning, and optional
+`workers` (default 24), an optional `cpus` list for CPU pinning, and optional
 per-arm options `base_opts` / `cand_opts` as space-separated `K=V` pairs,
 and `fresh_base`.
 Options are environment variables for discopt (for example
@@ -69,7 +69,7 @@ keeps every solver's full output under
 The server has one runner, so benchmarks run one at a time in submission
 order; later requests wait as queued runs. GitHub cancels a run that has
 waited more than 24 hours for the runner. Within a run, the solves of both
-arms share a pool of at most 48 workers by default. Leave `cpus` blank to let
+arms share a pool of at most 24 workers by default. Leave `cpus` blank to let
 Linux choose where the solver processes run, within the runner's allowed
 CPUs. The harness does not pin workers or reserve particular cores in this
 mode. Worker count limits concurrent solves; solver thread counts are
@@ -83,7 +83,7 @@ benchmark's CPU demand. CPU placement and other users' load can affect the
 wall-clock times used in reports.
 
 For explicit pinning, supply at least one logical CPU number per worker,
-for example `workers=48` and `cpus=0-47`. Each worker is pinned to one entry
+for example `workers=24` and `cpus=0-23`. Each worker is pinned to one entry
 in list order; entries beyond the worker count are ignored. Pinning limits
 where workers may run and does not reserve CPUs exclusively. In `run.json`,
 `cpus` is `null` for automatic placement or the selected CPU list for pinning.
@@ -111,8 +111,8 @@ comparable and stored base results can be reused. A longer limit is an
 occasional check for changes aimed at hard instances. As a reference, previous
 runs with 48 pinned workers and both arms solved at 60 s took approximately:
 `smoke` 2–3 minutes, `dev` about 10 minutes, `full` 40–60 minutes; about half
-when the base was reused. Automatic placement and competing server load can
-change those times.
+when the base was reused. Worker count, CPU placement and competing server
+load can change those times.
 
 To run another selection, add a list of instance names as `sets/<name>.txt`
 and pass `<name>` as the set.
@@ -252,9 +252,7 @@ includes the version of the log parser (`SCIP_PARSE` in `bench.py`).
 `run.json` records the recipe hash of the base results as `results_recipe`.
 The cache key also includes CPU placement: automatic placement and each
 selected pinning list use separate stored base results. Results stored by
-the earlier harness without this key field are not reused. Before decision
-runs with the new placement default, measure a new baseline self-comparison
-and freeze it as described in [PROTOCOL.md](PROTOCOL.md#harness-changes).
+the earlier harness without this key field are not reused.
 
 ## Server setup
 

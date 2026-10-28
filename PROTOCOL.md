@@ -104,25 +104,32 @@ No decision run for a solver starts before its baseline is frozen.
 
 ### Harness changes
 
-The key of the stored base results does not cover everything that affects
-them; for example, it does not cover how `bench.py` runs a solve. Changes to
-the harness that alter how solves run, the build recipe or the SCIP log
-parser are therefore made only between features. Each is followed by a new
-self-comparison with `fresh_base`, which also replaces the stored base
-results, and a ledger row (`outcome=frozen`, the harness commit in the note).
-The CPU placement setting is part of the cache key: changing between
-automatic placement and pinning, or changing the selected pinning list,
-does not reuse stored base results. A placement change still requires a new
-self-comparison and freeze before decision runs.
+Changing only worker count or CPU placement does not require an additional
+self-comparison or freeze. Both settings are part of the cache key, so stored
+base results are reused only when they match.
 
-Keep execution epochs separate. Earlier pinned results and their noise
-references remain valid for their recorded epoch; automatic placement uses
-new cache entries and a new reviewed self-comparison, without moving solver
-baseline tags or rewriting prior decisions. Already submitted runs keep
-their recorded harness and placement. Record each run's `bench_commit` and
-`cpus`, and require exact placement equality with its noise reference:
-null for automatic placement or the same ordered CPU list for pinning.
-Missing placement metadata is invalid for this comparison.
+The cache key does not cover every other aspect of how `bench.py` runs a
+solve. Other harness changes that alter how solves run, the build recipe or
+the SCIP log parser are therefore made only between features. Each is
+followed by a new self-comparison with `fresh_base`, which also replaces the
+stored base results, and a ledger row (`outcome=frozen`, the harness commit
+in the note).
+
+Record each run's execution profile: its `bench_commit`, worker count, CPU
+placement and build recipe. Earlier pinned results and their noise
+references remain valid; changing workers or placement does not move solver
+baseline tags, rewrite prior decisions or require another self-comparison.
+Already submitted runs keep their recorded settings.
+
+The report calculator normally requires matching profiles. For the
+user-approved comparison with the historical noise reference, explicitly use
+`--historical-noise-reference`; it records both profiles and their differences.
+Only worker count, CPU placement and the explicitly reviewed recipe
+difference may differ. The historical noise is contextual evidence, not an
+estimate of current-profile variation or proof of current base-result
+identity. Solver baseline, instance set, time, options, host, memory and
+shift checks remain mandatory. This does not exempt other substantive build,
+execution or parser changes from the self-comparison rule above.
 
 Audits of older artifacts read the harness Git object named by the measured
 `bench_commit`, not whichever `bench.py` is currently checked out. Raw CPU
@@ -133,13 +140,11 @@ remain applicable to their original records.
 
 | Solver | `baseline` commit | Status | Self-comparison |
 | --- | --- | --- | --- |
-| SCIP | `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` | frozen with pinning | run 40077599340 (`full`, 60 s) |
-| discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | frozen with pinning | run 40441271447 (`full`, 60 s) |
+| SCIP | `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` | frozen | run 40077599340 (`full`, 60 s) |
+| discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | frozen | run 40441271447 (`full`, 60 s) |
 
-These self-comparisons used 48 workers pinned one per physical core. Both
-solvers need a new self-comparison and freeze under automatic CPU placement
-before decision runs use the new default. The solver baseline commits stay
-the same.
+These self-comparisons used 48 workers pinned one per physical core and remain
+the noise references for their frozen baselines.
 
 ## 3. Feature lifecycle
 
@@ -203,15 +208,15 @@ checks, decision runs or decisions.
    | `set` | `full` |
    | `time_limit` | `60` |
    | `cand_opts` | the setting that switches the feature on |
-   | everything else | default (no `base_opts`, no `fresh_base`, 48 workers, `cpus` blank for automatic placement) |
+   | everything else | default (no `base_opts`, no `fresh_base`, 24 workers, `cpus` blank for automatic placement) |
 
    Stored base results are reused only if the base commit, build recipe, base
    options, instance list, time limit, workers, CPU placement, memory limit
    and host match (and, for SCIP, the version of the log parser), so the defaults above
    matter. With reuse, only the candidate is solved. Earlier runs with 48
    pinned workers took roughly 20–25 minutes for SCIP and 25–30 minutes for
-   discopt; automatic placement and competing server load can change these
-   times.
+   discopt; worker count, CPU placement and competing server load can change
+   these times.
 
    The topic chapter reports two views of this solver's run, both from its
    `instances.csv` (section 6):

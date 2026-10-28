@@ -34,12 +34,12 @@ class LaunchTest(unittest.TestCase):
                     for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "RAYON_NUM_THREADS"):
                         self.assertEqual(env[key], "1")
 
-    def test_cli_keeps_48_workers_and_defaults_to_automatic_placement(self):
+    def test_cli_defaults_to_24_workers_and_automatic_placement(self):
         argv = ["bench.py", "run", "--solver", "scip", "--cand", "candidate", "--set", "smoke"]
         with mock.patch("sys.argv", argv), mock.patch.object(bench, "run_bench") as run:
             bench.main()
         args = run.call_args.args[0]
-        self.assertEqual(args.workers, 48)
+        self.assertEqual(args.workers, 24)
         self.assertIsNone(args.cpus)
 
 

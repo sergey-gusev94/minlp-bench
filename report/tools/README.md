@@ -11,13 +11,26 @@ python3 report/tools/analyze_run.py report/data/feature/run-id \
   --label feature --out report/features/generated/feature
 ```
 
-The example uses the historical pinned Discopt noise reference. A new
-automatic-placement run needs its own reviewed automatic-placement reference;
-do not reuse that example's run ID across execution epochs. The calculator
-requires an explicit `cpus` field in both metadata files and exact equality:
-null matches null, and an ordered pinning list matches only the same list.
-Missing metadata or automatic/pinned mismatches fail before output is written.
-The host, memory limit, build recipe and existing baseline checks still apply.
+The example uses the historical pinned Discopt noise reference. By default,
+the calculator requires explicit matching workers, CPU placement and recipe
+metadata: null matches null, and an ordered pinning list matches only the
+same list. Missing metadata or mismatches fail before output is written.
+
+The user-approved 24-worker automatic profile keeps that original reference.
+For such a cross-profile comparison, add `--historical-noise-reference` to
+the command above. It permits only worker, placement and the reviewed recipe
+differences and adds `historical_noise_reference` to `analysis.json`, with
+both profiles, their differences and an interpretation note. The measured
+harness commit is also recorded in each profile. Baseline/self-comparison
+SHAs, solver, instance names, time limit, empty baseline options, host, memory
+and one-second shift remain checked. The known worker-comment recipe change
+was reviewed as semantically unchanged; the flag is not permission to skip
+the protocol for a substantive build or parser change.
+
+Historical noise is contextual evidence, not a current-profile variation
+estimate or proof that new base results equal the old pinned CSV. Current
+base and candidate share a profile through the harness cache/run contract.
+Keep the new-profile base identity separately when those results arrive.
 
 The affected list must be fixed by the structural declaration before the run. Add `--summarize-affected` only when its size and structure warrant aggregate statistics; a one-instance subset should use its individual row instead. The summary then includes the same affected subset in the baseline self-comparison, so subset noise can be compared directly with the feature result.
 

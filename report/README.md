@@ -75,20 +75,27 @@ or speed. Pending performance remains unknown.
 
 The default decision run is `full`, 60 s, against the frozen `baseline`, with the
 feature-on `cand_opts`, no `base_opts` or `fresh_base`, and all other inputs at
-protocol defaults, including 48 workers. Record reused-base identity and every
+protocol defaults, now including 24 workers. Record reused-base identity and every
 run's role. Retain separate baseline-only controls, used earlier measurements
 and superseded measurements with their reasons. Server runs and merges follow
 the authorization requirements in [PROTOCOL.md](../PROTOCOL.md).
 
-Since harness commit `54c904b2b3dec555339d0af9c808d7b18911fc0a`, blank
-`cpus` means automatic operating-system placement with no `taskset`; the
-default maximum concurrency remains 48. Earlier measurements used explicit
-pinning lists. Each run belongs to its recorded execution epoch: retain its
-`bench_commit`, `cpus`, build recipe, baseline cache and matching
-self-comparison. The old decisions and noise references remain pinned-history
-evidence. New automatic-placement feature measurements wait for reviewed
-self-comparisons and freeze records in that separate epoch; solver baseline
-commits and tags do not move.
+Harness commit `54c904b2b3dec555339d0af9c808d7b18911fc0a` makes blank `cpus`
+mean automatic operating-system placement with no `taskset`;
+`255831890a6a446257916e8f9e2df039976a9456` changes the default maximum
+concurrency to 24. Earlier measurements used 48 workers with explicit
+pinning. Retain each run's `bench_commit`, workers, `cpus`, build recipe,
+baseline cache and noise-reference role. The user keeps the original pinned
+self-comparisons as historical noise references; worker/placement changes
+require no additional self-comparison or freeze, baseline tag move or
+retrospective rescore. Matching cache keys determine whether the current
+base is reused or measured normally in that run, without `fresh_base`.
+
+For an approved comparison across these profiles, explicitly pass
+`--historical-noise-reference` to the calculator. Its output records both
+profiles and differences. The old noise is not a current-profile variation
+estimate or evidence that the current base CSV equals the old pinned base.
+Substantive build, execution or parser changes retain their protocol gates.
 
 When auditing a historical run, read `bench.py` from its recorded Git object,
 for example `git show <bench_commit>:bench.py`. The current working file may

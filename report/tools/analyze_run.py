@@ -148,6 +148,8 @@ def main():
     parser.add_argument("run", type=Path)
     parser.add_argument("--affected", type=Path, required=True)
     parser.add_argument("--self-comparison", type=Path, required=True)
+    parser.add_argument("--historical-noise-reference", action="store_true",
+                        help="Use a user-approved historical noise profile; disclose worker, CPU and recipe differences")
     parser.add_argument("--summarize-affected", action="store_true",
                         help="Include affected SGM totals only when this subset warrants them")
     parser.add_argument("--label", required=True)
@@ -158,7 +160,6 @@ def main():
     run, raw_summary, rows = read_run(args.run)
     noise, _, noise_rows = read_run(args.self_comparison)
     if (run["solver"] != noise["solver"] or run["time_limit"] != noise["time_limit"]
-            or run["workers"] != noise["workers"]
             or run["arms"]["base"]["sha"] != noise["arms"]["base"]["sha"]
             or noise["arms"]["base"]["sha"] != noise["arms"]["cand"]["sha"]):
         raise ValueError("Self-comparison does not match the measured baseline and time limit")
@@ -166,8 +167,11 @@ def main():
             or noise["arms"]["base"].get("opts", {})
             or noise["arms"]["cand"].get("opts", {})):
         raise ValueError("Protocol baseline and self-comparison arms must use empty options")
-    for key in ("host", "memory_mb", "results_recipe", "cpus"):
-        if key not in run or key not in noise or run[key] != noise[key]:
+    profile_keys = ("workers", "cpus", "results_recipe")
+    for key in ("host", "memory_mb", *profile_keys):
+        if key not in run or key not in noise:
+            raise ValueError("Self-comparison does not match required metadata: " + key)
+        if run[key] != noise[key] and not (args.historical_noise_reference and key in profile_keys):
             raise ValueError("Self-comparison does not match required metadata: " + key)
     if run.get("shift") != 1 or noise.get("shift") != 1:
         raise ValueError("Report calculations require the protocol's one-second shift")
@@ -190,6 +194,14 @@ def main():
         "self_comparison_affected": metrics(noise_affected, noise["time_limit"]),
         "full_limit_comparison_from_summary": raw_summary.get("limits"),
     }
+    if args.historical_noise_reference:
+        result["historical_noise_reference"] = {
+            "measured_profile": {key: run.get(key) for key in (*profile_keys, "bench_commit")},
+            "reference_profile": {key: noise.get(key) for key in (*profile_keys, "bench_commit")},
+            "differences": {key: {"measured": run.get(key), "reference": noise.get(key)}
+                            for key in (*profile_keys, "bench_commit") if run.get(key) != noise.get(key)},
+            "interpretation": "User-approved historical context, not a current-profile noise estimate or current base identity.",
+        }
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "analysis.json").write_text(json.dumps(result, indent=2) + "\n")
     views = [("Full", result["full"])]
