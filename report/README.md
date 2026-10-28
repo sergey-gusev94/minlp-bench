@@ -8,7 +8,18 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The current main view has 30 incorporated performance recommendations: 16 `on` and fourteen `off`. The measured master retains 31 recommendations, including the archived OFF result. The ledger keeps all 32 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 30 incorporated performance recommendations: 16 `on` and fourteen `off`. The measured master retains 31 recommendations, including the archived OFF result. The ledger keeps all 32 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+
+**SCIP baseline transition:** all 15 recorded SCIP recommendations (eight
+ON, seven OFF) are historical `a767` results pending corrected-baseline
+validation. All 20 SCIP PRs require rebase and requalification; all 15 full
+comparisons will be repeated, and the other five first decisions will use
+the corrected baseline. The source remains provisional: no approved new
+baseline, tag move, self-comparison, freeze or rerun result is claimed.
+Old roots, measurements and ledger rows remain unchanged. Discopt's baseline
+is unchanged. Its first supplementary control, run `40644002760`, is running
+as one of four existing slots; actual profile/base identity await artifacts.
+The other three slots and the global feature hold remain in place.
 
 Compiled documents: [main report](main.pdf) and [heuristic archive](heuristics.pdf).
 
