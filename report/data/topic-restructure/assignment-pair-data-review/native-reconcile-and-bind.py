@@ -1,0 +1,53 @@
+from pathlib import Path
+import json,csv,hashlib,collections,shutil
+P=Path('/home/sgusev/work/minlp-campaign/topic-restructure/next-data-assignment')
+C=Path('/home/sgusev/work/minlp-campaign/assignment-flow/scip')
+def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+checks=[];inputs={}
+def ck(name,value):checks.append({'check':name,'pass':bool(value)});assert value,name
+ap=P/'generated-scip/analysis.json';a=json.loads(ap.read_text());rp=C/'decision-root-metrics-prejudgment.json';j=json.loads(rp.read_text());run=Path(a['run_directory']);cp=run/'instances.csv';rows=list(csv.DictReader(cp.open()));by={r['instance']:r for r in rows};noise=Path(a['self_comparison_directory']);nr=list(csv.DictReader((noise/'instances.csv').open()));nb={r['instance']:r for r in nr};meta=json.loads((run/'run.json').read_text());sm=json.loads((run/'summary.json').read_text())
+tool=Path('/home/sgusev/worktrees/minlp-campaign-report/report/tools/analyze_run.py');snapshot=Path((P/'native-tool-path.txt').read_text().strip())
+ck('Measured saved-CSV tool bytes19079 unchanged before/after',sha(tool)==sha(snapshot)=='19079eeddb66412a0faf22b402af6ee4de7ad772bfe46974ff8e42919a124643')
+ck('Exact immutable root predecision6b530',sha(rp)=='6b530290bbd86fd34b15929ee581adfa46b64a3362e1d5d523e2db166134c510')
+ck('Root judgment remains pending in immutable snapshot',j['judgment']=='Pending explicit root judgment and required investigations.' and 'accepted_recommendation' not in j)
+ck('Exact candidate/run',j['candidate']==a['arms']['cand']['sha']=='eb7d412a6ff2f3c44d185ebe5f0a9ad700a2dc5f' and j['run']=='40606733637')
+ck('Old pinned48 measured metadata, not current automatic54',meta['workers']==48 and meta['cpus']==list(range(48)) and meta['bench_commit']=='e8843128c3c362e74ff9658ec190a2cfb4e2a9da' and meta['time_limit']==60 and meta['set']=='full' and meta['memory_mb']==16000 and meta['arms']['base']['opts']=={} and meta['arms']['cand']['opts']=={'presolving/assignmentflow/enabled':'TRUE'})
+ck('Historical400775 self comparison retained',noise.name=='40077599340' and a['base_reused_from']['run'].endswith('/40077599340-scip-full'))
+ck('1609unique CSV names match selfcomparison',len(rows)==len(by)==1609 and set(by)==set(nb))
+for k in ['full','affected']:
+ v=a[k];r=j[k];ck(k+' n',v['instances']==r['n'])
+ for arm in ['base','cand']:
+  ck(k+' '+arm+' saved counts',{x:y for x,y in v['counts'][arm].items() if y}=={x:y for x,y in r['counts'][arm].items() if y})
+  ck(k+' '+arm+' saved SGM',v['sgm'][arm]==r['full_ratio'][arm])
+ ck(k+' saved full/common statistics',v['sgm_ratio']==r['full_ratio']['ratio'] and v['both_finished']==r['common_ratio']['n'] and v['both_finished_sgm']['base']==r['common_ratio']['base'] and v['both_finished_sgm']['cand']==r['common_ratio']['cand'] and v['both_finished_sgm_ratio']==r['common_ratio']['ratio'])
+ ck(k+' saved gain/loss/borderline/severe names',v['gained']==[x['instance'] for x in r['gains']] and v['lost']==[x['instance'] for x in r['losses']] and v['borderline_flips']==r['borderline'] and v['large_slowdowns']==r['severe_slowdowns'])
+for arm in ['base','cand']:
+ ck(arm+' literal CSV class histogram',dict(collections.Counter(r[arm+'_class'] for r in rows))=={x:y for x,y in a['full']['counts'][arm].items() if y})
+finished={'solved','unverified'}
+ck('Literal CSV gain/loss names',sorted(r['instance'] for r in rows if r['base_class'] not in finished and r['cand_class'] in finished)==sorted(a['full']['gained']) and sorted(r['instance'] for r in rows if r['base_class'] in finished and r['cand_class'] not in finished)==sorted(a['full']['lost']))
+for k,rk in [('self_comparison','noise_full'),('self_comparison_affected','noise_affected')]:
+ v=a[k];r=j[rk];ck(k+' saved metrics',v['instances']==r['n'] and v['sgm']['base']==r['base'] and v['sgm']['cand']==r['cand'] and v['sgm_ratio']==r['ratio'])
+ad=Path(a['affected_declaration']);ck('Intentional zero-byte affected declaration',ad.exists() and ad.read_bytes()==b'')
+ck('All empty affected and selfaffected SGM fields null',all(a[k]['instances']==0 and a[k]['sgm']=={'base':None,'cand':None} and a[k]['sgm_ratio'] is None and a[k]['both_finished_sgm']=={'base':None,'cand':None} and a[k]['both_finished_sgm_ratio'] is None for k in ['affected','self_comparison_affected']))
+ck('Tool quality fields are retained summary limits verbatim',a['full_limit_comparison_from_summary']==sm['limits'])
+ck('Root three loss rows equal retained CSV',all(by[r['instance']]==r for r in j['full']['losses']))
+ck('Root inherited wrong/error rows equal retained CSV',all(by[r['instance']]==r for r in j['wrong_error_rows']))
+base_fields=[k for k in rows[0] if k.startswith('base_')];ck('All retained CSV baseline fields identical to historical selfcomparison',all(r[k]==nb[r['instance']][k] for r in rows for k in base_fields))
+ck('All12wrong/error semanticCSV fields inherited',all(r['base_'+k]==r['cand_'+k] for r in j['wrong_error_rows'] for k in ['class','status','objective','bound','nodes']))
+for p in [ap,rp,tool,snapshot,cp,run/'run.json',run/'summary.json',run/'report.md',ad,noise/'instances.csv',noise/'run.json',noise/'summary.json',P/'generated-scip/summary.tex',P/'generated-scip/affected.tex']:
+ inputs[str(p)]=sha(p)
+(P/'decision-records').mkdir(exist_ok=True);shutil.copyfile(rp,P/'decision-records/scip-assignment-flow-prejudgment.json')
+receipt={'status':'PASS for savedCSV/calculator/immutable-root metric consistency; final recommendation pending','scope':['Saved full/common/self metrics compared exactly without a second formula calculation','Literal CSV class histograms, gain/loss names and loss/wrong/error row transcriptions','Old pinned48/e884 measured metadata and original400775noise retained despite later working54transition','All empty cohort metrics null/N/A; generated empty affected.tex shell is not a presentation table','Tool limits fields are summaryJSON transcription, not a new raw quality audit','All'+str(len(rows)*len(base_fields))+' baselineCSVfield comparisons against original selfcomparison match'],'checks':checks,'inputs':inputs,'not_performed':['rawJSONL reading or3218classification duplication','feature source review, solver/tests/server actions','new recommendation or native result prose','shared report edits','new baseline/noise/cpu epoch inference'],'pending':['Root final judgment','numerical_summary assigned raw/loss/quality audit','Final native result and shared pair discussion after root authority'],'observed_saved_metrics':{'full_finished':a['full']['finished'],'full_ratio':a['full']['sgm_ratio'],'common_finished':a['full']['both_finished'],'common_ratio':a['full']['both_finished_sgm_ratio'],'affected':a['affected'],'self_affected':a['self_comparison_affected'],'losses':a['full']['lost'],'borderline_flips':a['full']['borderline_flips'],'severe_csv_list':a['full']['large_slowdowns'],'limits_transcribed_from_summary':a['full_limit_comparison_from_summary']}}
+(P/'native-saved-record-reconciliation.json').write_text(json.dumps(receipt,indent=2)+'\n')
+(P/'native-saved-record-reconciliation.md').write_text('''# Native assignment-flow: saved-record preparation\n\nPASS for the bounded saved-CSV/calculator/immutable-root comparison. Root judgment and the separately assigned raw/loss/quality audit remain pending. This receipt issues no ON/OFF recommendation and no causal conclusion.\n\nThe measured source is eb7d412a6ff2f3c44d185ebe5f0a9ad700a2dc5f in run40606733637. The artifact is the old pinned48-worker/e884 epoch, not the later working54automatic-placement epoch. Original baseline/self-comparison40077599340 is retained. The current saved-CSV tool19079eed was unchanged before/after execution; it reads CSV/JSON without importing the live harness.\n\nSaved full/common ratios1.0020704443567368/1.005501668860783 and796to793finished match immutable root predecision6b530290 exactly. The three literal CSV loss names and rows match; all are in the root borderline list. Saved CSV severe list is empty. This is not a substitute for the assigned precise-raw audit.\n\nThe declared cohort is intentionally empty and every affected/self-affected SGM field is null/N/A. The standard generator's empty affected.tex shell is retained as machine output and should not be included as an affected table. All retained CSV baseline fields match the original selfcomparison, and the12wrong/error semanticCSVtuples are inherited unchanged. Limits fields are transcribed verbatim from summaryJSON, not recalculated from raw data.\n\nNo source, solver/test, server, shared-report or final-method change was made. The JSON companion binds all checks, metadata and generated files. Native result prose and the completed shared discussion wait for explicit final root authority.\n''')
+# Preserve the separate Discopt correction without rewriting original root/facts/index or prior author records.
+D=Path('/home/sgusev/work/minlp-campaign/assignment-flow/discopt');cd=P/'discopt-prose-correction';cd.mkdir(exist_ok=True)
+for n in ['facts-prose-correction-v2.md','facts-prose-correction-v2.json']:
+ s=D/'decision-investigation'/n;shutil.copyfile(s,cd/n)
+addendum={'scope':'Separate additive Discopt facts prose correction; original root3cb/factse881/indexf98 and prior author records stay unchanged','copies':{str(p):sha(p) for p in sorted(cd.iterdir())},'frozen_originals':{str(p):sha(p) for p in [D/'decision-root-independent.json',D/'decision-investigation/facts.md',D/'decision-investigation/evidence-index.json']},'meaning':'waterund32 retains finite0.0 lower bound; gams02 is the disappearing bound; no numeric/count/decision/source change','prior_result_draft_unchanged_sha256':sha(P/'discopt-assignment-flow.tex')}
+(P/'discopt-prose-addendum-binding.json').write_text(json.dumps(addendum,indent=2)+'\n')
+manifest={'role':'External pending native data preparation only','final_native_recommendation':None,'immutable_prejudgment_sha256':sha(rp),'tool_sha256':sha(tool),'inputs':inputs,'outputs':{str(p):sha(p) for p in [P/'generated-scip/analysis.json',P/'generated-scip/summary.tex',P/'generated-scip/affected.tex',P/'native-saved-record-reconciliation.json',P/'native-saved-record-reconciliation.md',P/'decision-records/scip-assignment-flow-prejudgment.json',P/'discopt-prose-addendum-binding.json',P/'native-reconcile-and-bind.py']},'discopt_prose_addendum':addendum,'no_shared_edits':True}
+(P/'native-preparation-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+print('PASS',len(checks),'checks')
+for p in [P/'generated-scip/analysis.json',P/'native-saved-record-reconciliation.json',P/'native-preparation-manifest.json',P/'discopt-prose-addendum-binding.json']:
+ print(sha(p),p.name)
