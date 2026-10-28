@@ -190,6 +190,19 @@ windows, intervening features and workload mix. Controls add context; they
 do not replace noise references, add feature-decision events or
 automatically rescore old outcomes. Retain all adverse evidence.
 
+Keep at least one qualified next job queued whenever one is eligible. Use
+qualified work from the unaffected solver during another solver's source hold.
+An unchanged-source supplementary control may be the only next queued job
+while its last intended predecessor runs, after earlier predecessors have
+executed. On the single benchmark runner, its actual start must follow that
+predecessor. Once the control is confirmed running, qualified following work
+may queue behind it. Do not rely on FIFO among multiple unstarted jobs to
+establish the control boundary. Preserve and review data in parallel; final
+performance judgment and report/PDF work do not gate submission. Required data
+reviews still precede accepted or published decisions. Known correctness,
+source, profile or provenance issues hold affected work. New-source
+comparison, tag move, fresh self-comparison and freeze gates remain mandatory.
+
 A failed artifact upload after successful solves is an administrative
 recovery problem, not another measurement or a solver failure. Recover the
 original files through an approved artifact-only path. Do not rerun a whole
@@ -201,28 +214,34 @@ measurement ID and the recovery-workflow ID with distinct roles.
 
 | Solver | Last frozen `baseline` commit | Status | Self-comparison |
 | --- | --- | --- | --- |
-| SCIP | `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` | historical; candidate 820 validation failed, promotion blocked | run 40077599340 (`full`, 60 s) |
+| SCIP | `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` | historical; AB5 core qualified, replacement validation pending | run 40077599340 (`full`, 60 s) |
 | discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | frozen, unchanged | run 40441271447 (`full`, 60 s) |
 
-Candidate `820448400fca8c211672399974035ce8f2b3eeac` remains published on
-the fix and holding branches, with its earlier local source and feature
-qualifications preserved. Required full comparison `40742083242` failed
-validation: both final audits found 26 newly wrong results and two new LP
-errors. Data identity passes separately. Root's formal hold rejects this
-source for promotion. There is no annotated baseline-tag move, new
-self-comparison or freeze. All 20 SCIP feature PRs remain open and unmerged,
-pending repair and renewed qualification/validation. Unaffected Discopt
-work may continue under its unchanged source and standing authorization.
+Source `820448400fca8c211672399974035ce8f2b3eeac` failed required comparison
+`40742083242`: both final audits found 26 newly wrong results and two new LP
+errors. Data identity passed separately. This source remains rejected for
+promotion; its earlier qualifications and failed measurements are retained as
+history.
 
-The workload still requires all 20 SCIP feature branches to qualify on the
-replacement, all 15 historical full comparisons to repeat, and five first
-decisions on the validated corrected source, with no whole-experiment
-exemptions. A new exact replacement source and full old-to-new comparison
-are required; the failed 820 result cannot be relabeled as a pass after a
-different source is repaired. Earlier judgments, measurements and ledger
-rows remain unchanged. Original 48-worker self-comparisons retain their
-historical source/profile roles and do not substitute for a new source's
-required self-comparison. No PR merge is authorized.
+Replacement source `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` is
+core-qualified and published on the dedicated fix and holding branches under
+the accepted source packet. Its qualification retains four inherited
+diagnostics—three LP errors and one timeout—with the recorded numerical
+limitation; it does not claim 62 passing native cases or global bug freedom.
+Replacement comparison `40771432260` completed its workflow; independent
+validation audits remain pending. Workflow completion is not data approval. The
+annotated baseline tag remains at `a767087e2e1cc3908eb4fbb9581b2336a9a4529b`.
+A tag move, new self-comparison and freeze remain separate pending steps.
+
+All 20 SCIP feature branches require their own replacement-source
+qualification and runtime checks, separately from core baseline validation.
+The approved workload retains 15 historical full comparisons to repeat and
+five first decisions, with no whole-experiment exemption. Earlier judgments,
+measurements and ledger rows remain unchanged. Original 48-worker
+self-comparisons retain their historical source/profile roles and do not
+substitute for the replacement source's required self-comparison. Unaffected
+Discopt work may continue under its unchanged source and standing
+authorization. No PR merge is authorized.
 
 ## 3. Feature lifecycle
 

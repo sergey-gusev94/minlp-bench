@@ -1,0 +1,3 @@
+The exact PROTOCOL status rebind `f71e45ef` passes review. Only the sentence about run `40771432260` changes: its workflow completed, while independent validation audits remain pending. It explicitly distinguishes workflow completion from data approval. All other bytes, including queue and source/tag/self/freeze gates, match the reviewed `540bfbc7` version.
+
+The operational receipt `c7d60fbb` supports successful workflow completion and preserved files, contributes zero DATA PASS approvals and authorizes no promotion. No raw, profile, source, runtime, metrics, tests or PDF review was repeated; no shared edit or remote action was performed.

@@ -8,26 +8,29 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The recorded main view has 33 incorporated performance recommendations: 16 `on` and seventeen `off`. The measured master retains 34 recommendations, including the archived OFF result. The ledger keeps all 35 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 34 incorporated performance recommendations: 16 `on` and eighteen `off`. The measured master retains 35 recommendations, including the archived OFF result. The ledger keeps all 36 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
-**SCIP baseline validation failed; promotion is blocked.** Comparison
-`40742083242` produced 26 newly wrong results and two new LP errors at
-candidate `82044840`. Both final audits block promotion. Passing data and
-cache identity do not clear that correctness failure. The earlier local
-approval, publication and 20 feature qualifications remain historical
-checks; they do not make this a usable corrected baseline. All 20 SCIP
-feature PRs remain open and unmerged against holding source `82044840`,
-pending repair and new validation. The baseline tag still points to `a767`;
-there is no new self-comparison, freeze or moved ledger event.
+**Replacement SCIP source is qualified; full baseline validation is pending.**
+Source `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` has two fresh whole-source
+reviews, local qualification and verified fix/holding-branch publication.
+Replacement comparison `40771432260` completed its workflow; independent
+validation audits remain pending. Workflow completion is not data approval. The annotated baseline tag remains at `a767`, with
+no tag move, replacement self-comparison or freeze. All PRs remain unmerged.
+
+Rejected candidate `82044840` and failed comparison `40742083242` retain all
+26 newly wrong results and two new LP errors, their earlier qualifications
+and complete data. Passing data identity never cleared that correctness
+gate. The replacement's local checks include 201 groups per mode, MAIN58
+and 68 prior native controls. Four inherited diagnostics remain three LP
+errors and one time limit; their numerical causes are unresolved. This is
+not a claim of 62 passing cases or global bug freedom. The separate unfixed
+API defects retain their bounded probe and input/caller conclusions.
 
 All 15 recorded SCIP recommendations (8 ON/7 OFF) remain historical `a767`
-results. Their full comparisons must repeat after a replacement is qualified
-and validated; five first decisions also need that source. The failed
-comparison and all earlier evidence remain preserved. Confirmed repairs
-are under qualification; the portfolio false LP-certificate path remains
-unresolved. The separate unfixed API defects retain their limited probe
-and original-input/caller conclusions, without a global bug-free claim.
-Unaffected Discopt jobs continue; no PR is merged.
+results. All 20 feature branches need their own replacement-source checks;
+15 full comparisons repeat and five first decisions use the validated new
+baseline. Core qualification, feature qualification and server validation
+remain separate. Unaffected Discopt work continues on unchanged source.
 
 Discopt's baseline is unchanged. Its first supplementary control is
 incorporated as original measurement `40644002760`; administrative recovery
@@ -37,8 +40,9 @@ All three gained finishes remain; the only clear one also occurs under the
 unchanged-source control, while the two exposure-screen gains are borderline
 and common finished time costs about 2.95% more. Three requested control
 slots remain, with their prospective windows recorded in the baseline
-chapter. The remaining plan has 29 benchmark jobs after the concave-cardinality comparison,
-including a necessary replacement comparison and the running constrained-counts job. The failed comparison remains
+chapter. The remaining plan has 27 benchmark jobs after constrained counts and the
+replacement comparison. Discopt control 2 is running and the next finite-log
+comparison is queued behind it; data review and report work proceed in parallel. The failed comparison remains
 a separate completed measurement. No PR is merged.
 
 Compiled documents: [main report](main.pdf) and [heuristic archive](heuristics.pdf).
