@@ -42,7 +42,7 @@ gh workflow run bench.yml -R sergey-gusev94/minlp-bench \
 
 Inputs: `solver` (`discopt` or `scip`), `candidate`, `base` (default
 `baseline`), `set` (the name of any list in `sets/`), `time_limit` in seconds,
-`workers` (default 48), an optional explicit `cpus` list, and optional
+`workers` (default 48), an optional `cpus` list for CPU pinning, and optional
 per-arm options `base_opts` / `cand_opts` as space-separated `K=V` pairs,
 and `fresh_base`.
 Options are environment variables for discopt (for example
@@ -51,17 +51,17 @@ Options are environment variables for discopt (for example
 commits, options compare settings of one build.
 
 Base results are stored and reused: a later run with the same base commit,
-build recipe, base options, test set, time limit and workers solves only the
-candidate, which halves the run time. Set `fresh_base` to solve the base
-again, side by side with the candidate, and replace the stored results. The
-report states which run the base results come from.
+build recipe, base options, test set, time limit, workers and CPU placement
+solves only the candidate. Set `fresh_base` to solve the base again, side by
+side with the candidate, and replace the stored results. The report states
+which run the base results come from.
 
 The job summary shows the report, ending with a collapsed table of every
 instance. The run's artifact holds the full data: `instances.csv` (one row per
 instance with both arms' class, status, time, objective, bound, final gap
 and nodes),
 `results.jsonl` (every solve record), `report.md`, `summary.json` and
-`run.json` (settings, commits, CPUs). Download it with
+`run.json` (settings, commits, CPU placement). Download it with
 `gh run download <run-id> -R sergey-gusev94/minlp-bench`. The server also
 keeps every solver's full output under
 `~/minlp-bench-data/runs/<run>/work/<instance>.<base|cand>/`.
@@ -69,9 +69,28 @@ keeps every solver's full output under
 The server has one runner, so benchmarks run one at a time in submission
 order; later requests wait as queued runs. GitHub cancels a run that has
 waited more than 24 hours for the runner. Within a run, the solves of both
-arms are spread over the workers. Each worker uses its own physical core, so
-the default 48 workers occupy all 48 cores of the server while its second
-hardware threads stay idle. Use fewer workers to leave cores free.
+arms share a pool of at most 48 workers by default. Leave `cpus` blank to let
+Linux choose where the solver processes run, within the runner's allowed
+CPUs. The harness does not pin workers or reserve particular cores in this
+mode. Worker count limits concurrent solves; solver thread counts are
+separate settings.
+
+Other users' jobs can run alongside the benchmark. Linux schedules the
+competing work, but this does not guarantee equal resources per user or leave
+half the server's computing capacity free. On the 48-core server, 48 busy
+workers can keep all physical cores active. Use fewer workers to reduce the
+benchmark's CPU demand. CPU placement and other users' load can affect the
+wall-clock times used in reports.
+
+For explicit pinning, supply at least one logical CPU number per worker,
+for example `workers=48` and `cpus=0-47`. Each worker is pinned to one entry
+in list order; entries beyond the worker count are ignored. Pinning limits
+where workers may run and does not reserve CPUs exclusively. In `run.json`,
+`cpus` is `null` for automatic placement or the selected CPU list for pinning.
+Each solve's `cpu` field follows the same convention; it records requested
+pinning, not the CPU where an unpinned solve happened to run.
+Resuming an existing output directory requires the same worker count and
+CPU placement. Use a new output directory when changing either setting.
 
 ## Test sets
 
@@ -89,9 +108,11 @@ work but are not a held-out evaluation.
 
 The standard time limit is 60 s for every set, so that results are
 comparable and stored base results can be reused. A longer limit is an
-occasional check for changes aimed at hard instances. Approximate wall time
-with 48 workers and both arms solved at 60 s: `smoke` 2–3 minutes, `dev`
-about 10 minutes, `full` 40–60 minutes; about half when the base is reused.
+occasional check for changes aimed at hard instances. As a reference, previous
+runs with 48 pinned workers and both arms solved at 60 s took approximately:
+`smoke` 2–3 minutes, `dev` about 10 minutes, `full` 40–60 minutes; about half
+when the base was reused. Automatic placement and competing server load can
+change those times.
 
 To run another selection, add a list of instance names as `sets/<name>.txt`
 and pass `<name>` as the set.
@@ -177,11 +198,11 @@ not recover objectives or bounds of killed SCIP solves that an earlier
 version did not read. In `instances.csv`, `base_gap` and `cand_gap` are the
 final gaps of limit solves.
 
-Each solve runs on its own physical core, with the solver's thread options
-set to one, in a minimal environment, so variables set on the server cannot
-change a configuration. The two arms of an instance run next to each other in
-a random order. Because of the single core, the discopt worker sets
-`DISCOPT_MILP_CONCURRENT_CROSS=0` (only `0` turns it off), overriding
+Each solve defaults to one solver thread and automatic CPU placement. It
+runs in a minimal environment, so ambient solver variables on the server
+cannot change a configuration. The two arms of an instance are queued next
+to each other in a random order. To avoid extra solver concurrency, the
+discopt worker sets `DISCOPT_MILP_CONCURRENT_CROSS=0` (only `0` turns it off), overriding
 upstream's default for both arms. discopt then runs its presolve-free HiGHS
 cross-check after the main MILP solve, and only when that solve proves
 optimality or infeasibility, instead of in a thread beside it; a solve stopped
@@ -229,6 +250,11 @@ results are keyed by the recipe hash too; for discopt that hash also covers
 worker solves the base again without rebuilding. For SCIP the key also
 includes the version of the log parser (`SCIP_PARSE` in `bench.py`).
 `run.json` records the recipe hash of the base results as `results_recipe`.
+The cache key also includes CPU placement: automatic placement and each
+selected pinning list use separate stored base results. Results stored by
+the earlier harness without this key field are not reused. Before decision
+runs with the new placement default, measure a new baseline self-comparison
+and freeze it as described in [PROTOCOL.md](PROTOCOL.md#harness-changes).
 
 ## Server setup
 

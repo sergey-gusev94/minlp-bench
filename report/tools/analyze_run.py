@@ -166,7 +166,7 @@ def main():
             or noise["arms"]["base"].get("opts", {})
             or noise["arms"]["cand"].get("opts", {})):
         raise ValueError("Protocol baseline and self-comparison arms must use empty options")
-    for key in ("host", "memory_mb", "results_recipe"):
+    for key in ("host", "memory_mb", "results_recipe", "cpus"):
         if key not in run or key not in noise or run[key] != noise[key]:
             raise ValueError("Self-comparison does not match required metadata: " + key)
     if run.get("shift") != 1 or noise.get("shift") != 1:

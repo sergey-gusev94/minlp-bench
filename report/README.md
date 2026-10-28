@@ -80,6 +80,22 @@ run's role. Retain separate baseline-only controls, used earlier measurements
 and superseded measurements with their reasons. Server runs and merges follow
 the authorization requirements in [PROTOCOL.md](../PROTOCOL.md).
 
+Since harness commit `54c904b2b3dec555339d0af9c808d7b18911fc0a`, blank
+`cpus` means automatic operating-system placement with no `taskset`; the
+default maximum concurrency remains 48. Earlier measurements used explicit
+pinning lists. Each run belongs to its recorded execution epoch: retain its
+`bench_commit`, `cpus`, build recipe, baseline cache and matching
+self-comparison. The old decisions and noise references remain pinned-history
+evidence. New automatic-placement feature measurements wait for reviewed
+self-comparisons and freeze records in that separate epoch; solver baseline
+commits and tags do not move.
+
+When auditing a historical run, read `bench.py` from its recorded Git object,
+for example `git show <bench_commit>:bench.py`. The current working file may
+implement a later execution policy. Do not apply a historical raw-record
+assumption, such as integer CPU identifiers, to automatic runs whose `cpu`
+field is null.
+
 Copy `summary.json`, `instances.csv`, `report.md` and `run.json` immediately after
 each run because artifacts expire. Build each solver's full and affected views
 from its copied `instances.csv`, listing every affected instance. Use subset
