@@ -201,26 +201,28 @@ measurement ID and the recovery-workflow ID with distinct roles.
 
 | Solver | Last frozen `baseline` commit | Status | Self-comparison |
 | --- | --- | --- | --- |
-| SCIP | `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` | historical; corrected-baseline validation and freeze pending | run 40077599340 (`full`, 60 s) |
+| SCIP | `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` | historical; candidate 820 validation failed, promotion blocked | run 40077599340 (`full`, 60 s) |
 | discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | frozen, unchanged | run 40441271447 (`full`, 60 s) |
 
-Final source `820448400fca8c211672399974035ce8f2b3eeac` is approved and
-published on the dedicated fix and holding branches. Production is
-byte-identical to fully reviewed `15634418`; the sole final amendment
-corrects an entropy test and has both narrow review bindings. The
-old-to-fixed comparison, baseline tag move and new self-comparison/freeze
-remain separate pending steps.
+Candidate `820448400fca8c211672399974035ce8f2b3eeac` remains published on
+the fix and holding branches, with its earlier local source and feature
+qualifications preserved. Required full comparison `40742083242` failed
+validation: both final audits found 26 newly wrong results and two new LP
+errors. Data identity passes separately. Root's formal hold rejects this
+source for promotion. There is no annotated baseline-tag move, new
+self-comparison or freeze. All 20 SCIP feature PRs remain open and unmerged,
+pending repair and renewed qualification/validation. Unaffected Discopt
+work may continue under its unchanged source and standing authorization.
 
-These self-comparisons used 48 pinned workers. They remain historical
-references for those exact source commits, not a new corrected-source
-reference. No corrected SCIP baseline tag or freeze is asserted here.
-
-The approved SCIP workload plan requires all 20 feature branches to rebase
-and requalify, all 15 historical full comparisons to repeat, and five first
-decisions on the corrected source, with zero whole-experiment exemptions.
-Source qualification is complete. Baseline validation and per-feature
-dispatch bindings remain separate gates. Earlier judgments, measurements
-and ledger rows are retained unchanged.
+The workload still requires all 20 SCIP feature branches to qualify on the
+replacement, all 15 historical full comparisons to repeat, and five first
+decisions on the validated corrected source, with no whole-experiment
+exemptions. A new exact replacement source and full old-to-new comparison
+are required; the failed 820 result cannot be relabeled as a pass after a
+different source is repaired. Earlier judgments, measurements and ledger
+rows remain unchanged. Original 48-worker self-comparisons retain their
+historical source/profile roles and do not substitute for a new source's
+required self-comparison. No PR merge is authorized.
 
 ## 3. Feature lifecycle
 

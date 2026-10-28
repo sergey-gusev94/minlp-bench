@@ -10,21 +10,24 @@ runs or decisions.
 
 The recorded main view has 31 incorporated performance recommendations: 16 `on` and fifteen `off`. The measured master retains 32 recommendations, including the archived OFF result. The ledger keeps all 33 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
-**SCIP baseline transition:** all 15 recorded SCIP recommendations (eight
-ON, seven OFF) are historical `a767` results pending corrected-baseline
-validation. All 20 local rebases have passed author qualification and two
-final reviews; nine fixture amendments are test-only. All 20 exact reviewed
-heads are published, with the SCIP PRs targeting the holding branch. All 15 full comparisons
-will be repeated, and five first decisions use the corrected baseline.
-Final source `82044840` is approved and published on the fix and SCIP
-holding branches. Its production is the reviewed `15634418`; the final
-amendment changes one entropy test. The old-to-fixed comparison
-`40742083242` completed and its artifacts are preserved; the two independent
-audits and result/cache validation remain pending.
-No tag promotion, new self-comparison or freeze is claimed. Two confirmed
-framework API defects remain unfixed; no Release wrong answer or default
-campaign trigger is established. The baseline chapter records that limited
-scope. Old roots, measurements and ledger rows remain unchanged.
+**SCIP baseline validation failed; promotion is blocked.** Comparison
+`40742083242` produced 26 newly wrong results and two new LP errors at
+candidate `82044840`. Both final audits block promotion. Passing data and
+cache identity do not clear that correctness failure. The earlier local
+approval, publication and 20 feature qualifications remain historical
+checks; they do not make this a usable corrected baseline. All 20 SCIP
+feature PRs remain open and unmerged against holding source `82044840`,
+pending repair and new validation. The baseline tag still points to `a767`;
+there is no new self-comparison, freeze or moved ledger event.
+
+All 15 recorded SCIP recommendations (8 ON/7 OFF) remain historical `a767`
+results. Their full comparisons must repeat after a replacement is qualified
+and validated; five first decisions also need that source. The failed
+comparison and all earlier evidence remain preserved. Confirmed repairs
+are under qualification; the portfolio false LP-certificate path remains
+unresolved. The separate unfixed API defects retain their limited probe
+and original-input/caller conclusions, without a global bug-free claim.
+Unaffected Discopt jobs continue; no PR is merged.
 
 Discopt's baseline is unchanged. Its first supplementary control is
 incorporated as original measurement `40644002760`; administrative recovery
@@ -34,8 +37,9 @@ All three gained finishes remain; the only clear one also occurs under the
 unchanged-source control, while the two exposure-screen gains are borderline
 and common finished time costs about 2.95% more. Three requested control
 slots remain, with their prospective windows recorded in the baseline
-chapter. The remaining benchmark plan has 31 jobs, including the source-transition
-comparison now awaiting its audits. No PR is merged.
+chapter. The remaining plan has 31 benchmark jobs, including a necessary replacement
+comparison and two submitted Discopt jobs. The failed comparison remains
+a separate completed measurement. No PR is merged.
 
 Compiled documents: [main report](main.pdf) and [heuristic archive](heuristics.pdf).
 
