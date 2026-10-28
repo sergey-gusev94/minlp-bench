@@ -13,13 +13,21 @@ The recorded main view has 30 incorporated performance recommendations: 16 `on` 
 **SCIP baseline transition:** all 15 recorded SCIP recommendations (eight
 ON, seven OFF) are historical `a767` results pending corrected-baseline
 validation. All 20 SCIP PRs require rebase and requalification; all 15 full
-comparisons will be repeated, and the other five first decisions will use
-the corrected baseline. The source remains provisional: no approved new
-baseline, tag move, self-comparison, freeze or rerun result is claimed.
-Old roots, measurements and ledger rows remain unchanged. Discopt's baseline
-is unchanged. Its first supplementary control, run `40644002760`, is running
-as one of four existing slots; actual profile/base identity await artifacts.
-The other three slots and the global feature hold remain in place.
+comparisons will be repeated, and five first decisions use the corrected
+baseline. Final corrected source `82044840` is approved and published on
+the dedicated fix and SCIP holding branches. Its production is the fully
+reviewed `15634418`; the final amendment changes only an entropy test. The
+baseline tag, solver `main`, comparison, self-comparison and freeze remain
+separate; no new benchmark or frozen-baseline outcome is claimed. Old
+roots, measurements and ledger rows remain unchanged. Discopt's baseline
+is unchanged. Its first control completed the solver step but artifact
+upload failed. Administrative recovery `40655812264` exported the identical
+original files for measurement `40644002760`, without a benchmark rerun or
+new observation. The other three control slots and global feature hold
+remain in place. The recovered header matches the requested profile;
+the assigned raw/base identity audit is complete, while final assessment
+and result integration remain pending.
+The remaining benchmark plan has 31 jobs.
 
 Compiled documents: [main report](main.pdf) and [heuristic archive](heuristics.pdf).
 

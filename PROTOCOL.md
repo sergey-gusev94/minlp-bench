@@ -51,62 +51,99 @@ for example to carry a feature through its checks and decision and merge it.
 Each solver repository has two tags, described in the table in
 [README.md](README.md#solver-repositories-and-baselines): `official`, the
 official commit the work starts from, which never moves, and `baseline`, the
-reference every feature is measured against.
-
-The user decides when a baseline moves and when it is frozen. A baseline is
-frozen by a ledger row with `outcome=frozen` that names its self-comparison
-run.
+reference every feature is measured against. The user decides when a
+baseline moves and when it is frozen. A baseline is frozen by a ledger row
+with `outcome=frozen` that names its completed, reviewed self-comparison.
 
 ### When the baseline moves
 
-A frozen baseline moves only for:
-
-1. a wrong-answer bug in the baseline, or
-2. a bug in a code path that a feature needs.
+A frozen baseline moves to correct a wrong-answer bug or a bug in a code
+path that a feature or its full experiment can reach. Before future SCIP
+comparisons, include reviewed fixes for known experiment-affecting solver
+defects. A feature's own admission guard does not prove that shared reader,
+expression, presolve, LP or fallback paths avoid a defect. Review these paths
+rather than deferring a relevant fix on that assumption.
 
 Fixes are reported upstream. Performance-only upstream bugs, such as
-time-limit overruns that both arms share, do not justify a move.
+time-limit overruns that both arms share, do not alone justify a move.
+Distinguish repaired source defects from unresolved numerical symptoms and
+unsupported capabilities. State remaining limitations; do not claim that a
+finite review proves the solver globally bug-free.
 
 ### How the baseline moves
 
-1. Add a ledger row (`kind=baseline`, `outcome=moved`) with the reason.
-2. Run `full` at 60 s with the old baseline commit as base and the new one
-   as candidate. Give the old baseline by its commit, since the `baseline`
-   tag will point to the new one. Stored results of the old baseline are
-   reused if present.
-3. Move the `baseline` tag, run the self-comparison of the new baseline
-   (next section), and add the `frozen` ledger row naming that run.
-4. Update the table in [README.md](README.md#solver-repositories-and-baselines).
-5. Merge the new baseline into `main`, and rebase the open feature branches
-   that have no decision yet onto it.
+1. Preserve the old annotated tag object, baseline commit, feature heads,
+   review receipts, run artifacts and decisions. Review the exact combined
+   correction and its regression evidence before naming a candidate for a
+   baseline comparison. Two independent whole-source reviewers, including
+   GPT gpt-6.1-sol, must approve the production and test changes. Bind local
+   qualification and relevant build configurations to that exact source.
+2. Audit the full instance set and all relevant feature PRs for the complete
+   fix set. Separate static semantic exposure, execution of changed code and
+   measured performance. Record a source-bound impact and action matrix,
+   including uncertainties and any justified exemption. A feature need not
+   edit the fixed file to be affected by shared-core behavior. No literal
+   touched-file test substitutes for this review.
+3. Run `full` at 60 s with the explicit old baseline commit as base and the
+   exact qualified corrected source as candidate. Use the recorded execution
+   profile and empty options. Reuse a matching old base if available; do not
+   use `fresh_base` for this old-to-fixed comparison. Review all results,
+   correctness flags, losses, slowdowns and quality changes.
+4. After that comparison is reviewed and the user authorizes the exact
+   transition, move the annotated `baseline` tag. Add the actual `moved`
+   ledger event, naming the old and new commits, reason and comparison run.
+   Preserve the old tag object and evidence. Do not record a planned move as
+   an accomplished event.
+5. Run the new baseline's self-comparison as specified below. Once its
+   artifacts, source, profile and outcomes are reviewed, add the `frozen`
+   event naming that run and update the baseline tables in the harness and
+   report. No future SCIP feature comparison starts before this source-bound
+   freeze.
+6. Rebase and requalify the feature branches required by the impact plan.
+   Bind each new head, reviews, local checks, options and declared cohort
+   before its new decision run. Keep rerun roots and artifacts in new
+   baseline-epoch paths; never overwrite the old canonical judgment files.
+
+For this campaign the user prohibits PR merges. The authorized correctness
+transition is therefore a baseline-tag update only: solver `main` remains
+unchanged and no baseline or feature PR is merged. This explicitly replaces
+the earlier instruction to merge the baseline into `main`. No integration
+result is implied by a tag move or by isolated feature reruns.
+
+The scip-dev holding branch `baseline/corrected-20261028` points at the
+approved corrected source. Rebased SCIP feature PRs will target it so
+their diffs contain feature changes alone while solver `main` and the fix
+PRs remain unmerged. Verify the remote holding-branch head against the
+approved baseline at every publication. The published holding branch does
+not itself move the baseline tag or approve a benchmark dispatch.
 
 After the tag moves, every clone must run `git fetch --tags --force` before
-branching or rebasing. Each pull request description records the baseline
-commit its branch was created from.
-
-Decisions already made stay valid; the ledger and each chapter record which
-baseline they were measured on. A decided feature is re-run only if it
-touches the fixed code.
+branching or rebasing. Each PR description records its exact baseline and
+candidate commits. Historical decisions remain evidence for their measured
+source, not automatic recommendations for a corrected source. Rerun the
+comparisons required by the approved impact plan and explain the new
+judgments while preserving the earlier ledger events and adverse evidence.
 
 ### Self-comparison
 
-Every baseline needs one self-comparison run: `base` and `candidate` both
-`baseline`, `set=full`, `time_limit=60`, `fresh_base`. Both arms run the
-same build, so every difference between them is run-to-run variation. This
-run is the noise reference for decisions (section 4).
+Every new solver-source baseline needs one self-comparison: `base` and
+`candidate` both `baseline`, `set=full`, `time_limit=60`, `fresh_base`.
+Both arms actually run the same build. This run supplies the new source's
+noise reference and cached BASE for later decisions. Review the actual
+metadata and outcomes before freezing it. Do not set `fresh_base` in feature
+decision runs, which reuse matching base results.
 
-Because `fresh_base` replaces the stored base results, the self-comparison
-also provides the stored base results that later decision runs reuse. Do not
-set `fresh_base` in decision runs: it would replace the base results that all
-decisions on that baseline share.
-
-No decision run for a solver starts before its baseline is frozen.
+The old-to-fixed comparison and the new self-comparison have different
+roles. Neither a historical-noise flag nor a worker/placement exemption can
+bridge a different solver baseline SHA. New-source feature analyses name the
+new source-bound self-comparison explicitly.
 
 ### Harness changes
 
 Changing only worker count or CPU placement does not require an additional
 self-comparison or freeze. Both settings are part of the cache key, so stored
-base results are reused only when they match.
+base results are reused only when they match. This exception concerns the
+execution profile, not a change of solver source.
 
 The cache key does not cover every other aspect of how `bench.py` runs a
 solve. Other harness changes that alter how solves run, the build recipe or
@@ -115,48 +152,75 @@ followed by a new self-comparison with `fresh_base`, which also replaces the
 stored base results, and a ledger row (`outcome=frozen`, the harness commit
 in the note).
 
-Record each run's execution profile: its `bench_commit`, worker count, CPU
-placement and build recipe. Earlier pinned results and their noise
-references remain valid; changing workers or placement does not move solver
-baseline tags, rewrite prior decisions or require another self-comparison.
-Already submitted runs keep their recorded settings.
+Record each run's `bench_commit`, worker count, CPU placement and build
+recipe. Earlier pinned results and their noise references retain their
+recorded roles; changing workers or placement does not rewrite them or move
+solver tags. Already submitted runs keep their recorded settings.
 
-The report calculator normally requires matching profiles. For the
-user-approved comparison with the historical noise reference, explicitly use
-`--historical-noise-reference`; it records both profiles and their differences.
-Only worker count, CPU placement and the explicitly reviewed recipe
-difference may differ. The historical noise is contextual evidence, not an
-estimate of current-profile variation or proof of current base-result
-identity. Solver baseline, instance set, time, options, host, memory and
-shift checks remain mandatory. This does not exempt other substantive build,
-execution or parser changes from the self-comparison rule above.
+The calculator normally requires matching profiles. For the user-approved
+comparison with a historical noise reference on the same solver baseline,
+explicitly use `--historical-noise-reference`; it records both profiles and
+their differences. Only worker count, CPU placement and the explicitly
+reviewed recipe difference may differ. Historical noise is context, not a
+current-profile variability estimate or proof of current base identity.
+Solver baseline, instance set, time, options, host, memory and shift checks
+remain mandatory. This does not exempt other substantive build, execution or
+parser changes from the self-comparison rule above.
 
 Audits of older artifacts read the harness Git object named by the measured
 `bench_commit`, not whichever `bench.py` is currently checked out. Raw CPU
 identifiers can be null in the automatic epoch; historical pinned audits
 remain applicable to their original records.
 
-For this campaign, the user requested two supplementary baseline controls
-per solver, four workflows in total, after the aggregate-row stage and after
-the constrained-counts stage. Each compares the frozen baseline with itself
-on `full` at 60 seconds, using 24 workers, automatic placement, empty options
-and no `fresh_base`. The matching cached BASE stays fixed; each control CAND
-is a fresh later observation. Existing jobs finish before each pair, and
-further feature submissions resume after its data and profiles are audited.
-These temporal controls do not replace noise references, add freeze or
-feature-decision events, or automatically rescore earlier outcomes. Record
-source IDs, actual windows, intervening features and workload mix in the
-baseline methodology and measurement registry, preserving all adverse data.
+The user requested two supplementary baseline controls per solver, four
+logical slots in total, separated by intervening developments. Each compares
+its frozen baseline with itself on `full` at 60 s, using 24 workers,
+automatic placement, empty options and no `fresh_base`. The cached BASE
+stays fixed; each control CAND is a fresh later observation. Exact reviewed
+authority may reschedule a slot per solver without adding a slot or
+releasing another hold. Preserve the original plan and its separate
+supersession or scheduling records.
+
+SCIP controls must use the corrected baseline and its new self BASE origin.
+That self-comparison executes two arms; two later control CANDs give four
+fresh arms across three dedicated workflows. Repeated cached BASE copies
+count once. Discopt's unchanged-source first normal BASE plus its two
+control CANDs give three fresh observations. Record source IDs, actual
+windows, intervening features and workload mix. Controls add context; they
+do not replace noise references, add feature-decision events or
+automatically rescore old outcomes. Retain all adverse evidence.
+
+A failed artifact upload after successful solves is an administrative
+recovery problem, not another measurement or a solver failure. Recover the
+original files through an approved artifact-only path. Do not rerun a whole
+benchmark job merely to export its output: that could execute missing
+solves or replace original metadata and cache provenance. Keep both the
+measurement ID and the recovery-workflow ID with distinct roles.
 
 ### Current status
 
-| Solver | `baseline` commit | Status | Self-comparison |
+| Solver | Last frozen `baseline` commit | Status | Self-comparison |
 | --- | --- | --- | --- |
-| SCIP | `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` | frozen | run 40077599340 (`full`, 60 s) |
-| discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | frozen | run 40441271447 (`full`, 60 s) |
+| SCIP | `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` | historical; corrected-baseline validation and freeze pending | run 40077599340 (`full`, 60 s) |
+| discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | frozen, unchanged | run 40441271447 (`full`, 60 s) |
 
-These self-comparisons used 48 workers pinned one per physical core and remain
-the noise references for their frozen baselines.
+Final source `820448400fca8c211672399974035ce8f2b3eeac` is approved and
+published on the dedicated fix and holding branches. Production is
+byte-identical to fully reviewed `15634418`; the sole final amendment
+corrects an entropy test and has both narrow review bindings. The
+old-to-fixed comparison, baseline tag move and new self-comparison/freeze
+remain separate pending steps.
+
+These self-comparisons used 48 pinned workers. They remain historical
+references for those exact source commits, not a new corrected-source
+reference. No corrected SCIP baseline tag or freeze is asserted here.
+
+The approved SCIP workload plan requires all 20 feature branches to rebase
+and requalify, all 15 historical full comparisons to repeat, and five first
+decisions on the corrected source, with zero whole-experiment exemptions.
+Source qualification is complete. Baseline validation and per-feature
+dispatch bindings remain separate gates. Earlier judgments, measurements
+and ledger rows are retained unchanged.
 
 ## 3. Feature lifecycle
 
