@@ -212,9 +212,9 @@ measurement ID and the recovery-workflow ID with distinct roles.
 
 ### Current status
 
-| Solver | Last frozen `baseline` commit | Status | Self-comparison |
+| Solver | Current `baseline` tag commit | Status | Self-comparison |
 | --- | --- | --- | --- |
-| SCIP | `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` | historical; AB5 core qualified, replacement validation pending | run 40077599340 (`full`, 60 s) |
+| SCIP | `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` | moved; fresh self queued, freeze pending | run 40779254550 (queued; `full`, 60 s, fresh) |
 | discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | frozen, unchanged | run 40441271447 (`full`, 60 s) |
 
 Source `820448400fca8c211672399974035ce8f2b3eeac` failed required comparison
@@ -224,24 +224,32 @@ promotion; its earlier qualifications and failed measurements are retained as
 history.
 
 Replacement source `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` is
-core-qualified and published on the dedicated fix and holding branches under
-the accepted source packet. Its qualification retains four inherited
-diagnostics—three LP errors and one timeout—with the recorded numerical
-limitation; it does not claim 62 passing native cases or global bug freedom.
-Replacement comparison `40771432260` completed its workflow; independent
-validation audits remain pending. Workflow completion is not data approval. The
-annotated baseline tag remains at `a767087e2e1cc3908eb4fbb9581b2336a9a4529b`.
-A tag move, new self-comparison and freeze remain separate pending steps.
+core-qualified and published on the dedicated fix and holding branches. Its
+local qualification retains four inherited diagnostics—three LP errors and
+one timeout—with the recorded numerical limitation; it does not claim 62
+passing native cases or global bug freedom.
 
-All 20 SCIP feature branches require their own replacement-source
-qualification and runtime checks, separately from core baseline validation.
-The approved workload retains 15 historical full comparisons to repeat and
-five first decisions, with no whole-experiment exemption. Earlier judgments,
-measurements and ledger rows remain unchanged. Original 48-worker
-self-comparisons retain their historical source/profile roles and do not
-substitute for the replacement source's required self-comparison. Unaffected
-Discopt work may continue under its unchanged source and standing
-authorization. No PR merge is authorized.
+Comparison `40771432260` passed the required independent DATA reviews with no
+new wrong-result or error outcomes. Four inherited wrong-class
+flags and seven error outcomes remain documented, together with losses, wall
+costs and adverse quality. DATA acceptance does not claim a performance gain.
+
+The annotated `baseline` tag now points to AB5 through object
+`b0175d15e49f19ee8fde6ecb7bcd66b28cd6edfb`; the old tag is archived. Actual
+moved ledger row 42 was recorded before fresh self-comparison `40779254550`
+was submitted. That self is queued, with no self DATA approval or freeze
+claimed. Two independent self DATA reviews and the actual freeze/cache/noise
+evidence remain mandatory before SCIP feature execution. The former frozen
+source `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` and its 48-worker
+self-comparison `40077599340` retain their historical roles; they do not
+substitute for the new source's self-comparison or noise reference.
+
+All 20 rebased AB5 feature heads and factual PR bodies are published, open and
+unmerged; corrected-source server decisions remain pending. The approved
+workload retains 15 historical full comparisons to repeat and five first
+decisions. Earlier judgments, measurements and ledger rows remain unchanged.
+Qualified Discopt work may continue under its unchanged source and standing
+authorization. No PR merge or default change is authorized.
 
 ## 3. Feature lifecycle
 

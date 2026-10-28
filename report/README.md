@@ -10,27 +10,29 @@ runs or decisions.
 
 The recorded main view has 34 incorporated performance recommendations: 16 `on` and eighteen `off`. The measured master retains 35 recommendations, including the archived OFF result. The ledger keeps all 36 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
-**Replacement SCIP source is qualified; full baseline validation is pending.**
-Source `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` has two fresh whole-source
-reviews, local qualification and verified fix/holding-branch publication.
-Replacement comparison `40771432260` completed its workflow; independent
-validation audits remain pending. Workflow completion is not data approval. The annotated baseline tag remains at `a767`, with
-no tag move, replacement self-comparison or freeze. All PRs remain unmerged.
+**The corrected SCIP baseline tag has moved; its fresh self-comparison is queued.**
+The annotated tag now points to `ab5d7f0d`, after two independent DATA reviews
+of comparison `40771432260`. Actual move row 42 is recorded; the old tag and
+all failed 820 evidence remain archived. Fresh self-comparison `40779254550`
+is queued. No self result, new noise reference or freeze is claimed, and
+SCIP feature execution remains held until the required self/freeze gates pass.
 
-Rejected candidate `82044840` and failed comparison `40742083242` retain all
-26 newly wrong results and two new LP errors, their earlier qualifications
-and complete data. Passing data identity never cleared that correctness
-gate. The replacement's local checks include 201 groups per mode, MAIN58
-and 68 prior native controls. Four inherited diagnostics remain three LP
-errors and one time limit; their numerical causes are unresolved. This is
-not a claim of 62 passing cases or global bug freedom. The separate unfixed
-API defects retain their bounded probe and input/caller conclusions.
+The baseline chapter now explains the final correctness rules and finite
+validation contracts, with earlier failed sources and qualification history
+preserved separately. The comparison has no new wrong/error classes, while
+four inherited wrong flags and seven errors remain. Finishes change 807→798;
+all 12 losses, nine strict severe costs, 22 increases over five seconds and
+143 adverse directions across 131 cases remain visible. Its three gained
+finishes are not three raw speedups: one is WRONG→SOLVED while taking longer.
+No avoidable material fix or unique runtime cause was established.
 
-All 15 recorded SCIP recommendations (8 ON/7 OFF) remain historical `a767`
-results. All 20 feature branches need their own replacement-source checks;
-15 full comparisons repeat and five first decisions use the validated new
-baseline. Core qualification, feature qualification and server validation
-remain separate. Unaffected Discopt work continues on unchanged source.
+All 15 recorded SCIP recommendations (8 ON/7 OFF) retain their historical a767
+source. All 20 rebased source heads are qualified and published, with no new
+feature-performance recommendation. The new full comparisons remain 15
+repeats plus five first decisions. Four inherited local diagnostics remain
+three LP errors and one time limit; numerical causes remain unresolved.
+The original 62-case group is not PASS, and no global bug-freedom is claimed.
+The separate unfixed API defects retain their bounded input/caller scope.
 
 Discopt's baseline is unchanged. Its first supplementary control is
 incorporated as original measurement `40644002760`; administrative recovery
@@ -38,11 +40,11 @@ incorporated as original measurement `40644002760`; administrative recovery
 observation. The aggregate-row judgment is OFF, overriding numerical ON.
 All three gained finishes remain; the only clear one also occurs under the
 unchanged-source control, while the two exposure-screen gains are borderline
-and common finished time costs about 2.95% more. Three requested control
-slots remain, with their prospective windows recorded in the baseline
-chapter. The remaining plan has 27 benchmark jobs after constrained counts and the
-replacement comparison. Discopt control 2 is running and the next finite-log
-comparison is queued behind it; data review and report work proceed in parallel. The failed comparison remains
+and common finished time costs about 2.95% more. Two requested SCIP controls remain unexecuted. Discopt control 2 has
+completed its workflow; its accepted saved evidence is reserved for a
+separate update. The remaining plan has 26 benchmark workflows, including
+the running finite-log comparison and queued required SCIP self. Data
+review and report work proceed in parallel. The failed comparison remains
 a separate completed measurement. No PR is merged.
 
 Compiled documents: [main report](main.pdf) and [heuristic archive](heuristics.pdf).
