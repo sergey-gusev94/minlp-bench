@@ -8,7 +8,7 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The recorded main view has 32 incorporated performance recommendations: 16 `on` and sixteen `off`. The measured master retains 33 recommendations, including the archived OFF result. The ledger keeps all 34 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 33 incorporated performance recommendations: 16 `on` and seventeen `off`. The measured master retains 34 recommendations, including the archived OFF result. The ledger keeps all 35 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 **SCIP baseline validation failed; promotion is blocked.** Comparison
 `40742083242` produced 26 newly wrong results and two new LP errors at
@@ -37,8 +37,8 @@ All three gained finishes remain; the only clear one also occurs under the
 unchanged-source control, while the two exposure-screen gains are borderline
 and common finished time costs about 2.95% more. Three requested control
 slots remain, with their prospective windows recorded in the baseline
-chapter. The remaining plan has 30 benchmark jobs after the cardinality comparison,
-including a necessary replacement comparison and two submitted Discopt jobs. The failed comparison remains
+chapter. The remaining plan has 29 benchmark jobs after the concave-cardinality comparison,
+including a necessary replacement comparison and the running constrained-counts job. The failed comparison remains
 a separate completed measurement. No PR is merged.
 
 Compiled documents: [main report](main.pdf) and [heuristic archive](heuristics.pdf).
