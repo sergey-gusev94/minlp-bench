@@ -10,6 +10,8 @@ runs or decisions.
 
 The current main view has 20 incorporated performance recommendations: 16 `on` and four `off`. The measured master retains 21 recommendations, including the archived OFF result. The ledger keeps all 22 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
+Compiled documents: [main report](main.pdf) and [heuristic archive](heuristics.pdf).
+
 ## Building
 
 ```sh
