@@ -28,14 +28,15 @@ quality cases. Full/common self ratios are 1.000224/1.000616. Future cohort
 noise uses the corresponding frozen rows; this is neither a variation
 distribution nor global bug freedom. The user now requires all qualified
 independent developments to queue without model or report waits. The
-recorded boundary has all 15 such jobs queued behind running control 1. Count-frontier is reserved until
+recorded bulk boundary had all 15 jobs queued behind control 1.
+Count-frontier stays reserved until
 the existing second SCIP control actually starts, after its four named
 predecessors complete with preserved, valid artifacts. Queue order is not
 assumed to be FIFO. Source, profile, BASE identity, correctness and review
 gates remain mandatory; the two existing SCIP controls gain no extra slot
 or outcome. The reviewed dispatcher is active; it handles the two remaining submissions
-without a model turn. The first control's DATA and BASE identity remain
-pending.
+without a model turn. The first control's DATA and exact BASE identity are accepted within their
+recorded consistency contract; its process risks remain explicit.
 
 The baseline chapter now explains the final correctness rules and finite
 validation contracts, with earlier failed sources and qualification history
@@ -63,14 +64,24 @@ incorporated as original measurement `40644002760`; administrative recovery
 observation. The aggregate-row judgment is OFF, overriding numerical ON.
 All three gained finishes remain; the only clear one also occurs under the
 unchanged-source control, while the two exposure-screen gains are borderline
-and common finished time costs about 2.95% more. Two requested SCIP controls remain unexecuted. Both Discopt controls are
+and common finished time costs about 2.95% more.
+
+The first corrected-SCIP control is now incorporated as descriptive data.
+Against its exact reused BASE, finishes change 798→796 through two cutoff
+proof losses, with full/common ratios 1.013707/1.037971. All 311 adverse
+directions across 296 cases, both wall costs above five seconds and the new
+25k watchdog risk remain explicit. Three fresh baseline arms count shared
+BASE once. The second SCIP control remains pending; this control changes no
+feature advice, noise reference or baseline state. Both Discopt controls are
 incorporated as descriptive observations. Against the single origin BASE,
 control 2 has no severe slowdown and retains two increases over five
 seconds and 37 adverse directions across 36 cases. The separate comparison
 between the two fresh control CAND arms has one severe slowdown and three
 increases over five seconds. These pairs remain distinct; three fresh
 24-worker arms do not establish a timing distribution or automatically
-rescore any earlier recommendation. The saved queue cutoff has 18 benchmark workflows remaining. The finite-log comparison now has a final OFF recommendation,
+rescore any earlier recommendation. The saved recovery cutoff has 14 uncompleted benchmark workflows. Three
+other feature datasets are complete and preserved but await their reviewed
+performance advice; workflow status supplies no recommendation. The finite-log comparison now has a final OFF recommendation,
 overriding numerical ON. Its original cohort remains empty. The sole
 MAXCSP finish also occurs in both completed controls, while full and common
 finished time show no aggregate gain. All 39 adverse cases and three actual

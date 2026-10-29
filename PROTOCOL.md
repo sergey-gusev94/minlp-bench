@@ -277,16 +277,22 @@ full comparisons to repeat and five first decisions. Eleven historical
 repeats and five first decisions now remain; all earlier judgments,
 measurements and ledger rows stay unchanged.
 
-The first supplementary corrected-SCIP control, run 40817702688, is running
-at the recorded queue boundary, with both arms on AB5, empty options and
-the same 24-worker automatic profile. Its expected cached BASE is accepted self 40779254550;
-actual data and BASE identity still need review. The recorded bulk batch has all 15 other qualified developments queued
-behind it and reserves count-frontier for the second control boundary
-above. The reviewed dispatcher is active and submits the remaining control
-and reserved feature at their recorded dependencies without a model turn.
-Submission is not a performance result. These remain the two existing control slots, not new feature
-decisions, noise references or freeze events. No report/PDF wait, PR merge
-or default change is authorized.
+The first supplementary corrected-SCIP control, run 40817702688, completed.
+Its full recorded-data reviews passed their stated consistency contract,
+and its actual cached BASE matches accepted self 40779254550 exactly. Both
+arms use AB5, empty options and the same 24-worker automatic profile. The
+new candidate watchdog kill on `acopf_caseactivsg25k_qcqp` and its unknown
+cause remain recorded risks; the reviews do not establish harmlessness.
+
+This control adds one fresh later CAND observation; copied BASE adds none.
+It supplies descriptive context, without automatically rescoring earlier
+feature judgments or creating a noise reference, freeze or default change.
+At the recorded bulk-queue boundary, all 15 other qualified developments
+were queued behind this control, with count-frontier reserved for the
+second control boundary above. The reviewed dispatcher carries the remaining
+dependencies without another model turn. Submission is not a performance
+result. These remain the two existing control slots. No report/PDF wait or
+PR merge is authorized.
 
 ## 3. Feature lifecycle
 
