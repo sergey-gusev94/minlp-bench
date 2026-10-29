@@ -1,0 +1,448 @@
+\documentclass[11pt,a4paper]{report}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{amsmath,amssymb}
+\usepackage{longtable}
+\usepackage[obeyspaces,spaces]{xurl}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{2em}
+
+\begin{document}
+\chapter{Sparse matching certificates}
+\section{SCIP implementation and qualification}
+\begin{tabular}{@{}p{0.22\linewidth}p{0.73\linewidth}@{}}
+\toprule
+Solver & SCIP\\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/19}; open and unmerged\\
+Branch & \path{feat/matching-certificate}\\
+Frozen baseline & \path{ab5d7f0d7f94588f9112b5a2800e53da1a855bcf}\\
+Reviewed candidate & \path{8a6f171d5d9fd3671f4cf4ee4d5290156c98b32c}\\
+Switch & \path{presolving/matchingcert/enabled=TRUE}; default \path{FALSE}\\
+Decision run & \texttt{40823044067}; accepted OFF recommendation, no override\\
+\bottomrule
+\end{tabular}
+
+\subsection{Solver-specific model and normalization}
+
+A sparse determinant or weighted permutation objective can admit an exact
+bound while native side constraints invalidate an obvious attaining
+matrix. This optional presolver separates a universal lower proof from a
+bounded matching proposal and complete point checks. On acceptance it
+installs a mathematically redundant bound on the objective carrier and
+stores a checked solution. It fixes no Boolean coordinate and deletes no
+original row, so it preserves every source feasible point.
+
+The admitted captured original SCIP model has order $r\in\{4,5,6\}$,
+exactly $r^2$ full Boolean domains (binary or integer declarations with
+original box $[0,1]$), one continuous carrier $t$, and 2--16 source rows.
+Every Boolean objective coefficient is zero; the carrier is the only
+nonzero objective coordinate and has coefficient $+1$ or $-1$. Let
+$d\in\{-1,1\}$ normalize that objective direction to minimization.
+Exactly one original row contains $t$, affinely with nonzero coefficient
+$a$ and no mixed carrier term. For a row $at+q(y)$, use a finite upper
+side when $da<0$ and a finite lower side when $da>0$. The selected side
+$s_0$ proves
+\[
+  dt\geq p(y)=d\bigl(s_0-q(y)\bigr)/a.
+\]
+This remains valid for two-sided or equality rows and finite carrier
+bounds. Native objective offsets remain SCIP's responsibility and do not
+change minimizers. The normalized polynomial has integral coefficients
+whose absolute sum, including its constant, is strictly below $2^{50}$.
+
+
+
+
+\subsection{Implementation}
+
+The native presolver is \path{src/scip/presol_matchingcert.cpp}, with its
+header, default-plugin registration, CMake/Make integration and committed
+Criterion tests in \path{tests/src/presol/matchingcert.c}. The branch was
+created from the frozen baseline and the opening table identifies the exact
+final reviewed commit. Earlier notes supplied ideas only; this is a fresh
+native implementation, with no generic Boolean-box enumeration or continuous
+relaxation/KKT/hull development.
+
+The parser interprets stored finite binary64 values as exact rationals and
+accepts native scalar values, variables, sums, products and integral powers
+from zero through six. The full-count authority must be an original
+\path{linear} handler row. The parser checks unsupported descendants before zero
+simplification. Negative powers, transcendental nodes, unsupported handlers
+and nonlinear carrier use decline. Boolean squarefree reduction follows
+the verified full-domain check. Memoization belongs to one row capture
+and one source/live literal interpretation, so shared expression DAGs
+are evaluated once with bounded copies and retained terms.
+
+Each complete proposal must attain $L$ and satisfy every original row,
+bound and integrality requirement exactly, including unselected resources.
+Its carrier is $t=dL$. It must fit both original and live domains and
+round trip exactly through binary64. The integral coefficient and $2^{50}$
+restrictions conservatively support representable finite carrier values;
+the code still checks the round trip explicitly.
+
+Native ownership is additional proof authority. Original variables must
+map injectively to direct current loose, column or fixed owners. Source
+integer unit boxes may become binary in transformation; unsupported type
+or continuous-integrality changes refuse. Current domains must be
+contained in source domains and contain the point, including local bounds.
+The current carrier objective must remain a positive multiple of its
+normalized direction, and all Boolean objective coefficients stay zero.
+Every unmapped active or fixed/aggregated/multiaggregated owner refuses.
+
+Every original row must be global, checked, enforced, nonmodifiable and
+undeleted, and its live mapped row must have exactly the same polynomial
+and sides. Current rows additionally must be active and enabled. Additional
+current rows are parsed and checked at the point. All checked or enforced
+handler-owned constraints must belong to the captured current inventory.
+Unknown row handlers and unrecognized no-constraint handlers refuse;
+recognized stock semantics are pinned to the frozen baseline and supported
+modes, with active \path{countsols} refused. These checks are necessary
+because a native solution checker alone does not inventory every hidden
+restriction.
+
+Original/global/local holes, variable bounds, implications and global
+cliques refuse. Active pricing or Benders, reoptimization, disabled strong
+dual reductions, subSCIPs and exact mode also refuse. After ownership and
+exact point checks, the feature calls full \path{SCIPcheckSol} and
+\path{SCIPcheckSolOrig}. After those external calls, it freshly recaptures
+the entire original inventory, literals, count/objective identity, source
+rows and sides, compares them with the proof source, and repeats the full
+current ownership, domain, objective, metadata, row inventory and point
+checks. It checks stop, reoptimization and strong-dual modes again before
+publication. The implied carrier lower or upper bound is installed
+\emph{before} the already checked solution is stored. A solution-storage
+event therefore cannot interpose before the bound receives its authority.
+
+This is a static native-model contract with the pinned stock handlers.
+Arbitrary event callbacks that mutate semantics during a completed bound
+tightening or solution-storage API operation, or plugins impersonating
+stock handler names, are outside the established contract. The final
+recapture does not establish a guarantee for every external plugin lifecycle.
+
+The first fast presolve round is eligible; the callback returns after
+reading its parameter when off. Boost headers are optional. CMake discovers
+them quietly and enables exact arithmetic only for this source; Make uses
+\path{BOOST=true}. Without Boost, the ordinary build retains the default-off
+parameter. An explicit enable request prints an unavailability error and
+SCIP's parameter callback restores \path{FALSE}. The final native bit
+helpers are portable C++14; no Windows/MSVC execution is claimed.
+
+The common work cap is 2,000,000 charges, with cooperative
+\path{SCIPisStopped} polling every 1,024 charges and checks before publication.
+There is no separate two-second allowance: the existing native solve stop
+and time limits apply. Caps are 4,096 polynomial terms, 4,096 children per
+expression or columns per linear row, depth 64, 100,000 unique parsed
+expression nodes across captures, 100,000 expanded nodes per row, 32,768
+retained cache terms per row, degree/powers six, and 1,024-bit rational
+numerators and denominators. Matching retains at most 50,000 states and
+considers at most 720 row orders. Arithmetic, unsupported syntax, failed
+point, budget or interruption refusal returns to ordinary solving with
+no partial certificate. Stop polling is cooperative and does not preempt
+each native API call or checker.
+
+\subsection{Original a767 local tests}
+
+The commands, fixtures and reviews below qualify original candidate
+\path{4e726d940cb81fa494a79b45b2be44faa890a079} on a767.
+Its measurements and OFF advice retain their historical source and
+48-worker profile. The intervening 820 composition was not server-measured.
+Neither supplies current AB5 BASE/noise or an automatic current decision.
+
+
+The retained packet is
+\path{/home/sgusev/work/minlp-campaign/matching-certificate/scip/}.
+The original a767 author build and committed test commands were:
+
+\begin{quote}\small\raggedright
+\path{cmake --build}
+\path{/home/sgusev/build-scip/minlp-campaign-20261027/scip-matching-certificate}
+\path{--target scip unittest-presol-matchingcert -j2}\par
+\path{OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1}
+\path{MKL_NUM_THREADS=1 BLIS_NUM_THREADS=1}
+\path{/home/sgusev/build-scip/minlp-campaign-20261027/scip-matching-certificate/tests/presol/unittest-presol-matchingcert}
+\path{--verbose}
+\end{quote}
+
+The final build succeeds and all 28 committed Criterion cases pass
+(\path{build-final-verified.log}, \path{tests.log}). The finite proof checks
+all 21,700 graphs by signed/unsigned subset recurrences and direct
+permutation evaluation. Other tests cover 25 deterministic signed-resource
+planted attainers, actual order-six support, complements, maximum sense,
+weighted objectives, all-positive coefficients, zero support, exact-count padding, unselected
+rows and carrier-domain refusals, shared DAGs, hidden domains and native
+row/owner guards. The unavailable-arithmetic registration case passes in
+the no-Boost build and arithmetic cases skip explicitly. Configuration
+and a compiled stub probe confirm that enabling an unavailable feature
+reports its reason and leaves it off (\path{configure-no-boost.log},
+\path{no-boost-probe.log}).
+
+The actual NL target and repeated off-check command was:
+\begin{quote}\small\raggedright
+\path{python3}
+\path{/home/sgusev/work/minlp-campaign/matching-certificate/scip/local_checks.py}
+\end{quote}
+
+It uses \path{lp/threads=1}, \path{parallel/maxnthreads=1},
+\path{limits/nodes=20}, a nonbinding 300-second native time limit, and
+\path{OPENBLAS_NUM_THREADS=OMP_NUM_THREADS=MKL_NUM_THREADS=BLIS_NUM_THREADS=1}
+as separate environment settings. The activation file adds the exact
+planned candidate setting \path{presolving/matchingcert/enabled=TRUE}.
+All ten constructed NL targets activate, return their checked reference
+optima, and use zero search nodes (\path{targets.json}):
+
+\begin{center}
+\begin{tabular}{@{}lr@{}}\toprule
+Constructed NL target & Objective = bound\\\midrule
+\path{det4-exact-padding} & $-2$\\
+\path{det5-complement-max} & 3\\
+\path{perm4-single-negative} & $-3$\\
+\path{det4-two-resources} & $-3$\\
+\path{det6-cardinality} & $-2$\\
+\path{shared-det4} & 1\\
+\path{shared-det5-resources} & 1\\
+\path{shared-det6} & 0\\
+\path{shared-permanent4} & $-1$\\
+\path{shared-permanent5-complements} & $-1$\\\bottomrule
+\end{tabular}
+\end{center}
+
+The four off-check models \path{nvs03}, \path{nvs10}, \path{gear} and
+\path{hadamard_4} each have two frozen-baseline and two disabled-candidate
+observations. All required status, objective, bound, node count and every
+parsed LP-iteration category agree within and between builds
+(\path{offcheck.json}). \path{nvs03} is optimal at 16 with one node;
+\path{nvs10} is optimal at $-310.8$ with one node; \path{hadamard_4} is
+optimal at 3 with 15 nodes. \path{gear} reaches the 20-node limit with
+objective 0.00226955694172969 and bound $-0.503094343654371$.
+No time budget binds in these off-checks. The checks establish activation
+and reproducibility contracts, with no local speed claim.
+
+An earlier large shared-DAG test was stopped in native processing before
+the suite completed (\path{tests-initial-large-DAG.log}); it is not a
+completed qualification run. Final parsing memoizes DAGs and refuses above
+100,000 expanded nodes, and the final focused regression is bounded.
+An earlier NL attempt safely declined on reader-created general-integer
+unit domains; final admission accepts the exactly equivalent declarations
+and all ten final targets pass. An initial no-Boost probe incorrectly
+expected a parameter callback error to propagate; the corrected probe
+checks SCIP's actual restore-old-setting convention. These are superseded
+local checks, not server measurements.
+
+Two independent whole-code and mathematical reviews approve the exact
+final SHA: \path{review-independent.md} and \path{review-gpt-6.1-sol.md},
+the latter by GPT gpt-6.1-sol. Independent verification reran the 28
+committed groups, built a complete executable incrementally against
+unchanged baseline objects, and compared eight further actual NL
+$4\times4$ models with exhaustive original Boolean-grid optima. Another
+independent C++14 production build with UBSan passed 30 groups, including
+28 extra native models across count caps and further ownership/orientation
+boundaries, with no sanitizer findings. A separate instrumented public-API
+check verified all ten NL target witnesses in the original model; final
+no-Boost tests passed registration and explicitly skipped arithmetic.
+The receipts retain source, logs and JSON results. The final diff check
+against the frozen baseline passes. These approvals establish qualification
+in the stated source scope, without a timing, default or merge decision.
+
+
+\subsection{Renewed AB5 qualification and measurement}
+
+Current candidate \path{8a6f171d5d9fd3671f4cf4ee4d5290156c98b32c}
+has separate renewed whole-feature approvals on AB5, including GPT
+gpt-6.1-sol. Receipts \texttt{fd26b877} and \texttt{010829b1} bind
+the current composition. All 28 unit groups pass in Debug and Release.
+Native qualification is Release-only: ten constructed ON targets and
+four four-arm OFF groups supply 26 invocations. The original incremental,
+UBSan, public-witness and portability checks above retain their historical
+scope. Separate inherited core LP diagnostics remain; these local checks
+do not establish global correctness or official activation telemetry.
+
+The complete polynomial identity and authoritative original count row
+with $K\le r+5$ remain essential to the sparse cycle-kernel bound.
+Every proposal must attain that bound and pass complete original/current
+authority and native point checks before the redundant carrier bound and
+checked solution are published, in that order. There are no binary
+fixings or source-row deletions. A failed or incomplete attainer grants
+no bound, fixing or infeasibility authority.
+
+The source checks for 17, 26 or 37 original variables and two to sixteen
+rows before capture. Linear rows have a 4096-entry cap and charge exact
+arithmetic. The two million charges and existing size, arithmetic and
+state limits are cooperative per-attempt controls. They give no hard
+wall-time bound on every allocation, temporary or external checker.
+Own positive public subSCIP-depth and mode guards precede
+Work/Model construction. The copy callback registers a fresh plugin with
+no private provenance marker; enabled fresh depth-zero factories are not
+universally excluded. Registration, dispatch, setup, capture and refusal
+costs remain unmeasured. No universal main-only or zero-overhead claim follows.
+
+Run \texttt{40823044067} supports OFF for this exact head, agreeing with
+the protocol default without an override. The original NINE declaration
+remains five solved/four limited, with no measured benefit. Historical
+literal-source deductions, including the Hadamard full-cube count barrier,
+are not a current native census or first-refusal trace. Source assessment
+\texttt{ed891377} and independent peer \texttt{e457c72a} found no
+demonstrated new bug or supported substantial revision and proposed no
+source variant or extra experiment. Current result and process deficits
+remain in the results section. PR 19 remains open and unmerged, with
+default \path{FALSE}.
+
+\subsection{Limitations}
+
+The finite source scope requires a unit-cost carrier, full Boolean boxes,
+complete small permutation support, a full signed count row within five
+excess ones, and the stated arithmetic and work caps. Strict ownership can
+reject equivalent native rewrites. Weighted bounds can be unattainable;
+padding or retained DP histories can miss feasible attainers. Refusal
+publishes no partial point, bound or infeasibility authority. No generic
+Boolean feasibility completeness or exact-real guarantee for the surrounding
+numerical SCIP solve is claimed.
+
+``Original'' means the captured SCIP original model after its reader has
+run. The feature does not certify raw NL syntax or reconstruct operators
+discarded by reader normalization. The stock-handler and static-model
+contract excludes arbitrary semantic mutation inside publication API
+callbacks; native stop polling remains cooperative. The source-portability
+review is not a Windows build result, and the independent incremental
+executable is not a fresh rebuild of every baseline object.
+
+Both development and full sets have been seen, with no held-out set.
+Each protocol arm is measured once and reused base results come from an
+earlier run; the side-by-side self-comparison does not measure between-run
+variation. Only the final baseline-versus-main comparison measures
+interactions among features enabled by default. Combinations of features
+left off remain untested. Local qualification supplies no substitute for
+those campaign measurements.
+\section{Joint evidence and decision}
+% Authored shared evidence discussion; no source/theory changes or new experiment.
+% Count-domain deduction reviewed in matching-certificate/discopt/count-domain-witness-review.json
+% SHA256 7978150dcc1223aba5c42379f778a2b31d7b705a2f0f26f6a685f5c8e3617b51.
+Both implementations are recommended OFF. Neither produces a target
+completion or demonstrated speed benefit on its separate nine-case
+metadata declaration. Discopt retains its clear full-set completion loss
+and strict severe slowdown. Current native \texttt{8a6f171d}/AB5 run
+\texttt{40823044067} retains two outside-cohort borderline proof losses
+and agrees with its numerical OFF default without an override. These
+decisions retain the measured costs and limited-solve quality; they
+establish no wrong mathematical optimum or source-policy defect. Both
+switches remain off and both PR19s remain unmerged.
+
+Discopt's NINE remains four solved/five limited, with unchanged nodes on
+the four finished cases. Its cohort ratio $1.005399$ and common-finished
+$1.016339$ compare with original same-cohort self $1.002120$. Full
+finishes fall $605\to604$, including the same unverified result, with
+full/common ratios $1.007688/1.024225$. The clear loss on
+\path{smallinvDAXr5b100-110} and severe slowdown on \path{m7_ar5_1}
+remain unexplained. Its recorded source census finds zero certificates
+on the nine; that is separate from the nonempty declared cohort and
+supplies no runtime first-refusal trace.
+
+\paragraph{The original Hadamard domain does not entail the sparse count cap.}
+The implemented matching certificate needs an authoritative source count
+bound $K\le r+5$ on its fixed choice of Boolean literals. The original
+\path{hadamard_4}, \path{hadamard_5} and \path{hadamard_6} instead have
+$r^2$ Boolean matrix entries, a free carrier $z$, and the sole row
+\[
+  \det(A)-z\ge0,
+\]
+with objective maximizing $z$. Objective direction imposes no feasibility
+restriction. For every Boolean matrix $A$, choose $z=\det(A)$; this is
+feasible and proves that the projection onto $A$ is the entire Boolean
+cube. For any fixed orientation of literals $A_{ij}$ or $1-A_{ij}$,
+choose each entry so that its chosen literal is one. Their count is then
+$r^2$, namely $16$, $25$ or $36$, greater than $r+5=9$, $10$ or $11$.
+Thus no such literal-count cap follows from these original sources.
+For the uncomplemented orientation, the all-ones matrix and $z=0$ give
+a simple witness because identical rows have determinant zero.
+
+This reviewed deduction concerns source-domain entailment. It computes
+no dense determinant optimum, verifies no reference optimum and identifies
+no first runtime refusal. Adding the missing count cap would remove
+feasible points. An equivalent representation cannot supply that false
+premise, and the sparse bound cannot be extended to the dense cube without
+another theorem. Constructed activations already use linear objective
+carriers and explicit count rows, so a bare carrier representation alone
+does not explain the missing original-corpus benefit. The bounded
+assessment establishes no simple significant safe change within the
+implemented method; no guard removal, variant, larger cap or extra run is
+proposed.
+
+The admitted proof and publication contracts remain useful on their
+stated domain. Discopt supports a direct polynomial or affine carrier and
+returns a complete original-source result after its authority checks.
+SCIP requires its unit-cost carrier and integral normalized polynomial;
+it installs a carrier bound and stores a checked point, without Boolean
+fixings or deletion of original rows. Both require an original feasible
+attainer in addition to the universal sparse bound. Bounded seed, padding
+and resource-matching searches can fail to find an attainer; refusal
+supplies neither completeness nor infeasibility authority.
+
+The current native NINE, declaration hash \texttt{6a715131}, remains
+five solved/four limited. The five solved cases retain their objective,
+bound and nodes. Its cohort ratio is $1.008363999431765$; the common-five
+ratio is $1.0218042801234295$. Matching-nine self gives
+$0.9963915686492768$ and common-five self $0.9906338383993425$.
+No measured benefit appears. All four limits retain incumbents but weaken proof bounds.
+For MAX \path{hadamard_6}, incumbent 4 persists while its upper bound
+changes from $95.8839211330186$ to $105.824561403509$. Saved primal/dual
+references 9 and 25 leave a reference gap, not a known exact optimum.
+The metadata cohort includes carrier, reader, count and resource refusals;
+it is neither nine measured activations nor a source count-cap certificate.
+
+Full native finishes fall $798\to796$, with no gains, and full/common-796
+ratios are $1.014838987645328$ and $1.041134849527894$.
+\path{blend480} and \path{fo8} are outside NINE and borderline because
+BASE proves after 55 seconds. Current unchanged-source control 1 repeats
+their loss classes with different bound/node progress. This is descriptive
+context, not identical progress, a unique cause, zero overhead or a waiver.
+Two uncapped increases above five seconds remain, with no strict severe
+slowdown. Across 800 paired limits, 32 worse incumbents and 282 weaker
+bounds overlap on 16 names, giving 298 adverse cases: four inside NINE
+and 294 outside. Availability is unchanged and all three full mean gaps
+worsen. The stronger \path{polygon100} lower bound remains without
+source-cause credit.
+
+The native new 25k ACOPF watchdog, absent from both accepted self kill
+sets, leaves no final tuple and remains a real process risk with unknown
+cause. Initial screen \texttt{dcabb36d} remains UNRESOLVED. Own author
+\texttt{457244ac}, independent \texttt{c6720066}, and final DATA
+\texttt{82f4589b}/\texttt{92c17079} settle saved consistency only.
+The stored startup candidate is rejected before presolving, not a final
+accepted point or certificate. Prior-feature/control kills supply no
+inherited waiver. The same four wrong flags and seven errors remain
+individually retained; recorded consistency is not global correctness or
+fresh final-point replay.
+
+The bounded native source assessment and independent peer found no
+demonstrated new bug or supported substantial revision. Its early original
+17/26/37-variable and 2--16-row guards, charged linear entries and
+cooperative work limits constrain attempts without measuring all setup
+or copied-context cost. Own public-depth guards carry no private copy
+marker and do not universally exclude fresh enabled depth-zero factories.
+No universal main-only or runtime-inactivity claim follows, and no new
+source or run is proposed. Accepted AB5 self \texttt{40779254550}
+supplies fixed cached native BASE and matching-nine noise; current control
+1 is separate descriptive context. Cached BASE counts once. No replacement
+noise, control-2 outcome or promotion of old a767/820 advice is inferred.
+
+The evidence also limits causal claims. Discopt's source census records
+no certificate on the nine original inputs, without refusal-stage traces.
+SCIP retains no corresponding native admission census. Saved server
+artifacts do not settle every copied or reconstructed context, and an
+early original-model guard does not measure all setup or refusal costs.
+The actual loss and slowdown records remain; they are not excused as
+noise or assigned to a unique execution cause. All individual cases,
+quality changes, references and assigned investigation receipts remain in
+\hyperref[app:discopt-matching-certificate]{Discopt provenance} and
+\hyperref[app:scip-matching-certificate]{SCIP provenance}. The two isolated
+runs provide no pooled or combined-feature performance result.
+\section*{Preview-only provenance targets}
+\phantomsection\label{app:discopt-matching-certificate}
+Discopt provenance is supplied by the report appendix; this line only preserves its preview link target.
+
+\phantomsection\label{app:scip-matching-certificate}
+SCIP provenance is supplied by the report appendix; this line only preserves its preview link target.
+\end{document}

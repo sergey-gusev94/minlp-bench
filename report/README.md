@@ -8,7 +8,7 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The recorded main view has 42 incorporated performance recommendations: 13 `on` and 29 `off`. The measured master retains 54 recommendations, including the archived OFF result. The ledger keeps all 55 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 42 incorporated performance recommendations: 13 `on` and 29 `off`. The measured master retains 55 recommendations, including the archived OFF result. The ledger keeps all 56 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 **The corrected SCIP baseline is frozen on AB5.**
 The actual moved and frozen events are ledger rows 42 and 44. Full source
@@ -47,7 +47,7 @@ all 12 losses, nine strict severe costs, 22 increases over five seconds and
 finishes are not three raw speedups: one is WRONG→SOLVED while taking longer.
 No avoidable material fix or unique runtime cause was established.
 
-Sixteen native AB5 measurements are incorporated: five ON and eleven OFF.
+Seventeen native AB5 measurements are incorporated: five ON and twelve OFF.
 Integer quadratic is ON by explicit override of strict numerical OFF. Its
 full ratio exceeds 1.01; the threshold is unchanged. Material savings on the
 original fifteen remain alongside losses, worse full timing and quality,
@@ -74,10 +74,10 @@ verified/unverified finishes, fibers' gear savings and Potts' node reductions
 retain their separate source-specific assessments. All losses, quality
 changes, wall costs and process risks remain. Aggregate e304 is measured
 OFF; qualified a61 has a separate submitted comparison with performance
-pending, and receives no e304 timing or advice. Four older native
+pending, and receives no e304 timing or advice. Three older native
 recommendations (all OFF) retain historical a767 scope pending their
 corrected-source remeasurements. All 42 active implementations now have
-some measured advice; four source remeasurements and the qualified
+some measured advice; three source remeasurements and the qualified
 aggregate revision still await results, so the campaign remains incomplete. Source qualification and workflow state
 supply neither performance advice nor global bug freedom.
 
