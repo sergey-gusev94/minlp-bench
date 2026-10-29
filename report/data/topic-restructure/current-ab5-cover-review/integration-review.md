@@ -1,0 +1,11 @@
+PASS. Current AB5 finite-energy-cover OFF matches its accepted judgment and full protocol default, without an override. Both declared targets finish in both arms with valid timing ratios of one. Their rounded times do not improve; the real 1-to-0 node benefit remains visible. Only their paired-limit quality domain is N/A.
+
+All 314 adverse directions across 301 outside cases, all three completion losses and four elapsed costs match saved records. The clear pedigree_ex485 loss is not reproduced, explained or waived by the current control. Source-size refusal does not prove zero marginal cost or exclude copied work.
+
+This run has its own initial PASS with empty findings, five reviewed current kill names in each arm, no new kill or unmatched frame, normal 25k and 70k returns, and six matching startup warnings. It does not inherit another feature's UNRESOLVED or new-watchdog label. Causes and existing process limitations remain unknown. The preferred facts correction changes only 25 to 24 retained tails; the raw audit and sealed DATA already had 24. Earlier facts and numerical records remain unchanged, with no raw replay.
+
+The prior 51 master records and 59 ledger rows remain exact prefixes. There are 52 records and 60 rows. Main advice remains 42 features, 13 ON and 29 OFF; the overall view retains 43 features, 13 ON and 30 OFF. Fourteen native results use AB5, while six remain historical. Remaining source-specific and report/control work is not declared complete.
+
+All 15 preferred outputs and 48 portable records bind exactly. The method reconstructs its full predecessor, and the other 64 method files, seven repair fragments, protocol, topic map, archive, calculator and selector remain exact. One combined packet preserves method and joint discussion reviews. Both original and current native checks precede submission and fixings; no callback-free or main-only contract is imported. The held a86 snapshot was unmeasured and is not represented as a wrong-answer run.
+
+The stale README tally and misleading ratio caption were corrected narrowly. No raw classification, numerical formula, source audit, mathematical proof, tests or solves were repeated. Parent PDF and graph checks remain separate and were not awaited. This receipt grants no operator approval and does not gate operations.
