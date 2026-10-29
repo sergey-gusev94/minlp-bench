@@ -8,7 +8,7 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The recorded main view has 41 incorporated performance recommendations: 13 `on` and 28 `off`. The measured master retains 49 recommendations, including the archived OFF result. The ledger keeps all 50 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 42 incorporated performance recommendations: 13 `on` and 29 `off`. The measured master retains 50 recommendations, including the archived OFF result. The ledger keeps all 51 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 **The corrected SCIP baseline is frozen on AB5.**
 The actual moved and frozen events are ledger rows 42 and 44. Full source
@@ -47,7 +47,13 @@ all 12 losses, nine strict severe costs, 22 increases over five seconds and
 finishes are not three raw speedups: one is WRONG→SOLVED while taking longer.
 No avoidable material fix or unique runtime cause was established.
 
-Eleven native AB5 measurements are incorporated: four ON and seven OFF.
+Twelve native AB5 measurements are incorporated: four ON and eight OFF.
+Native finite-log is OFF: all five prospective cases finish in both arms
+with unchanged semantic and node tuples. Its valid timing ratios are
+separate from Discopt's empty-cohort N/A values; the native five have no
+paired-limit quality means. Full-set proof losses, costs and all 298
+adverse quality cases remain. The minimum-one argument box certifies this
+feature's graph, not avoidance of shared core repairs.
 Constrained counts is OFF with its original empty cohort and N/A affected
 statistics, while all 1609 full-set cases remain primary. Its pure AST
 attainer checks precede fixing all mapped columns, including the epigraph,
@@ -61,8 +67,10 @@ retain their separate source-specific assessments. All losses, quality
 changes, wall costs and process risks remain. Aggregate e304 is measured
 OFF; qualified a61 has a separate submitted comparison with performance
 pending, and receives no e304 timing or advice. Eight older native
-recommendations (1 ON/7 OFF) retain historical a767 scope; one native first
-result is not yet incorporated. Source qualification and workflow state
+recommendations (1 ON/7 OFF) retain historical a767 scope pending their
+corrected-source remeasurements. All 42 active implementations now have
+some measured advice; eight source remeasurements and the qualified
+aggregate revision still await results, so the campaign remains incomplete. Source qualification and workflow state
 supply neither performance advice nor global bug freedom.
 
 Discopt's baseline is unchanged. Its first supplementary control is

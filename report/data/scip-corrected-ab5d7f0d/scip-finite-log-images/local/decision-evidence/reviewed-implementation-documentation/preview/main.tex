@@ -1,0 +1,208 @@
+\documentclass[11pt,a4paper]{report}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{amsmath,amssymb}
+\usepackage{longtable}
+\usepackage[obeyspaces,spaces]{xurl}
+\usepackage[hidelinks]{hyperref}
+\setlength{\emergencystretch}{2em}
+
+\begin{document}
+\chapter{Baselines}
+\label{ch:baselines}
+\section{Current SCIP frozen reference}
+\input{baseline-reference.tex}
+\chapter{Native finite logarithm images}
+\section{Implementation and qualification}
+\begin{tabular}{@{}p{0.20\linewidth}p{0.74\linewidth}@{}}
+\toprule
+Solver & SCIP \\
+Branch & \path{feat/finite-log-images} \\
+Baseline & \path{ab5d7f0d7f94588f9112b5a2800e53da1a855bcf} \\
+Reviewed commit & \path{18376ef338b945ed5240dfa8a4185d43ae37322c} \\
+Switch & \path{presolving/finitelog/enabled=TRUE}; default \texttt{FALSE} \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/11}; open and unmerged \\
+Decision run & \texttt{40822547169}; accepted OFF recommendation, no override \\
+\bottomrule
+\end{tabular}
+
+\subsection{Native graph arithmetic and authority}
+
+Stored binary64 coefficients are interpreted as exact dyadic rationals.
+Under the admitted caps, aggregate integer sums have magnitude at most
+$16\,2^{40}=2^{44}$ and centered image differences at most $2^{45}$.
+Link coefficients and sides are therefore exact binary64 integers and fit
+signed 64-bit storage.
+
+The rational-series log table uses $N=24$, with first omitted power
+$z^{49}$. The same series at $z=1/3$ encloses $\log2$. Add $k$ times that
+interval after normalizing the argument as $2^kr$, reversing endpoints
+when $k<0$. Converted binary64 endpoints are compared with their exact
+dyadic values and moved outward when necessary. This construction has no
+libm logarithm accuracy assumption. Repeated exact arguments share a
+per-execution cache.
+
+The graph retains the exact nonlinear log equality, all original
+constraints and the original objective. Its redundancy allows either
+objective sense and either sign of a log weight, and arbitrary unchanged
+restrictions from other handlers. Ordinary SCIP retains incumbent and bound
+authority; the added graph is not a standalone exact original-result
+certificate.
+
+
+\subsection{Implementation and guards}
+
+The native implementation is \path{src/scip/presol_finitelog.cpp}, with default
+plugin registration and both CMake and Makefile integration. The disabled
+callback returns before source recognition. Boost headers are optional at
+build time. A build without them retains the disabled parameter; requesting
+\texttt{TRUE} reports the missing support, restores \texttt{FALSE}, and returns
+\texttt{SCIP\_INVALIDCALL}.
+
+Every current row owned by SCIP's \texttt{nonlinear} handler must be affine
+plus constant-weighted logarithms of affine arguments. Other handlers remain
+untouched and are not required to be affine. Each argument uses explicit
+binary/integer types; implied continuous variables refuse. Every full argument
+box must have minimum at least one. Unsupported operands are inspected before
+zero-weight cancellation. Active pricing, Benders decomposition, reoptimization
+and modifiable rows refuse.
+
+The bounded implementation admits at most 128 current variables and
+constraints, eight distinct logarithms and 16 coordinates per argument. Each
+integer box has width at most 16 and absolute endpoints at most $2^{20}$;
+normalized coefficient numerators have magnitude at most $2^{20}$ and the
+common dyadic denominator exponent is at most 128. Each argument image has
+2--32 values. Source work is capped at 2,048 operations, recursion depth at 64,
+and rational numerators and denominators at 8,192 bits.
+
+All source and arithmetic checks finish before publication. Stop checks run
+during source traversal, log/image work, series terms and before installation.
+A noticed stop before publication discards the batch. A started formulation
+finishes at most 33 variables and five constraints; a stop between groups
+retains only the already valid prefix. This is cooperative stopping, not
+preemptive interruption inside a solver API call.
+
+\subsection{Original a767 local tests and independent reviews}
+
+Original a767 commands and outputs are in
+\path{/home/sgusev/work/minlp-campaign/finite-log/scip/manifest.json}.
+The following commands were executed using the helper files in that directory:
+\begin{quote}\small
+\path{python3 /home/sgusev/work/minlp-campaign/finite-log/scip/build.py}\\
+\path{python3 /home/sgusev/work/minlp-campaign/finite-log/scip/build_tests.py}\\
+\path{python3 /home/sgusev/work/minlp-campaign/finite-log/scip/check_optional_builds.py}\\
+\path{python3 /home/sgusev/work/minlp-campaign/finite-log/scip/local_checks.py}
+\end{quote}
+The candidate executable was built incrementally: both changed production
+translation units were recompiled, then linked with unchanged frozen-baseline
+objects and dependencies. This was not a fresh full-source build. Normal and
+Boost-disabled CMake configurations succeeded. Make's established
+\texttt{all} dry-run target includes the new C++ object. Supported production
+compiled under C++14 and the unavailable stub under C++11.
+
+The committed Criterion suite was executed as
+\begin{verbatim}
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+BLIS_NUM_THREADS=1 /home/sgusev/work/minlp-campaign/finite-log/\
+scip/build/test --verbose
+\end{verbatim}
+All 16 supported tests passed, including source/type and cap refusals, both
+objective senses, negative coefficients, weak implied integrality, active
+pricing/Benders and an exhausted solve budget. Memory checks passed. The
+separate unavailable-build enable-refusal test also passed.
+
+For the off-check, \texttt{nvs09}, \texttt{nvs18}, \texttt{nvs24} and
+\texttt{alan} each ran twice on the baseline and twice on the disabled
+candidate. Settings were \path{lp/threads=1},
+\path{parallel/maxnthreads=1}, \path{limits/nodes=20} and
+\path{limits/time=300}. The harness clean environment additionally set
+\path{BLIS_NUM_THREADS=1}. No time budget bound. Status, objective, bound,
+node count and every reported LP-call/iteration count matched exactly.
+The common values below are rounded for display; the JSON retains the
+full comparisons.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Instance & Nodes & Objective & Bound \\
+\midrule
+\texttt{nvs09} & 20 & $-43.134338$ & $-56.920453$ \\
+\texttt{nvs18} & 20 & $-778.4$ & $-782.645550$ \\
+\texttt{nvs24} & 20 & $-1031.6$ & $-1035.841878$ \\
+\texttt{alan} & 1 & $2.925000$ & $2.925000$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The first three stopped at the node limit; \texttt{alan} was optimal.
+The same helper serialized the exact candidate option string. Two synthetic
+affine-log sources activated and solved to independently enumerated values
+$3-3\log 10$ and zero. The real \texttt{nvs09} source refused its unsupported
+product-power grammar. These local results establish activation and contracts,
+not speed.
+
+Both original independent complete reviews approved commit
+\path{29a1d63c6a33914dcf331485f641387f8dc0caea} on the historical
+a767 baseline.
+GPT \texttt{gpt-6.1-sol}'s receipt is
+\path{review-gpt-6.1-sol.md}; the second independent agent's receipt is
+\path{review-independent.md}. The reviews recompiled the implementation and
+checked code, source authority, mathematics, builds and local evidence.
+Separate reviewer checks include 1,184 enclosures against 200-digit arithmetic
+and two independently constructed 24-model exhaustive integer comparisons.
+These are separate suites, not a unique combined test count. The author's
+656 comparisons against 100-digit arithmetic are retained separately.
+
+
+\subsection{Renewed AB5 qualification}
+
+Current candidate \path{18376ef338b945ed5240dfa8a4185d43ae37322c}
+has separate renewed exact-head whole-feature approvals on AB5, including
+GPT gpt-6.1-sol. Receipts \texttt{b5835612} and \texttt{2794669d} bind
+that composition and its local qualification; original mathematics and
+legal-fixture proofs carry by exact feature-patch identity. These approvals
+are separate from the original a767 commands, executions and reviews above.
+Run \texttt{40822547169} measures the current source and supplies the
+accepted OFF recommendation. The native declaration contains five cases;
+it is distinct from Discopt's empty declaration and is not activation
+telemetry. Default \texttt{FALSE} and PR 11's unmerged state remain.
+
+\subsection{Limitations}
+
+The implementation excludes domain holes and small-positive argument boxes.
+Its argument-box minimum of at least one certifies the feature's log domain
+and redundant graph; it does not establish that whole SCIP solving avoids
+the historical endpoint/domain or integer-log secant issues. Core
+\path{estimateLog} initialization can use an LP fallback reference of 0.1
+outside a positive child box. Loose activity and shared fallback paths
+retain their own core correctness requirements. Feature admission therefore
+supplies no independence from those repairs, and core corrections are not
+gains attributed to optional finite-image lifting.
+
+Chapter~\ref{ch:baselines} records the validated AB5 comparison
+\texttt{40771432260}, actual baseline-tag transition and freeze using
+self-comparison \texttt{40779254550}. That accepted self supplies the
+actual cached BASE and matching native-five noise for the current
+comparison. Old a767 issues and qualification remain historical. The
+current full-set and five-case effects have been measured, with accepted
+OFF advice; all five retain their BASE objective, bound, status and node
+tuples. These measurements do not isolate marginal helper or selector cost,
+official admission/refusal frequency or every copied callback route.
+
+The bounded source assessment \texttt{9c5552d4} found no concrete bug or
+supported substantial revision and proposed no extra experiment. Its own
+current-inventory limits apply before planning; there is no all-original
+constraint map to remove. Planning accepts BINARY/INTEGER vartypes without
+requiring active variables, so the aggregate method's active-counter
+shortcut cannot be transferred while preserving this admission. Individual
+timing, proof-progress, quality and watchdog causes remain unknown.
+
+Numeric SCIP solutions and bounds retain native authority and are not
+formal exact-real global certificates; the bounded reviews do not establish
+global bug freedom. Feature combinations are untested. The development
+sets have been seen, and the protocol's single-run and reused-baseline
+limitations remain.
+\end{document}
