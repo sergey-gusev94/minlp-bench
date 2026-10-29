@@ -8,7 +8,7 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The recorded main view has 37 incorporated performance recommendations: 16 `on` and twenty-one `off`. The measured master retains 41 recommendations, including the archived OFF result. The ledger keeps all 42 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 37 incorporated performance recommendations: 15 `on` and 22 `off`. The measured master retains 42 recommendations, including the archived OFF result. The ledger keeps all 43 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 **The corrected SCIP baseline is frozen on AB5.**
 The actual moved and frozen events are ledger rows 42 and 44. Full source
@@ -26,10 +26,16 @@ per arm, all documented warning/failure tuples, five versus six known
 kills, one 51.949-second cost below the twofold threshold, and 61 adverse
 quality cases. Full/common self ratios are 1.000224/1.000616. Future cohort
 noise uses the corresponding frozen rows; this is neither a variation
-distribution nor global bug freedom. The reviewed runtime's first tier is
-released, with three native current ON judgments. The first source-bound supplementary
-SCIP control has an actual queued submission; its data and BASE identity
-remain pending. A queued control is neither a feature result nor a freeze.
+distribution nor global bug freedom. The user now requires all qualified
+independent developments to queue without model or report waits. The
+recorded boundary has all 15 such jobs queued behind running control 1. Count-frontier is reserved until
+the existing second SCIP control actually starts, after its four named
+predecessors complete with preserved, valid artifacts. Queue order is not
+assumed to be FIFO. Source, profile, BASE identity, correctness and review
+gates remain mandatory; the two existing SCIP controls gain no extra slot
+or outcome. The reviewed dispatcher is active; it handles the two remaining submissions
+without a model turn. The first control's DATA and BASE identity remain
+pending.
 
 The baseline chapter now explains the final correctness rules and finite
 validation contracts, with earlier failed sources and qualification history
@@ -40,18 +46,16 @@ all 12 losses, nine strict severe costs, 22 increases over five seconds and
 finishes are not three raw speedups: one is WRONG→SOLVED while taking longer.
 No avoidable material fix or unique runtime cause was established.
 
-Boolean quotient DP, reflection rescue and ordered-grid counts now have
-current ON recommendations on AB5. Grid adds four clear clique finishes
-in its original six-case cohort, full 798→802, with full/common ratios
-0.988233/0.997272 and same-six ratio 0.002187. It selects one exact global
-optimal attainer, not individually forced bits. All 70 adverse directions
-across 68 cases remain despite positive aggregate quality means, together
-with the actual 51.93-second watchdog cost, inherited failures and main/copy
-scope qualifications. The other 12 SCIP recommendations (5 ON/7 OFF) remain
-historical a767 results awaiting new advice; 17 native comparisons remain,
-including five first decisions. All 20 source heads are qualified/published,
-without global bug freedom or a 62-case PASS claim. Unfixed API defects
-retain their bounded input/caller qualifications.
+Boolean quotient DP, reflection rescue and ordered-grid counts have current
+ON recommendations on AB5. Binary aliases now has a current OFF judgment,
+agreeing with the full protocol default: the three target gains and net
+finish increase satisfy the arithmetic branch alone, but both actual lost
+finishes remain unexplained. All 57 cohort names, three nonzero-node gains,
+the new watchdog risk and all 247 adverse quality cases remain visible.
+The other 11 SCIP recommendations (4 ON/7 OFF) retain historical a767 scope;
+16 native comparisons remain, including five first decisions. All 20 source
+heads are qualified and published, without global bug freedom or a 62-case
+PASS claim. Unfixed API defects retain their bounded input/caller limits.
 
 Discopt's baseline is unchanged. Its first supplementary control is
 incorporated as original measurement `40644002760`; administrative recovery
@@ -66,7 +70,7 @@ seconds and 37 adverse directions across 36 cases. The separate comparison
 between the two fresh control CAND arms has one severe slowdown and three
 increases over five seconds. These pairs remain distinct; three fresh
 24-worker arms do not establish a timing distribution or automatically
-rescore any earlier recommendation. The saved queue cutoff has 19 benchmark workflows remaining. The finite-log comparison now has a final OFF recommendation,
+rescore any earlier recommendation. The saved queue cutoff has 18 benchmark workflows remaining. The finite-log comparison now has a final OFF recommendation,
 overriding numerical ON. Its original cohort remains empty. The sole
 MAXCSP finish also occurs in both completed controls, while full and common
 finished time show no aggregate gain. All 39 adverse cases and three actual

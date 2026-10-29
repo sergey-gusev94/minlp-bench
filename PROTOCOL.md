@@ -190,18 +190,29 @@ windows, intervening features and workload mix. Controls add context; they
 do not replace noise references, add feature-decision events or
 automatically rescore old outcomes. Retain all adverse evidence.
 
-Keep at least one qualified next job queued whenever one is eligible. Use
-qualified work from the unaffected solver during another solver's source hold.
-An unchanged-source supplementary control may be the only next queued job
-while its last intended predecessor runs, after earlier predecessors have
-executed. On the single benchmark runner, its actual start must follow that
-predecessor. Once the control is confirmed running, qualified following work
-may queue behind it. Do not rely on FIFO among multiple unstarted jobs to
-establish the control boundary. Preserve and review data in parallel; final
-performance judgment and report/PDF work do not gate submission. Required data
-reviews still precede accepted or published decisions. Known correctness,
-source, profile or provenance issues hold affected work. New-source
-comparison, tag move, fresh self-comparison and freeze gates remain mandatory.
+Queue all already-qualified independent work that can run under the approved
+source and execution profile. Do not limit the queue to a small buffer or
+wait for model availability, final performance judgment or report/PDF work.
+Use qualified work from the unaffected solver during another solver's source
+hold. Preserve and review data in parallel; required data reviews still
+precede accepted or published decisions.
+
+Preserve the actual execution boundaries of the existing supplementary
+controls without assuming FIFO among queued jobs. For the remaining
+corrected-SCIP control, queue the other qualified developments and reserve
+count-frontier. Submit that control after integer energy, integer quadratic,
+finite fibers and Potts elimination have each completed and their current
+AB5 artifacts have been preserved with the correct profile and BASE origin.
+Release count-frontier once that exact control actually starts. After a
+restart, its successful completion with validated preserved metadata also
+establishes this boundary; an arbitrary terminal state does not. Record the
+actual order, intervening developments and workload mix. The existing local
+dispatcher carries these conditions without waiting for another model turn.
+
+Known correctness, source, profile or provenance issues hold affected work.
+New-source comparison, tag move, fresh self-comparison and freeze gates
+remain mandatory. These scheduling changes add no experiment, control slot,
+source approval, merge or default change.
 
 A failed artifact upload after successful solves is an administrative
 recovery problem, not another measurement or a solver failure. Recover the
@@ -259,18 +270,23 @@ substitute for the new source's BASE or noise reference.
 
 All 20 rebased AB5 feature heads and factual PR bodies are published, open
 and unmerged. Boolean quotient DP, reflection rescue and ordered-grid counts
-have current source-specific ON judgments after the required reviews; the
-other 17 server decisions remain pending. The original workload was 15
-historical full comparisons to repeat and five first decisions. Twelve
-historical repeats and five first decisions now remain; all earlier
-judgments, measurements and ledger rows stay unchanged.
+have current source-specific ON judgments. Binary aliases now has a current
+OFF judgment, agreeing with the full protocol default because both actual
+lost finishes remain unexplained. The original workload was 15 historical
+full comparisons to repeat and five first decisions. Eleven historical
+repeats and five first decisions now remain; all earlier judgments,
+measurements and ledger rows stay unchanged.
 
-The first supplementary corrected-SCIP control, run 40817702688, is queued
-with both arms on AB5, empty options and the same 24-worker automatic
-profile. Its expected cached BASE is accepted self 40779254550; actual data
-and BASE identity still need review. This is an existing requested control
-slot, not a new feature decision, noise reference or freeze event. No report
-or PDF wait gates qualified work. No PR merge or default change is authorized.
+The first supplementary corrected-SCIP control, run 40817702688, is running
+at the recorded queue boundary, with both arms on AB5, empty options and
+the same 24-worker automatic profile. Its expected cached BASE is accepted self 40779254550;
+actual data and BASE identity still need review. The recorded bulk batch has all 15 other qualified developments queued
+behind it and reserves count-frontier for the second control boundary
+above. The reviewed dispatcher is active and submits the remaining control
+and reserved feature at their recorded dependencies without a model turn.
+Submission is not a performance result. These remain the two existing control slots, not new feature
+decisions, noise references or freeze events. No report/PDF wait, PR merge
+or default change is authorized.
 
 ## 3. Feature lifecycle
 
