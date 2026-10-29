@@ -269,13 +269,13 @@ self-comparison `40077599340` retain their historical roles and do not
 substitute for the new source's BASE or noise reference.
 
 All 20 rebased AB5 feature heads and factual PR bodies are published, open
-and unmerged. Boolean quotient DP, reflection rescue and ordered-grid counts
-have current source-specific ON judgments. Binary aliases now has a current
-OFF judgment, agreeing with the full protocol default because both actual
-lost finishes remain unexplained. The original workload was 15 historical
-full comparisons to repeat and five first decisions. Eleven historical
-repeats and five first decisions now remain; all earlier judgments,
-measurements and ledger rows stay unchanged.
+and unmerged. Each feature needs its own recorded-DATA and independent
+performance-judgment reviews; source publication alone establishes no
+performance recommendation. The report records the latest incorporated
+source-specific advice, pending coverage and all historical source epochs.
+Earlier measurements, judgments and ledger rows remain unchanged, and no
+recommendation merges a PR or changes its branch default. See
+[the report guide](report/README.md) for the current incorporated view.
 
 The first supplementary corrected-SCIP control, run 40817702688, completed.
 Its full recorded-data reviews passed their stated consistency contract,
