@@ -8,7 +8,7 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The recorded main view has 42 incorporated performance recommendations: 13 `on` and 29 `off`. The measured master retains 57 recommendations, including the archived OFF result. The ledger keeps all 58 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 42 incorporated performance recommendations: 13 `on` and 29 `off`. The measured master retains 58 recommendations, including the archived OFF result. The ledger keeps all 59 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 **The corrected SCIP baseline is frozen on AB5.**
 The actual moved and frozen events are ledger rows 42 and 44. Full source
@@ -29,13 +29,7 @@ noise uses the corresponding frozen rows; this is neither a variation
 distribution nor global bug freedom. The user now requires all qualified
 independent developments to queue without model or report waits. The
 recorded bulk boundary had all 15 jobs queued behind control 1.
-Count-frontier stays reserved until
-the existing second SCIP control actually starts, after its four named
-predecessors complete with preserved, valid artifacts. Queue order is not
-assumed to be FIFO. Source, profile, BASE identity, correctness and review
-gates remain mandatory; the two existing SCIP controls gain no extra slot
-or outcome. The reviewed dispatcher is active; it handles the two remaining submissions
-without a model turn. The first control's DATA and exact BASE identity are accepted within their
+The recorded count-frontier release required the existing second SCIP control to start after its four named predecessors completed with preserved, valid artifacts. That boundary has executed: frontier is now running. Queue order is not assumed to be FIFO. Source, profile, BASE identity, correctness and review gates remain mandatory; the two existing SCIP controls gain no extra slot or outcome. The first control's DATA and exact BASE identity are accepted within their
 recorded consistency contract; its process risks remain explicit.
 
 The baseline chapter now explains the final correctness rules and finite
@@ -47,7 +41,7 @@ all 12 losses, nine strict severe costs, 22 increases over five seconds and
 finishes are not three raw speedups: one is WRONG→SOLVED while taking longer.
 No avoidable material fix or unique runtime cause was established.
 
-Nineteen native AB5 measurements are incorporated: five ON and fourteen OFF.
+Nineteen native AB5 topics have accepted recommendations: five ON and fourteen OFF, across twenty distinct source-specific comparisons and judgment records.
 Integer quadratic is ON by explicit override of strict numerical OFF. Its
 full ratio exceeds 1.01; the threshold is unchanged. Material savings on the
 original fifteen remain alongside losses, worse full timing and quality,
@@ -72,13 +66,10 @@ cardinality's full and coverage views remain the same observations;
 cardinality's single target remains limited with a weaker bound. Energy's
 verified/unverified finishes, fibers' gear savings and Potts' node reductions
 retain their separate source-specific assessments. All losses, quality
-changes, wall costs and process risks remain. Aggregate e304 is measured
-OFF; qualified a61 has a separate submitted comparison with performance
-pending, and receives no e304 timing or advice. One older native
+changes, wall costs and process risks remain. Current aggregate a61 is measured OFF; e304 OFF remains immutable prior-source history. The unchanged 848 exposure retains both losses and all current deficits. Static work elimination supplies no measured marginal elapsed saving or cure. One older native
 recommendation (OFF) retains historical a767 scope pending its
 corrected-source remeasurement. All 42 active implementations now have
-some measured advice; one source remeasurement and the qualified
-aggregate revision still await results, so the campaign remains incomplete. Source qualification and workflow state
+some measured advice; one frontier source remeasurement remains pending. Current expected qualified-HEAD advice covers 41 implementations (13 ON and 28 OFF); frontier alone lacks current-head performance. Control2 report integration, the separate tentative late-aliases reassessment and final substantive checks remain pending, so the campaign remains incomplete. Source qualification and workflow state
 supply neither performance advice nor global bug freedom.
 
 Discopt's baseline is unchanged. Its first supplementary control is
@@ -94,8 +85,7 @@ Against its exact reused BASE, finishes change 798→796 through two cutoff
 proof losses, with full/common ratios 1.013707/1.037971. All 311 adverse
 directions across 296 cases, both wall costs above five seconds and the new
 25k watchdog risk remain explicit. Three fresh baseline arms count shared
-BASE once. The second SCIP control remains pending; this control changes no
-feature advice, noise reference or baseline state. Both Discopt controls are
+BASE once. The second SCIP control is complete and independently audited; its descriptive data await report incorporation and change no feature advice, noise reference or baseline state. Both Discopt controls are
 incorporated as descriptive observations. Against the single origin BASE,
 control 2 has no severe slowdown and retains two increases over five
 seconds and 37 adverse directions across 36 cases. The separate comparison
