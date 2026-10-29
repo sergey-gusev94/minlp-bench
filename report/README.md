@@ -8,7 +8,7 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The recorded main view has 34 incorporated performance recommendations: 16 `on` and eighteen `off`. The measured master retains 35 recommendations, including the archived OFF result. The ledger keeps all 36 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 35 incorporated performance recommendations: 16 `on` and nineteen `off`. The measured master retains 36 recommendations, including the archived OFF result. The ledger keeps all 37 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 **The corrected SCIP baseline tag has moved; its fresh self-comparison is running.**
 The annotated tag now points to `ab5d7f0d`, after two independent DATA reviews
@@ -48,8 +48,11 @@ between the two fresh control CAND arms has one severe slowdown and three
 increases over five seconds. These pairs remain distinct; three fresh
 24-worker arms do not establish a timing distribution or automatically
 rescore any earlier recommendation. The remaining plan has 25 benchmark workflows, including
-the running required SCIP self. The finite-log workflow completed; its
-DATA audits and final judgment remain pending. Data
+the running required SCIP self. The finite-log comparison now has a final OFF recommendation,
+overriding numerical ON. Its original cohort remains empty. The sole
+MAXCSP finish also occurs in both completed controls, while full and common
+finished time show no aggregate gain. All 39 adverse cases and three actual
+costs remain in its topic evidence. Data
 review and report work proceed in parallel. The failed comparison remains
 a separate completed measurement. No PR is merged.
 
