@@ -284,15 +284,31 @@ arms use AB5, empty options and the same 24-worker automatic profile. The
 new candidate watchdog kill on `acopf_caseactivsg25k_qcqp` and its unknown
 cause remain recorded risks; the reviews do not establish harmlessness.
 
-This control adds one fresh later CAND observation; copied BASE adds none.
-It supplies descriptive context, without automatically rescoring earlier
-feature judgments or creating a noise reference, freeze or default change.
+The second supplementary corrected-SCIP control, run 40876751066, completed.
+Its full recorded-DATA reviews passed their stated consistency contract,
+and its actual cached BASE matches accepted self 40779254550 exactly. It
+uses the same AB5, empty options and 24-worker automatic profile. Both
+controls retain recorded proof losses, process anomalies and adverse
+quality, including the new 25k watchdog kill and rejected startup candidate
+with unknown cause; the reviews do not establish harmlessness.
+
+Both existing SCIP control slots are complete. Together with fresh self
+40779254550, these are three dedicated workflows: two fresh self arms and
+one fresh CAND arm from each control, for four fresh arms in total. Their
+shared cached BASE is counted once. The six pairwise comparisons among
+those fresh arms supply descriptive context only, without automatically
+rescoring earlier feature judgments or creating a noise reference, freeze
+or default change.
+
 At the recorded bulk-queue boundary, all 15 other qualified developments
-were queued behind this control, with count-frontier reserved for the
-second control boundary above. The reviewed dispatcher carries the remaining
-dependencies without another model turn. Submission is not a performance
-result. These remain the two existing control slots. No report/PDF wait or
-PR merge is authorized.
+were queued behind the first control, with count-frontier reserved for the
+second control boundary. That boundary has executed: control2 was observed
+RUNNING and the unchanged reviewed dispatcher submitted count-frontier run
+40909287519. Its recorded-DATA reviews, source-specific performance judgment and PR
+publication are complete. See [the report guide](report/README.md) for the
+current incorporated source-specific results and publication status; earlier
+queued or DATA-pending observations remain history. No report/PDF wait, PR merge or default
+change is authorized.
 
 ## 3. Feature lifecycle
 
@@ -500,9 +516,13 @@ is the normal outcome for a correct feature that does not win.
   affected local tests and the off-check are repeated on the merge result
   (with the feature off, it must reproduce `main` before the merge), and the
   resolution edits are reviewed. This needs no server run.
-- At the end of the campaign, compare `baseline` with `main` on `full` at
-  60 s, and once on `full` at 600 s with `fresh_base`, which takes several
-  hours. These runs measure exactly the set of features merged on by default.
+- The historical end-of-campaign plan to compare `baseline` with `main`
+  on `full` at 60 s, and once on `full` at 600 s with `fresh_base`
+  (which takes several hours), is conditional on later, separate user
+  authorization for integration. Those runs would measure exactly the set
+  of features merged on by default. No combined-feature or `main`
+  integration jobs are authorized in the current no-merge campaign.
+  Separate feature results do not establish additive or combined benefit.
 
 ## 6. Report
 
