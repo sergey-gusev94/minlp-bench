@@ -263,14 +263,20 @@ adverse quality and the new `acopf_caseactivsg25k_qcqp` watchdog/startup
 candidate risks retain their unknown causes. Controls establish no automatic
 rescore, new noise reference, freeze, default change or risk waiver.
 
-The report currently has 42 measured implementations across 23 mathematical
-topics, with 14 ON and 28 OFF recommendations. The additional Discopt
-binary-aliases implementation has passed source qualification and its sole
-full-set 60-second comparison, run `40957509506`, is running. No recorded-DATA
-acceptance or speed recommendation is implied by that status. Existing recommendations remain bound to their own
-measured source. No recommendation merges a PR or changes its branch default.
-See [the report guide](report/README.md) for the current source-specific
-results, active work and publication status.
+The report currently has 43 solver implementations across 23
+mathematical topics. Forty-two have accepted measured recommendations,
+14 ON and 28 OFF. The additional Discopt binary-aliases implementation is
+qualified at `707e35972e940c53ed439eb907aa02fabc95d846`; corrected-head
+comparison `40966498449` was accepted at `2026-10-29T22:31:22.246239+00:00`.
+Independent DATA review and performance advice remain pending. The comparison
+retains baseline `8740242d`, harness `25583189`, 24 workers, no `fresh_base`,
+and the fixed 147-name prospective exposure. One comparison remains, with
+no remaining ports or old-baseline reruns. Source PR24 and report PR1 remain
+draft; source branches remain unmerged, and runtime defaults remain unchanged. Existing recommendations remain bound to their own measured
+sources. The additional qualification or accepted submission creates no
+43rd recommendation or new baseline event. See [the report guide](report/README.md)
+for current results and [the scope chapter](report/chapters/scope.tex) for
+the central corrected-source and first-measurement provenance boundary.
 
 ## 3. Feature lifecycle
 

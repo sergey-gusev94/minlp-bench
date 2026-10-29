@@ -1,8 +1,9 @@
 # Report
 
 The report is organized into 23 mathematical topics with 42 measured
-solver implementations and one qualified implementation awaiting its first
-performance assessment. Each topic explains the theory and expected
+solver implementations and one additional qualified implementation awaiting
+its corrected-head performance assessment: 43 implementations in
+all. Each topic explains the theory and expected
 reduction in solver work, gives the separate solver implementations and
 results, and discusses their benefits and limits together. The separate
 [heuristic archive](heuristics.pdf) preserves excluded incumbent-only work.
@@ -18,14 +19,21 @@ explicit override of numerical OFF; its full ratio remains above the
 unchanged 1.01 guard. ON advice does not mean every case improves.
 
 The additional Discopt binary-aliases implementation is qualified at
-`afc3234cb8615c9b0d3f06a936f331dda359a23e`, with PR24 open, unmerged
-and disabled by default. Its sole full-set 60-second comparison
-`40957509506` is running; DATA review and performance advice are pending.
-It adds no 43rd recommendation before an accepted result. The
-[scope chapter](chapters/scope.tex) explains this work and the three
-architecture-specific SCIP omissions. No old-baseline comparison remains
-to be rerun. The theorem-only C11 gap remains unimplemented and outside
-the selected speed scope.
+`707e35972e940c53ed439eb907aa02fabc95d846`. Corrected-head comparison
+`40966498449` was accepted at `2026-10-29T22:31:22.246239+00:00`;
+independent DATA review and performance advice are pending. Its source
+handoff records 99 tests, two whole-source approvals, renewed 20-record
+OFF equivalence and exact-option native activation. This qualification
+adds no 43rd recommendation. Source PR24 remains draft, open, unmerged and
+disabled by default. Report PR1 also remains draft.
+
+One comparison remains; there are no remaining ports or old-baseline reruns.
+The comparison retains Discopt baseline `8740242d`, harness `25583189`,
+24 workers, no `fresh_base`, and the fixed 147-name prospective exposure.
+The [scope chapter](chapters/scope.tex) explains the corrected consumer,
+its first-measurement provenance and the three architecture-specific SCIP
+omissions. The theorem-only C11 gap remains unimplemented and outside the
+selected solver-speed scope.
 
 SCIP's benchmark baseline contains the reviewed fixes and is frozen at
 `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` (AB5). Its annotated tag and
