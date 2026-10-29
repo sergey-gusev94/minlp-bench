@@ -27,6 +27,13 @@ and one-second shift remain checked. The known worker-comment recipe change
 was reviewed as semantically unchanged; the flag is not permission to skip
 the protocol for a substantive build or parser change.
 
+Corrected SCIP feature comparisons use
+`report/data/scip-baseline-corrected-ab5d7f0d/40779254550` as their accepted
+source-bound self-reference, under the same 24-worker automatic profile.
+They do not use the historical-reference flag to bridge to a767 or run
+40077599340. Future cohort noise is computed from the corresponding frozen
+self rows. This source transition is separate from the worker-only policy.
+
 Historical noise is contextual evidence, not a current-profile variation
 estimate or proof that new base results equal the old pinned CSV. Current
 base and candidate share a profile through the harness cache/run contract.

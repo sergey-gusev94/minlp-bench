@@ -214,7 +214,7 @@ measurement ID and the recovery-workflow ID with distinct roles.
 
 | Solver | Current `baseline` tag commit | Status | Self-comparison |
 | --- | --- | --- | --- |
-| SCIP | `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` | moved; fresh self running, freeze pending | run 40779254550 (running; `full`, 60 s, fresh) |
+| SCIP | `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` | frozen on AB5 | run 40779254550 (`full`, 60 s, 24 workers, automatic placement, fresh) |
 | discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | frozen, unchanged | run 40441271447 (`full`, 60 s) |
 
 Source `820448400fca8c211672399974035ce8f2b3eeac` failed required comparison
@@ -234,15 +234,28 @@ new wrong-result or error outcomes. Four inherited wrong-class
 flags and seven error outcomes remain documented, together with losses, wall
 costs and adverse quality. DATA acceptance does not claim a performance gain.
 
-The annotated `baseline` tag now points to AB5 through object
-`b0175d15e49f19ee8fde6ecb7bcd66b28cd6edfb`; the old tag is archived. Actual
-moved ledger row 42 was recorded before fresh self-comparison `40779254550`
-was submitted. That self is running, with no self DATA approval or freeze
-claimed. Two independent self DATA reviews and the actual freeze/cache/noise
-evidence remain mandatory before SCIP feature execution. The former frozen
-source `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` and its 48-worker
-self-comparison `40077599340` retain their historical roles; they do not
-substitute for the new source's self-comparison or noise reference.
+The annotated `baseline` tag points to AB5 through object
+`b0175d15e49f19ee8fde6ecb7bcd66b28cd6edfb`; the old tag is archived. Fresh
+self-comparison `40779254550` passed the required independent DATA reviews,
+and actual frozen ledger row 44 accepts its own BASE/cache-origin and
+source-bound noise reference under the standing authority.
+
+Future declared-cohort noise is derived from the corresponding frozen self
+rows. The BASE descriptor retains `2026-10-28T20:51:00.895387` as a naive
+host `run.finished` value, without a UTC label or invented arm-finish time.
+Cache evidence uses the reviewed harness fresh-write contract and verified
+own BASE artifacts; remote cache files were not read. Every future reused
+BASE still requires exact source/profile/origin and raw/CSV identity checks.
+
+The self retains four inherited wrong-class flags and seven errors per arm,
+recorded warning/failure tuples, five BASE versus six CAND kills, one
+51.949 s uncapped wall increase on `acopf_caseactivsg70k_qcqp`, and 61 adverse
+paired-limit quality cases. These observations remain documented; freeze
+acceptance is not a feature-performance judgment or global correctness
+claim. The former frozen source
+`a767087e2e1cc3908eb4fbb9581b2336a9a4529b` and its 48-worker
+self-comparison `40077599340` retain their historical roles and do not
+substitute for the new source's BASE or noise reference.
 
 All 20 rebased AB5 feature heads and factual PR bodies are published, open and
 unmerged; corrected-source server decisions remain pending. The approved

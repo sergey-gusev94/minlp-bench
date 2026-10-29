@@ -10,12 +10,25 @@ runs or decisions.
 
 The recorded main view has 35 incorporated performance recommendations: 16 `on` and nineteen `off`. The measured master retains 36 recommendations, including the archived OFF result. The ledger keeps all 37 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
-**The corrected SCIP baseline tag has moved; its fresh self-comparison is running.**
-The annotated tag now points to `ab5d7f0d`, after two independent DATA reviews
-of comparison `40771432260`. Actual move row 42 is recorded; the old tag and
-all failed 820 evidence remain archived. Fresh self-comparison `40779254550`
-has entered its workflow. No self result, new noise reference or freeze is claimed, and
-SCIP feature execution remains held until the required self/freeze gates pass.
+**The corrected SCIP baseline is frozen on AB5.**
+The actual moved and frozen events are ledger rows 42 and 44. Full source
+comparison `40771432260` and fresh self-comparison `40779254550` passed
+the required independent DATA reviews. The coordinator accepted this self's
+own BASE/cache-origin and source-bound noise. Every future reused BASE must
+match that source/profile/origin and raw/CSV identity. Its naive host
+metadata timestamp is preserved without inventing a UTC or per-arm time;
+cache evidence is the reviewed harness-write contract plus verified
+artifacts, not a remote cachefile read. The old a767/400775 reference and
+failed 820 evidence remain historical.
+
+The self retains 798 finishes, four inherited wrong flags and seven errors
+per arm, all documented warning/failure tuples, five versus six known
+kills, one 51.949-second cost below the twofold threshold, and 61 adverse
+quality cases. Full/common self ratios are 1.000224/1.000616. Future cohort
+noise uses the corresponding frozen rows; this is neither a variation
+distribution nor global bug freedom. The reviewed runtime's first tier is
+released, with Boolean `40799722530` submitted; no new-source feature
+performance result is inferred.
 
 The baseline chapter now explains the final correctness rules and finite
 validation contracts, with earlier failed sources and qualification history
@@ -47,8 +60,7 @@ seconds and 37 adverse directions across 36 cases. The separate comparison
 between the two fresh control CAND arms has one severe slowdown and three
 increases over five seconds. These pairs remain distinct; three fresh
 24-worker arms do not establish a timing distribution or automatically
-rescore any earlier recommendation. The remaining plan has 25 benchmark workflows, including
-the running required SCIP self. The finite-log comparison now has a final OFF recommendation,
+rescore any earlier recommendation. The remaining plan has 23 benchmark workflows. The finite-log comparison now has a final OFF recommendation,
 overriding numerical ON. Its original cohort remains empty. The sole
 MAXCSP finish also occurs in both completed controls, while full and common
 finished time show no aggregate gain. All 39 adverse cases and three actual
