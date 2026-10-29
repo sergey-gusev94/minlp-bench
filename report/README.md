@@ -8,7 +8,7 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The recorded main view has 40 incorporated performance recommendations: 13 `on` and 27 `off`. The measured master retains 48 recommendations, including the archived OFF result. The ledger keeps all 49 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 41 incorporated performance recommendations: 13 `on` and 28 `off`. The measured master retains 49 recommendations, including the archived OFF result. The ledger keeps all 50 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 **The corrected SCIP baseline is frozen on AB5.**
 The actual moved and frozen events are ledger rows 42 and 44. Full source
@@ -47,21 +47,23 @@ all 12 losses, nine strict severe costs, 22 increases over five seconds and
 finishes are not three raw speedups: one is WRONG→SOLVED while taking longer.
 No avoidable material fix or unique runtime cause was established.
 
-Ten native AB5 measurements are incorporated, with four ON and six OFF
-recommendations. Integer energy retains one verified and one externally
-UNVERIFIED infeasibility finish, with its accepted bounded control loss
-explanation. Fibers retains its three gear savings, and Potts its six small
-node reductions, while their complete results remain OFF. Cardinality's
-single declared target remains limited with a weaker bound. Concave
-cardinality is also OFF; its full and original 1609-case coverage are the
-same observations, with all proof losses, costs and quality deficits retained. The measured
-aggregate e304 result is OFF; the published a61 revision adds a separately
-proved early refusal and has a submitted comparison, with performance
-pending. No e304 timing or advice is transferred to a61. Every actual loss,
-adverse quality direction, wall cost and process risk remains. Eight other
-native recommendations (1 ON/7 OFF) retain historical a767 scope, and two
-native first results are not yet incorporated. Source qualification and
-workflow state supply neither performance advice nor global bug freedom.
+Eleven native AB5 measurements are incorporated: four ON and seven OFF.
+Constrained counts is OFF with its original empty cohort and N/A affected
+statistics, while all 1609 full-set cases remain primary. Its pure AST
+attainer checks precede fixing all mapped columns, including the epigraph,
+without solution-check callbacks. The charged-budget documentation now
+makes the uncharged stored-linear-entry scan explicit; no corpus trigger,
+answer defect or supported substantial revision is established. Concave
+cardinality's full and coverage views remain the same observations;
+cardinality's single target remains limited with a weaker bound. Energy's
+verified/unverified finishes, fibers' gear savings and Potts' node reductions
+retain their separate source-specific assessments. All losses, quality
+changes, wall costs and process risks remain. Aggregate e304 is measured
+OFF; qualified a61 has a separate submitted comparison with performance
+pending, and receives no e304 timing or advice. Eight older native
+recommendations (1 ON/7 OFF) retain historical a767 scope; one native first
+result is not yet incorporated. Source qualification and workflow state
+supply neither performance advice nor global bug freedom.
 
 Discopt's baseline is unchanged. Its first supplementary control is
 incorporated as original measurement `40644002760`; administrative recovery
