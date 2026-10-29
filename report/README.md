@@ -8,7 +8,7 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The recorded main view has 37 incorporated performance recommendations: 13 `on` and 24 `off`. The measured master retains 45 recommendations, including the archived OFF result. The ledger keeps all 46 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 39 incorporated performance recommendations: 13 `on` and 26 `off`. The measured master retains 47 recommendations, including the archived OFF result. The ledger keeps all 48 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 **The corrected SCIP baseline is frozen on AB5.**
 The actual moved and frozen events are ledger rows 42 and 44. Full source
@@ -47,19 +47,19 @@ all 12 losses, nine strict severe costs, 22 increases over five seconds and
 finishes are not three raw speedups: one is WRONG→SOLVED while taking longer.
 No avoidable material fix or unique runtime cause was established.
 
-Seven current native AB5 judgments are incorporated: Boolean quotient DP,
-reflection, grid and integer energy ON; aliases, finite fibers and Potts OFF.
-Integer energy retains one verified and one externally UNVERIFIED
-infeasibility finish. Its accepted second-branch ON gate uses a bounded
-current-control loss explanation, without claiming identical execution or a
-unique cause. Fibers retains the three gear savings within all 192 cases;
-Potts retains six small node reductions within all 31. Neither adds a new
-finish, and both full ratios exceed the allowed overhead. Their new OFF
-judgments agree with their defaults; every loss, adverse quality direction,
-wall cost and process risk remains. Eight other native recommendations
-(1 ON/7 OFF) retain historical a767 scope, while five first results are not
-yet incorporated. Source qualification and workflow state do not imply
-performance advice or global bug freedom.
+Nine native AB5 measurements are incorporated, with four ON and five OFF
+recommendations. Integer energy retains one verified and one externally
+UNVERIFIED infeasibility finish, with its accepted bounded control loss
+explanation. Fibers retains its three gear savings, and Potts its six small
+node reductions, while their complete results remain OFF. Cardinality's
+single declared target remains limited with a weaker bound. The measured
+aggregate e304 result is OFF; the published a61 revision adds a separately
+proved early refusal and has a submitted comparison, with performance
+pending. No e304 timing or advice is transferred to a61. Every actual loss,
+adverse quality direction, wall cost and process risk remains. Eight other
+native recommendations (1 ON/7 OFF) retain historical a767 scope, and three
+native first results are not yet incorporated. Source qualification and
+workflow state supply neither performance advice nor global bug freedom.
 
 Discopt's baseline is unchanged. Its first supplementary control is
 incorporated as original measurement `40644002760`; administrative recovery
