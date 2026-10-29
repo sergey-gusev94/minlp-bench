@@ -29,7 +29,7 @@ noise uses the corresponding frozen rows; this is neither a variation
 distribution nor global bug freedom. The user now requires all qualified
 independent developments to queue without model or report waits. The
 recorded bulk boundary had all 15 jobs queued behind control 1.
-The recorded count-frontier release required the existing second SCIP control to start after its four named predecessors completed with preserved, valid artifacts. That boundary has executed: frontier is now running. Queue order is not assumed to be FIFO. Source, profile, BASE identity, correctness and review gates remain mandatory; the two existing SCIP controls gain no extra slot or outcome. The first control's DATA and exact BASE identity are accepted within their
+The recorded count-frontier release required the existing second SCIP control to start after its four named predecessors completed with preserved, valid artifacts. That release boundary has executed. The frontier workflow has completed; its DATA reviews and performance judgment remain separate. Queue order is not assumed to be FIFO. Source, profile, BASE identity, correctness and review gates remain mandatory; the two existing SCIP controls gain no extra slot or outcome. The first control's DATA and exact BASE identity are accepted within their
 recorded consistency contract; its process risks remain explicit.
 
 The baseline chapter now explains the final correctness rules and finite
@@ -68,8 +68,8 @@ verified/unverified finishes, fibers' gear savings and Potts' node reductions
 retain their separate source-specific assessments. All losses, quality
 changes, wall costs and process risks remain. Current aggregate a61 is measured OFF; e304 OFF remains immutable prior-source history. The unchanged 848 exposure retains both losses and all current deficits. Static work elimination supplies no measured marginal elapsed saving or cure. One older native
 recommendation (OFF) retains historical a767 scope pending its
-corrected-source remeasurement. All 42 active implementations now have
-some measured advice; one frontier source remeasurement remains pending. Current expected qualified-HEAD advice covers 41 implementations (13 ON and 28 OFF); frontier alone lacks current-head performance. Control2 report integration, the separate tentative late-aliases reassessment and final substantive checks remain pending, so the campaign remains incomplete. Source qualification and workflow state
+reviewed corrected-source result. All 42 active implementations now have
+some measured advice; frontier current-source DATA reviews and accepted advice remain pending. Current expected qualified-HEAD advice covers 41 implementations (13 ON and 28 OFF); frontier alone lacks current-head performance. The separately accepted late-aliases advice still awaits report incorporation and final substantive checks remain pending, so the campaign remains incomplete. Source qualification and workflow state
 supply neither performance advice nor global bug freedom.
 
 Discopt's baseline is unchanged. Its first supplementary control is
@@ -80,12 +80,20 @@ All three gained finishes remain; the only clear one also occurs under the
 unchanged-source control, while the two exposure-screen gains are borderline
 and common finished time costs about 2.95% more.
 
-The first corrected-SCIP control is now incorporated as descriptive data.
-Against its exact reused BASE, finishes change 798→796 through two cutoff
-proof losses, with full/common ratios 1.013707/1.037971. All 311 adverse
-directions across 296 cases, both wall costs above five seconds and the new
-25k watchdog risk remain explicit. Three fresh baseline arms count shared
-BASE once. The second SCIP control is complete and independently audited; its descriptive data await report incorporation and change no feature advice, noise reference or baseline state. Both Discopt controls are
+Both corrected-SCIP controls are incorporated as descriptive data.
+Against the exact frozen BASE 40779254550, each changes finishes 798→796 through
+the same two borderline proof losses. Control 1 full/common ratios are
+1.013707/1.037971; control 2 ratios are 1.014369/1.039822. Control 1 retains
+311 adverse directions across 296 cases; control 2 retains 322 directions
+across 304 cases. Each retains both fixed-BASE costs above five seconds
+and its own new 25k unknown process risk. No pair meets both strict severe
+conditions. The separate control-1 CAND → control-2 CAND view retains the
+18.3934-second supplychain increase; fixed-BASE costs and cross-CAND
+costs are distinct. Four actual fresh AB5 arms across three dedicated
+workflows count cached BASE once. Their six derived contrasts are not
+six independent observations, a timing distribution or a unique cause.
+They neither refresh noise nor automatically rescore feature advice.
+Both Discopt controls are
 incorporated as descriptive observations. Against the single origin BASE,
 control 2 has no severe slowdown and retains two increases over five
 seconds and 37 adverse directions across 36 cases. The separate comparison
