@@ -1,7 +1,8 @@
 # Report
 
 The report is organized into 23 mathematical topics with 42 measured
-solver implementations. Each topic explains the theory and expected
+solver implementations and one qualified implementation awaiting its first
+performance assessment. Each topic explains the theory and expected
 reduction in solver work, gives the separate solver implementations and
 results, and discusses their benefits and limits together. The separate
 [heuristic archive](heuristics.pdf) preserves excluded incumbent-only work.
@@ -16,10 +17,11 @@ Native [integer quadratic](topics/integer-quadratic.tex) is ON by an
 explicit override of numerical OFF; its full ratio remains above the
 unchanged 1.01 guard. ON advice does not mean every case improves.
 
-One further eligible Discopt binary-aliases port is in development and
-qualification. It has no qualified implementation or measured result and
-does not add a 43rd recommendation. One full-set 60-second decision
-comparison is planned after its protocol qualification. The
+The additional Discopt binary-aliases implementation is qualified at
+`afc3234cb8615c9b0d3f06a936f331dda359a23e`, with PR24 open, unmerged
+and disabled by default. Its sole full-set 60-second comparison
+`40957509506` is running; DATA review and performance advice are pending.
+It adds no 43rd recommendation before an accepted result. The
 [scope chapter](chapters/scope.tex) explains this work and the three
 architecture-specific SCIP omissions. No old-baseline comparison remains
 to be rerun. The theorem-only C11 gap remains unimplemented and outside

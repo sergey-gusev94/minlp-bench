@@ -264,11 +264,10 @@ candidate risks retain their unknown causes. Controls establish no automatic
 rescore, new noise reference, freeze, default change or risk waiver.
 
 The report currently has 42 measured implementations across 23 mathematical
-topics, with 14 ON and 28 OFF recommendations. One eligible Discopt
-binary-aliases port is under development and qualification; it has no
-qualified implementation or measured speed result yet. Its planned full-set
-60-second decision comparison may start only after the feature lifecycle
-below is satisfied. Existing recommendations remain bound to their own
+topics, with 14 ON and 28 OFF recommendations. The additional Discopt
+binary-aliases implementation has passed source qualification and its sole
+full-set 60-second comparison, run `40957509506`, is running. No recorded-DATA
+acceptance or speed recommendation is implied by that status. Existing recommendations remain bound to their own
 measured source. No recommendation merges a PR or changes its branch default.
 See [the report guide](report/README.md) for the current source-specific
 results, active work and publication status.
