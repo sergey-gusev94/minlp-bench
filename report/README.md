@@ -8,7 +8,7 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The recorded main view has 35 incorporated performance recommendations: 16 `on` and nineteen `off`. The measured master retains 36 recommendations, including the archived OFF result. The ledger keeps all 37 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 37 incorporated performance recommendations: 16 `on` and twenty-one `off`. The measured master retains 38 recommendations, including the archived OFF result. The ledger keeps all 39 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 **The corrected SCIP baseline is frozen on AB5.**
 The actual moved and frozen events are ledger rows 42 and 44. Full source
@@ -27,8 +27,8 @@ kills, one 51.949-second cost below the twofold threshold, and 61 adverse
 quality cases. Full/common self ratios are 1.000224/1.000616. Future cohort
 noise uses the corresponding frozen rows; this is neither a variation
 distribution nor global bug freedom. The reviewed runtime's first tier is
-released, with Boolean `40799722530` submitted; no new-source feature
-performance result is inferred.
+released, with Boolean `40799722530` running and reflection/grid queued in the saved
+02:27 queue boundary. No new-source feature performance result is inferred.
 
 The baseline chapter now explains the final correctness rules and finite
 validation contracts, with earlier failed sources and qualification history
@@ -60,11 +60,15 @@ seconds and 37 adverse directions across 36 cases. The separate comparison
 between the two fresh control CAND arms has one severe slowdown and three
 increases over five seconds. These pairs remain distinct; three fresh
 24-worker arms do not establish a timing distribution or automatically
-rescore any earlier recommendation. The remaining plan has 23 benchmark workflows. The finite-log comparison now has a final OFF recommendation,
+rescore any earlier recommendation. The saved queue cutoff has 22 benchmark workflows remaining. The finite-log comparison now has a final OFF recommendation,
 overriding numerical ON. Its original cohort remains empty. The sole
 MAXCSP finish also occurs in both completed controls, while full and common
 finished time show no aggregate gain. All 39 adverse cases and three actual
-costs remain in its topic evidence. Data
+costs remain in its topic evidence. The LP-preparation comparison also has final OFF advice, overriding numerical ON: its original all-1609 coverage repeats the full observations, and the small measured saving does not justify enabling the change. All 35 adverse cases and two actual costs remain explicit. Separable
+refusal is also OFF: its small full/313-footprint timing changes and improved
+aggregate quality remain alongside all 43 adverse cases and one actual
+cost. All 22 Discopt recommendations are now incorporated, eight ON and
+fourteen OFF. Data
 review and report work proceed in parallel. The failed comparison remains
 a separate completed measurement. No PR is merged.
 
