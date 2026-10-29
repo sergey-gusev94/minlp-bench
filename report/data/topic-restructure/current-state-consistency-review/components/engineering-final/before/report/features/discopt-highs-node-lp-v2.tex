@@ -1,0 +1,113 @@
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Solver & discopt \\
+Pull request & \url{https://github.com/sergey-gusev94/discopt-dev/pull/5}; unmerged \\
+Branch & \path{feat/highs-node-lp-v2} \\
+Baseline & \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
+Reviewed candidate & \path{1e36857ba96807ac8d025385532cb2fb89ee3278} \\
+Switch & \path{DISCOPT_NATIVE_LP=highs}; default \path{simplex} \\
+\bottomrule
+\end{tabular}
+
+\subsection{Implementation}
+
+The native route reuses one HiGHS engine per spatial tree and may import a
+compatible parent basis. The original LP assembly, primal audit, bound
+evaluator, OBBT, nonlinear incumbent checks and tree rules remain those of
+the frozen baseline. The original stored-array Neumaier--Shcherbina
+evaluator retains its existing safe arithmetic and lower-bound authority
+for any proposed multiplier. A declined evaluation supplies no finite LP
+bound. A primal LP proposal must pass the original equation and bound
+audit; the raw HiGHS objective and infeasibility status grant no proof
+authority. Every nonoptimal or refused proposal uses the existing simplex
+on the same LP with the live deadline. Warm and OBBT consumers recompute
+their own basis quantities.
+
+The feature was written from scratch after inspecting the earlier research
+as idea evidence. Its original-equality formulation retains the explicit
+slacks rather than translating them into activity bounds. The owning module
+is \path{crates/discopt-core/src/bnb/highs_node_lp.rs}; node, tree and binding
+changes pass its optional solve-scoped state through normal solves,
+separation, retries and probes. Python reads \path{DISCOPT_NATIVE_LP} at the
+native route and omits the new native keyword when the feature is off.
+The optional Cargo feature \path{highs} is included in default builds;
+builds without it explicitly reject the selection.
+
+Presolve is disabled and the engine uses one thread. Each run receives the
+live remaining deadline and pivot limit, and its cumulative clocks are reset.
+Basis import is skipped when remaining time is less than twice the slowest
+previous import, using a 1\,ms initial floor. Nonzero matrix magnitudes at or
+below $10^{-12}$ or at or above $10^{15}$, unsupported nonfinite data,
+cost/right-hand-side magnitudes at or above $10^{20}$, row-free LPs and
+unsupported basis states use the existing simplex. \path{tree/highs_lp_solves}
+counts actual HiGHS runs and \path{tree/highs_fallbacks} counts refusals.
+
+\subsection{Local tests and independent review}
+The unchanged harness build script built the exact candidate git archive
+with Python~3.12.13, Rust~1.99.0, conda GCC~15.3 and the pinned Python
+dependencies. All final Python checks and off/activation solves used that
+optimized release artifact.
+
+The command
+\begin{verbatim}
+python -m pytest -q python/tests/test_highs_spatial_node_lp.py \
+  python/tests/test_1935_native_warm_start.py \
+  python/tests/test_1962_kernel_convex_cuts.py
+\end{verbatim}
+passed 15 tests; two existing slow tests were deselected. The targeted command
+\begin{verbatim}
+cargo test -p discopt-core bnb::highs_node_lp::tests --lib
+\end{verbatim}
+passed all three tests, with 922 unrelated tests filtered. Core and Python
+\path{cargo check} commands without the HiGHS feature also passed. Formatting,
+targeted Python lint and the git whitespace check passed. Exact paths,
+environment variables and logs are recorded with the implementation evidence.
+
+The off-check ran each instance twice with the baseline and twice with the
+candidate, feature unset, in separate processes. Settings were
+\path{deterministic=True}, \path{max_nodes=5}, \path{time_limit=300}, one
+thread and \path{DISCOPT_MILP_CONCURRENT_CROSS=0}. Status, objective, bound and
+reported node count matched exactly in all four arms:
+\begin{center}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Instance & Status & Objective & Bound & Nodes \\
+\midrule
+\path{nvs13} & feasible & $-585.2$ & $-585.2$ & 526 \\
+\path{tspn05} & feasible & $191.2552078083451$ & $173.5341397051446$ & 7 \\
+\path{gkocis} & feasible & $-1.9230987359495517$ & $-3.577710306506549$ & 5 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The reported count includes owning solver work before the limited tree,
+as in the unchanged baseline.
+
+With exactly \path{DISCOPT_NATIVE_LP=highs}, public \path{Model.solve} on
+\path{nvs13} made 57 actual HiGHS calls with zero refusals and retained
+objective/bound $-585.2$. The existing native producer on original
+\path{nvs23} and \path{nvs24}, limited to ten nodes without propagation,
+made ten calls each with zero refusals. Both reported \path{node_limit}
+and no incumbent. Their lower bounds were $-449052.16346202686$ and
+$-625259.7000006682$, below the known minima $-1125.2$ and $-1033.2$.
+The other off-check instances are route controls. These local checks support
+correctness and activation only.
+
+Two independent whole-code and mathematical reviews approved this exact
+commit for the decision run. GPT gpt-6.1-sol repeated the targeted checks,
+tested 400 LPs with an exact-rational vertex oracle (217 feasible and
+183 infeasible), and exercised warm bases with the unchanged OBBT path.
+A separate reviewer repeated the checks, tested 72 further exact-rational
+LPs, four material coefficient boundaries and six deadline cases.
+Both traced original-array bound authority, basis translation and cut
+slack deletion. No blocking finding remained and no source changed afterward.
+
+
+\subsection{Limitations}
+HiGHS setup and basis import cannot be interrupted inside their C API calls.
+The live deadline and import admission guard do not promise a hard wall-clock
+cutoff for those calls. Unsupported data and basis states fall back, so useful
+frequency and fallback cost depend on the instance and search trajectory. The existing numerical
+primal and gap tolerances remain in force; numerical acceptance is not an
+exact-real feasibility proof. Feature interactions have not been measured.
+The decision applies to this isolated measured revision. The user has
+prohibited merging the pull request.

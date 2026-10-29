@@ -18,7 +18,7 @@ solver repository, unless another base is given.
 | Repository | Baseline (`baseline` tag) |
 | --- | --- |
 | [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | Official `jkitchin/discopt` `main` at `8740242d1688072bd9b444cc106a5b2370ccad86` (2026-10-26, the merge of [#1998](https://github.com/jkitchin/discopt/pull/1998)), whose full CI passed; includes the fixes for [#1952](https://github.com/jkitchin/discopt/issues/1952)–[#1956](https://github.com/jkitchin/discopt/issues/1956) and [#1958](https://github.com/jkitchin/discopt/issues/1958) ([#1967](https://github.com/jkitchin/discopt/pull/1967)) and for [#1964](https://github.com/jkitchin/discopt/issues/1964)–[#1966](https://github.com/jkitchin/discopt/issues/1966) ([#1971](https://github.com/jkitchin/discopt/pull/1971)). The `official` tag stays at `c974c4ac0511ef088040b65756f99c33996f1aa6` (2026-10-23), the commit the work started from |
-| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Frozen corrected baseline `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf`, through annotated tag `b0175d15e49f19ee8fde6ecb7bcd66b28cd6edfb`, after accepted full source comparison `40771432260` and fresh self-comparison `40779254550`. The [current baseline evidence](report/chapters/baselines.tex) retains the source qualification, actual freeze, adverse results and limitations. The earlier a767 baseline remains historical: Official SCIP `v10.1.0` (`c8e5737a847219d2811f7dfbd7cc6aa5b96df684`), committed as one snapshot commit with an identical source tree (`8e21ec6c8aba0fbaad6469140cf486dc58b15584`, tag `official`), plus fixes for [scipopt/scip#242](https://github.com/scipopt/scip/issues/242), [#243](https://github.com/scipopt/scip/issues/243), [#244](https://github.com/scipopt/scip/issues/244) and [#245](https://github.com/scipopt/scip/issues/245) (`a767087e2e1cc3908eb4fbb9581b2336a9a4529b`) |
+| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Frozen corrected baseline `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf`, through annotated tag `b0175d15e49f19ee8fde6ecb7bcd66b28cd6edfb`, accepted after full source comparison `40771432260` and fresh self-comparison `40779254550`. These corrections are applied to the benchmark baseline and holding branch. Solver `main` remains at historical `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` under the user's no-merge instruction. The [baseline chapter](report/chapters/baselines.tex) retains the exact fixes, source history, qualification, measurements and limitations. |
 
 In both repositories, the `official` tag marks the official commit the work starts
 from and never moves. The `baseline` tag moves only for the reasons and by
@@ -163,20 +163,18 @@ MINLPLib reference data (from the September 2026 bound audit in
   its constraints by only 1.6e-8, while other solvers prove bounds of about
   482.50. A solver that accepts that point is classified wrong. It is in
   `dev` and `full`.
-- The historical a767 SCIP baseline had four more wrong-class flags in
-  `full`. The earlier audit attributed them to reference or tolerance
-  mismatches: emfl050_5_5,
-  whose listed feasible value lies below the proven exact optimum, and
-  ex7_3_5, hybriddynamic_fixedcc and hybriddynamic_varcc, where SCIP returns
-  points that violate the constraints by up to about 1e-6, within its
-  feasibility tolerance, with values beyond the reference. With these and
-  sepasequ_convent, that historical a767 baseline had five wrong results
-  in `full`. The current frozen AB5 baseline's accepted self-comparison
-  `40779254550` retains four wrong-class flags in each arm: emfl050_5_5,
-  ex7_3_5, hybriddynamic_fixedcc and hybriddynamic_varcc. These remain
-  flagged; the source freeze neither waives them nor establishes global
-  solver correctness. The [accepted AB5 self evidence](report/data/scip-baseline-transition/frozen-ab5-self/results.tex)
+- The current frozen AB5 SCIP baseline's accepted self-comparison
+  `40779254550` retains four wrong-class flags in each arm:
+  emfl050_5_5, ex7_3_5, hybriddynamic_fixedcc and hybriddynamic_varcc.
+  These remain flagged; the source freeze neither waives them nor establishes
+  global solver correctness. The
+  [accepted AB5 self evidence](report/data/scip-baseline-transition/frozen-ab5-self/results.tex)
   retains the individual flags, inherited limitations, errors and costs.
+  The earlier reference audit attributed emfl050_5_5 to a listed feasible
+  value below the exact optimum and the other three to points accepted within
+  SCIP's feasibility tolerance. The historical a767 epoch had five wrong
+  results including sepasequ_convent; its source-specific results remain in
+  the [baseline history](report/baselines/frozen-references.tex).
 - The audit found invalid bounds reported by individual solvers on 15
   instances, but the best known bounds used here are valid within the check
   tolerance.

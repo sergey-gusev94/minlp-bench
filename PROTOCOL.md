@@ -104,18 +104,16 @@ finite review proves the solver globally bug-free.
    before its new decision run. Keep rerun roots and artifacts in new
    baseline-epoch paths; never overwrite the old canonical judgment files.
 
-For this campaign the user prohibits PR merges. The authorized correctness
-transition is therefore a baseline-tag update only: solver `main` remains
-unchanged and no baseline or feature PR is merged. This explicitly replaces
-the earlier instruction to merge the baseline into `main`. No integration
-result is implied by a tag move or by isolated feature reruns.
+The reviewed SCIP corrections are already applied to the benchmark
+`baseline` tag and holding branch `baseline/corrected-20261028`. Solver
+`main` remains at `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` because the
+user prohibits merges. No baseline or feature PR is merged, and a baseline
+tag update or isolated feature comparison establishes no integration result.
 
-The scip-dev holding branch `baseline/corrected-20261028` points at the
-approved corrected source. Rebased SCIP feature PRs will target it so
-their diffs contain feature changes alone while solver `main` and the fix
-PRs remain unmerged. Verify the remote holding-branch head against the
-approved baseline at every publication. The published holding branch does
-not itself move the baseline tag or approve a benchmark dispatch.
+Current SCIP feature PRs target the corrected holding branch so their diffs
+contain feature changes alone. Verify its remote head against the approved
+baseline at every publication. Publication of a holding branch does not
+itself move the baseline tag or approve a benchmark dispatch.
 
 After the tag moves, every clone must run `git fetch --tags --force` before
 branching or rebasing. Each PR description records its exact baseline and
@@ -197,22 +195,16 @@ Use qualified work from the unaffected solver during another solver's source
 hold. Preserve and review data in parallel; required data reviews still
 precede accepted or published decisions.
 
-Preserve the actual execution boundaries of the existing supplementary
-controls without assuming FIFO among queued jobs. For the remaining
-corrected-SCIP control, queue the other qualified developments and reserve
-count-frontier. Submit that control after integer energy, integer quadratic,
-finite fibers and Potts elimination have each completed and their current
-AB5 artifacts have been preserved with the correct profile and BASE origin.
-Release count-frontier once that exact control actually starts. After a
-restart, its successful completion with validated preserved metadata also
-establishes this boundary; an arbitrary terminal state does not. Record the
-actual order, intervening developments and workload mix. The existing local
-dispatcher carries these conditions without waiting for another model turn.
+The four requested supplementary control slots are complete. Preserve their
+actual execution boundaries and source/profile/BASE bindings in the
+[execution and control records](report/baselines/execution-and-controls.tex).
+Do not assume FIFO among queued jobs. The completed SCIP control-boundary
+sequence creates no outstanding scheduling dependency or additional run.
 
 Known correctness, source, profile or provenance issues hold affected work.
 New-source comparison, tag move, fresh self-comparison and freeze gates
-remain mandatory. These scheduling changes add no experiment, control slot,
-source approval, merge or default change.
+remain mandatory. Scheduling adds no experiment, control slot, source
+approval, merge or default change.
 
 A failed artifact upload after successful solves is an administrative
 recovery problem, not another measurement or a solver failure. Recover the
@@ -228,87 +220,58 @@ measurement ID and the recovery-workflow ID with distinct roles.
 | SCIP | `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` | frozen on AB5 | run 40779254550 (`full`, 60 s, 24 workers, automatic placement, fresh) |
 | discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | frozen, unchanged | run 40441271447 (`full`, 60 s) |
 
-Source `820448400fca8c211672399974035ce8f2b3eeac` failed required comparison
-`40742083242`: both final audits found 26 newly wrong results and two new LP
-errors. Data identity passed separately. This source remains rejected for
-promotion; its earlier qualifications and failed measurements are retained as
-history.
+SCIP's benchmark baseline and holding branch contain the reviewed AB5
+corrections. Full source comparison `40771432260` and fresh self-comparison
+`40779254550` passed the required independent DATA reviews. Actual ledger
+rows 42 and 44 record the move and freeze. The
+[baseline chapter](report/chapters/baselines.tex) explains the current fixes,
+qualification and measurements; [earlier failed sources](report/baselines/history/failed-820.tex)
+remain supporting history, not current benchmark references. Solver `main`
+remains unmerged as required above.
 
-Replacement source `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` is
-core-qualified and published on the dedicated fix and holding branches. Its
-local qualification retains four inherited diagnostics—three LP errors and
-one timeout—with the recorded numerical limitation; it does not claim 62
-passing native cases or global bug freedom.
+All 20 current SCIP implementations have qualified AB5 heads and accepted
+source-specific performance advice. Fifteen earlier a767 feature comparisons
+were rerun against AB5; five features were first measured on AB5. The
+aggregate-row source revision adds a twenty-first distinct AB5 feature
+comparison. The late aliases reassessment adds a judgment, not another
+comparison or workflow. There are no outstanding baseline-related reruns.
+Earlier source-specific results remain in the append-only report history.
 
-Comparison `40771432260` passed the required independent DATA reviews with no
-new wrong-result or error outcomes. Four inherited wrong-class
-flags and seven error outcomes remain documented, together with losses, wall
-costs and adverse quality. DATA acceptance does not claim a performance gain.
-
-The annotated `baseline` tag points to AB5 through object
-`b0175d15e49f19ee8fde6ecb7bcd66b28cd6edfb`; the old tag is archived. Fresh
-self-comparison `40779254550` passed the required independent DATA reviews,
-and actual frozen ledger row 44 accepts its own BASE/cache-origin and
-source-bound noise reference under the standing authority.
+The current self's four inherited wrong-class flags and seven errors per
+arm remain explicit. Local baseline qualification retains three LP errors
+and one timeout; it does not establish 62 passing native cases. The self
+also retains five BASE versus six CAND kills, a 51.949 s uncapped wall
+increase on `acopf_caseactivsg70k_qcqp`, and 61 adverse paired-limit quality
+cases. The linked baseline evidence retains every warning/failure tuple,
+loss, cost and source limitation. DATA acceptance, baseline freeze and finite
+validation establish neither global solver correctness nor a performance gain.
 
 Future declared-cohort noise is derived from the corresponding frozen self
-rows. The BASE descriptor retains `2026-10-28T20:51:00.895387` as a naive
-host `run.finished` value, without a UTC label or invented arm-finish time.
-Cache evidence uses the reviewed harness fresh-write contract and verified
-own BASE artifacts; remote cache files were not read. Every future reused
-BASE still requires exact source/profile/origin and raw/CSV identity checks.
+rows. Every reused BASE requires exact source/profile/origin and raw/CSV
+identity checks. The BASE descriptor's `2026-10-28T20:51:00.895387` remains a
+naive host `run.finished` value, without a UTC label or invented arm-finish
+time. Cache evidence is the reviewed harness fresh-write contract and verified
+own BASE artifacts; remote cache files were not read. Historical a767 noise
+does not substitute for AB5's own BASE or source-bound noise.
 
-The self retains four inherited wrong-class flags and seven errors per arm,
-recorded warning/failure tuples, five BASE versus six CAND kills, one
-51.949 s uncapped wall increase on `acopf_caseactivsg70k_qcqp`, and 61 adverse
-paired-limit quality cases. These observations remain documented; freeze
-acceptance is not a feature-performance judgment or global correctness
-claim. The former frozen source
-`a767087e2e1cc3908eb4fbb9581b2336a9a4529b` and its 48-worker
-self-comparison `40077599340` retain their historical roles and do not
-substitute for the new source's BASE or noise reference.
+Both corrected-SCIP controls, `40817702688` and `40876751066`, have accepted
+recorded-DATA reviews and exact BASE identity against self `40779254550`.
+Both use AB5, empty options and the same 24-worker automatic profile. Four
+fresh arms across these three dedicated workflows count cached BASE once.
+The six derived pairwise contrasts remain descriptive. Proof losses,
+adverse quality and the new `acopf_caseactivsg25k_qcqp` watchdog/startup
+candidate risks retain their unknown causes. Controls establish no automatic
+rescore, new noise reference, freeze, default change or risk waiver.
 
-All 20 rebased AB5 feature heads and factual PR bodies are published, open
-and unmerged. Each feature needs its own recorded-DATA and independent
-performance-judgment reviews; source publication alone establishes no
-performance recommendation. The report records the latest incorporated
-source-specific advice, pending coverage and all historical source epochs.
-Earlier measurements, judgments and ledger rows remain unchanged, and no
-recommendation merges a PR or changes its branch default. See
-[the report guide](report/README.md) for the current incorporated view.
-
-The first supplementary corrected-SCIP control, run 40817702688, completed.
-Its full recorded-data reviews passed their stated consistency contract,
-and its actual cached BASE matches accepted self 40779254550 exactly. Both
-arms use AB5, empty options and the same 24-worker automatic profile. The
-new candidate watchdog kill on `acopf_caseactivsg25k_qcqp` and its unknown
-cause remain recorded risks; the reviews do not establish harmlessness.
-
-The second supplementary corrected-SCIP control, run 40876751066, completed.
-Its full recorded-DATA reviews passed their stated consistency contract,
-and its actual cached BASE matches accepted self 40779254550 exactly. It
-uses the same AB5, empty options and 24-worker automatic profile. Both
-controls retain recorded proof losses, process anomalies and adverse
-quality, including the new 25k watchdog kill and rejected startup candidate
-with unknown cause; the reviews do not establish harmlessness.
-
-Both existing SCIP control slots are complete. Together with fresh self
-40779254550, these are three dedicated workflows: two fresh self arms and
-one fresh CAND arm from each control, for four fresh arms in total. Their
-shared cached BASE is counted once. The six pairwise comparisons among
-those fresh arms supply descriptive context only, without automatically
-rescoring earlier feature judgments or creating a noise reference, freeze
-or default change.
-
-At the recorded bulk-queue boundary, all 15 other qualified developments
-were queued behind the first control, with count-frontier reserved for the
-second control boundary. That boundary has executed: control2 was observed
-RUNNING and the unchanged reviewed dispatcher submitted count-frontier run
-40909287519. Its recorded-DATA reviews, source-specific performance judgment and PR
-publication are complete. See [the report guide](report/README.md) for the
-current incorporated source-specific results and publication status; earlier
-queued or DATA-pending observations remain history. No report/PDF wait, PR merge or default
-change is authorized.
+The report currently has 42 measured implementations across 23 mathematical
+topics, with 14 ON and 28 OFF recommendations. One eligible Discopt
+binary-aliases port is under development and qualification; it has no
+qualified implementation or measured speed result yet. Its planned full-set
+60-second decision comparison may start only after the feature lifecycle
+below is satisfied. Existing recommendations remain bound to their own
+measured source. No recommendation merges a PR or changes its branch default.
+See [the report guide](report/README.md) for the current source-specific
+results, active work and publication status.
 
 ## 3. Feature lifecycle
 
@@ -509,20 +472,19 @@ is the normal outcome for a correct feature that does not win.
 
 - Feature branches start from `baseline`, so every comparison isolates one
   feature against the same reference and reuses the stored base results.
-- Pull requests target `main`, the integration branch: `baseline` plus all
-  merged features. Features merged off by default do not change the default
-  behaviour of `main`.
+- Current SCIP feature PRs target `baseline/corrected-20261028`; Discopt
+  feature PRs target `main`. Both repositories remain unmerged in this
+  campaign, and ON advice does not flip branch defaults. Any later integration
+  must use the tested corrected source and needs separate user authorization.
 - Conflicts are resolved at merge time. When a conflict is resolved, the
   affected local tests and the off-check are repeated on the merge result
   (with the feature off, it must reproduce `main` before the merge), and the
   resolution edits are reviewed. This needs no server run.
-- The historical end-of-campaign plan to compare `baseline` with `main`
-  on `full` at 60 s, and once on `full` at 600 s with `fresh_base`
-  (which takes several hours), is conditional on later, separate user
-  authorization for integration. Those runs would measure exactly the set
-  of features merged on by default. No combined-feature or `main`
-  integration jobs are authorized in the current no-merge campaign.
-  Separate feature results do not establish additive or combined benefit.
+- No combined-feature or `main` integration jobs are authorized in this
+  no-merge campaign. If the user later authorizes integration, compare
+  `baseline` with the resulting `main` on `full` at 60 s and at 600 s with
+  `fresh_base`. Those runs would measure exactly the features merged on by
+  default; separate feature results establish no additive or combined benefit.
 
 ## 6. Report
 
