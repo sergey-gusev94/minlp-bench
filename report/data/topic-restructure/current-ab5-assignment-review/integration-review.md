@@ -1,0 +1,15 @@
+The current AB5 assignment integration passes this focused owner-integration review, with no findings.
+
+One OFF decision is appended for candidate 3d2bfa9824bdc76a2117b50c673908171dd5300d, agreeing with numerical OFF and using no override. The prior 55 master records and 63 ledger rows remain exact. There are now 56 records and 64 ledger rows. Latest main advice remains 42 recommendations: 13 ON and 29 OFF. Eighteen native AB5 results contain five ON and thirteen OFF; two historical native OFF results await current-baseline validation.
+
+All 15 preferred outputs remain literal copies of the sealed packet, and all 46 portable input hashes match. The producer peer retains 1,222 check records: 909 main records with all numerical and printed fields passing, one transient helper-custody mismatch preserved and resolved, and 313 final binding passes. This review carries those quantity checks instead of repeating them. It confirms accepted metrics, exact owner integration, distinct source-bound self, actual cached BASE and descriptive control roles, and the recorded run order.
+
+The original cohort is empty. Feature, self and control affected and affected-common means and ratios remain N/A; the full 1,609-case comparison and its defined common ratio remain primary. No runtime inactivity follows from empty metadata. The 319 adverse directions across 302 cases, two outside proof losses, two elapsed costs, all worse full quality means and current new watchdog risk remain visible.
+
+Radar loses its parsed incumbent, from 17885.8804402674 to missing. Its lower bound changes from 1334.79232539396 to finite zero, with minimization references 2639 and 2638.999998. Zero is not missing, and this is not a finite-bound availability loss. The initial UNRESOLVED screen and separate own consistency dispositions retain their roles; current-control context supplies no automatic loss or process-risk waiver.
+
+The assignment source uses its own real original and current point-check callbacks, then fresh authority bindings and strong-dual, static and stop checks before fixing both assignment and epigraph variables. No matching carrier-bound, callback-free, Boolean-only or universal main-only policy is imported. The possible ordinary-plus-implied original CONT-count screen remains unimplemented and unmeasured; its bounded allocation observation establishes no timing or materiality credit. The additive mapping clarification preserves the earlier drafts rather than replacing historical facts.
+
+The whole predecessor method reconstructs from its documentation delta. The other 64 method files, seven baseline fragments, prior roots, protocol, archive and reviewed tools remain unchanged. The attached flat authority reader confirms the final source, publication, process, documentation and mapping roles.
+
+This review performs no raw classification, source or kernel audit, mathematics, calculator execution, tests, solves, PDF work or remote publication action. Owner build, graph, final indexing and publication bookkeeping remain separate.
