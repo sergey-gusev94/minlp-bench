@@ -8,7 +8,7 @@ the separate results together. [PROTOCOL.md](../PROTOCOL.md) defines the process
 Grouping features into a topic does not combine their pull requests, checks,
 runs or decisions.
 
-The recorded main view has 37 incorporated performance recommendations: 16 `on` and twenty-one `off`. The measured master retains 38 recommendations, including the archived OFF result. The ledger keeps all 39 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
+The recorded main view has 37 incorporated performance recommendations: 16 `on` and twenty-one `off`. The measured master retains 39 recommendations, including the archived OFF result. The ledger keeps all 40 performance events and adds a separate `not-merged` scope event; the earlier native Boolean OFF also remains history. Current views explicitly filter document membership and select the latest decision within the active document scope.
 
 **The corrected SCIP baseline is frozen on AB5.**
 The actual moved and frozen events are ledger rows 42 and 44. Full source
@@ -27,8 +27,9 @@ kills, one 51.949-second cost below the twofold threshold, and 61 adverse
 quality cases. Full/common self ratios are 1.000224/1.000616. Future cohort
 noise uses the corresponding frozen rows; this is neither a variation
 distribution nor global bug freedom. The reviewed runtime's first tier is
-released, with Boolean `40799722530` running and reflection/grid queued in the saved
-02:27 queue boundary. No new-source feature performance result is inferred.
+released, with Boolean `40799722530` now completed and accepted ON. The saved 03:05
+queue boundary has reflection running and grid/aliases queued; those states
+are not performance results.
 
 The baseline chapter now explains the final correctness rules and finite
 validation contracts, with earlier failed sources and qualification history
@@ -39,13 +40,17 @@ all 12 losses, nine strict severe costs, 22 increases over five seconds and
 finishes are not three raw speedups: one is WRONG→SOLVED while taking longer.
 No avoidable material fix or unique runtime cause was established.
 
-All 15 recorded SCIP recommendations (8 ON/7 OFF) retain their historical a767
-source. All 20 rebased source heads are qualified and published, with no new
-feature-performance recommendation. The new full comparisons remain 15
-repeats plus five first decisions. Four inherited local diagnostics remain
-three LP errors and one time limit; numerical causes remain unresolved.
-The original 62-case group is not PASS, and no global bug-freedom is claimed.
-The separate unfixed API defects retain their bounded input/caller scope.
+Boolean lowreach now has a current ON recommendation on AB5: all 15 clear
+gained finishes are within its unchanged 55-case cohort. Full finishes change
+798→813, with full/cohort ratios 0.953302/0.241883 against accepted
+source-bound BASE and matching-cohort self-reference. Its real 51.951-second
+watchdog cost, all 64 adverse quality cases and inherited flags/errors remain.
+The other 14 SCIP recommendations (7 ON/7 OFF) remain historical a767 results
+awaiting corrected-source validation. All 20 source heads are qualified and
+published; 19 feature comparisons remain, including five first decisions.
+Four inherited local diagnostics remain three LP errors and one time limit;
+the original 62-case group is not PASS, and no global bug-freedom is claimed.
+Separate unfixed API defects retain their bounded input/caller scope.
 
 Discopt's baseline is unchanged. Its first supplementary control is
 incorporated as original measurement `40644002760`; administrative recovery
@@ -60,7 +65,7 @@ seconds and 37 adverse directions across 36 cases. The separate comparison
 between the two fresh control CAND arms has one severe slowdown and three
 increases over five seconds. These pairs remain distinct; three fresh
 24-worker arms do not establish a timing distribution or automatically
-rescore any earlier recommendation. The saved queue cutoff has 22 benchmark workflows remaining. The finite-log comparison now has a final OFF recommendation,
+rescore any earlier recommendation. The saved queue cutoff has 21 benchmark workflows remaining. The finite-log comparison now has a final OFF recommendation,
 overriding numerical ON. Its original cohort remains empty. The sole
 MAXCSP finish also occurs in both completed controls, while full and common
 finished time show no aggregate gain. All 39 adverse cases and three actual

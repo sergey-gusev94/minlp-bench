@@ -86,8 +86,8 @@ def render(records):
     if any(record.get("recommendation_status", "").startswith("historical")
            for record in records):
         lines.append(
-            r"\par\noindent $^\ddagger$The initial recommendation remains historical "
-            r"evidence; current qualification and the corrected-head decision are pending."
+            r"\par\noindent $^\ddagger$The marked recommendation remains historical "
+            r"evidence; its corrected-source performance comparison is pending."
         )
     lines += [
         r"\par\noindent Recommendations do not change runtime defaults. Every PR remains unmerged.",
@@ -112,7 +112,8 @@ def main():
     }
     if any(record["feature"] not in known for record in records):
         raise ValueError("A measured feature is missing from the document map")
-    records = [record for record in records if record["feature"] in selected]
+    records = list({record["feature"]: record for record in records
+                    if record["feature"] in selected}.values())
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(render(records))
 

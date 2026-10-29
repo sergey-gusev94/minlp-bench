@@ -63,6 +63,13 @@ python3 report/tools/decision_impact_table.py \
 
 Document selection is explicit: `main` excludes archived methods according to the master topic map. The historical performance master and all ledger events remain intact. A scope disposition does not generically suppress legitimate later performance decisions.
 
+Within the selected document, the last record for each feature supplies its
+current row. The append-only master order preserves historical source epochs
+while a later source-specific decision replaces that feature's current view.
+Selection is not restricted to ON/OFF outcomes. The CLI regressions run with
+`python3 -m unittest discover -s report/tools -p test_decision_impact_table.py -v`
+from the repository root.
+
 The archived historical view was also checked with the same selector:
 
 ```sh
