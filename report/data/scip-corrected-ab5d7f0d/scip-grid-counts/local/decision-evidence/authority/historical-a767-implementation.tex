@@ -1,0 +1,148 @@
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.21\textwidth}>{\raggedright\arraybackslash}p{0.71\textwidth}@{}}
+\toprule
+Solver & SCIP \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/1}; unmerged \\
+Branch & \path{feat/grid-counts}, from \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
+Local revision & \path{39fdb21f20ab63fe429c2f54166c8f8c42ae90ee} \\
+Measured revision & \path{39fdb21f20ab63fe429c2f54166c8f8c42ae90ee} \\
+Switch & \path{presolving/gridcounts/enabled=TRUE}; default \texttt{FALSE} \\
+Initial used measurement & \href{https://github.com/sergey-gusev94/minlp-bench/actions/runs/40526309748}{40526309748} at \path{fd6257cc} \\
+Final used measurement & \href{https://github.com/sergey-gusev94/minlp-bench/actions/runs/40551787665}{40551787665} \\
+\bottomrule
+\end{tabular}
+
+The native implementation independently recomputes the source polynomial
+at the constructed point and requires equality with the proved count optimum.
+Ties select one optimum; no uniqueness is asserted.
+
+The accepted source has one free continuous objective carrier $z$, one
+nonlinear epigraph $P(x)-z\leq0$, and disjoint unweighted exactly-one rows
+covering every integer coordinate of original domain $[0,1]$. Pair weights
+must form complete positive group cliques and exactly match a common
+ordered grid with nonnegative \emph{integer} $a_g,b_g$. Linear costs inside
+the epigraph are uniform within each group. Original integer columns have
+zero direct objective coefficients and the original carrier has coefficient
+one. Every other constraint or fractional coefficient causes refusal.
+
+
+\subsection{Implementation}
+
+An independent legal native-clique probe showed that the earlier complete
+point check did not cover every native feasibility owner. Its approval was
+withdrawn and the queued workflow was canceled before execution. Source
+guards and regressions were corrected, and two independent reviewers
+approved the corrected source \path{fd6257cc8352f7ed0f103590f9a24d74f1de5227}.
+The superseded revision is not measurement evidence.
+
+The presolver checks every original constraint and original expression,
+including operands beneath zero factors or powers. Its everywhere-defined
+polynomial grammar admits bounded integral constants, sums, products and
+powers zero, one or two. Boolean squares reduce exactly; a square or product
+involving the continuous carrier refuses. Source constraints must be global,
+checked, enforced and nonmodifiable.
+
+Arithmetic intermediates remain within $2^{40}$, so signed 64-bit operations
+and binary64 integer values are exact. Size limits are 512 original
+variables, 128 assignment rows, 16 groups, 200,000 expression visits and
+depth 64. The point passes both original and transformed SCIP checks.
+Transformed variable and constraint counts must match, all transformed
+variables must remain loose and all bounds must match their original values.
+Original-to-live mapping must preserve integer types, zero integer
+objective coefficients and a positive carrier objective coefficient.
+Mapped rows must remain active, enabled, checked, enforced, global and
+nonmodifiable. Exact live-row parsing refuses disabled, weakened or changed
+assignment and epigraph rows. Positive objective scaling and constant
+offsets preserve the same optimum. Native cliques, implications, variable-
+bound tables, domain holes and retained fixed or aggregated owners refuse.
+The complete original/current point checks retain checking-handler semantics;
+visible row counts alone do not establish point feasibility. Active pricing
+and Benders decomposition are outside the closed-model contract.
+
+Publication fixes the complete checked attaining point, including its
+epigraph. This optimum-preserving strong dual reduction selects one optimum
+and therefore requires SCIP's strong-dual-reduction permission. It is not a
+relaxation cut and does not preserve the whole feasible or optimal set.
+With the feature off, its callback reads the switch and returns.
+
+\subsection{Main-instance execution policy}
+
+The revised execution policy applies this optional optimization only when
+SCIP's public sub-SCIP depth is zero and the presolver was installed directly,
+rather than through its plugin-copy callback. A private boolean starts false
+in ordinary inclusion and becomes true in the target's copy callback. It is
+not a parameter, so copying an enabled parameter afterward cannot clear it.
+The public depth guard separately catches copied problems whose target
+plugins were included independently. A plugin-only copy followed by fresh
+problem creation can have depth zero; the private marker covers that route.
+A separately created depth-zero SCIP with directly included plugins remains
+an eligible main instance. This policy does not claim process-wide uniqueness.
+
+The seven-line production delta leaves the mathematical extractor, count
+allocation, original/live checks and optimum-preserving fixing unchanged.
+The callback reads the enabled switch first, then returns
+\texttt{SCIP\_DIDNOTRUN} for either copy indicator before source inspection,
+dynamic buffers, count optimization or publication. Disabled execution still
+returns immediately after reading the switch. No additional public setting
+or parameter mutation is introduced.
+
+\subsection{Local tests}
+
+The initially measured revision passed thirteen committed Criterion contracts
+in Release and in Debug with UndefinedBehaviorSanitizer, including exhaustive
+small assignments, source, domain and arithmetic refusals, native metadata and
+legal live-row/objective changes. Those results and raw logs remain retained.
+
+For the main-instance revision, all fourteen committed contracts pass again
+in Release CTest and Debug with UndefinedBehaviorSanitizer. The new group
+builds the same otherwise-eligible eleven-variable, six-row model in three
+routes: ordinary \path{SCIPcopyOrig}; copied plugins and parameters followed
+by fresh problem creation at depth zero; and independently included plugins
+followed by original-problem copying at depth one. Each copy retains
+\path{presolving/gridcounts/enabled=TRUE}, and the existing source
+recognition and construction helpers certify optimum 3 before solving. Each copied invocation performs no feature
+fixing or solution submission. The original main control fixes all eleven
+variables and finishes at optimum 3 with zero nodes. The fixture's factory
+and certificate helpers now accept their owning SCIP explicitly, so every
+copy is checked against its own source.
+
+The final qualification repeats all six real NL activation cases and five
+deterministic off-check instances. With exactly
+\path{presolving/gridcounts/enabled=TRUE}, single-thread LP and solver
+settings, 100 nodes and a nonbinding 1000\,s time limit, the six
+\path{graphpart_clique-20} through \path{graphpart_clique-70} targets retain
+optimal objectives equal to bounds 147, 495, 1183, 2312, 3990 and 6348,
+with zero solving nodes and zero LP iterations.
+
+The off-check uses one node, a nonbinding 1000\,s time limit,
+\path{lp/threads=1}, \path{parallel/maxnthreads=1} and the default-off
+switch. Two solves per build of \path{nvs01}, \path{nvs02}, \path{nvs03},
+\path{nvs04} and \path{graphpart_clique-20} reproduce status, objective,
+bound, nodes and complete LP-table call/iteration counts exactly, both
+within and across builds. All processes fix OPENBLAS, OMP, MKL and BLIS
+threads to one. Node limits or optimality terminate the solves; no time
+budget binds. These checks establish disabled behavior and preserved main
+activation, with no local speed claim. Exact commands and raw logs are in
+\path{scip-grid-counts/main-only/qualification/} in the retained packet.
+
+Two independent reviews approve the exact main-instance revision:
+GPT \texttt{gpt-6.1-sol} in
+\path{scip-grid-counts/main-only/review-gpt-6.1-sol.md} and the second
+reviewer in \path{scip-grid-counts/main-only/review-independent.md}.
+Both independently pass all fourteen Release and fourteen Debug-library/UBSan
+contracts, inspect the eligible copy routes and preserved main control, and
+verify all twenty off-check logs' complete nine-row LP tables. The required
+reviewer also independently reruns all six real main activations. These
+approvals complement the retained whole-feature approvals for the initially
+measured corrected source. Receipt and artifact hashes are recorded in the
+packet. Root authorized publication and exactly one protocol repeat; the
+review receipts alone did not supply that authorization.
+
+
+\subsection{Limitations}
+
+The native integer-only source contract is narrower than the rational
+Discopt implementation. Fractional or non-grid coefficients, extra linking
+rows, incomplete cliques, group-count restrictions and missing choices
+refuse. Later discrete count extensions are not implemented here. The
+method supplies no general quadratic cut or LP certificate. Feature
+interactions and the standard campaign limitations remain unmeasured.

@@ -257,12 +257,20 @@ claim. The former frozen source
 self-comparison `40077599340` retain their historical roles and do not
 substitute for the new source's BASE or noise reference.
 
-All 20 rebased AB5 feature heads and factual PR bodies are published, open and
-unmerged; corrected-source server decisions remain pending. The approved
-workload retains 15 historical full comparisons to repeat and five first
-decisions. Earlier judgments, measurements and ledger rows remain unchanged.
-Qualified Discopt work may continue under its unchanged source and standing
-authorization. No PR merge or default change is authorized.
+All 20 rebased AB5 feature heads and factual PR bodies are published, open
+and unmerged. Boolean quotient DP, reflection rescue and ordered-grid counts
+have current source-specific ON judgments after the required reviews; the
+other 17 server decisions remain pending. The original workload was 15
+historical full comparisons to repeat and five first decisions. Twelve
+historical repeats and five first decisions now remain; all earlier
+judgments, measurements and ledger rows stay unchanged.
+
+The first supplementary corrected-SCIP control, run 40817702688, is queued
+with both arms on AB5, empty options and the same 24-worker automatic
+profile. Its expected cached BASE is accepted self 40779254550; actual data
+and BASE identity still need review. This is an existing requested control
+slot, not a new feature decision, noise reference or freeze event. No report
+or PDF wait gates qualified work. No PR merge or default change is authorized.
 
 ## 3. Feature lifecycle
 
