@@ -3,15 +3,18 @@
 Current publication scope: **22 measured topics, 43 implementations, 13 ON and
 30 OFF** (Discopt seven ON/fifteen OFF; SCIP six ON/fifteen OFF). The original
 20/40/13/27 campaign and book R1 21/41/13/28 checkpoint remain history.
-Both path R1 comparisons are accepted OFF. Thirteen full reviewed
-theory chapters add pending entries only. Discopt IM02 now has a locally
-qualified default-OFF pilot and a dispatched comparison, without accepted
-measurement or advice; the other per-solver gates remain explicit. The complete later book R2 observation is published as pending evidence,
-with official DATA acceptance and ROOT judgment still open. SCIP OT02 has
-a reviewed source/build deferral; its proposed dual-price certificate remains
-conditional on native source and arithmetic qualification. See the
-[dated development status](chapters/development-status.tex). Actual application
-and publication are recorded separately by ROOT, with actual integration reviews.
+Both path R1 comparisons are accepted OFF. The report contains complete reviewed
+theory/source packets for 21 of the 45 inventory families; 24 remain. Book R2
+is an accepted later source of the same feature, with an OFF judgment and no
+change to the measured topic or implementation counts. Discopt IM02 has a
+qualified default-OFF pilot and a complete unaccepted result; official DATA
+reviews and ROOT performance judgment have not started. SCIP JC04 has a
+qualified default-OFF pilot and a dispatched comparison. The later OT02
+diagnostic qualifies checked dyadic and directed arithmetic; production source
+recognition and a legal native bound consumer remain unqualified. See the
+[dated development status](chapters/development-status.tex) and the
+[actual integration record](data/next-theory-im02-integration/root-integration.json).
+Each solver retains its separate source, cost and measurement gates.
 
 [Budget-star support](chapters/budget-star-support.tex) and
 [direct P-form singleton screens](chapters/pform-batch-screens.tex) retain
@@ -306,3 +309,10 @@ Regenerate the main impact table with the explicit scope selection:
 ```sh
 python tools/decision_impact_table.py data/campaign-decisions/measured-decisions.json --topic-map data/campaign-execution/topic-map.json --document main --out features/generated/decision-impact.tex
 ```
+
+The current follow-up checkpoint completes 21 of the 45 theory/source
+families. It adds the accepted repaired book R2 OFF successor, full unaccepted
+IM02 results, qualified/dispatched SCIP JC04, and later native diagnostics.
+The source/measurement gates and remaining work are in the current development
+status chapter. The separate seed repair is engineering implementation
+evidence, with no merge or baseline/default change.

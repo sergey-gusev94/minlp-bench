@@ -1,0 +1,5 @@
+SCIP JC04 append-only implementation report proposal. Start with ROOT-APPLY.md, application-manifest.json, standalone/component.pdf and ready_for_root_inspection.json.
+
+The only scientific source changes proposed are an exact-prefix append to report/chapters/shared-scalar-graphs.tex and a byte-identical author implementation leaf. The existing theory and diagnostic checkpoints remain intact. A separate dated ROOT checkpoint records the sealed preflight, PR-body correction and initial dispatch; it adds no measured result or speed advice.
+
+The exhaustive inventory maps original file identities to copies, reversible gzip, immutable published/source Git references or explicit external corpus identities. It retains one unavailable historical uncommitted source version as an explicit limitation. All final committed qualification and original packet files remain covered. The support directory contains read-only inspection tooling and the component verification receipt. No shared report, solver source, remote state or ROOT metadata was edited by this proposal author.

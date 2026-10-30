@@ -1,0 +1,139 @@
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Solver & discopt \\
+Pull request & \url{https://github.com/sergey-gusev94/discopt-dev/pull/7}; unmerged \\
+Branch & \path{feat/potts-elimination}, from \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
+Implementation commit & \path{bb9f4cced732d331468299eac8872596b9d754f8} \\
+Switch & \path{DISCOPT_POTTS_ELIMINATION=1}; default off \\
+\bottomrule
+\end{tabular}
+
+\subsection{Solver-specific model and normalization}
+
+A model with a finite categorical assignment can have a small interaction
+boundary even when its Boolean formulation makes ordinary search expensive.
+This feature recognizes a complete one-hot model and eliminates its categories
+exactly. Its idea source is the archived B05 group in
+\path{minlp-notes/solver_improvements/consolidated/features/feature-manifest.csv}
+and \path{features/potts.py}. The implementation and derivation were written
+afresh. No claim of a new general graph algorithm is made.
+
+Every original variable has the full integer domain $\{0,1\}$. The original rows
+are a disjoint covering set of equally sized exactly-one equations. If group
+$g$ has $q$ members, write its chosen label as $y_g\in\{0,\ldots,q-1\}$.
+The objective is captured as an exact Boolean quadratic polynomial.
+
+For each cross-group coefficient matrix $M$, define
+\[
+ R(a,b)=M(a,b)-M(a,0)-M(0,b)+M(0,0),\qquad w=R(1,1)/2.
+\]
+The block is admitted only if every residual satisfies
+\[
+ R(a,b)=w\bigl(\mathbf{1}_{a=b}-\mathbf{1}_{a=0}
+                   -\mathbf{1}_{b=0}+1\bigr).
+\]
+
+For $q=2$ the condition admits every pair matrix; for larger $q$ the residual
+check is essential. Label order follows original column order. After negating
+a maximization objective, the full problem is therefore
+\[
+ \min_y\; C+\sum_g U_g(y_g)+\sum_{(g,h)\in E}w_{gh}\mathbf{1}_{y_g=y_h}.
+\]
+Signed weights and nonconstant unary costs are allowed.
+
+All source binary64 constants are interpreted as their exact rational values.
+A common exact denominator turns the finite optimization into integer-cost
+elimination.
+
+When each unary row is constant across labels, common permutations of all
+labels preserve every factor.  Nonconstant unary costs use
+the complete labeled tables. Both paths use deterministic min-fill ordering.
+
+Before publication, the reconstructed Boolean point must satisfy every
+original rational row and attain the exact eliminated objective. Its objective
+must be exactly representable in binary64. A second complete source capture
+checks variable identity, name, shape, type, bounds, objective and all rows.
+Only then can the ordinary solver return equal primal and dual values and zero
+search nodes. No partial bound or partial search result is published.
+
+\subsection{Implementation}
+
+The branch is \path{feat/potts-elimination}, created from frozen discopt baseline
+\path{8740242d1688072bd9b444cc106a5b2370ccad86}. The reviewed implementation is
+\path{bb9f4cced732d331468299eac8872596b9d754f8}. Its candidate setting is
+\path{DISCOPT_POTTS_ELIMINATION=1}; the switch defaults to off. The optional
+module is \path{python/discopt/_relax/potts_elimination.py}, with an entry hook
+in \path{python/discopt/solver.py}. The native extension is unchanged.
+The result provenance \path{exact_search} denotes completed exact finite
+optimization and an original attainer.
+
+The complete source grammar accepts constants, original variables, supported
+scalar/array indexing, addition, subtraction, multiplication, nonzero constant
+division, powers zero through two, and full or explicit scalar sums. Both
+operands are validated before simplification. Thus a hidden logarithm or
+variable denominator is not erased by multiplication by zero or a zeroth power.
+Expression nodes are memoized. Other rows, builder-only rows, complementarity,
+unresolved GDP objects, restricted variable domains and unsupported syntax
+refuse. Explicit backends and callbacks retain their owning ordinary route;
+existing selector validation runs before this hook. Off reads only the switch.
+
+The limits are 384 Boolean columns, 128 groups, 2--8 labels per group,
+4096 terms per polynomial and expression depth 512. Rational numerators and
+denominators have at most 256 bits; scaled integer costs have at most 512 bits.
+An intermediate table has at most 16384 entries. Elimination has at most 100000
+candidate transitions, and a shared parsing/ordering/verification counter is
+limited to 200000 charged units. The 200\,ms optional deadline includes lazy
+import and never exceeds the whole solve deadline. Every refusal returns to
+ordinary solving with its elapsed work charged to that solve.
+
+Two independent whole-feature reviews accepted the mathematics and code at the
+exact final commit: GPT \path{gpt-6.1-sol} and the independent
+\path{finite_fibers} reviewer. Their receipts are
+\path{review-gpt-6.1-sol.md} and \path{review-independent.md} in the retained
+local evidence packet. These approvals establish readiness for measurement,
+not a performance outcome.
+
+\subsection{Local tests}
+
+The exact command in \path{handoff.json} ran
+\path{python/tests/test_potts_elimination.py} with the frozen baseline wheel's
+Python/native extension and explicit worktree \path{PYTHONPATH}. All 28 tests
+passed. They include exhaustive signed/gauged models in both senses; ordinary
+and canonical elimination; original point/bound checks; side and builder rows;
+hidden domains; source mutation; resource refusal; callbacks; and selector
+validation. Lint and whitespace checks passed. Independent reviewers also ran
+separate exact-oracle constructions. No test count is combined across suites
+as a count of unique contracts.
+
+The target/off-check script reads each original NL model and calls
+\path{Model.solve(time_limit=300, max_nodes=2, threads=1, deterministic=True)}.
+It removes inherited \path{DISCOPT_*} settings, sets
+\path{DISCOPT_DETERMINISTIC=1} and \path{DISCOPT_MILP_CONCURRENT_CROSS=0}, and sets
+\path{OMP_NUM_THREADS}, \path{OPENBLAS_NUM_THREADS}, \path{MKL_NUM_THREADS} and
+\path{BLIS_NUM_THREADS} to one. The time limit did not bind. Baseline and
+feature-off each ran twice in separate processes. Status, objective, bound and
+reported node count matched in all four arms for \path{nvs03}, \path{nvs09} and
+\path{graphpart_2pm-0044-0044}; their signatures are retained in
+\path{off-check.json}. The owning solver can report work outside the limited
+tree, so its reported count can exceed the requested node limit.
+
+With the exact planned candidate setting, public solves activated on
+\path{graphpart_2g-0044-1601}, \path{graphpart_2pm-0044-0044} and
+\path{graphpart_2pm-0055-0055}. They returned optimal with zero search nodes,
+\path{potts/activated=1}, and equal primal and dual objectives of $-954077$,
+$-13$ and $-20$, respectively. Local solves establish activation and correctness;
+they support no timing or solver-speed claim.
+
+
+\subsection{Limitations}
+
+This is a bounded exact discrete method. Additional constraints, continuous
+variables, different expression syntax, a wide interaction graph or costly
+arithmetic can cause refusal. The source grammar is deliberately conservative.
+State and work limits do not give a polynomial-time algorithm on arbitrary
+Potts graphs. Cooperative deadlines do not interrupt an individual Python or
+NumPy operation instantaneously. Exactly representable objective publication
+also excludes some rational optima. Local validation does not establish a
+full-set speedup or interactions with other unmerged features. The user's
+instruction requires this pull request to remain unmerged after its decision
+and report are complete.

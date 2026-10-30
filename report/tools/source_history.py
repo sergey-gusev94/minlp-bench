@@ -14,7 +14,7 @@ CHECKPOINT_COMMIT = 'a0234554e6d7906b4a3f6e89085dc95883e3253a'
 DESCRIPTOR = 'report/data/source-history/revisions.json'
 # None means no successor is authorized. Root must install and pin an exact
 # descriptor after reviewing migration and DATA. There is no CLI/env override.
-HISTORY_SHA256 = None
+HISTORY_SHA256 = '35e44f134171965994627392e6c17d0a1b5f36b927d64aa519d939558c3f0298'
 
 
 class Snapshot:

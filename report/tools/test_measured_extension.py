@@ -56,6 +56,9 @@ class ExtensionTests(unittest.TestCase):
 
     def setUp(self):
         self.originals = {}
+        # This synthetic v1 fixture has no successor descriptor, even after a real admission.
+        self.empty_history = patch.object(history, "HISTORY_SHA256", None)
+        self.empty_history.start()
         self.checkpoint = patch.object(history, "CHECKPOINT_COMMIT", extension.HISTORICAL_COMMIT)
         self.checkpoint.start()
         self.env = patch.dict(os.environ, {'GIT_DIR': self.gitdir})
@@ -74,6 +77,7 @@ class ExtensionTests(unittest.TestCase):
                 path.write_bytes(before)
         self.env.stop()
         self.checkpoint.stop()
+        self.empty_history.stop()
 
     def read(self, name):
         return json.loads((self.root / name).read_bytes())
