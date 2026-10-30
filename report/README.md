@@ -9,17 +9,40 @@ SCIP JC04 is also admitted OFF after two complete official DATA PASS reviews
 and ROOT judgment, without override. Schema 3 preserves the exact published
 history before appending both first ports.
 
-Complete reviewed theory/source packets cover 26 of the 45 inventory families;
-19 remain. The IM08, BT02, BT10, OT05 and new JC01 chapters retain independent
-native source/cost deferrals. JC01 additionally has a reviewed direct source
-certificate; native recognition, consumer and full cost remain unqualified.
-SCIP JC04 retains all four unexplained completion losses and all 331 adverse
-cases. OT02's completed
-native attempt remains deferred, with a separate bounded continuation released
-following the stopping audit. The compact IM02 reformulation is theory work only.
-[Current status](chapters/development-status.tex) and the
-[actual integration record](data/jc01-certificate-integration-636ec01/root-integration.json)
-keep those gates separate. No PR is merged and defaults/baselines/tags are unchanged.
+This combined subject contains complete reviewed theory/source packets for
+27 of 45 inventory families, with 18 remaining. The published b883 gate below
+binds its earlier 26-family subject. This combined subject requires its own
+two fresh whole-report PASS reviews before publication; packet and preliminary
+readback votes cannot replace them. OT04 adds the full ray-normalization theory and
+separate native deferrals. The complete centered JC04 diagnostic establishes
+no full post-fixed-row strength or native speed; its fixed-source OFF decision,
+four unexplained completion losses and 331 adverse cases remain unchanged.
+
+SCIP OT02 now has a qualified default-OFF source at `d0faf8be`, unmerged PR33,
+and completed run `41097288193`. Its complete results report, full paired and
+quality tables, original registers, exceptional process evidence and source-cost
+investigation are now included. The results remain UNACCEPTED pending fresh
+official DATA reviews and ROOT judgment.
+Local qualification does not establish server activation. The compact IM02
+reformulation remains theory work. JC01's direct certificate has a separate
+ongoing Discopt implementation task after the published b883 gate; its permission
+is not native qualification. SCIP remains independently deferred.
+[Current status](chapters/development-status.tex), the
+[current plan](data/ot02-jc04-side-count-correction-r2/work-remaining.json) and
+the [published b883 gate](data/jc01-certificate-integration-636ec01/root-integration.json)
+keep these boundaries separate. No PR is merged; defaults, baselines and tags
+remain unchanged.
+
+JC04's authentic first post-one-row LP acquisition is now documented in full.
+It closes that acquisition gap while retaining the full-family implication,
+native centered publication and speed limits. A conditional bounded fixed-row
+selection attempt follows the actual-report gate and a separate code release.
+The [combined custody record](data/ot02-jc04-followup-integration-b883/ROOT-application.json)
+and [recovery guide](data/ot02-jc04-followup-integration-b883/README.md) distinguish
+archived private-preimage tools from current validation. Earlier capture-time
+pending/count statements are preserved rather than silently rewritten.
+
+The [ROOT side-count correction](data/ot02-jc04-side-count-correction-r2/ROOT-correction.json) preserves the rejected report and original JC04 author body. The corrected publication copy reports 12 lower and 29 upper negative fixed slacks, including weak floating-query residuals. It changes no solver result or recommendation. The corrected actual report still requires two new full-scope reviews.
 
 [Budget-star support](chapters/budget-star-support.tex) and
 [direct P-form singleton screens](chapters/pform-batch-screens.tex) retain
@@ -315,8 +338,10 @@ Regenerate the main impact table with the explicit scope selection:
 python tools/decision_impact_table.py data/campaign-decisions/measured-decisions.json --topic-map data/campaign-execution/topic-map.json --document main --out features/generated/decision-impact.tex
 ```
 
-The current follow-up checkpoint has 26 complete theory/source families.
+The published b883 checkpoint has 26 complete theory/source families.
 Its actual report gate binds the IM02 and SCIP JC04 OFF admissions, complete
-results, JC01 source-certificate theory, separate deadline repair and new
-mathematical packets. Additional
-source/cost and experimental gates remain separate.
+results, JC01 source-certificate theory, separate deadline repair and earlier
+mathematical packets. The current 27-family draft adds OT04, qualified OT02
+implementation evidence and the complete centered JC04 diagnostic. It still
+requires its own actual-report gate. Native and experimental gates remain
+separate.
