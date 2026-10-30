@@ -128,7 +128,7 @@ whose experiment is running or awaiting DATA acceptance remains
 `qualified-unmeasured` here until a root-accepted measurement is admitted.
 Raw experiment completion alone supplies no advice. The current descriptor admits
 Discopt book/star R1 and quadratic path R1 with their accepted OFF decisions.
-Pending entries retain JC05, BT03 and the nine additional theory source/cost
+Pending entries retain JC05, BT03 and the eleven additional theory source/cost
 deferrals, without measured counts or advice. Both path ports have separate
 accepted R1 OFF admissions.
 

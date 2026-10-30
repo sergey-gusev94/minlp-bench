@@ -3,11 +3,18 @@
 Current publication scope: **22 measured topics, 43 implementations, 13 ON and
 30 OFF** (Discopt seven ON/fifteen OFF; SCIP six ON/fifteen OFF). The original
 20/40/13/27 campaign and book R1 21/41/13/28 checkpoint remain history.
-Both path R1 comparisons are accepted OFF. Nine full reviewed
+Both path R1 comparisons are accepted OFF. Eleven full reviewed
 theory chapters add pending entries only and retain source/cost gates in both
 solvers. Later book repair qualification supplies no R2 decision. See the
 [dated development status](chapters/development-status.tex). Actual application
 and publication are recorded separately by ROOT, with actual integration reviews.
+
+[Budget-star support](chapters/budget-star-support.tex) and
+[direct P-form singleton screens](chapters/pform-batch-screens.tex) retain
+complete reviewed mathematics and separate source/cost deferrals for both
+solvers. JC07 preserves a two-type diagonal diagnostic lead; BT04 has no
+admitted complete live-state witness or measured screen cost. Neither adds
+a measured implementation, speed recommendation or implementation release.
 
 The guide below preserves the original 20/40 campaign checkpoint. Its counts,
 completed-work boundary and pre-implementation theory statements describe that
