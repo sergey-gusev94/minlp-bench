@@ -1,0 +1,1 @@
+1. First independent reviewer checker exited 1 at manifest closure. The reviewer traversal incorrectly excluded every nested file named content-manifest.json/seal.json; only the two root paths are exclusions. All frozen file hashes had already matched. Corrected only the reviewer traversal; initial source retained as independent-attempt1.py.

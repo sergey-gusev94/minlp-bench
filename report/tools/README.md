@@ -202,3 +202,51 @@ behavior, solver default, merge or baseline changes. Ordered suffixes are the
 current supported shape; a future IM02/JC04 first admission needs a separately
 reviewed migration. Unsupported first-admission/successor interleaving must
 fail closed.
+
+
+Schema 3 supports append-only interleaving after the accepted book R2 history.
+Schema 2 still uses its original first-admissions-then-successors layout and
+keeps the same descriptor hash and outputs. The shipped pins remain unchanged;
+installing this tooling alone accepts no new descriptor, source or DATA decision.
+
+A ROOT-approved schema 3 descriptor has the existing `chains` plus `positions`.
+Every position owns exactly one matrix/ledger row pair using zero-based
+`matrix_index` and `ledger_index`. Positions cover the complete extension suffix
+in physical order, starting at 61/72. A `kind: first` position names `feature`;
+a `kind: successor` position names the exact bound `acceptance` reference from
+its chain. No row may be omitted, duplicated, reordered or assigned twice.
+Each first position names the feature in both its physical matrix row and its
+ledger solver/name pair. First positions follow the independently pinned tranche
+admission order; a new first admission cannot reuse an existing measurement run.
+Each chain's first admission precedes all its successors, which follow their
+predecessor order. The last event remains the only explicit current selection.
+
+Schema 3 also seals the published registry and event prefixes at
+`3dbdf186668e3c7b9817c269116f9a3c5b1e0b79`: 65 matrix records, 76 ledger rows,
+three first admissions and the accepted R2 successor. It preserves the original
+admission and successor authorities, actual-report gate, input manifest and both
+whole-report reviews. A superseded event may gain its immutable snapshot commit;
+its acceptance, source and kind remain identical. Frozen snapshots must contain
+the actual physical matrix/ledger prefix. Source bodies always come from exact
+Git blobs; a missing historical object never falls back to live text.
+
+New first admissions still append one topic/source entry per admitted feature
+under the existing tranche rules. A successor adds no topic or implementation.
+A source successor adds one distinct measurement; a judgment successor retains
+its predecessor's source and measurement. The canonical checker and impact table
+use the same validated current projection. This migration changes no scientific,
+qualification, DATA, correctness, loss, override or graph gate. Every future admission remains ROOT-controlled. The separately normalized
+IM02 OFF admission is bound by this publication's final actual-report gate;
+JC04 remains unaccepted.
+
+Run the additional real-prefix, synthetic-admission regressions with:
+
+```sh
+python3 -m unittest discover -s report/tools -p test_interleaving.py -v
+```
+
+The shared disposable fixture now materializes only exact Git blobs requested by
+the checker during setup, rather than exporting the old report corpus. Normal
+filesystem semantics resume before tests, preserving missing-file and tamper
+checks. No solver, native build or benchmark runs. ROOT still owns application,
+descriptor changes and pins, actual report checks and whole-report review.

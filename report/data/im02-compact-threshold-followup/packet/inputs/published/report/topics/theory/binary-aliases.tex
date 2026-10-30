@@ -1,0 +1,205 @@
+\section{Problem and expected saving}
+
+SCIP and Discopt have separate implementations of partial binary
+identities. SCIP publishes identities to native aggregation and
+reconstruction. Discopt installs a complete relation basis and an exact
+objective quotient on a private model with the original coordinates.
+Both consumers can reduce later solver work without first computing a
+complete global optimum. Recognition and model preparation also cost time;
+a speed gain requires measurement.
+
+Two proofs have different authority: endpoint identities hold at every
+feasible point, while strict objective identities hold at minimizers of
+an admitted full binary cube. Discopt's complete Boolean optimizer uses
+internal strict reductions, but cannot publish this partial transformed
+model when its complete optimization fails. The present Discopt consumer
+is a separate baseline-derived implementation.
+
+\section{Endpoint identities at every feasible point}
+
+Consider an affine equality on binary coordinates,
+\[
+ a_sx_s+\sum_{i\ne s}a_ix_i=b,\qquad x_i\in\{0,1\}.
+\]
+Combine repeated-variable coefficients and ignore zero combined
+coefficients. For the non-selector terms define
+\[
+ L=\sum_{i\ne s}\min(0,a_i),\qquad
+ U=\sum_{i\ne s}\max(0,a_i).
+\]
+If $L<U$ and $\{b,b-a_s\}=\{L,U\}$, the two selector values force the
+remaining activity to opposite box extrema. At $L$, every positive term
+has $x_i=0$ and every negative term has $x_i=1$: any deviation adds a
+nonnegative amount and at least one positive amount. At $U$ the choices
+reverse. Each nonzero participating coordinate is therefore $x_s$ or
+$1-x_s$ at every feasible point. Extra rows and the objective can remove
+feasible points, but cannot invalidate an identity holding at all of them.
+
+The selector screen $2|a_s|=\sum_i|a_i|$, including the selector, is only
+necessary. It does not replace the exact constant/alignment test above.
+The current SCIP publication policy requires at least three distinct nonzero
+combined coefficients, so the specialized route uses a selector to force
+at least two other coordinates. This restriction defers direct two-variable
+equalities and complements to the ordinary linear handler; it is stricter
+than the mathematical identity, not a claim that earlier two-variable
+aggregation can never help.
+
+\section{Strict identities at current-cube minimizers}
+
+Let the captured current objective, oriented to minimization, be
+\[
+ F(x)=c+\sum_i a_ix_i+\sum_{i<j}q_{ij}x_ix_j,
+ \qquad x\in\{0,1\}^n.
+\]
+Each unordered pair occurs once. Extend $q_{ji}=q_{ij}$ and set absent
+pairs to zero. Define $s_i=2x_i-1$. Expanding gives
+\[
+ 4F=K+\sum_iH_is_i+\sum_{i<j}q_{ij}s_is_j,
+ \qquad H_i=2a_i+\sum_{j\ne i}q_{ij},
+\]
+where $K$ is constant. The part depending on $s_i$ is
+\[
+ s_i\left(H_i+\sum_{j\ne i}q_{ij}s_j\right).
+\]
+If
+\[
+ |H_i|>\sum_{j\ne i}|q_{ij}|,
+\]
+the bracket always has the sign of $H_i$, so every minimizer has
+$s_i=-\operatorname{sign}(H_i)$. If instead
+\[
+ |q_{ij}|>|H_i|+\sum_{k\ne i,j}|q_{ik}|,
+\]
+the bracket has the sign of $q_{ij}s_j$ for every other assignment, so
+all minimizers satisfy $s_i=-\operatorname{sign}(q_{ij})s_j$. In each
+case violating the identity permits a strictly improving single-spin
+flip. A tie supplies no certificate. No zero-field hypothesis is used:
+the bond test includes the possibly nonzero field $H_i$.
+
+These objective arguments require the full admitted cube. A side
+constraint could prohibit the improving flip. For SCIP, an initial minimizer
+means a minimizer of the captured current cube when analysis begins,
+not every original NL minimizer before earlier native presolve. The
+SCIP implementation's full ownership and strong-dual conditions remain
+necessary for using these identities in the current native problem.
+
+\section{Substitution and certified arithmetic}
+
+For $s_i=t$ with $t\in\{-1,1\}$, add $tq_{ik}$ to each remaining field
+$H_k$. For $s_i=ts_j$, add $tH_i$ to $H_j$ and $tq_{ik}$ to $q_{jk}$
+for $k\ne i,j$; the $q_{ij}$ term becomes constant. These are direct
+substitutions, preserving objective values on assignments satisfying the
+identity and mapping every initial minimizer to a reduced minimizer.
+
+An enclosing interval calculation may certify a strict test by placing
+a lower bound on the absolute dominating quantity above an upper bound
+for all competitors. The accepted inequality then holds for the exact
+stored coefficients. Lost interval correlation can prevent a proof but
+cannot turn such a certified strict inequality into a false one. Native
+binary64 interpretation, outward-rounding control and refusal bounds
+remain implementation qualifications.
+
+Discopt captures rational coefficients exactly and multiplies the
+nonconstant coefficients by their common positive denominator scale $D$.
+Its integer fields and edges are exactly $DH_i$ and $Dq_{ij}$. Since
+$D>0$, both strict inequalities and every sign are unchanged. This
+arithmetic change supplies the same theorem, not a tolerance test.
+Constants are reconstructed from the original objective when forming its
+quotient. Maximization uses the negated objective only for the proof;
+the installed quotient retains the original objective and sense.
+
+\section{Why a published subsequence remains jointly valid}
+
+Let $R_1,\ldots,R_m$ be the complete internal chain, including identities
+that will not be published. Every initial minimizer satisfies $R_1$.
+Suppose it satisfies the first $k-1$ identities. Its restriction is a
+minimizer of that substituted objective: a better reduced point could be
+expanded through the identities to a better initial point. The next
+strict test therefore applies to its restriction and proves $R_k$ as well.
+Induction shows that every initial minimizer satisfies the entire chain
+simultaneously.
+
+Publishing any subsequence as restrictions of the current native model
+therefore preserves those minimizers. Restriction introduces no new
+better point. Omitted identities can be internal lemmas without becoming
+native equalities; an omitted variable remains live. Relations that are
+published refer to the captured native coordinates, and only accepted
+native aggregations need native reconstruction records. Refusal of an
+earlier native aggregation does not invalidate a later independently
+proved identity. This argument supplies identities, not an independent
+global objective bound.
+
+SCIP's current policy omits a proved bond from publication if its selected
+vertex has exactly one stored adjacency entry before internal removal.
+Literal stored size is not exact graph degree: zero and uncertain
+interval entries can remain stored. Every internal substitution still
+executes, all field fixings remain eligible, and an unpublished leaf may
+transfer a nonzero field to its target. Thus this policy does not remove
+pendant-recognition cost or assume that a leaf has zero field. Its
+performance effect must be measured separately.
+
+\section{An exact quotient needs its complete relation basis}
+
+Let $F$ now denote the requested original-sense objective, $R$ the installed
+relations and $Q$ the objective after their substitutions and binary
+idempotence. The relation basis must imply every substitution used to
+construct $Q$. Direct substitution then gives
+\[
+ F(x)=Q(x)\qquad\text{at every binary point satisfying }R.
+\]
+Discopt keeps all original rows and domains. Endpoint relations therefore
+preserve the feasible set and every objective value. Strict full-cube
+relations retain every requested original optimizer, introduce no new feasible
+binary point and preserve the optimum. The minimizer-chain proof above
+establishes their simultaneous validity.
+
+Publishing an arbitrary proved subsequence while retaining the original
+objective is different from publishing a fully reduced quotient. The
+subsequence theorem alone does not justify omitting a relation needed by
+$Q$. Discopt installs the full chain or an equivalent basis. An incumbent
+check cannot repair an invalid global bound caused by a missing relation.
+The same-coordinate consumer reduces objective support; it does not claim
+physical variable elimination or introduce a new postsolve coordinate map.
+
+Rewriting the objective can help beyond adding rows. For binaries with
+$x=y$, the objective $-(x-y)^2=-x-y+2xy$ is zero. A separate-product
+McCormick relaxation admits $x=y=1/2$ and product variable zero, giving
+$-1$, whereas the quotient is zero. This is a possible relaxation saving,
+not evidence of a particular native route or measured speed.
+
+\section{A nonzero-field unpublished lemma}
+
+For four binaries, consider
+\[
+ F=7x_0+3x_1+4x_2-8x_0x_1-6x_1x_2
+       +2x_1x_3+2x_2x_3.
+\]
+The fields are $(6,-6,4,4)$ and the edges are
+$q_{01}=-8$, $q_{12}=-6$, $q_{13}=2$, $q_{23}=2$. First $8>6$
+proves $s_0=s_1$. Under SCIP's policy that leaf bond is unpublished; its internal
+substitution changes $H_1$ to zero. Vertex 1 now has two stored edges,
+and $6>0+2$ proves $s_1=s_2$, which is published. Without the first
+substitution, that test fails; vertex 2's reverse test ties at $6=4+2$,
+and vertex 3's field test ties at $4=2+2$.
+
+After both internal substitutions, the remaining fields and edge are
+all 4, so every strict test ties. SCIP publishes exactly $x_1=x_2$, with
+no field fixing. Since $K=18$, the substitutions give
+\[
+ 4F=4+4s_2+4s_3+4s_2s_3=4(1+s_2)(1+s_3).
+\]
+The minimum is $F=0$, attained at $(0,0,0,0)$, $(0,0,0,1)$ and
+$(1,1,1,0)$. The nonzero field at vertex 3 prevents a reverse pendant
+reduction. The example shows why the unchanged internal proof chain
+cannot be replaced by a chain containing only published relations.
+
+Discopt installs both $x_0=x_1$ and $x_1=x_2$. Taking $x_2$ as the
+representative, substitution into the original objective gives
+\[
+ Q=4x_2x_3.
+\]
+Choosing another member of the same alias class gives the same objective
+on the installed relations. Thus the two consumers use the same complete
+proof chain differently: SCIP's selective publication leaves its original
+objective to native aggregation, while Discopt's exact quotient requires
+a basis implying both substitutions.

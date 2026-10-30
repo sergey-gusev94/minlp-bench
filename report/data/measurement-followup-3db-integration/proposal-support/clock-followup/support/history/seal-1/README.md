@@ -1,0 +1,1 @@
+Superseded successful private seal, retained before expanding the external runtime/build reference inventory. Source evidence, author leaf, chapter append and document PDFs were unchanged. Use only the proposal-root current seal and application manifest.

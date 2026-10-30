@@ -28,7 +28,7 @@ HISTORICAL_HASHES = (
 )
 DESCRIPTOR = 'report/data/measured-topic-extension/tranche.json'
 # Root pins exact reviewed tranche metadata, including any new DATA admissions.
-TRANCHE_SHA256 = 'c47c524cb7c7ebbd15bd0d236bc5fda63843e1e09a489d47340df9d908db589b'
+TRANCHE_SHA256 = 'ac1837e18f2fe51bc45350fc17ac3aa32931b25c5bb5a8a35764a2a85d7ab7ef'
 AUTHORITY_SHA256 = 'fc503555233a2ae1e62e24f13ebb82b1c4e59c2c25f713470035962ea20ed3c5'
 BASELINES = {'discopt': '8740242d1688072bd9b444cc106a5b2370ccad86',
              'scip': 'ab5d7f0d7f94588f9112b5a2800e53da1a855bcf'}
@@ -93,7 +93,7 @@ def check_append(current, historical, list_key, count_keys):
             'historical registry prefix changed: ' + list_key)
 
 
-def load_first_admissions(report, revision_count=0, frozen=None):
+def load_first_admissions(report, revision_count=0, frozen=None, *, first_positions=None):
     """Validate live append-only metadata/receipts; return both historical and live views."""
     root = report.resolve().parent
     raw = [git_bytes(root, p) for p in REGISTRIES]
@@ -107,6 +107,12 @@ def load_first_admissions(report, revision_count=0, frozen=None):
     live_fields, ledger = ledger_bytes(live_ledger_bytes)
     if revision_count:
         ledger = ledger[:-revision_count]
+    if first_positions is not None:
+        require(not revision_count, 'mixed event projection')
+        # source_history owns the pinned complete physical ordering. v1 still
+        # owns all first-admission semantics after selecting those exact rows.
+        matrix = old_matrix + [matrix[m] for m, _ in first_positions]
+        ledger = old_ledger + [ledger[l] for _, l in first_positions]
     require(live_fields == fields and live_ledger_bytes.startswith(raw[3]), 'historical ledger byte prefix changed')
     check_append(mapping, old_map, 'topics', ('topic_count', 'solver_feature_count', 'document_counts'))
     check_append(source, old_source, 'features', ('topic_count', 'document_counts'))

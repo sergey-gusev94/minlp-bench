@@ -1,20 +1,21 @@
 # Report
 
-Current publication scope: **22 measured topics, 43 implementations, 13 ON and
-30 OFF** (Discopt seven ON/fifteen OFF; SCIP six ON/fifteen OFF). The original
-20/40/13/27 campaign and book R1 21/41/13/28 checkpoint remain history.
-Both path R1 comparisons are accepted OFF. The report contains complete reviewed
-theory/source packets for 21 of the 45 inventory families; 24 remain. Book R2
-is an accepted later source of the same feature, with an OFF judgment and no
-change to the measured topic or implementation counts. Discopt IM02 has a
-qualified default-OFF pilot and a complete unaccepted result; official DATA
-reviews and ROOT performance judgment have not started. SCIP JC04 has a
-qualified default-OFF pilot and a dispatched comparison. The later OT02
-diagnostic qualifies checked dyadic and directed arithmetic; production source
-recognition and a legal native bound consumer remain unqualified. See the
-[dated development status](chapters/development-status.tex) and the
-[actual integration record](data/next-theory-im02-integration/root-integration.json).
-Each solver retains its separate source, cost and measurement gates.
+Current publication scope: **23 measured topics, 44 implementation assessments,
+13 ON and 31 OFF** (Discopt seven ON/sixteen OFF; SCIP six ON/fifteen OFF).
+The original campaign and all accepted source epochs remain preserved.
+Book R2 remains an OFF successor of the same feature. Discopt IM02 is now
+admitted OFF after two fresh official DATA reviews and ROOT judgment.
+Schema 3 preserves the exact published history before appending that first port.
+
+Complete reviewed theory/source packets cover 25 of the 45 inventory families;
+20 remain. The new IM08, BT02, BT10 and OT05 chapters retain independent
+native source/cost deferrals. SCIP JC04 has a complete unaccepted observation;
+its official DATA and performance judgments remain pending. OT02's completed
+native attempt remains deferred, with a separate bounded continuation released
+following the stopping audit. The compact IM02 reformulation is theory work only.
+[Current status](chapters/development-status.tex) and the
+[actual integration record](data/measurement-followup-3db-integration/root-integration.json)
+keep those gates separate. No PR is merged and defaults/baselines/tags are unchanged.
 
 [Budget-star support](chapters/budget-star-support.tex) and
 [direct P-form singleton screens](chapters/pform-batch-screens.tex) retain
@@ -310,9 +311,7 @@ Regenerate the main impact table with the explicit scope selection:
 python tools/decision_impact_table.py data/campaign-decisions/measured-decisions.json --topic-map data/campaign-execution/topic-map.json --document main --out features/generated/decision-impact.tex
 ```
 
-The current follow-up checkpoint completes 21 of the 45 theory/source
-families. It adds the accepted repaired book R2 OFF successor, full unaccepted
-IM02 results, qualified/dispatched SCIP JC04, and later native diagnostics.
-The source/measurement gates and remaining work are in the current development
-status chapter. The separate seed repair is engineering implementation
-evidence, with no merge or baseline/default change.
+The current follow-up checkpoint has 25 complete theory/source families.
+Its actual report gate binds the IM02 OFF admission, complete unaccepted SCIP
+JC04 results, separate deadline repair and new mathematical packets. Additional
+source/cost and experimental gates remain separate.
