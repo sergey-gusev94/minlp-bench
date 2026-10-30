@@ -1,0 +1,650 @@
+//! PyO3 bindings for the native spatial B&B kernel (`discopt_core::bnb::spatial_*`,
+//! issue #764). The Python producer extracts the box-independent relaxation
+//! structure from the JAX McCormick compiler once and hands it over as flat arrays;
+//! Rust regenerates every box-dependent envelope row per node and runs the whole
+//! spatial B&B with no Python boundary crossing.
+//!
+//! Term encoding (parallel arrays, one entry per lifted term):
+//! * `term_kind`: 0=Bilinear, 1=Monomial, 2=AffineSquare, 3=Sqrt
+//! * `term_i`  : operand column (`i` / `x` / `j`)
+//! * `term_j`  : second operand for Bilinear, else ignored (pass -1)
+//! * `term_out`: auxiliary output column (`w` / `s`)
+//! * `term_p`  : integer power for Monomial, else ignored (pass 0)
+//! * `term_coeff`, `term_cst`: affine `coeff*x+cst` for AffineSquare/Sqrt, else 0
+//!
+//! Fixed linear rows are passed CSR-style: `fixed_row_ptr` (len `n_fixed+1`) into
+//! `fixed_cols`/`fixed_coeffs`, plus `fixed_rhs` (each row is `<= rhs`).
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+
+use discopt_core::bnb::spatial_kernel::{
+    assemble_node_lp, BlfTerm, EnvTerm, FixedRow, SpatialKernelSpec,
+};
+use discopt_core::bnb::spatial_tree::{
+    solve_spatial_tree_observed, IncumbentPrice, IncumbentValueFn, NodeObservation, NodeObserver,
+    PrimalHook, RootBookSeparator, SpatialTreeConfig, TreeStatus,
+};
+use discopt_core::lp::simplex::LpStatus;
+use discopt_core::lp::simplex::SimplexOptions;
+use numpy::{PyArray1, PyReadonlyArray1};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+use std::time::{Duration, Instant};
+
+/// Solve a spatial-B&B problem with the native Rust kernel.
+///
+/// Returns a dict: `status` ("optimal"|"node_limit"|"time_limit"|"infeasible"), `incumbent`
+/// (float or None), `incumbent_x` (length-`n_cols` array or empty), `bound`
+/// (global lower bound), `node_count`, `n_lp_solves`, `n_uncertified`,
+/// `n_undecided`, `incumbent_extension_s`, `bound_extension_s`, and (#1236)
+/// `root_bound` / `root_time_s` for the root region.
+#[pyfunction]
+#[pyo3(signature = (
+    n_cols, n_orig, c, integrality, global_lo, global_hi,
+    fixed_row_ptr, fixed_cols, fixed_coeffs, fixed_rhs,
+    term_kind, term_i, term_j, term_out, term_p, term_coeff, term_cst,
+    blf_w, blf_a_ptr, blf_a_cols, blf_a_coeffs, blf_a_const,
+    blf_b_ptr, blf_b_cols, blf_b_coeffs, blf_b_const,
+    obbt_candidates,
+    max_nodes=100_000, gap_tol=1e-6, rel_gap_tol=f64::INFINITY, abs_gap_tol=0.0, obj_offset=0.0, int_tol=1e-5, mccormick_tol=1e-6,
+    min_box_width=1e-9, run_obbt=false, run_propagation=true,
+    propagation_rounds=15, initial_incumbent=None, time_limit_s=None,
+    incumbent_time_extension_s=None, bound_time_extension_s=None,
+    cold_dual_start=false, primal_hook=None, incumbent_value=None,
+    scale_free_branching=false, pseudocost_branching=false,
+    pseudocost_reliability=0, warm_start_children=false, warm_flip_boxed=false,
+    node_observer=None, cut_rounds_root=0, cut_rounds_node=0, max_cuts_per_round=50,
+    book_cut_callback=None, int_fix_probe=false, spatial_score=false, spatial_pscost_weight=0.0,
+    spatial_midpull=0.0, undecided_unpropagated_retry=false,
+))]
+pub fn solve_spatial_tree_py<'py>(
+    py: Python<'py>,
+    n_cols: usize,
+    n_orig: usize,
+    c: PyReadonlyArray1<'py, f64>,
+    integrality: PyReadonlyArray1<'py, i64>,
+    global_lo: PyReadonlyArray1<'py, f64>,
+    global_hi: PyReadonlyArray1<'py, f64>,
+    fixed_row_ptr: PyReadonlyArray1<'py, i64>,
+    fixed_cols: PyReadonlyArray1<'py, i64>,
+    fixed_coeffs: PyReadonlyArray1<'py, f64>,
+    fixed_rhs: PyReadonlyArray1<'py, f64>,
+    term_kind: PyReadonlyArray1<'py, i64>,
+    term_i: PyReadonlyArray1<'py, i64>,
+    term_j: PyReadonlyArray1<'py, i64>,
+    term_out: PyReadonlyArray1<'py, i64>,
+    term_p: PyReadonlyArray1<'py, i64>,
+    term_coeff: PyReadonlyArray1<'py, f64>,
+    term_cst: PyReadonlyArray1<'py, f64>,
+    blf_w: PyReadonlyArray1<'py, i64>,
+    blf_a_ptr: PyReadonlyArray1<'py, i64>,
+    blf_a_cols: PyReadonlyArray1<'py, i64>,
+    blf_a_coeffs: PyReadonlyArray1<'py, f64>,
+    blf_a_const: PyReadonlyArray1<'py, f64>,
+    blf_b_ptr: PyReadonlyArray1<'py, i64>,
+    blf_b_cols: PyReadonlyArray1<'py, i64>,
+    blf_b_coeffs: PyReadonlyArray1<'py, f64>,
+    blf_b_const: PyReadonlyArray1<'py, f64>,
+    obbt_candidates: PyReadonlyArray1<'py, i64>,
+    max_nodes: usize,
+    gap_tol: f64,
+    rel_gap_tol: f64,
+    abs_gap_tol: f64,
+    obj_offset: f64,
+    int_tol: f64,
+    mccormick_tol: f64,
+    min_box_width: f64,
+    run_obbt: bool,
+    run_propagation: bool,
+    propagation_rounds: usize,
+    initial_incumbent: Option<f64>,
+    time_limit_s: Option<f64>,
+    incumbent_time_extension_s: Option<f64>,
+    bound_time_extension_s: Option<f64>,
+    cold_dual_start: bool,
+    primal_hook: Option<PyObject>,
+    incumbent_value: Option<PyObject>,
+    scale_free_branching: bool,
+    pseudocost_branching: bool,
+    pseudocost_reliability: usize,
+    warm_start_children: bool,
+    warm_flip_boxed: bool,
+    node_observer: Option<PyObject>,
+    cut_rounds_root: usize,
+    cut_rounds_node: usize,
+    max_cuts_per_round: usize,
+    book_cut_callback: Option<PyObject>,
+    int_fix_probe: bool,
+    spatial_score: bool,
+    spatial_pscost_weight: f64,
+    spatial_midpull: f64,
+    undecided_unpropagated_retry: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    let c = c.as_slice()?;
+    let integrality = integrality.as_slice()?;
+    let global_lo = global_lo.as_slice()?;
+    let global_hi = global_hi.as_slice()?;
+    if c.len() != n_cols
+        || integrality.len() != n_cols
+        || global_lo.len() != n_cols
+        || global_hi.len() != n_cols
+    {
+        return Err(PyValueError::new_err(
+            "c / integrality / global_lo / global_hi must all have length n_cols",
+        ));
+    }
+
+    // Fixed rows (CSR-style).
+    let row_ptr = fixed_row_ptr.as_slice()?;
+    let fcols = fixed_cols.as_slice()?;
+    let fcoef = fixed_coeffs.as_slice()?;
+    let frhs = fixed_rhs.as_slice()?;
+    if row_ptr.is_empty() || row_ptr.len() != frhs.len() + 1 {
+        return Err(PyValueError::new_err(
+            "fixed_row_ptr must have length n_fixed+1",
+        ));
+    }
+    let mut fixed_rows = Vec::with_capacity(frhs.len());
+    for r in 0..frhs.len() {
+        let (s, e) = (row_ptr[r] as usize, row_ptr[r + 1] as usize);
+        if e > fcols.len() || e > fcoef.len() || s > e {
+            return Err(PyValueError::new_err("fixed_row_ptr out of range"));
+        }
+        fixed_rows.push(FixedRow {
+            cols: fcols[s..e].iter().map(|&v| v as usize).collect(),
+            coeffs: fcoef[s..e].to_vec(),
+            rhs: frhs[r],
+        });
+    }
+
+    // Terms.
+    let kind = term_kind.as_slice()?;
+    let ti = term_i.as_slice()?;
+    let tj = term_j.as_slice()?;
+    let tout = term_out.as_slice()?;
+    let tp = term_p.as_slice()?;
+    let tcoeff = term_coeff.as_slice()?;
+    let tcst = term_cst.as_slice()?;
+    let nt = kind.len();
+    if [
+        ti.len(),
+        tj.len(),
+        tout.len(),
+        tp.len(),
+        tcoeff.len(),
+        tcst.len(),
+    ]
+    .iter()
+    .any(|&l| l != nt)
+    {
+        return Err(PyValueError::new_err(
+            "all term_* arrays must have the same length",
+        ));
+    }
+    let mut terms = Vec::with_capacity(nt);
+    for k in 0..nt {
+        let term = match kind[k] {
+            0 => EnvTerm::Bilinear {
+                i: ti[k] as usize,
+                j: tj[k] as usize,
+                w: tout[k] as usize,
+            },
+            1 => EnvTerm::Monomial {
+                i: ti[k] as usize,
+                s: tout[k] as usize,
+                p: tp[k] as i32,
+            },
+            2 => EnvTerm::AffineSquare {
+                j: ti[k] as usize,
+                w: tout[k] as usize,
+                coeff: tcoeff[k],
+                cst: tcst[k],
+            },
+            3 => EnvTerm::Sqrt {
+                x: ti[k] as usize,
+                w: tout[k] as usize,
+                coeff: tcoeff[k],
+                cst: tcst[k],
+            },
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown term_kind {other} at index {k}"
+                )))
+            }
+        };
+        terms.push(term);
+    }
+
+    // Affine-form product terms (CSR-encoded forms A, B).
+    let blf_w = blf_w.as_slice()?;
+    let a_ptr = blf_a_ptr.as_slice()?;
+    let a_cols = blf_a_cols.as_slice()?;
+    let a_coeffs = blf_a_coeffs.as_slice()?;
+    let a_const = blf_a_const.as_slice()?;
+    let b_ptr = blf_b_ptr.as_slice()?;
+    let b_cols = blf_b_cols.as_slice()?;
+    let b_coeffs = blf_b_coeffs.as_slice()?;
+    let b_const = blf_b_const.as_slice()?;
+    let n_blf = blf_w.len();
+    if a_ptr.len() != n_blf + 1
+        || b_ptr.len() != n_blf + 1
+        || a_const.len() != n_blf
+        || b_const.len() != n_blf
+    {
+        return Err(PyValueError::new_err(
+            "blf_*_ptr must have length n_blf+1 and blf_*_const length n_blf",
+        ));
+    }
+    let mut blf_terms = Vec::with_capacity(n_blf);
+    for t in 0..n_blf {
+        let (as_, ae) = (a_ptr[t] as usize, a_ptr[t + 1] as usize);
+        let (bs, be) = (b_ptr[t] as usize, b_ptr[t + 1] as usize);
+        if ae > a_cols.len() || ae > a_coeffs.len() || be > b_cols.len() || be > b_coeffs.len() {
+            return Err(PyValueError::new_err("blf form pointer out of range"));
+        }
+        blf_terms.push(BlfTerm {
+            a_cols: a_cols[as_..ae].iter().map(|&v| v as usize).collect(),
+            a_coeffs: a_coeffs[as_..ae].to_vec(),
+            a_const: a_const[t],
+            b_cols: b_cols[bs..be].iter().map(|&v| v as usize).collect(),
+            b_coeffs: b_coeffs[bs..be].to_vec(),
+            b_const: b_const[t],
+            w: blf_w[t] as usize,
+        });
+    }
+
+    let spec = SpatialKernelSpec {
+        n_cols,
+        n_orig,
+        c: c.to_vec(),
+        integrality: integrality.iter().map(|&v| v != 0).collect(),
+        global_lo: global_lo.to_vec(),
+        global_hi: global_hi.to_vec(),
+        fixed_rows,
+        terms,
+        blf_terms,
+        obbt_candidates: obbt_candidates
+            .as_slice()?
+            .iter()
+            .map(|&v| v as usize)
+            .collect(),
+    };
+
+    // Budget semantics, deliberately explicit at the boundary rather than left to
+    // the caller. Two spellings mean "no wall-clock cap" (`None` and `+inf`); a
+    // NaN or negative budget is a caller bug and is refused loudly; and `0.0`
+    // means an EXHAUSTED budget -- stop before node 0. Mapping `0.0` to "no
+    // deadline" would turn a spent budget into an unbounded search, exactly the
+    // runaway this parameter exists to prevent, so it is handled as an ordinary
+    // (already-elapsed) deadline below rather than special-cased away.
+    let deadline = match time_limit_s {
+        None => None,
+        // `+inf` is the natural way to spell "no limit". Rejecting it would push a
+        // ValueError into the driver's defensive `except`, silently disabling the
+        // kernel for every uncapped solve rather than running it unbounded.
+        Some(seconds) if seconds == f64::INFINITY => None,
+        Some(seconds) if seconds.is_nan() || seconds < 0.0 => {
+            return Err(PyValueError::new_err(
+                "time_limit_s must be non-negative and not NaN (use None or +inf for no limit)",
+            ));
+        }
+        Some(seconds) => {
+            let duration = Duration::try_from_secs_f64(seconds)
+                .map_err(|_| PyValueError::new_err("time_limit_s is too large"))?;
+            Some(
+                Instant::now()
+                    .checked_add(duration)
+                    .ok_or_else(|| PyValueError::new_err("time_limit_s is too large"))?,
+            )
+        }
+    };
+    // #917: the caller's withheld #844 reserve, which the tree may reclaim once — and
+    // only while it already holds an incumbent. Validated with the same rule as
+    // `time_limit_s` (None/+inf = none); a negative or NaN budget is rejected rather
+    // than silently becoming a nonsense `Duration`.
+    let incumbent_time_extension = match incumbent_time_extension_s {
+        None => None,
+        Some(seconds) if seconds == f64::INFINITY => None,
+        Some(seconds) if seconds.is_nan() || seconds < 0.0 => {
+            return Err(PyValueError::new_err(
+                "incumbent_time_extension_s must be non-negative and not NaN \
+                 (use None for no extension)",
+            ));
+        }
+        Some(seconds) => Some(
+            Duration::try_from_secs_f64(seconds)
+                .map_err(|_| PyValueError::new_err("incumbent_time_extension_s is too large"))?,
+        ),
+    };
+    // #933: the caller's withheld bound-fallback reserve, which the tree may
+    // reclaim once — and only while its dual bound is already finite. Same
+    // validation rule as `incumbent_time_extension_s`.
+    let bound_time_extension = match bound_time_extension_s {
+        None => None,
+        Some(seconds) if seconds == f64::INFINITY => None,
+        Some(seconds) if seconds.is_nan() || seconds < 0.0 => {
+            return Err(PyValueError::new_err(
+                "bound_time_extension_s must be non-negative and not NaN \
+                 (use None for no extension)",
+            ));
+        }
+        Some(seconds) => Some(
+            Duration::try_from_secs_f64(seconds)
+                .map_err(|_| PyValueError::new_err("bound_time_extension_s is too large"))?,
+        ),
+    };
+    // #1970: the spatial branching knobs. A NaN weight would make every score NaN
+    // and the pick silently the first candidate, so refuse it.
+    if !(spatial_pscost_weight >= 0.0 && spatial_pscost_weight.is_finite()) {
+        return Err(PyValueError::new_err(
+            "spatial_pscost_weight must be finite and non-negative",
+        ));
+    }
+    if !(0.0..=1.0).contains(&spatial_midpull) {
+        return Err(PyValueError::new_err("spatial_midpull must be in [0, 1]"));
+    }
+    let cfg = SpatialTreeConfig {
+        max_nodes,
+        deadline,
+        gap_tol,
+        rel_gap_tol,
+        abs_gap_tol,
+        obj_offset,
+        int_tol,
+        mccormick_tol,
+        min_box_width,
+        run_obbt,
+        run_propagation,
+        propagation_rounds,
+        initial_incumbent,
+        incumbent_time_extension,
+        bound_time_extension,
+        scale_free_branching,
+        pseudocost_branching,
+        pseudocost_reliability,
+        warm_start_children,
+        cut_rounds_root,
+        cut_rounds_node,
+        max_cuts_per_round,
+        int_fix_probe,
+        spatial_score,
+        spatial_pscost_weight,
+        spatial_midpull,
+        undecided_unpropagated_retry,
+    };
+    // The node LP's start basis (`SimplexOptions::cold_dual_start`, default OFF,
+    // set from `DISCOPT_LP_COLD_DUAL_START`). Everything else is the default.
+    //
+    // `deadline` stays `None` here on purpose, but no longer because node LPs are
+    // uninterruptible (#1009 — they were, and `time_limit` was silently advisory
+    // on this path): the tree owns the budget and now stamps its LIVE deadline,
+    // post-extension, onto the options each node LP runs under. Setting
+    // `cfg.deadline` here as well would freeze the pre-extension value into every
+    // node and defeat the #917/#933 extensions. See `spatial_tree::node_lp_opts`.
+    // #1935: `warm_flip_boxed` repairs a dual-infeasible inherited basis by bound
+    // flips (see `SimplexOptions::warm_flip_boxed`); it only matters when a node LP
+    // is warm-started, i.e. with `warm_start_children`.
+    let opts = SimplexOptions {
+        cold_dual_start,
+        warm_flip_boxed,
+        ..SimplexOptions::default()
+    };
+
+    // #1522: the optional primal hook, `primal_hook(x, incumbent) -> None |
+    // (value, point_list)`. `x` is the node's LP point (all `n_cols` columns),
+    // `incumbent` the current value or None; a returned `value` must be the
+    // internal-units objective of a point the caller has VERIFIED feasible. The
+    // tree runs with the GIL released, so each call re-acquires it. A Python
+    // exception is not a "no improvement": the first one is kept, the hook is not
+    // called again, and the error is raised once the tree returns (CLAUDE.md §7).
+    let mut hook_err: Option<PyErr> = None;
+    // #1656: the optional `incumbent_value(x) -> float | None`, the caller's
+    // internal-units objective at a McCormick-tight LP point (see
+    // `IncumbentValueFn`). Same GIL and error rule as the primal hook: the first
+    // exception rejects that point and every later one, and is raised on return.
+    let mut value_err: Option<PyErr> = None;
+    // #1935: the optional `node_observer(record)` sees every solved node LP -- the
+    // assembled LP (CSC + b/l/u/c), the basis it started from, and the simplex's
+    // result -- so the node-LP sequence can be replayed through another engine.
+    // It observes only; same GIL and first-error rule as the hooks above.
+    let mut observer_err: Option<PyErr> = None;
+    let mut book_err: Option<PyErr> = None;
+    // Release the GIL for the (potentially long) solve.
+    let res = py.allow_threads(|| {
+        let mut call = |x: &[f64], inc: Option<f64>| -> Option<(f64, Vec<f64>)> {
+            if hook_err.is_some() {
+                return None;
+            }
+            let cb = primal_hook.as_ref()?;
+            Python::with_gil(|py| {
+                let arr = PyArray1::from_slice(py, x);
+                match cb
+                    .call1(py, (arr, inc))
+                    .and_then(|r| r.extract::<Option<(f64, Vec<f64>)>>(py))
+                {
+                    Ok(v) => v,
+                    Err(e) => {
+                        hook_err = Some(e);
+                        None
+                    }
+                }
+            })
+        };
+        // `incumbent_value(x, lp_obj)` returns a float (the value), None (reject
+        // the point) or the string "decline" (stop: `TreeStatus::Declined`).
+        let mut price = |x: &[f64], lp_obj: f64| -> IncumbentPrice {
+            if value_err.is_some() {
+                return IncumbentPrice::Reject;
+            }
+            let Some(cb) = incumbent_value.as_ref() else {
+                return IncumbentPrice::Value(lp_obj);
+            };
+            Python::with_gil(|py| {
+                let arr = PyArray1::from_slice(py, x);
+                let answer = cb.call1(py, (arr, lp_obj)).and_then(|r| {
+                    let r = r.bind(py);
+                    if r.is_none() {
+                        Ok(IncumbentPrice::Reject)
+                    } else if let Ok(word) = r.extract::<String>() {
+                        if word == "decline" {
+                            Ok(IncumbentPrice::Decline)
+                        } else {
+                            Err(PyValueError::new_err(format!(
+                                "incumbent_value returned {word:?}; expected a float, \
+                                 None or \"decline\""
+                            )))
+                        }
+                    } else {
+                        r.extract::<f64>().map(IncumbentPrice::Value)
+                    }
+                });
+                match answer {
+                    Ok(v) => v,
+                    Err(e) => {
+                        value_err = Some(e);
+                        IncumbentPrice::Reject
+                    }
+                }
+            })
+        };
+        let hook: Option<&mut PrimalHook<'_>> = if primal_hook.is_some() {
+            Some(&mut call)
+        } else {
+            None
+        };
+        let value_fn: Option<&mut IncumbentValueFn<'_>> = if incumbent_value.is_some() {
+            Some(&mut price)
+        } else {
+            None
+        };
+        let spec_ref = &spec;
+        let mut observe = |o: &NodeObservation<'_>| {
+            if observer_err.is_some() {
+                return;
+            }
+            let Some(cb) = node_observer.as_ref() else {
+                return;
+            };
+            let lp = assemble_node_lp(spec_ref, o.lo, o.hi);
+            let mut c = spec_ref.c.clone();
+            c.resize(lp.n_total, 0.0);
+            let (col_ptr, row_idx, vals) = lp.sp.raw();
+            let r = o.result;
+            let status = match r.status {
+                LpStatus::Optimal => "optimal",
+                LpStatus::Infeasible => "infeasible",
+                LpStatus::Unbounded => "unbounded",
+                LpStatus::IterLimit => "iter_limit",
+                LpStatus::Numerical => "numerical",
+            };
+            let res: PyResult<()> = Python::with_gil(|py| {
+                let d = PyDict::new(py);
+                d.set_item("id", o.id)?;
+                d.set_item("parent", o.parent)?;
+                d.set_item("m", lp.m)?;
+                d.set_item("n", lp.n_total)?;
+                d.set_item("col_ptr", PyArray1::from_slice(py, col_ptr))?;
+                d.set_item("row_idx", PyArray1::from_slice(py, row_idx))?;
+                d.set_item("vals", PyArray1::from_slice(py, vals))?;
+                d.set_item("b", PyArray1::from_slice(py, &lp.b))?;
+                d.set_item("l", PyArray1::from_slice(py, &lp.l))?;
+                d.set_item("u", PyArray1::from_slice(py, &lp.u))?;
+                d.set_item("c", PyArray1::from_vec(py, c))?;
+                d.set_item("status", status)?;
+                d.set_item("x", PyArray1::from_slice(py, &r.x))?;
+                d.set_item("n_pivots", r.n_pivots)?;
+                d.set_item("lp_s", r.lp_s)?;
+                d.set_item("obj", r.obj)?;
+                d.set_item("bound", r.bound)?;
+                d.set_item("warm_started", r.warm_started)?;
+                if let Some(b) = o.start {
+                    d.set_item("start_col_status", PyArray1::from_slice(py, &b.col_status))?;
+                    let bv: Vec<i64> = b.basic_vars.iter().map(|&v| v as i64).collect();
+                    d.set_item("start_basic_vars", PyArray1::from_vec(py, bv))?;
+                }
+                d.set_item(
+                    "end_col_status",
+                    PyArray1::from_slice(py, &r.basis.col_status),
+                )?;
+                cb.call1(py, (d,))?;
+                Ok(())
+            });
+            if let Err(e) = res {
+                observer_err = Some(e);
+            }
+        };
+        let observer: Option<&mut NodeObserver<'_>> = if node_observer.is_some() {
+            Some(&mut observe)
+        } else {
+            None
+        };
+        let mut book = |x: &[f64]| -> Vec<FixedRow> {
+            let Some(cb) = book_cut_callback.as_ref() else {
+                return Vec::new();
+            };
+            if book_err.is_some() {
+                return Vec::new();
+            }
+            let result = Python::with_gil(|py| -> PyResult<Vec<FixedRow>> {
+                let rows = cb
+                    .call1(py, (PyArray1::from_slice(py, &x[..spec.n_cols]),))?
+                    .extract::<Vec<(Vec<usize>, Vec<f64>, f64)>>(py)?;
+                if rows.len() > 8 {
+                    return Err(PyValueError::new_err("book row cap"));
+                }
+                rows.into_iter()
+                    .map(|(cols, coeffs, rhs)| {
+                        if cols.is_empty()
+                            || cols.len() > 15
+                            || cols.len() != coeffs.len()
+                            || cols.iter().any(|&c| c >= spec.n_cols)
+                            || cols.windows(2).any(|c| c[0] >= c[1])
+                            || !rhs.is_finite()
+                            || coeffs.iter().any(|c| !c.is_finite())
+                        {
+                            return Err(PyValueError::new_err("invalid book row"));
+                        }
+                        Ok(FixedRow { cols, coeffs, rhs })
+                    })
+                    .collect()
+            });
+            match result {
+                Ok(rows) => rows,
+                Err(e) => {
+                    book_err = Some(e);
+                    Vec::new()
+                }
+            }
+        };
+        let book_fn: Option<&mut RootBookSeparator<'_>> = if book_cut_callback.is_some() {
+            Some(&mut book)
+        } else {
+            None
+        };
+        solve_spatial_tree_observed(&spec, &cfg, &opts, hook, value_fn, observer, book_fn)
+    });
+    if let Some(e) = hook_err {
+        return Err(e);
+    }
+    if let Some(e) = value_err {
+        return Err(e);
+    }
+    if let Some(e) = book_err {
+        return Err(e);
+    }
+    if let Some(e) = observer_err {
+        return Err(e);
+    }
+
+    let status = match res.status {
+        TreeStatus::Optimal => "optimal",
+        TreeStatus::NodeLimit => "node_limit",
+        TreeStatus::TimeLimit => "time_limit",
+        TreeStatus::Exhausted => "exhausted",
+        TreeStatus::Infeasible => "infeasible",
+        TreeStatus::Declined => "declined",
+    };
+    let out = PyDict::new(py);
+    out.set_item("status", status)?;
+    out.set_item("incumbent", res.incumbent)?;
+    out.set_item("incumbent_x", PyArray1::from_vec(py, res.incumbent_x))?;
+    out.set_item("bound", res.bound)?;
+    out.set_item("node_count", res.node_count)?;
+    out.set_item("n_lp_solves", res.n_lp_solves)?;
+    out.set_item("n_uncertified", res.n_uncertified)?;
+    out.set_item("n_undecided", res.n_undecided)?;
+    // #917: seconds of the caller's withheld reserve the tree actually reclaimed.
+    out.set_item("incumbent_extension_s", res.incumbent_extension_s)?;
+    // #933: seconds of the bound-fallback reserve reclaimed (bound already finite).
+    out.set_item("bound_extension_s", res.bound_extension_s)?;
+    // #1236: the root region's proven lower bound and when it was proven, so a
+    // kernel-routed `SolveResult` can report `root_bound` / `root_gap` / `root_time`
+    // like every other driver instead of three `None`s.
+    out.set_item("root_bound", res.root_bound)?;
+    out.set_item("root_time_s", res.root_time_s)?;
+    // #1236 review finding 8: which arm node 1 left by. Three outcomes carry a
+    // non-finite bound -- root region certified empty, root LP undecided, and the
+    // search never reaching node 1 -- and all three map to `root_bound=None`.
+    out.set_item("root_status", res.root_status)?;
+    // #1522: whether the primal hook fired and how often it replaced the incumbent.
+    out.set_item("n_primal_hook_calls", res.n_primal_hook_calls)?;
+    out.set_item("n_primal_hook_improvements", res.n_primal_hook_improvements)?;
+    out.set_item("n_incumbent_value_calls", res.n_incumbent_value_calls)?;
+    out.set_item("n_incumbent_value_raised", res.n_incumbent_value_raised)?;
+    out.set_item("n_pseudocost_picks", res.n_pseudocost_picks)?;
+    out.set_item("n_spatial_score_picks", res.n_spatial_score_picks)?;
+    // #1935 warm-start experiment: whether the parent basis was used, and the
+    // node-LP effort it is meant to cut.
+    out.set_item("n_warm_starts", res.n_warm_starts)?;
+    out.set_item("n_warm_shape_mismatch", res.n_warm_shape_mismatch)?;
+    out.set_item("n_node_pivots", res.n_node_pivots)?;
+    out.set_item("node_lp_s", res.node_lp_s)?;
+    out.set_item("n_cut_forms", res.n_cut_forms)?;
+    out.set_item("n_cut_rounds", res.n_cut_rounds)?;
+    out.set_item("n_cuts_added", res.n_cuts_added)?;
+    out.set_item("n_int_probes", res.n_int_probes)?;
+    out.set_item("n_int_probe_improvements", res.n_int_probe_improvements)?;
+    out.set_item("n_prop_retries", res.n_prop_retries)?;
+    out.set_item("n_prop_retry_decided", res.n_prop_retry_decided)?;
+    Ok(out)
+}

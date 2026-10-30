@@ -99,8 +99,8 @@ python3 report/tools/check_topic_report.py \
 ```
 
 New measured topics use `data/measured-topic-extension/tranche.json`, whose
-accepted hash is pinned in `measured_extension.py`. The initial tranche has
-no measured additions. Its separate pending registry supplies no advice.
+accepted hash is pinned in `measured_extension.py`. The current first admission adds Discopt book/star R1 OFF only;
+its previous zero-admission descriptor is preserved with the normalized receipts. Its separate pending registry supplies no advice.
 Canonical maps/source records/matrix/ledger retain complete immutable historical
 prefixes at `8e5d98d82bf4d466caff7554a9fce2cf8d4eb734`; never increase old
 checker counts or edit historical authority files to admit a feature.
@@ -126,6 +126,11 @@ checker, report build, PDF inspection or review of actual accepted data.
 Pending statuses describe admission to the measured registry. A qualified feature
 whose experiment is running or awaiting DATA acceptance remains
 `qualified-unmeasured` here until a root-accepted measurement is admitted.
-Raw experiment completion alone supplies no advice. The current pending descriptor
-records the root-inspected JC02 qualification and SCIP deferral, plus the JC05
-and BT03 source/cost deferrals; it adds no measured topic or decision.
+Raw experiment completion alone supplies no advice. The current descriptor admits
+Discopt book/star R1 with its accepted OFF decision. Its pending entries retain
+the root-inspected JC02 qualification and SCIP deferral, plus the JC05 and BT03
+source/cost deferrals; those entries add no measured topic or decision.
+
+The current tranche retains one accepted decision per new feature. A later source
+revision/rerun requires a separately reviewed append-only migration, retaining R1;
+no fake ID, count increase or runtime contract change substitutes for it.
