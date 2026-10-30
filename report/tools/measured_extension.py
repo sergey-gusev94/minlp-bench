@@ -28,7 +28,7 @@ HISTORICAL_HASHES = (
 )
 DESCRIPTOR = 'report/data/measured-topic-extension/tranche.json'
 # Root pins exact reviewed tranche metadata, including any new DATA admissions.
-TRANCHE_SHA256 = 'ac1837e18f2fe51bc45350fc17ac3aa32931b25c5bb5a8a35764a2a85d7ab7ef'
+TRANCHE_SHA256 = '05851b686bedb14aba1ab45bb059f019efe1ae75730db610ffd38dd1cf2a62d6'
 AUTHORITY_SHA256 = 'fc503555233a2ae1e62e24f13ebb82b1c4e59c2c25f713470035962ea20ed3c5'
 BASELINES = {'discopt': '8740242d1688072bd9b444cc106a5b2370ccad86',
              'scip': 'ab5d7f0d7f94588f9112b5a2800e53da1a855bcf'}

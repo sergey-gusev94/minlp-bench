@@ -1,20 +1,24 @@
 # Report
 
-Current publication scope: **23 measured topics, 44 implementation assessments,
-13 ON and 31 OFF** (Discopt seven ON/sixteen OFF; SCIP six ON/fifteen OFF).
+Current publication scope: **24 measured topics, 45 implementation assessments,
+13 ON and 32 OFF** (Discopt seven ON/sixteen OFF; SCIP six ON/sixteen OFF).
 The original campaign and all accepted source epochs remain preserved.
 Book R2 remains an OFF successor of the same feature. Discopt IM02 is now
 admitted OFF after two fresh official DATA reviews and ROOT judgment.
-Schema 3 preserves the exact published history before appending that first port.
+SCIP JC04 is also admitted OFF after two complete official DATA PASS reviews
+and ROOT judgment, without override. Schema 3 preserves the exact published
+history before appending both first ports.
 
-Complete reviewed theory/source packets cover 25 of the 45 inventory families;
-20 remain. The new IM08, BT02, BT10 and OT05 chapters retain independent
-native source/cost deferrals. SCIP JC04 has a complete unaccepted observation;
-its official DATA and performance judgments remain pending. OT02's completed
+Complete reviewed theory/source packets cover 26 of the 45 inventory families;
+19 remain. The IM08, BT02, BT10, OT05 and new JC01 chapters retain independent
+native source/cost deferrals. JC01 additionally has a reviewed direct source
+certificate; native recognition, consumer and full cost remain unqualified.
+SCIP JC04 retains all four unexplained completion losses and all 331 adverse
+cases. OT02's completed
 native attempt remains deferred, with a separate bounded continuation released
 following the stopping audit. The compact IM02 reformulation is theory work only.
 [Current status](chapters/development-status.tex) and the
-[actual integration record](data/measurement-followup-3db-integration/root-integration.json)
+[actual integration record](data/jc01-certificate-integration-636ec01/root-integration.json)
 keep those gates separate. No PR is merged and defaults/baselines/tags are unchanged.
 
 [Budget-star support](chapters/budget-star-support.tex) and
@@ -311,7 +315,8 @@ Regenerate the main impact table with the explicit scope selection:
 python tools/decision_impact_table.py data/campaign-decisions/measured-decisions.json --topic-map data/campaign-execution/topic-map.json --document main --out features/generated/decision-impact.tex
 ```
 
-The current follow-up checkpoint has 25 complete theory/source families.
-Its actual report gate binds the IM02 OFF admission, complete unaccepted SCIP
-JC04 results, separate deadline repair and new mathematical packets. Additional
+The current follow-up checkpoint has 26 complete theory/source families.
+Its actual report gate binds the IM02 and SCIP JC04 OFF admissions, complete
+results, JC01 source-certificate theory, separate deadline repair and new
+mathematical packets. Additional
 source/cost and experimental gates remain separate.
