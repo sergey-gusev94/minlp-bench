@@ -227,8 +227,9 @@ moves Discopt PRs [#5](https://github.com/sergey-gusev94/discopt-dev/pull/5),
 Their original recommendations (ON, OFF and OFF), mathematical arguments,
 source identities, complete measurements and adverse results remain intact.
 The three new not-merged ledger events record scope exclusion, not a new
-performance assessment. PR closure is recorded separately after archival
-publication. The existing heuristic archive is unchanged. Main counts are
+performance assessment. All three PRs are closed as not planned after
+archival publication; the [closure record](data/engineering-scope/pr-closures.json)
+retains timestamps, body snapshots, unchanged heads and retained source tags. The existing heuristic archive is unchanged. Main counts are
 20 topics and 40 implementations: 13 ON / 27 OFF; engineering has three
 topics and three implementations: one historical ON / two historical OFF.
 

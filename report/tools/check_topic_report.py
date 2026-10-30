@@ -33,7 +33,7 @@ DOCUMENT_COUNTS = {
     'heuristics': {'topics': 1, 'solver_features': 1},
     'engineering': {'topics': 3, 'solver_features': 3},
 }
-ENGINEERING_SCOPE_SHA256 = 'adbc636792198250924776e035dd005b31b60aff085c22bf90533eefcf74c6b0'
+ENGINEERING_SCOPE_SHA256 = '4f4bc7f17a8ed200bdf78a76d1bffdd242fa93c8b3079c1606cf5922c5b59c8d'
 ENGINEERING_PARENT = 'd2f9ba3cac0f59c08ef0dc62d7100e61137a143d'
 ENGINEERING_IDS = {'discopt-highs-node-lp-v2', 'discopt-lp-unused-prework',
                    'discopt-separable-refusal'}
@@ -361,6 +361,23 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
         document_results[document] = {**expected, 'current_recommendations':len(own), 'on':outcomes['on'], 'off':outcomes['off'], 'reachable_tex_files':len(graphs[document]['visited']), 'unique_labels':len(graphs[document]['labels'])}
     assert (document_results['main']['on'], document_results['main']['off']) == (13, 27)
     assert (document_results['engineering']['on'], document_results['engineering']['off']) == (1, 2)
+    closure_record = load(data/'engineering-scope/pr-closures.json')
+    closures = closure_record['closures']
+    assert len(closures) == 3 and {item['number'] for item in closures} == {5, 13, 17}
+    expected_prs = {entry['pr']: entry for entry in engineering['excluded']}
+    before_bodies = {item['number']: item for item in closure_record['before']}
+    for item in closures:
+        expected = expected_prs[item['url']]
+        assert item['state'] == 'CLOSED' and item['mergedAt'] is None and item['closedAt']
+        assert item['headRefOid'] == item['archival_tag_sha'] == expected['source']
+        assert item['source_branch_retained'] is True
+        assert 'not planned' in item['closure_reason']
+        assert item['closure_comment'] and 'not planned' in item['closure_comment']['body']
+        old = before_bodies[item['number']]
+        assert sha256(root/old['body_path']) == old['body_sha256']
+        assert sha256(root/item['body_path']) == item['body_sha256']
+        assert (root/item['body_path']).read_bytes().endswith((root/old['body_path']).read_bytes())
+        assert closure_record['archive_pdf'] in (root/item['body_path']).read_text()
     assert graphs['main']['counts'][(report/'chapters/highs-affected.tex').resolve()] == 0
     assert graphs['engineering']['counts'][(report/'chapters/highs-affected.tex').resolve()] == 1
     main_text = '\n'.join(graphs['main']['texts'].values())
