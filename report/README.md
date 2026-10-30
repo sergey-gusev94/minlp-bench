@@ -70,6 +70,18 @@ publication and reconstruction limits.
 Compiled documents: [main report](main.pdf), [heuristic archive](heuristics.pdf)
 and [solver engineering archive](engineering.pdf).
 
+The [remaining-theory roadmap](chapters/theory-roadmap.tex) separately inventories
+45 potential implementation families from `minlp-notes`: 12 bound-tightening,
+10 joint-convexification, 10 decomposition, eight additional imported and five
+older families. One first scoped feature per solver would mean 45 potential
+PRs each (90 total), conditional on source reach and payoff; this is not a
+ready backlog or a speed prediction. Eight investigation priorities form a
+smaller next tranche. The chapter estimates effort, distinguishes existing
+adoption work, and retains adverse/negative evidence. Its
+[source packet](data/theory-roadmap/README.md) captures provenance for local
+untracked research. The measured 20-topic/40-implementation campaign and its
+13 ON / 27 OFF recommendations remain unchanged.
+
 ## Building
 
 ```sh
@@ -86,7 +98,7 @@ to the sources. Build products are ignored by [.gitignore](.gitignore).
 
 | Path | Contents |
 | --- | --- |
-| `main.tex` | active main document; includes 20 topic chapters in order |
+| `main.tex` | active main document; includes 20 measured topic chapters and a separate future theory roadmap |
 | `heuristics.tex` | standalone archive; reuses one retained topic and its complete provenance |
 | `engineering.tex` | standalone archive of three engineering topics, complete provenance and the HiGHS affected-instance table |
 | `chapters/` | introduction, baselines, selection boundary, topic overview, campaign outcomes and limitations and supporting appendices |
