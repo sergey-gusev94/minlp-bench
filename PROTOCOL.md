@@ -263,20 +263,22 @@ adverse quality and the new `acopf_caseactivsg25k_qcqp` watchdog/startup
 candidate risks retain their unknown causes. Controls establish no automatic
 rescore, new noise reference, freeze, default change or risk waiver.
 
-The report currently has 43 solver implementations across 23
-mathematical topics. Forty-two have accepted measured recommendations,
-14 ON and 28 OFF. The additional Discopt binary-aliases implementation is
-qualified at `707e35972e940c53ed439eb907aa02fabc95d846`; corrected-head
-comparison `40966498449` was accepted at `2026-10-29T22:31:22.246239+00:00`.
-Independent DATA review and performance advice remain pending. The comparison
-retains baseline `8740242d`, harness `25583189`, 24 workers, no `fresh_base`,
-and the fixed 147-name prospective exposure. One comparison remains, with
-no remaining ports or old-baseline reruns. Source PR24 and report PR1 remain
-draft; source branches remain unmerged, and runtime defaults remain unchanged. Existing recommendations remain bound to their own measured
-sources. The additional qualification or accepted submission creates no
-43rd recommendation or new baseline event. See [the report guide](report/README.md)
-for current results and [the scope chapter](report/chapters/scope.tex) for
-the central corrected-source and first-measurement provenance boundary.
+The report has 43 measured solver implementations across 23 mathematical
+topics, with 14 ON and 29 OFF recommendations: eight ON and fifteen OFF for
+Discopt, and six ON and fourteen OFF for corrected SCIP. All selected
+comparisons and source-specific performance judgments are complete.
+Discopt binary aliases is OFF on qualified source `707e3597` and comparison
+`40966498449`; the [owning topic](report/topics/binary-aliases.tex) retains
+its complete benefit, loss, cost and risk evidence.
+
+No selected port, comparison or old-baseline rerun remains. No additional
+solver experiment is required.
+Source pull requests remain unmerged and runtime defaults remain unchanged.
+The isolated results neither measure a combined-feature configuration nor
+authorize integration jobs. Each recommendation remains bound to its own
+source, baseline and measured settings. See [the report guide](report/README.md)
+for current outcomes and [the scope chapter](report/chapters/scope.tex) for
+implementation boundaries and linked supporting history.
 
 ## 3. Feature lifecycle
 

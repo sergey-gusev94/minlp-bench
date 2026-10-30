@@ -1,39 +1,32 @@
 # Report
 
-The report is organized into 23 mathematical topics with 42 measured
-solver implementations and one additional qualified implementation awaiting
-its corrected-head performance assessment: 43 implementations in
-all. Each topic explains the theory and expected
+The report is organized into 23 mathematical topics with 43 measured
+solver implementations and source-specific performance assessments. Each topic explains the theory and expected
 reduction in solver work, gives the separate solver implementations and
 results, and discusses their benefits and limits together. The separate
 [heuristic archive](heuristics.pdf) preserves excluded incumbent-only work.
 [PROTOCOL.md](../PROTOCOL.md) defines development and measurement.
 
-The current recommendations are 14 ON and 28 OFF: Discopt has eight ON
-and fourteen OFF; corrected SCIP has six ON and fourteen OFF. All 42
-recommendations match qualified measured sources. The
+The current recommendations are 14 ON and 29 OFF: Discopt has eight ON
+and fifteen OFF; corrected SCIP has six ON and fourteen OFF. All 43
+recommendations have source-specific qualification and measurement records;
+the aggregate-row topic states its reviewed API-only measurement exemption. The
 [topic summary and impact table](chapters/features.tex) retains each
 isolated comparison, including gains, losses, costs and uncertainty.
 Native [integer quadratic](topics/integer-quadratic.tex) is ON by an
 explicit override of numerical OFF; its full ratio remains above the
 unchanged 1.01 guard. ON advice does not mean every case improves.
 
-The additional Discopt binary-aliases implementation is qualified at
-`707e35972e940c53ed439eb907aa02fabc95d846`. Corrected-head comparison
-`40966498449` was accepted at `2026-10-29T22:31:22.246239+00:00`;
-independent DATA review and performance advice are pending. Its source
-handoff records 99 tests, two whole-source approvals, renewed 20-record
-OFF equivalence and exact-option native activation. This qualification
-adds no 43rd recommendation. Source PR24 remains draft, open, unmerged and
-disabled by default. Report PR1 also remains draft.
+Discopt binary aliases is OFF on qualified source
+`707e35972e940c53ed439eb907aa02fabc95d846`, comparison `40966498449`, agreeing
+with numerical OFF without an override. The [aliases topic](topics/binary-aliases.tex)
+retains its benefit, unexplained losses, costs and process risk alongside
+SCIP's separate ON result. Earlier afc evidence is linked supporting history.
 
-One comparison remains; there are no remaining ports or old-baseline reruns.
-The comparison retains Discopt baseline `8740242d`, harness `25583189`,
-24 workers, no `fresh_base`, and the fixed 147-name prospective exposure.
-The [scope chapter](chapters/scope.tex) explains the corrected consumer,
-its first-measurement provenance and the three architecture-specific SCIP
-omissions. The theorem-only C11 gap remains unimplemented and outside the
-selected solver-speed scope.
+All selected comparisons are complete, with no remaining port or
+old-baseline rerun. No additional solver experiment is required. Source pull requests remain unmerged and runtime defaults
+remain unchanged. The theorem-only C11 gap remains unimplemented and
+outside the selected solver-speed scope.
 
 SCIP's benchmark baseline contains the reviewed fixes and is frozen at
 `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` (AB5). Its annotated tag and
@@ -62,12 +55,15 @@ an integrated configuration have not been measured. Later integration
 and its full-set 60/600-second comparisons require separate user
 authorization.
 
-The [dated publication manifest](data/campaign-execution/publication-snapshot-final-v1/manifest.json)
-retains 53 exact PR bodies and current qualified-source approvals. Thirteen
-older Discopt publication-metadata limits affect reconstruction of earlier
-bodies, not current approval or declaration coverage. The
-[supporting provenance](provenance/campaign-summary-history.tex) preserves
-the full disclosure, earlier summaries and source/run accounting.
+The [current publication manifest](data/campaign-execution/publication-snapshot-followup-final-v1/manifest.json)
+retains 54 exact PR bodies: 43 feature implementations, ten correctness fixes
+and the closed archival development. The saved source readback confirms all
+53 retained source and fix PRs are open, ready and unmerged; report PR1 is
+checked separately. The [current 43-source registry](data/campaign-execution/discopt-aliases-final-publication/current-source-advice-registry-followup-v1.json)
+retains advice and qualified-versus-measured source roles. The earlier
+53-body snapshot remains historical. The [supporting provenance](provenance/campaign-summary-history.tex)
+preserves its bytes, the thirteen older publication-metadata reconstruction
+limits, earlier summaries and source/run accounting.
 
 Compiled documents: [main report](main.pdf) and [heuristic archive](heuristics.pdf).
 
