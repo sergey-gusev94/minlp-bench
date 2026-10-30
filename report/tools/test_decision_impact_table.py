@@ -39,6 +39,7 @@ class CurrentDecisionCLITests(unittest.TestCase):
             mapping.write_text(json.dumps({"topics": [
                 {"document": "main", "features": [{"id": "scip-boolean-lowreach"}]},
                 {"document": "heuristics", "features": [{"id": "discopt-functional-repair"}]},
+                {"document": "engineering", "features": [{"id": "discopt-highs-node-lp-v2"}]},
             ]}))
             result = subprocess.run(
                 [sys.executable, str(SCRIPT), str(master), "--topic-map", str(mapping),
@@ -81,6 +82,21 @@ class CurrentDecisionCLITests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("missing from the document map", result.stderr)
         self.assertIsNone(text)
+
+    def test_engineering_archive_keeps_advice_without_entering_main(self):
+        main = record("scip-boolean-lowreach", "on", 0.95)
+        engineering = record("discopt-highs-node-lp-v2", "on", 0.999818)
+        engineering["slowdown_tradeoff_accepted"] = True
+        result, text = self.render([main, engineering], "engineering")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("discopt-highs-node-lp-v2", text)
+        self.assertIn("0.999818", text)
+        self.assertIn("explained material slowdown", text)
+        self.assertNotIn("scip-boolean-lowreach", text)
+        result, text = self.render([main, engineering])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("discopt-highs-node-lp-v2", text)
+        self.assertNotIn("explained material slowdown", text)
 
 
 if __name__ == "__main__":

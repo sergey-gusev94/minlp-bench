@@ -80,9 +80,10 @@ def render(records):
         r"\end{longtable}",
         r"\noindent Rows are isolated comparisons, not additive gains or a combined-feature result. "
         r"Affected ratios are omitted when their aggregate is not meaningful or merely repeats the full view. Enabling also requires explaining every loss; favorable timing thresholds alone do not clear that gate.",
-        r"\par\noindent $^*$The affected timing pattern exactly repeats baseline noise. "
-        r"$^\dagger$An explained material slowdown is retained in the accepted tradeoff.",
+        r"\par\noindent $^*$The affected timing pattern exactly repeats baseline noise.",
     ]
+    if any(record.get("slowdown_tradeoff_accepted") for record in records):
+        lines.append(r"\par\noindent $^\dagger$An explained material slowdown is retained in the accepted tradeoff.")
     if any(record.get("recommendation_status", "").startswith("historical")
            for record in records):
         lines.append(
@@ -100,7 +101,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("records", type=Path)
     parser.add_argument("--topic-map", type=Path, required=True)
-    parser.add_argument("--document", choices=("main", "heuristics"), required=True)
+    parser.add_argument("--document", choices=("main", "heuristics", "engineering"), required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     records = json.loads(args.records.read_text())

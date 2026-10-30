@@ -80,3 +80,20 @@ python3 report/tools/decision_impact_table.py \
 ```
 
 The standalone archive uses the original retained result and full provenance inputs. This selector check returns its one historical OFF row; it does not make the archived method active again.
+
+Use `--document engineering` for the three archived solver engineering
+methods. It returns their original one ON and two OFF recommendations while
+`--document main` excludes all three. The mathematical, implementation,
+result and provenance components are shared unchanged with `engineering.tex`;
+they are unreachable from `main.tex`.
+
+`check_topic_report.py` validates all three document include graphs, label
+resolution, source-content hashes and document counts. It also checks the
+exact engineering scope authorization, the unchanged 61-record performance
+master and 69-row ledger prefix, the three appended scope events and the
+unchanged heuristic source/PDF:
+
+```sh
+python3 report/tools/check_topic_report.py \
+  --out report/data/engineering-scope/report-check.json
+```

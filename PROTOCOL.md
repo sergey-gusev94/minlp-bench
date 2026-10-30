@@ -7,14 +7,21 @@ document refers to it rather than repeating it.
 
 The main report covers mathematical developments intended to make the
 solvers faster: proved optima or bounds, valid inequalities,
-optimum-preserving reductions, exact reformulations, and solver algorithm
-improvements with a justified correctness argument. State each method's
+optimum-preserving reductions and exact reformulations, followed by solver
+evaluation of those mathematical methods. State each method's
 assumptions and solver-specific numerical contract. Do not present uncertain
 theory as an established result.
 
-Incumbent-only heuristic search and repair are outside this scope. Preserve
-any existing work and measurements in a separate archival document; they do
-not count as active developments in the main report.
+Incumbent-only heuristic search and repair, backend integration, unused-work
+removal and implementation-specific work-refusal optimizations are outside
+the main scope. Preserve their existing arguments, implementations and
+measurements in [heuristics.tex](report/heuristics.tex) or
+[engineering.tex](report/engineering.tex), as applicable. They do not count
+as active developments in the main report. The explicit engineering scope
+decision is [data/engineering-scope/scope-decision.json](report/data/engineering-scope/scope-decision.json).
+Its three scope exclusions preserve the original ON/OFF performance events
+and append separate not-merged ledger events. Publish the archive before
+closing the corresponding PRs as not planned; retain the source branches.
 
 Classify a method by the authority for its published conclusion, rather than
 its callback or function name. An untrusted proposal is acceptable only when
@@ -263,8 +270,8 @@ adverse quality and the new `acopf_caseactivsg25k_qcqp` watchdog/startup
 candidate risks retain their unknown causes. Controls establish no automatic
 rescore, new noise reference, freeze, default change or risk waiver.
 
-The report has 43 measured solver implementations across 23 mathematical
-topics, with 14 ON and 29 OFF recommendations: eight ON and fifteen OFF for
+The report has 40 measured solver implementations across 20 mathematical
+topics, with 13 ON and 27 OFF recommendations: seven ON and thirteen OFF for
 Discopt, and six ON and fourteen OFF for corrected SCIP. All selected
 comparisons and source-specific performance judgments are complete.
 Discopt binary aliases is OFF on qualified source `707e3597` and comparison

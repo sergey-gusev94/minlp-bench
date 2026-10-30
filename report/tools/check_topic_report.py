@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Check the original archive split and the one accepted Discopt aliases addition.
+"""Check the archive splits and the accepted Discopt aliases addition.
 
 The master topic/source registries and performance matrix retain all historical
 features. Document membership selects the active report. Only the exact authorized
-appended scope event is excluded from performance-history reconciliation; all
+appended scope events are excluded from performance-history reconciliation; all
 other feature outcomes remain decision events, including not-merged/withdrawn.
 """
 import argparse
@@ -29,9 +29,14 @@ DISCOPT_BASELINE = '8740242d1688072bd9b444cc106a5b2370ccad86'
 ALIAS_RUN = '40966498449'
 ALIAS_PR = 'https://github.com/sergey-gusev94/discopt-dev/pull/24'
 DOCUMENT_COUNTS = {
-    'main': {'topics': 23, 'solver_features': 43},
+    'main': {'topics': 20, 'solver_features': 40},
     'heuristics': {'topics': 1, 'solver_features': 1},
+    'engineering': {'topics': 3, 'solver_features': 3},
 }
+ENGINEERING_SCOPE_SHA256 = 'adbc636792198250924776e035dd005b31b60aff085c22bf90533eefcf74c6b0'
+ENGINEERING_PARENT = 'd2f9ba3cac0f59c08ef0dc62d7100e61137a143d'
+ENGINEERING_IDS = {'discopt-highs-node-lp-v2', 'discopt-lp-unused-prework',
+                   'discopt-separable-refusal'}
 LAYERS = ('chapter', 'implementation', 'theory', 'results', 'discussion', 'provenance')
 
 
@@ -90,12 +95,12 @@ def include_graph(report, entry):
             'references': refs, 'texts': texts}
 
 
-def latest_feature_decisions(rows, excluded_scope_event=None):
+def latest_feature_decisions(rows, excluded_scope_events=()):
     latest = {}
     for row in rows:
         # Exclude this exact validated scope event only. Do not discard other
         # legitimate not-merged/withdrawn performance decisions by outcome.
-        if row['kind'] == 'feature' and row is not excluded_scope_event:
+        if row['kind'] == 'feature' and not any(row is event for event in excluded_scope_events):
             latest[row['solver']+'-'+row['name']] = row
     return latest
 
@@ -185,7 +190,30 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
     matrix = load(matrix_path)
     ledger_fields, ledger = read_ledger(report / 'decisions.csv')
     assert len(matrix) == 61 and matrix[:60] == parent_matrix, 'unchanged first 60 master records'
-    assert ledger_fields == parent_fields and len(ledger) == 69 and ledger[:68] == parent_ledger, 'unchanged first 68 ledger rows'
+    assert ledger_fields == parent_fields and len(ledger) == 72 and ledger[:68] == parent_ledger, 'unchanged first 68 ledger rows'
+    engineering_path = data / 'engineering-scope/scope-decision.json'
+    assert sha256(engineering_path) == ENGINEERING_SCOPE_SHA256, 'engineering scope authorization'
+    engineering = load(engineering_path)
+    assert engineering['parent_commit'] == ENGINEERING_PARENT
+    assert {entry['id'] for entry in engineering['excluded']} == ENGINEERING_IDS
+    assert engineering['document_counts'] == DOCUMENT_COUNTS
+    before_engineering = engineering['before']
+    before_engineering_map = load_bound(root, before_engineering['report/data/campaign-execution/topic-map.json'])
+    before_engineering_source = load_bound(root, before_engineering['report/data/campaign-execution/current-source-chapters.json'])
+    assert load_bound(root, before_engineering['report/data/campaign-decisions/measured-decisions.json']) == matrix
+    assert sha256(matrix_path) == before_engineering['report/data/campaign-decisions/measured-decisions.json']['sha256']
+    before_engineering_ledger = root / before_engineering['report/decisions.csv']['path']
+    assert sha256(before_engineering_ledger) == before_engineering['report/decisions.csv']['sha256']
+    _, original_ledger = read_ledger(before_engineering_ledger)
+    assert len(original_ledger) == 69 and ledger[:69] == original_ledger
+    assert (report / 'decisions.csv').read_bytes().startswith(before_engineering_ledger.read_bytes()), 'ledger byte prefix'
+    assert len(ledger[69:]) == len(ENGINEERING_IDS)
+    for row, entry in zip(ledger[69:], engineering['excluded']):
+        assert row['solver']+'-'+row['name'] == entry['id']
+        assert row['kind'] == 'feature' and row['outcome'] == entry['scope_disposition'] == 'not-merged'
+        assert row['commit'] == entry['source'] and row['baseline'] == entry['baseline']
+        assert row['pr'] == entry['pr'] and row['runs'] == entry['performance_run']
+        assert ENGINEERING_SCOPE_SHA256[:8] in row['note']
     assert mapping['scope_authorization'] == parent_map['scope_authorization'], 'original scope authority mutation'
     expected_map = json.loads(json.dumps(parent_map))
     expected_map['solver_feature_count'] = 44
@@ -194,7 +222,16 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
     feature = addition['feature_map_entry']
     assert feature['id'] == ADDITION_ID and feature['solver'] == 'discopt' and feature['feature'] == 'binary-aliases'
     alias_topic['features'].insert(0, feature)
-    assert mapping == expected_map, 'only the accepted Discopt aliases map entry/counts may change'
+    assert before_engineering_map == expected_map, 'pre-engineering accepted map'
+    expected_map['scope'] = ('Master map across the main mathematical report and the separate heuristic '
+                             'and solver engineering archives. Document membership is explicit; '
+                             'historical feature identities and component paths remain intact.')
+    for topic in expected_map['topics']:
+        if any(f['id'] in ENGINEERING_IDS for f in topic['features']):
+            topic['document'] = 'engineering'
+    expected_map['document_counts'] = DOCUMENT_COUNTS
+    expected_map['engineering_scope_authorization'] = 'report/data/engineering-scope/scope-decision.json'
+    assert mapping == expected_map, 'only authorized document membership/counts may change'
     assert mapping['topic_count'] == 24 and mapping['document_counts'] == DOCUMENT_COUNTS
     assert source['document_counts'] == DOCUMENT_COUNTS
     topics = mapping['topics']
@@ -203,6 +240,7 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
     assert len(features) == 44
     assert set(features) == original_ids | {ARCHIVED_ID, ADDITION_ID}
     assert {fid for fid, (t, _) in features.items() if t['document'] == 'heuristics'} == {ARCHIVED_ID}
+    assert {fid for fid, (t, _) in features.items() if t['document'] == 'engineering'} == ENGINEERING_IDS
     for document, expected in DOCUMENT_COUNTS.items():
         assert sum(t['document'] == document for t in topics) == expected['topics']
         assert sum(t['document'] == document for t, _ in features.values()) == expected['solver_features']
@@ -229,10 +267,22 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
 
     original_source = {r['solver']+'-'+r['feature']: r for r in parent_source['features']}
     records = {r['solver']+'-'+r['feature']: r for r in source['features']}
+    expected_source = json.loads(json.dumps(before_engineering_source))
+    for record in expected_source['features']:
+        if record['solver']+'-'+record['feature'] in ENGINEERING_IDS:
+            record['document'] = 'engineering'
+    expected_source['document_counts'] = DOCUMENT_COUNTS
+    expected_source['engineering_scope_authorization'] = {
+        'path': 'report/data/engineering-scope/scope-decision.json',
+        'sha256': ENGINEERING_SCOPE_SHA256,
+    }
+    assert source == expected_source, 'source metadata changed beyond document membership'
     assert len(source['features']) == len(records) == 44 and records.keys() == features.keys()
     for fid, old in original_source.items():
         # Only the existing alias topic wrapper/discussion/provenance hashes may change.
         allowed = {'chapter_sha256', 'discussion_sha256', 'provenance_sha256'} if fid == 'scip-binary-aliases' else set()
+        if fid in ENGINEERING_IDS:
+            allowed.add('document')
         assert {k:v for k,v in old.items() if k not in allowed} == {k:v for k,v in records[fid].items() if k not in allowed}, ('old source identity/value mutation', fid)
     new_source = records[ADDITION_ID]
     assert new_source['candidate'] == ALIAS_CANDIDATE and new_source['pr'] == ALIAS_PR
@@ -269,10 +319,11 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
     assert scope_event['solver']+'-'+scope_event['name'] == ARCHIVED_ID
     assert scope_event['commit'] == excluded['source'] and scope_event['pr'] == excluded['pr']
     assert AUTHORIZATION_SHA256[:8] in scope_event['note'].lower()
-    performance_events = [r for r in ledger if r['kind'] == 'feature' and r is not scope_event]
+    scope_events = [scope_event, *ledger[69:]]
+    performance_events = [r for r in ledger if r['kind'] == 'feature' and not any(r is event for event in scope_events)]
     assert sum(r['kind'] == 'baseline' for r in ledger) == 6
     assert len(performance_events) == 62
-    new_record, new_event = matrix[-1], ledger[-1]
+    new_record, new_event = matrix[-1], ledger[68]
     assert new_record['feature'] == ADDITION_ID and new_record['candidate'] == ALIAS_CANDIDATE
     assert new_record['baseline'] == DISCOPT_BASELINE and str(new_record['run']) == ALIAS_RUN
     assert new_record['accepted_packet_sha256'] == addition['accepted_packet']['sha256']
@@ -285,7 +336,7 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
     assert new_event['commit'] == ALIAS_CANDIDATE and new_event['baseline'] == DISCOPT_BASELINE
     assert new_event['pr'] == ALIAS_PR and new_event['runs'].split() == new_record['runs']
     assert new_event['outcome'] == new_record['accepted_recommendation']
-    latest_rows = latest_feature_decisions(ledger, excluded_scope_event=scope_event)
+    latest_rows = latest_feature_decisions(ledger, excluded_scope_events=scope_events)
     latest_matrix = {}
     for document in DOCUMENT_COUNTS:
         own_history = [record for record in matrix
@@ -308,7 +359,18 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
         own = [r for fid, r in latest_matrix.items() if features[fid][0]['document'] == document]
         outcomes = Counter(r['accepted_recommendation'] for r in own)
         document_results[document] = {**expected, 'current_recommendations':len(own), 'on':outcomes['on'], 'off':outcomes['off'], 'reachable_tex_files':len(graphs[document]['visited']), 'unique_labels':len(graphs[document]['labels'])}
-    return {'parent_commit':ADDITION_PARENT_COMMIT, 'original_scope_authorization_sha256':AUTHORIZATION_SHA256, 'original_before_scope_map_sha256':BEFORE_MAP_SHA256, 'original_active_ids_preserved':42, 'single_added_id':ADDITION_ID, 'accepted_addition_sha256':ADDITION_SCOPE_SHA256, 'master_topics':len(topics), 'master_solver_features':len(features), 'master_performance_records':len(matrix), 'documents':document_results, 'performance_decision_events':len(performance_events), 'scope_events':1, 'feature_decision_events':len(performance_events)+1, 'baseline_events':6, 'frozen_925_source_bodies_unchanged':65, 'historical_master_prefix_unchanged':60, 'historical_ledger_prefix_unchanged':68, 'current_scientific_data_or_metric_replay':False}
+    assert (document_results['main']['on'], document_results['main']['off']) == (13, 27)
+    assert (document_results['engineering']['on'], document_results['engineering']['off']) == (1, 2)
+    assert graphs['main']['counts'][(report/'chapters/highs-affected.tex').resolve()] == 0
+    assert graphs['engineering']['counts'][(report/'chapters/highs-affected.tex').resolve()] == 1
+    main_text = '\n'.join(graphs['main']['texts'].values())
+    for token in ('DISCOPT_NATIVE_LP', 'DISCOPT_LP_UNUSED_PREWORK',
+                  'DISCOPT_SEPARABLE_REFUSAL', '40526250898',
+                  '40788712132', '40796984124', *ENGINEERING_IDS):
+        assert token not in main_text, ('archived engineering content in main', token)
+    assert sha256(report/'heuristics.tex') == '35f41f263938cfc77833215baf304d2aecbaa77386fc6a80221b79cd7bb2be62'
+    assert sha256(report/'heuristics.pdf') == '867f0100671e1265755bfb6c6d933f8aa880c486c8496ac1fe5169f42c51f6fb'
+    return {'parent_commit':ENGINEERING_PARENT, 'original_scope_authorization_sha256':AUTHORIZATION_SHA256, 'original_before_scope_map_sha256':BEFORE_MAP_SHA256, 'engineering_scope_authorization_sha256':ENGINEERING_SCOPE_SHA256, 'original_feature_identities_preserved':44, 'single_added_id':ADDITION_ID, 'accepted_addition_sha256':ADDITION_SCOPE_SHA256, 'master_topics':len(topics), 'master_solver_features':len(features), 'master_performance_records':len(matrix), 'documents':document_results, 'performance_decision_events':len(performance_events), 'scope_events':len(scope_events), 'feature_decision_events':len(performance_events)+len(scope_events), 'baseline_events':6, 'frozen_925_source_bodies_unchanged':65, 'historical_master_prefix_unchanged':61, 'historical_ledger_prefix_unchanged':69, 'current_scientific_data_or_metric_replay':False}
 
 
 def main():

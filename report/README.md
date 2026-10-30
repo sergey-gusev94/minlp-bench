@@ -1,14 +1,16 @@
 # Report
 
-The report is organized into 23 mathematical topics with 43 measured
+The report is organized into 20 mathematical topics with 40 measured
 solver implementations and source-specific performance assessments. Each topic explains the theory and expected
 reduction in solver work, gives the separate solver implementations and
 results, and discusses their benefits and limits together. The separate
-[heuristic archive](heuristics.pdf) preserves excluded incumbent-only work.
+[heuristic archive](heuristics.pdf) preserves incumbent-only work; the
+[solver engineering archive](engineering.pdf) preserves the three excluded
+engineering developments and their full evidence.
 [PROTOCOL.md](../PROTOCOL.md) defines development and measurement.
 
-The current recommendations are 14 ON and 29 OFF: Discopt has eight ON
-and fifteen OFF; corrected SCIP has six ON and fourteen OFF. All 43
+The current recommendations are 13 ON and 27 OFF: Discopt has seven ON
+and thirteen OFF; corrected SCIP has six ON and fourteen OFF. All 40
 recommendations have source-specific qualification and measurement records;
 the aggregate-row topic states its reviewed API-only measurement exemption. The
 [topic summary and impact table](chapters/features.tex) retains each
@@ -55,17 +57,18 @@ an integrated configuration have not been measured. Later integration
 and its full-set 60/600-second comparisons require separate user
 authorization.
 
-The [current publication manifest](data/campaign-execution/publication-snapshot-followup-final-v1/manifest.json)
-retains 54 exact PR bodies: 43 feature implementations, ten correctness fixes
-and the closed archival development. The saved source readback confirms all
-53 retained source and fix PRs are open, ready and unmerged; report PR1 is
-checked separately. The [current 43-source registry](data/campaign-execution/discopt-aliases-final-publication/current-source-advice-registry-followup-v1.json)
-retains advice and qualified-versus-measured source roles. The earlier
-53-body snapshot remains historical. The [supporting provenance](provenance/campaign-summary-history.tex)
-preserves its bytes, the thirteen older publication-metadata reconstruction
-limits, earlier summaries and source/run accounting.
+The [pre-exclusion publication manifest](data/campaign-execution/publication-snapshot-followup-final-v1/manifest.json)
+and [43-source advice registry](data/campaign-execution/discopt-aliases-final-publication/current-source-advice-registry-followup-v1.json)
+remain unchanged historical records. Their original source and recommendation
+counts include the three engineering developments now archived. Current main
+membership comes from the [topic map](data/campaign-execution/topic-map.json),
+and the [engineering scope decision](data/engineering-scope/scope-decision.json)
+records the later exclusion. Historical body snapshots are not live PR state.
+The [supporting provenance](provenance/campaign-summary-history.tex) retains
+publication and reconstruction limits.
 
-Compiled documents: [main report](main.pdf) and [heuristic archive](heuristics.pdf).
+Compiled documents: [main report](main.pdf), [heuristic archive](heuristics.pdf)
+and [solver engineering archive](engineering.pdf).
 
 ## Building
 
@@ -73,17 +76,19 @@ Compiled documents: [main report](main.pdf) and [heuristic archive](heuristics.p
 cd report
 latexmk -pdf main.tex
 latexmk -pdf heuristics.tex
+latexmk -pdf engineering.tex
 ```
 
-Both `main.pdf` and `heuristics.pdf` are committed; rebuild the affected document and commit it with every change
+`main.pdf`, `heuristics.pdf` and `engineering.pdf` are committed; rebuild the affected document and commit it with every change
 to the sources. Build products are ignored by [.gitignore](.gitignore).
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `main.tex` | active main document; includes 23 topic chapters in order |
+| `main.tex` | active main document; includes 20 topic chapters in order |
 | `heuristics.tex` | standalone archive; reuses one retained topic and its complete provenance |
+| `engineering.tex` | standalone archive of three engineering topics, complete provenance and the HiGHS affected-instance table |
 | `chapters/` | introduction, baselines, selection boundary, topic overview, campaign outcomes and limitations and supporting appendices |
 | `topics/<topic>.tex` | chapter wrapper; includes shared mathematics, each solver's implementation and results, and the joint discussion |
 | `topics/theory/<topic>.tex` | self-contained problem, motivation, assumptions, theorem and proof; separate derivations for different algorithm variants |
@@ -211,9 +216,21 @@ within the current no-merge scope.
 
 ## Scope and archival publication
 
-The root-authorized scope record is [data/heuristic-scope/root-scope-decision.json](data/heuristic-scope/root-scope-decision.json). Main generators must select `document=main` explicitly from the master topic map. Historical records and paths remain shared, but archived methods are excluded from main recommendations, counts and include graphs. A verified optimum, bound, valid cut, optimum-preserving reduction or justified solver improvement remains eligible under its stated contract; an incumbent-only primal proposal does not. Callback names and incomplete untrusted proposal searches do not decide this distinction.
+The root-authorized scope record is [data/heuristic-scope/root-scope-decision.json](data/heuristic-scope/root-scope-decision.json). Main generators must select `document=main` explicitly from the master topic map. Historical records and paths remain shared, but archived methods are excluded from main recommendations, counts and include graphs. A proved mathematical development with a verified optimum, bound, valid cut, optimum-preserving reduction or exact reformulation remains eligible under its stated contract; an incumbent-only primal proposal does not. Callback names and incomplete untrusted proposal searches do not decide this distinction.
 
 The archive preserves conditional theory, implementation, local reviews, all measured gains and adverse outcomes, and complete provenance. Its [PR9](https://github.com/sergey-gusev94/discopt-dev/pull/9) was closed as not planned at `2026-10-28T00:26:29Z`, after archival publication, and remains unmerged. The branch and archival tag retain the measured source. The source branch and original performance OFF decision remain intact. Scope exclusion does not invalidate the theory or relabel the results.
+
+The later [engineering scope decision](data/engineering-scope/scope-decision.json)
+moves Discopt PRs [#5](https://github.com/sergey-gusev94/discopt-dev/pull/5),
+[#13](https://github.com/sergey-gusev94/discopt-dev/pull/13) and
+[#17](https://github.com/sergey-gusev94/discopt-dev/pull/17) to `engineering.tex`.
+Their original recommendations (ON, OFF and OFF), mathematical arguments,
+source identities, complete measurements and adverse results remain intact.
+The three new not-merged ledger events record scope exclusion, not a new
+performance assessment. PR closure is recorded separately after archival
+publication. The existing heuristic archive is unchanged. Main counts are
+20 topics and 40 implementations: 13 ON / 27 OFF; engineering has three
+topics and three implementations: one historical ON / two historical OFF.
 
 Regenerate the main impact table with the explicit scope selection:
 
