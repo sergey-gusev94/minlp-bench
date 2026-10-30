@@ -82,6 +82,15 @@ adoption work, and retains adverse/negative evidence. Its
 untracked research. The measured 20-topic/40-implementation campaign and its
 13 ON / 27 OFF recommendations remain unchanged.
 
+The [book/star theory chapter](chapters/book-star-theory.tex) applies the
+new topic-level theory-first gate. Its full derivation, movable-band extension,
+pricing algorithms, numerical contract and improvement dispositions have two
+independent whole-packet reviews. Implementation and measurements in both
+solvers remain pending. It adds no measured topic, implementation, advice or
+ledger event. The [frozen packet](data/theory-development/jc03-book-star/) and
+[root integration evidence](data/theory-development/) distinguish mathematical
+acceptance, compiled-report checking and later implementation release.
+
 ## Building
 
 ```sh
