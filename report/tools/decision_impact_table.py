@@ -106,6 +106,15 @@ def main():
     args = parser.parse_args()
     records = json.loads(args.records.read_text())
     topics = json.loads(args.topic_map.read_text())["topics"]
+    # Canonical campaign inputs use the same authority gate as publication.
+    # Standalone ad-hoc tables retain their existing generic CLI contract.
+    if args.topic_map.resolve().name == "topic-map.json" and args.topic_map.resolve().parent.name == "campaign-execution":
+        from measured_extension import load_campaign
+        report = args.topic_map.resolve().parents[2]
+        if args.records.resolve() != report / "data/campaign-decisions/measured-decisions.json":
+            raise ValueError("Canonical campaign map requires its canonical decision matrix")
+        campaign = load_campaign(report)
+        records, topics = campaign["matrix"], campaign["mapping"]["topics"]
     known = {feature["id"] for topic in topics for feature in topic["features"]}
     selected = {
         feature["id"] for topic in topics if topic["document"] == args.document

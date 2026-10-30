@@ -97,3 +97,35 @@ unchanged heuristic source/PDF:
 python3 report/tools/check_topic_report.py \
   --out report/data/engineering-scope/report-check.json
 ```
+
+New measured topics use `data/measured-topic-extension/tranche.json`, whose
+accepted hash is pinned in `measured_extension.py`. The initial tranche has
+no measured additions. Its separate pending registry supplies no advice.
+Canonical maps/source records/matrix/ledger retain complete immutable historical
+prefixes at `8e5d98d82bf4d466caff7554a9fce2cf8d4eb734`; never increase old
+checker counts or edit historical authority files to admit a feature.
+New entries require an explicit root-approved descriptor, source qualification,
+accepted source/run/artifact/analysis identities, exact transitive TeX input
+hashes and two bound DATA reviews.
+The checker retains its original historical fields and adds `current` with
+combined measured totals. Canonical impact-table generation validates the same
+metadata authority before selecting a document. Historical Git objects must be
+available locally; the gate fails closed if they are absent.
+
+Run the focused admission and immutable-history regressions with:
+
+```sh
+python3 -m unittest discover -s report/tools -p test_measured_extension.py -v
+```
+
+They use disposable file copies and read-only historical Git objects, with
+clearly synthetic feature/PR/run evidence; they run no solver. Passing these
+tests does not establish a live DATA judgment or replace root's current-report
+checker, report build, PDF inspection or review of actual accepted data.
+
+Pending statuses describe admission to the measured registry. A qualified feature
+whose experiment is running or awaiting DATA acceptance remains
+`qualified-unmeasured` here until a root-accepted measurement is admitted.
+Raw experiment completion alone supplies no advice. The current pending descriptor
+records the root-inspected JC02 qualification and SCIP deferral, plus the JC05
+and BT03 source/cost deferrals; it adds no measured topic or decision.

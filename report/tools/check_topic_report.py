@@ -14,6 +14,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from measured_extension import load_campaign, check_graphs
+
 
 AUTHORIZATION_SHA256 = '680957cf30190640248804956a8caed02cc1e8d8cccaa7094613de4b2921003e'
 BEFORE_MAP_SHA256 = '1b257760ee866bf2c74a0307c443388c1a21972b8107ffa486ff6b6a0cd36a15'
@@ -115,6 +117,7 @@ def load_bound(root, descriptor):
 def check(report, scope_before=None, scope_decision=None, scope_map=None):
     if not __debug__:
         raise RuntimeError('Run this checker without Python optimization; its assertions are required.')
+    campaign = load_campaign(report)
     root = report.parent
     data = report / 'data'
     scope_data = data / 'heuristic-scope'
@@ -184,11 +187,8 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
     assert str(canonical['run']) == ALIAS_RUN
     assert canonical['proposed_recommendation'] == accepted['accepted_recommendation']
 
-    mapping = load(data / 'campaign-execution/topic-map.json')
-    source = load(data / 'campaign-execution/current-source-chapters.json')
-    matrix_path = data / 'campaign-decisions/measured-decisions.json'
-    matrix = load(matrix_path)
-    ledger_fields, ledger = read_ledger(report / 'decisions.csv')
+    # All exact legacy checks below still run on the validated sealed prefix.
+    mapping, source, matrix, ledger_fields, ledger = campaign['historical']
     assert len(matrix) == 61 and matrix[:60] == parent_matrix, 'unchanged first 60 master records'
     assert ledger_fields == parent_fields and len(ledger) == 72 and ledger[:68] == parent_ledger, 'unchanged first 68 ledger rows'
     engineering_path = data / 'engineering-scope/scope-decision.json'
@@ -200,8 +200,10 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
     before_engineering = engineering['before']
     before_engineering_map = load_bound(root, before_engineering['report/data/campaign-execution/topic-map.json'])
     before_engineering_source = load_bound(root, before_engineering['report/data/campaign-execution/current-source-chapters.json'])
-    assert load_bound(root, before_engineering['report/data/campaign-decisions/measured-decisions.json']) == matrix
-    assert sha256(matrix_path) == before_engineering['report/data/campaign-decisions/measured-decisions.json']['sha256']
+    # This old authority names the live matrix path; its sealed bytes now
+    # come from the pinned historical Git object, not the appended live file.
+    assert before_engineering['report/data/campaign-decisions/measured-decisions.json']['path'] == 'report/data/campaign-decisions/measured-decisions.json'
+    assert campaign['historical_matrix_sha256'] == before_engineering['report/data/campaign-decisions/measured-decisions.json']['sha256']
     before_engineering_ledger = root / before_engineering['report/decisions.csv']['path']
     assert sha256(before_engineering_ledger) == before_engineering['report/decisions.csv']['sha256']
     _, original_ledger = read_ledger(before_engineering_ledger)
@@ -246,10 +248,12 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
         assert sum(t['document'] == document for t, _ in features.values()) == expected['solver_features']
 
     graphs = {document: include_graph(report, document+'.tex') for document in DOCUMENT_COUNTS}
+    current = check_graphs(campaign, graphs)
     label_union = set().union(*(g['labels'] for g in graphs.values()))
     assert set(before['main_labels']) <= label_union, 'lost original labels'
     for document, graph in graphs.items():
-        chapters = [p for p in graph['visited'] if p.parent == report / 'topics']
+        historical_chapters = {(root/t['chapter']).resolve() for t in topics}
+        chapters = [p for p in graph['visited'] if p in historical_chapters]
         assert chapters == [(root/t['chapter']).resolve() for t in topics if t['document'] == document]
         for fid, (topic, f) in features.items():
             owns = topic['document'] == document
@@ -387,7 +391,7 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
         assert token not in main_text, ('archived engineering content in main', token)
     assert sha256(report/'heuristics.tex') == '35f41f263938cfc77833215baf304d2aecbaa77386fc6a80221b79cd7bb2be62'
     assert sha256(report/'heuristics.pdf') == '867f0100671e1265755bfb6c6d933f8aa880c486c8496ac1fe5169f42c51f6fb'
-    return {'parent_commit':ENGINEERING_PARENT, 'original_scope_authorization_sha256':AUTHORIZATION_SHA256, 'original_before_scope_map_sha256':BEFORE_MAP_SHA256, 'engineering_scope_authorization_sha256':ENGINEERING_SCOPE_SHA256, 'original_feature_identities_preserved':44, 'single_added_id':ADDITION_ID, 'accepted_addition_sha256':ADDITION_SCOPE_SHA256, 'master_topics':len(topics), 'master_solver_features':len(features), 'master_performance_records':len(matrix), 'documents':document_results, 'performance_decision_events':len(performance_events), 'scope_events':len(scope_events), 'feature_decision_events':len(performance_events)+len(scope_events), 'baseline_events':6, 'frozen_925_source_bodies_unchanged':65, 'historical_master_prefix_unchanged':61, 'historical_ledger_prefix_unchanged':69, 'current_scientific_data_or_metric_replay':False}
+    return {'current': current, 'parent_commit':ENGINEERING_PARENT, 'original_scope_authorization_sha256':AUTHORIZATION_SHA256, 'original_before_scope_map_sha256':BEFORE_MAP_SHA256, 'engineering_scope_authorization_sha256':ENGINEERING_SCOPE_SHA256, 'original_feature_identities_preserved':44, 'single_added_id':ADDITION_ID, 'accepted_addition_sha256':ADDITION_SCOPE_SHA256, 'master_topics':len(topics), 'master_solver_features':len(features), 'master_performance_records':len(matrix), 'documents':document_results, 'performance_decision_events':len(performance_events), 'scope_events':len(scope_events), 'feature_decision_events':len(performance_events)+len(scope_events), 'baseline_events':6, 'frozen_925_source_bodies_unchanged':65, 'historical_master_prefix_unchanged':61, 'historical_ledger_prefix_unchanged':69, 'current_scientific_data_or_metric_replay':False}
 
 
 def main():
