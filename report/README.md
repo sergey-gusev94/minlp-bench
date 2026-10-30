@@ -91,6 +91,14 @@ ledger event. The [frozen packet](data/theory-development/jc03-book-star/) and
 [root integration evidence](data/theory-development/) distinguish mathematical
 acceptance, compiled-report checking and later implementation release.
 
+The [quadratic-path theory chapter](chapters/quadratic-path-theory.tex)
+likewise publishes its final independently reviewed derivation before code.
+It distinguishes generic pricing, cheaper compact sign pricing and
+promise-dependent global pricing; includes the exact examples, numerical
+contract and improvement assessment; and leaves both solver evidence sections
+explicitly pending. Its [publication packet](data/theory-development/jc02-path-cuts/)
+identifies the exact published subset of the complete local source seal.
+
 ## Building
 
 ```sh
