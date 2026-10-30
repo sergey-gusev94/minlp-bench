@@ -3,9 +3,13 @@
 Current publication scope: **22 measured topics, 43 implementations, 13 ON and
 30 OFF** (Discopt seven ON/fifteen OFF; SCIP six ON/fifteen OFF). The original
 20/40/13/27 campaign and book R1 21/41/13/28 checkpoint remain history.
-Both path R1 comparisons are accepted OFF. Eleven full reviewed
-theory chapters add pending entries only and retain source/cost gates in both
-solvers. Later book repair qualification supplies no R2 decision. See the
+Both path R1 comparisons are accepted OFF. Thirteen full reviewed
+theory chapters add pending entries only. Discopt IM02 now has a locally
+qualified default-OFF pilot and a dispatched comparison, without accepted
+measurement or advice; the other per-solver gates remain explicit. The complete later book R2 observation is published as pending evidence,
+with official DATA acceptance and ROOT judgment still open. SCIP OT02 has
+a reviewed source/build deferral; its proposed dual-price certificate remains
+conditional on native source and arithmetic qualification. See the
 [dated development status](chapters/development-status.tex). Actual application
 and publication are recorded separately by ROOT, with actual integration reviews.
 
@@ -15,6 +19,17 @@ complete reviewed mathematics and separate source/cost deferrals for both
 solvers. JC07 preserves a two-type diagonal diagnostic lead; BT04 has no
 admitted complete live-state witness or measured screen cost. Neither adds
 a measured implementation, speed recommendation or implementation release.
+
+The [growth-chain](chapters/nonsteady-growth-chains.tex) and
+[integer-cutoff](chapters/integer-cutoff-events.tex) chapters retain their
+full reviewed theory and source/cost deferrals. The current work-remaining
+table in the development status distinguishes reviewed mathematics,
+accepted measurements and conditional port slots.
+
+The later [deterministic deadline qualification correction](chapters/discopt-clock-qualification.tex)
+retains the old control receipts and separately checks their nonbinding
+claims. The frozen nondeterministic benchmark route and original data
+identities remain unchanged.
 
 The guide below preserves the original 20/40 campaign checkpoint. Its counts,
 completed-work boundary and pre-implementation theory statements describe that
