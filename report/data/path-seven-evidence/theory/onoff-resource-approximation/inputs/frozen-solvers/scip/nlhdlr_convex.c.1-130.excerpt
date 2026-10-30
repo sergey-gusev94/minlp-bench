@@ -1,0 +1,130 @@
+1: /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+2: /*                                                                           */
+3: /*                  This file is part of the program and library             */
+4: /*         SCIP --- Solving Constraint Integer Programs                      */
+5: /*                                                                           */
+6: /*  Copyright (c) 2002-2026 Zuse Institute Berlin (ZIB)                      */
+7: /*                                                                           */
+8: /*  Licensed under the Apache License, Version 2.0 (the "License");          */
+9: /*  you may not use this file except in compliance with the License.         */
+10: /*  You may obtain a copy of the License at                                  */
+11: /*                                                                           */
+12: /*      http://www.apache.org/licenses/LICENSE-2.0                           */
+13: /*                                                                           */
+14: /*  Unless required by applicable law or agreed to in writing, software      */
+15: /*  distributed under the License is distributed on an "AS IS" BASIS,        */
+16: /*  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. */
+17: /*  See the License for the specific language governing permissions and      */
+18: /*  limitations under the License.                                           */
+19: /*                                                                           */
+20: /*  You should have received a copy of the Apache-2.0 license                */
+21: /*  along with SCIP; see the file LICENSE. If not visit scipopt.org.         */
+22: /*                                                                           */
+23: /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+24: 
+25: /**@file   nlhdlr_convex.c
+26:  * @ingroup DEFPLUGINS_NLHDLR
+27:  * @brief  nonlinear handlers for convex and concave expressions
+28:  * @author Benjamin Mueller
+29:  * @author Stefan Vigerske
+30:  */
+31: 
+32: #include "scip/nlhdlr_convex.h"
+33: #include "scip/pub_nlhdlr.h"
+34: #include "scip/scip_expr.h"
+35: #include "scip/cons_nonlinear.h"
+36: #include "scip/expr_var.h"
+37: #include "scip/expr_abs.h"
+38: #include "scip/pub_misc_rowprep.h"
+39: #include "scip/dbldblarith.h"
+40: 
+41: /* fundamental nonlinear handler properties */
+42: #define CONVEX_NLHDLR_NAME             "convex"
+43: #define CONVEX_NLHDLR_DESC             "handler that identifies and estimates convex expressions"
+44: #define CONVEX_NLHDLR_DETECTPRIORITY   50
+45: #define CONVEX_NLHDLR_ENFOPRIORITY     50
+46: 
+47: #define CONCAVE_NLHDLR_NAME            "concave"
+48: #define CONCAVE_NLHDLR_DESC            "handler that identifies and estimates concave expressions"
+49: #define CONCAVE_NLHDLR_DETECTPRIORITY  40
+50: #define CONCAVE_NLHDLR_ENFOPRIORITY    40
+51: 
+52: #define DEFAULT_DETECTSUM             FALSE
+53: #define DEFAULT_EXTENDEDFORM          TRUE
+54: #define DEFAULT_CVXQUADRATIC_CONVEX   TRUE
+55: #define DEFAULT_CVXQUADRATIC_CONCAVE  FALSE
+56: #define DEFAULT_CVXSIGNOMIAL          TRUE
+57: #define DEFAULT_CVXPRODCOMP           TRUE
+58: #define DEFAULT_HANDLETRIVIAL         FALSE
+59: #define DEFAULT_MAXPERTURB            0.01
+60: 
+61: #define INITLPMAXVARVAL          1000.0 /**< maximal absolute value of variable for still generating a linearization cut at that point in initlp */
+62: #define RANDNUMINITSEED          220802 /**< initial seed for random number generator for point perturbation */
+63: 
+64: /*lint -e440*/
+65: /*lint -e441*/
+66: /*lint -e666*/
+67: /*lint -e777*/
+68: 
+69: /*
+70:  * Data structures
+71:  */
+72: 
+73: /** nonlinear handler expression data */
+74: struct SCIP_NlhdlrExprData
+75: {
+76:    SCIP_EXPR*            nlexpr;             /**< expression (copy) for which this nlhdlr estimates */
+77:    SCIP_HASHMAP*         nlexpr2origexpr;    /**< mapping of our copied expression to original expression */
+78: 
+79:    int                   nleafs;             /**< number of distinct leafs of nlexpr, i.e., number of distinct (auxiliary) variables handled */
+80:    SCIP_EXPR**           leafexprs;          /**< distinct leaf expressions (excluding value-expressions), thus variables */
+81: };
+82: 
+83: /** nonlinear handler data */
+84: struct SCIP_NlhdlrData
+85: {
+86:    SCIP_Bool             isnlhdlrconvex;     /**< whether this data is used for the convex nlhdlr (TRUE) or the concave one (FALSE) */
+87:    SCIP_SOL*             evalsol;            /**< solution used for evaluating expression in a different point,
+88:                                                   e.g., for facet computation of vertex-polyhedral function */
+89:    SCIP_RANDNUMGEN*      randnumgen;         /**< random number generator used to perturb reference point in estimateGradient() */
+90: 
+91:    /* parameters */
+92:    SCIP_Bool             detectsum;          /**< whether to run detection when the root of an expression is a non-quadratic sum */
+93:    SCIP_Bool             extendedform;       /**< whether to create extended formulations instead of looking for maximal possible subexpression */
+94:    SCIP_Real             maxperturb;         /**< maximal perturbation of non-differentiable reference point */
+95: 
+96:    /* advanced parameters (maybe remove some day) */
+97:    SCIP_Bool             cvxquadratic;       /**< whether to use convexity check on quadratics */
+98:    SCIP_Bool             cvxsignomial;       /**< whether to use convexity check on signomials */
+99:    SCIP_Bool             cvxprodcomp;        /**< whether to use convexity check on product composition f(h)*h */
+100:    SCIP_Bool             handletrivial;      /**< whether to handle trivial expressions, i.e., those where all children are variables */
+101: };
+102: 
+103: /** data struct to be be passed on to vertexpoly-evalfunction (see SCIPcomputeFacetVertexPolyhedralNonlinear) */
+104: typedef struct
+105: {
+106:    SCIP_NLHDLREXPRDATA*  nlhdlrexprdata;
+107:    SCIP_SOL*             evalsol;
+108:    SCIP*                 scip;
+109: } VERTEXPOLYFUN_EVALDATA;
+110: 
+111: /** stack used in constructExpr to store expressions that need to be investigated ("to do list") */
+112: typedef struct
+113: {
+114:    SCIP_EXPR**           stack;              /**< stack elements */
+115:    int                   stacksize;          /**< allocated space (in number of pointers) */
+116:    int                   stackpos;           /**< position of top element of stack */
+117: } EXPRSTACK;
+118: 
+119: #define DECL_CURVCHECK(x) SCIP_RETCODE x( \
+120:    SCIP*                 scip,               /**< SCIP data structure */ \
+121:    SCIP_EXPR*            nlexpr,             /**< nlhdlr-expr to check */ \
+122:    SCIP_Bool             isrootexpr,         /**< whether nlexpr is the root from where detection has been started */ \
+123:    EXPRSTACK*            stack,              /**< stack where to add generated leafs */ \
+124:    SCIP_HASHMAP*         nlexpr2origexpr,    /**< mapping from our expression copy to original expression */ \
+125:    SCIP_NLHDLRDATA*      nlhdlrdata,         /**< data of nlhdlr */ \
+126:    SCIP_HASHMAP*         assumevarfixed,     /**< hashmap containing variables that should be assumed to be fixed, or NULL */ \
+127:    SCIP_Bool*            success             /**< whether we found something */ \
+128:    )
+129: 
+130: /*

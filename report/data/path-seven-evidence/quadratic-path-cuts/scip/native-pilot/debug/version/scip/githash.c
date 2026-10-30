@@ -1,0 +1,1 @@
+#define SCIP_GITHASH "9db9517c01"

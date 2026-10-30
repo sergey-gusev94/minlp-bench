@@ -1,0 +1,5 @@
+# Author response to first whole-packet review
+
+Reviewer B identified a source-readback overclaim in subject manifest 89f9df5f78971ed5c7a528c17a3c74a8d88e73ccf8b1cc87c3c913455ea1f3d0. Discopt's preserved log exposes the full objective, variable domains and four-row count, but not the four row bodies. Only SCIP's original CIP supplies full native row readback. The exact original-NL certificate remains independently checked; this is an evidence-scope correction, not a mathematical change.
+
+Response: narrow source-native.md and theory.tex to that actual readback scope, retain the missing complete Discopt native row audit as an explicit native-readiness limitation, regenerate the PDF/readback and bind both final reviewers to the same revised manifest. No native rerun or production change is needed. The round1-subject directory preserves the initial changed documents, PDF, readback, build receipt and manifest. Final reviewer receipts must preserve the first finding and state the renewed final identity.

@@ -1,5 +1,18 @@
 # Report
 
+Current publication scope: **22 measured topics, 43 implementations, 13 ON and
+30 OFF** (Discopt seven ON/fifteen OFF; SCIP six ON/fifteen OFF). The original
+20/40/13/27 campaign and book R1 21/41/13/28 checkpoint remain history.
+Both path R1 comparisons are accepted OFF. Nine full reviewed
+theory chapters add pending entries only and retain source/cost gates in both
+solvers. Later book repair qualification supplies no R2 decision. See the
+[dated development status](chapters/development-status.tex). Actual application
+and publication are recorded separately by ROOT, with actual integration reviews.
+
+The guide below preserves the original 20/40 campaign checkpoint. Its counts,
+completed-work boundary and pre-implementation theory statements describe that
+historical campaign, not the later tranche above.
+
 The report is organized into 20 mathematical topics with 40 measured
 solver implementations and source-specific performance assessments. Each topic explains the theory and expected
 reduction in solver work, gives the separate solver implementations and
@@ -81,6 +94,10 @@ adoption work, and retains adverse/negative evidence. Its
 [source packet](data/theory-roadmap/README.md) captures provenance for local
 untracked research. The measured 20-topic/40-implementation campaign and its
 13 ON / 27 OFF recommendations remain unchanged.
+
+The following two paragraphs preserve the earlier theory-only checkpoints.
+Current measured book and path results are in their owning topic chapters;
+implementation/pending statements in these older checkpoints are historical.
 
 The [book/star theory chapter](chapters/book-star-theory.tex) applies the
 new topic-level theory-first gate. Its full derivation, movable-band extension,

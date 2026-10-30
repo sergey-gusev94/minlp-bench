@@ -1,0 +1,1 @@
+Reviewer A found that the second checkpoint at 50,485 LP iterations follows displayed separation round 47. Displayed round 48 occurs later at 64,565 iterations. Corrected the one report phrase. Captures, code, certificates, costs, decision and later-root limitations remain unchanged. Prior report/manifest are preserved here.

@@ -114,7 +114,7 @@ def main():
         if args.records.resolve() != report / "data/campaign-decisions/measured-decisions.json":
             raise ValueError("Canonical campaign map requires its canonical decision matrix")
         campaign = load_campaign(report)
-        records, topics = campaign["matrix"], campaign["mapping"]["topics"]
+        records, topics = list(campaign["current_decisions"].values()), campaign["mapping"]["topics"]
     known = {feature["id"] for topic in topics for feature in topic["features"]}
     selected = {
         feature["id"] for topic in topics if topic["document"] == args.document

@@ -62,7 +62,7 @@ def uncomment(text):
                      for line in text.splitlines())
 
 
-def include_graph(report, entry):
+def include_graph(report, entry, read=None):
     visited = []
     texts = {}
     labels = Counter()
@@ -71,8 +71,9 @@ def include_graph(report, entry):
     def walk(path, stack=()):
         path = path.resolve()
         assert path not in stack, ('include cycle', entry, path)
-        assert path.is_file(), ('missing input', entry, path)
-        text = uncomment(path.read_text())
+        if read is None:
+            assert path.is_file(), ('missing input', entry, path)
+        text = uncomment(read(path.relative_to(report.parent).as_posix()).decode() if read else path.read_text())
         visited.append(path)
         texts[path] = text
         # Count each expansion, not just each distinct file. Repeated inputs
@@ -94,7 +95,7 @@ def include_graph(report, entry):
         if path.parent == report / 'features':
             assert not re.search(r'\\chapter\*?(?:\[[^]]*\])?\s*\{', text), path
     return {'visited': visited, 'counts': Counter(visited), 'labels': labels,
-            'references': refs, 'texts': texts}
+            'references': refs, 'texts': texts, 'read': read}
 
 
 def latest_feature_decisions(rows, excluded_scope_events=()):

@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 import check_topic_report as checker
 import measured_extension as extension
+import source_history as history
 import decision_impact_table as impact
 
 
@@ -55,6 +56,8 @@ class ExtensionTests(unittest.TestCase):
 
     def setUp(self):
         self.originals = {}
+        self.checkpoint = patch.object(history, "CHECKPOINT_COMMIT", extension.HISTORICAL_COMMIT)
+        self.checkpoint.start()
         self.env = patch.dict(os.environ, {'GIT_DIR': self.gitdir})
         self.env.start()
         self.pin = extension.TRANCHE_SHA256
@@ -70,6 +73,7 @@ class ExtensionTests(unittest.TestCase):
             else:
                 path.write_bytes(before)
         self.env.stop()
+        self.checkpoint.stop()
 
     def read(self, name):
         return json.loads((self.root / name).read_bytes())

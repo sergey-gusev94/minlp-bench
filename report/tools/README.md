@@ -99,8 +99,8 @@ python3 report/tools/check_topic_report.py \
 ```
 
 New measured topics use `data/measured-topic-extension/tranche.json`, whose
-accepted hash is pinned in `measured_extension.py`. The current first admission adds Discopt book/star R1 OFF only;
-its previous zero-admission descriptor is preserved with the normalized receipts. Its separate pending registry supplies no advice.
+accepted hash is pinned in `measured_extension.py`. The first admission added Discopt book/star R1 OFF; path R1 is the second admission.
+The previous zero-admission descriptor is preserved with the normalized receipts. Its separate pending registry supplies no advice.
 Canonical maps/source records/matrix/ledger retain complete immutable historical
 prefixes at `8e5d98d82bf4d466caff7554a9fce2cf8d4eb734`; never increase old
 checker counts or edit historical authority files to admit a feature.
@@ -127,10 +127,55 @@ Pending statuses describe admission to the measured registry. A qualified featur
 whose experiment is running or awaiting DATA acceptance remains
 `qualified-unmeasured` here until a root-accepted measurement is admitted.
 Raw experiment completion alone supplies no advice. The current descriptor admits
-Discopt book/star R1 with its accepted OFF decision. Its pending entries retain
-the root-inspected JC02 qualification and SCIP deferral, plus the JC05 and BT03
-source/cost deferrals; those entries add no measured topic or decision.
+Discopt book/star R1 and quadratic path R1 with their accepted OFF decisions.
+Pending entries retain JC05, BT03 and the nine additional theory source/cost
+deferrals, without measured counts or advice. Both path ports have separate
+accepted R1 OFF admissions.
 
-The current tranche retains one accepted decision per new feature. A later source
-revision/rerun requires a separately reviewed append-only migration, retaining R1;
-no fake ID, count increase or runtime contract change substitutes for it.
+The v1 tranche retains one accepted first admission per feature. Its descriptor
+and TRANCHE_SHA256 remain independent of source-history migration. The source
+registry keeps first-admission rows; source-specific current projection comes
+from validated `current_sources`, not an overwritten old row. Historical source
+text is checked against its exact frozen Git version when a successor changes
+the current six layers.
+
+`source_history.py` adds the a023455 R1 registry/event checkpoint and exact
+original R1 evidence preservation. Its separate HISTORY_SHA256 defaults to
+None: no successor descriptor, source, measurement or advice is authorized.
+Later root acceptance may pin `data/source-history/revisions.json` schema2,
+with a linear predecessor-bound chain, immutable source record for each event,
+full frozen source snapshot for every superseded version and an explicit
+current acceptance. The last accepted event supplies canonical current advice;
+full matrix/ledger history remains intact. Same-feature source revisions add
+measurements and events, not topic/feature counts. Judgment-only revisions keep
+the same source/measurement and add only a reviewed judgment event.
+
+Every successor reuses the existing qualification, two independent DATA reviews
+(including gpt-6.1-sol), canonical five files plus analysis, baseline/options,
+correctness/loss and six-layer/transitive source contracts. Historical receipts
+and versioned dependencies stay byte-identical in place and bound by their
+original hashes; frozen Git blobs supply earlier source bodies and graphs.
+Missing objects or evidence fail closed. Root must preserve historical narrative
+and distinguish measured source from qualified but unmeasured PR head. This
+migration admits no book R2 judgment or measurement. No merge or default changes.
+
+Run `python3 -m unittest discover -s report/tools -p test_source_history.py -v`
+for synthetic same-feature source/judgment succession, projection/counts and
+adversarial evidence/history regressions. Existing v1 tests retain their original
+8e5 disposable fixture checkpoint; the shipped production checkpoint remains
+a023455. Root checks the actual combined report after any independent v1 first
+admission, successor migration or future DATA acceptance.
+
+Current integrated extension: main22 topics/43 implementations/13 ON/30 OFF;
+master26 topics/47 features/64 performance records/75 ledger rows. Book R1
+remains byte-identical. Path R1 contributes two source-specific OFF admissions. Nine full theory
+packets add pending entries
+only, with independent native source/cost gates. The path admission changes its descriptor pin; the separately reviewed
+source-history tooling adds frozen-version validation and explicit successor
+projection. No successor is authorized while HISTORY_SHA256 is None. Later
+book c16 repair qualification has no R2 admission here. The original20/40 and
+book21/41 checkpoints above remain history; see development-status.tex.
+
+Publication includes all five canonical files for each new run. Check their
+Git object presence in the resulting commit; local path/hash validation alone
+does not establish that an artifact was published.
