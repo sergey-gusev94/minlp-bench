@@ -1,0 +1,11 @@
+# Upfront budget cap: median improvement, remaining pair regressions
+18workers, sixrepetitions usingALLsixarmpermutations foroneworkload:n64binary+64continuous,onebudgetquery1. Threepipelines freshsourceDPcertificate,fullcountimmutablefamily,upfrontboundedfamily B=maxrequestedbudgets=1. Sameoriginalmodel/budget/reference; allimports/setup/ownverificationcharged,independentauditpostoutcome. ThisisNOTnativeoroutside-classcomparison.
+Raw Drive1PcFu09a1fcXnhn67v2_Q8ySHPndGKpcl verified180695bytes SHAd573daad43c335f8ee7c7d95fee56e7fece3334886965b7028437e1997875a5b BEFOREanalysis,67entries2401frozen2375base42. All18point/referenceoutputs exact,0workererrors/watchdogs/conflicts.
+Medians seconds/HWMbytes:
+fresh .761348/54515712
+fullfamily .714213/54593536
+boundedfamily .618441/54317056.
+Bounded vsfresh:5/6timewins,4/6memorywins,2memorylosses.
+Bounded vsfull:4/6timewins,4/6memorywins,2memorylosses.
+Thuslower medians doNOTsatisfystrictno-regressiongoal. The full/freshmedianordering differs frompriorbalancedstudy; retain both, do not pool away variability orassertsinglerunorderinguniversal. Smallcostcomparisonsremainnoisy.
+Bcapchosenfromdeclaredquerylistbeforetiming,notfromtimingoutcomes. QuerybeyondBdeclines,neverextrapolates incompletecounts. Thisremainsanexplicitbounded-familyAPI,notautomaticgeneralreplacement.

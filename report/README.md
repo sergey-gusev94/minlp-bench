@@ -61,10 +61,10 @@ ROOT's [intake](data/discopt-native-followups-20261031/ROOT-controls/root-native
 accepts diagnostic evidence within its limits; it issues no global source
 clearance, new admission or production release.
 
-The report retains reviewed developments for **34 of 45 notes families**,
-with 11 remaining to integrate as completed current packets. Its 90 first-port
+The report retains reviewed developments for **36 of 45 notes families**,
+with 9 remaining to integrate as completed current packets. Its 90 first-port
 slots partition as seven admitted OFF, zero qualified without an accepted
-measurement, 61 other reviewed slots and 22 slots in unreviewed families.
+measurement, 65 other reviewed slots and 18 slots in unreviewed families.
 BT06, BT09 and DC10 retain reviewed theory with separate source/cost deferrals.
 DC10 adds conditional residual pruning and unconditional comparison envelopes;
 no real component, production consumer or total payoff is qualified in either solver. BT11 adds bounded interval/cutoff screening, with equality possibly unresolved;
@@ -74,8 +74,11 @@ qualification. BT07 adds exact immutable forest values, cutoff endpoints and
 paid minimizing policies; its missing r3/r4 intermediate-original exception is
 explicit. OT06 adds independent-resistance flow envelopes and cheaper certificate
 checks, while both complete native gas models fail its admission. Both topics
-defer both native ports. These are conditional slots, not promised PRs.
-The [current snapshot](data/bt07-ot06-actual-integration-20261031/work-remaining.json)
+defer both native ports. IM09 adds bounded cycle value/attainment certificates;
+OT03 adds regional quadratic floors, dominated by cheaper bounds on both new
+fixtures. Both also defer both native ports, with their historical evidence
+limits retained. These are conditional slots, not promised PRs.
+The [current snapshot](data/im09-ot03-actual-integration-20261031/work-remaining.json)
 preserves the earlier frozen family records and reconciles current admissions.
 
 The correction progress update publishes source patches, complete review reports,
