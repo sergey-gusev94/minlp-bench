@@ -228,70 +228,67 @@ measurement ID and the recovery-workflow ID with distinct roles.
 
 ### Current status
 
-| Solver | Current `baseline` tag commit | Status | Self-comparison |
+| Solver | Current `baseline` tag commit | Operational status | Self-comparison |
 | --- | --- | --- | --- |
-| SCIP | `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf` | frozen on AB5 | run 40779254550 (`full`, 60 s, 24 workers, automatic placement, fresh) |
-| discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | frozen, unchanged | run 40441271447 (`full`, 60 s) |
+| SCIP | `b4a481d944097755c652877421d4d40ba043f3fa`, annotated object `94246651ae80fcfcb631fc4b68049caf3f1d30c7` | Moved; not frozen. Holding branch `baseline/corrected-20261031` points to b4. | Mandatory fresh [run `41243606306`](https://github.com/sergey-gusev94/minlp-bench/actions/runs/41243606306) awaits independent DATA and ROOT source/profile/outcome/noise acceptance and a recorded freeze. |
+| discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | Old baseline retained; new production feature comparisons remain held pending practical recovery of the correction. | Historical self `40441271447` remains source-bound evidence, not a correctness endorsement or release of the practical hold. |
 
-SCIP's benchmark baseline and holding branch contain the reviewed AB5
-corrections. Full source comparison `40771432260` and fresh self-comparison
-`40779254550` passed the required independent DATA reviews. Actual ledger
-rows 42 and 44 record the move and freeze. The
-[baseline chapter](report/chapters/baselines.tex) explains the current fixes,
-qualification and measurements; [earlier failed sources](report/baselines/history/failed-820.tex)
-remain supporting history, not current benchmark references. Solver `main`
-remains unmerged as required above.
+The [published ROOT transition record](report/chapters/evidence/scip-b4-baseline-transition-20261031.tex)
+and its [actual moved receipt](report/data/scip-baseline-transition-b4a481d9/actual-moved-receipt.json)
+govern the current SCIP source. The move followed reviewed correction source
+and accepted old-to-fixed comparison `41167673425`; it is not a speed result.
+The mandatory new self was dispatched, but its acceptance and freeze remain
+pending here. No planned completion, freeze or feature release is recorded as
+accomplished. Solver `main` and runtime defaults remain unchanged. Existing
+feature PRs remain unchanged and unmerged.
 
-All 20 current SCIP implementations have qualified AB5 heads and accepted
-source-specific performance advice. Fifteen earlier a767 feature comparisons
-were rerun against AB5; five features were first measured on AB5. The
-aggregate-row source revision adds a twenty-first distinct AB5 feature
-comparison. The late aliases reassessment adds a judgment, not another
-comparison or workflow. There are no outstanding baseline-related reruns.
-Earlier source-specific results remain in the append-only report history.
+Old AB5 self `40779254550`, its noise, raw DATA and controls `40817702688`
+and `40876751066` remain preserved only for their old source and profile.
+They cannot supply b4's BASE origin or noise reference. Their four inherited
+wrong-class flags, seven errors per arm, five BASE versus six CAND kills,
+`acopf_caseactivsg70k_qcqp` wall increase, 61 adverse paired-limit quality
+cases, control losses, adverse quality and watchdog/startup risks retain their
+original evidence and unknown causes. Local baseline LP errors/timeouts and
+historical provenance gaps are not waived. No global correctness, causal
+performance explanation or automatic rescore follows from DATA acceptance.
 
-The current self's four inherited wrong-class flags and seven errors per
-arm remain explicit. Local baseline qualification retains three LP errors
-and one timeout; it does not establish 62 passing native cases. The self
-also retains five BASE versus six CAND kills, a 51.949 s uncapped wall
-increase on `acopf_caseactivsg70k_qcqp`, and 61 adverse paired-limit quality
-cases. The linked baseline evidence retains every warning/failure tuple,
-loss, cost and source limitation. DATA acceptance, baseline freeze and finite
-validation establish neither global solver correctness nor a performance gain.
+The [immutable prior status block](https://github.com/sergey-gusev94/minlp-bench/blob/0fd23af7dcd271a5c9aac4b4121fabed2994548d/PROTOCOL.md#L229-L295)
+preserves every earlier detail, including its historical totals and no-rerun
+statements. The [AB5 baseline history](report/baselines/frozen-references.tex),
+[execution and controls](report/baselines/execution-and-controls.tex), and
+[earlier failed sources](report/baselines/history/failed-820.tex) retain the
+source/profile/BASE, timing, cache, failure and adverse-result boundaries.
+The former naive host `run.finished` value is not relabeled UTC or promoted
+to b4 provenance. Reused BASE artifacts still require exact source, profile,
+origin and raw/CSV identity checks under the unchanged protocol.
 
-Future declared-cohort noise is derived from the corresponding frozen self
-rows. Every reused BASE requires exact source/profile/origin and raw/CSV
-identity checks. The BASE descriptor's `2026-10-28T20:51:00.895387` remains a
-naive host `run.finished` value, without a UTC label or invented arm-finish
-time. Cache evidence is the reviewed harness fresh-write contract and verified
-own BASE artifacts; remote cache files were not read. Historical a767 noise
-does not substitute for AB5's own BASE or source-bound noise.
+All 23 continuing SCIP implementations require plan-specific new-source
+qualification and measurements under the
+[source-impact/action plan](report/data/more-corrected-preparations-20261031/transition-inputs.json)
+before b4 performance advice. Six priority preparations are locally complete:
+grid counts, Boolean low-reach, integer energy, binary aliases, integer
+quadratic and reflection rescue. Their
+[local preparation chapter](report/chapters/scip-corrected-feature-preparation-20261031.tex)
+records bounded evidence and limits. The additional
+[JC04 ordinary-build pilot](report/chapters/evidence/jc04-ordinary-build-context-20261031.tex)
+fixes local build applicability; it remains unmeasured, with the old OFF
+decision and all adverse evidence retained. Local SOURCE, runtime and
+activation checks do not authorize benchmark dispatch or transfer historical
+ON advice to b4. All prepared features remain default OFF and `dispatch=false`
+until ROOT's accepted baseline self/freeze, publication and final revalidation.
+New-source comparisons and reviewed DATA/outcome decisions remain required
+for new-source performance advice.
 
-Both corrected-SCIP controls, `40817702688` and `40876751066`, have accepted
-recorded-DATA reviews and exact BASE identity against self `40779254550`.
-Both use AB5, empty options and the same 24-worker automatic profile. Four
-fresh arms across these three dedicated workflows count cached BASE once.
-The six derived pairwise contrasts remain descriptive. Proof losses,
-adverse quality and the new `acopf_caseactivsg25k_qcqp` watchdog/startup
-candidate risks retain their unknown causes. Controls establish no automatic
-rescore, new noise reference, freeze, default change or risk waiver.
-
-The report has 40 measured solver implementations across 20 mathematical
-topics, with 13 ON and 27 OFF recommendations: seven ON and thirteen OFF for
-Discopt, and six ON and fourteen OFF for corrected SCIP. All selected
-comparisons and source-specific performance judgments are complete.
-Discopt binary aliases is OFF on qualified source `707e3597` and comparison
-`40966498449`; the [owning topic](report/topics/binary-aliases.tex) retains
-its complete benefit, loss, cost and risk evidence.
-
-No selected port, comparison or old-baseline rerun remains. No additional
-solver experiment is required.
-Source pull requests remain unmerged and runtime defaults remain unchanged.
-The isolated results neither measure a combined-feature configuration nor
-authorize integration jobs. Each recommendation remains bound to its own
-source, baseline and measured settings. See [the report guide](report/README.md)
-for current outcomes and [the scope chapter](report/chapters/scope.tex) for
-implementation boundaries and linked supporting history.
+The [current report inventory](report/chapters/development-status.tex) is the
+canonical source for measured topics, implementation assessments and
+source-specific ON/OFF counts. Historical accepted judgments remain bound to
+their own source, baseline and settings. No count, measurement, recommendation,
+DATA judgment or default changes in this operational prose correction. The
+Discopt practical hold remains separate from SOURCE acceptance of its correction
+modules and from Model activation. Isolated results do not qualify combined
+features or authorize integration experiments. All existing protocol gates,
+including prospective cohorts, local OFF checks, independent reviews and
+baseline controls, continue to apply.
 
 ## 3. Feature lifecycle
 
