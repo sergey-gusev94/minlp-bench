@@ -320,3 +320,13 @@ explains why correcting final coefficient summation alone does not close the
 consumer, fallback, lifetime and result contracts. Production restoration remains
 deferred. One bounded convex-MIQP route trace and a complementary independent
 separable-certificate study are the next research steps; neither is a code release.
+
+The engineering report also preserves the complete reviewed `st_miqp3` ownership
+trace and exact separable quadratic certificate study. The trace identifies
+conditional primal/dual role errors and enclosing-deadline obligations; it does
+not establish a new final false-optimal solve. Separate upstream repairs should
+keep the Model MIQP route suspended. The certificate proposal stays deferred:
+known examples offer weak or already available bounds, and native payoff remains
+unestablished. Accepted scientific reviews are reused; report review covers the
+changed sections and affected contracts. No new speed result, measured decision,
+main-report/count change, baseline/default transition or merge follows.
