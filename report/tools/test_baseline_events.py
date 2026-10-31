@@ -255,4 +255,245 @@ class Schema2BaselineTests(unittest.TestCase):
         self.assertEqual(result['current_decisions'][self.fid]['candidate'], 'b'*40)
 
 
+
+
+class FreezeEventTests(unittest.TestCase):
+    """All added self/BASE/noise/DATA/ROOT records are synthetic test inputs."""
+    setUpClass = classmethod(interleaving.InterleavingTests.setUpClass.__func__)
+    tearDownClass = classmethod(admissions.ExtensionTests.tearDownClass.__func__)
+    setUp = BaselineEventTests.setUp
+    tearDown = BaselineEventTests.tearDown
+    read = BaselineEventTests.read
+    write = BaselineEventTests.write
+    ref = BaselineEventTests.ref
+    approve_descriptor = BaselineEventTests.approve_descriptor
+    valid_addition = BaselineEventTests.valid_addition
+    approve_history = BaselineEventTests.approve_history
+    successor = BaselineEventTests.successor
+    reseal_receipt = BaselineEventTests.reseal_receipt
+    capture = BaselineEventTests.capture
+    add_successor = BaselineEventTests.add_successor
+    approve_baselines = BaselineEventTests.approve_baselines
+    move = BaselineEventTests.move
+    append_row = BaselineEventTests.append_row
+    load = BaselineEventTests.load
+
+    def freeze(self):
+        moved = self.baselines['events'][-1]
+        source = self.read(moved['receipt']['path'])
+        prefix = 'report/data/SYNTHETIC-freeze/'
+        profile = dict(solver='scip', set='full', time_limit=60.0, memory_mb=16000,
+                       workers=24, cpus=None, shift=1.0, bench_commit='6'*40,
+                       results_recipe='7'*12, host='SYNTHETIC.invalid', platform='SYNTHETIC')
+        identity = dict(solver='scip', commit=source['new_commit'],
+                        annotated_tag=source['new_annotated_tag_object'], self_run='999991', profile=profile)
+        run = dict(profile, arms={a: {'sha': identity['commit'], 'opts': {}} for a in ('base', 'cand')},
+                   dir='/SYNTHETIC/runs/999991-scip-full', base_reused_from=None,
+                   started='2026-10-31T17:30:00', finished='2026-10-31T18:30:00')
+        evidence = {'run.json': self.ref(prefix+'run.json', run)}
+        for name in ('summary.json', 'instances.csv', 'report.md', 'results.jsonl'):
+            evidence[name] = self.ref(prefix+name, 'SYNTHETIC placeholder; no scientific result.\n')
+        own = dict(identity=identity, run=evidence['run.json'], run_directory=run['dir'],
+                   measured=run['finished'], base_reused_from=None,
+                   raw=evidence['results.jsonl'], csv=evidence['instances.csv'])
+        evidence['own-base.json'] = self.ref(prefix+'own-base.json', own)
+        noise = dict(identity=identity, run=evidence['run.json'], own_base=evidence['own-base.json'],
+                     raw=evidence['results.jsonl'], csv=evidence['instances.csv'])
+        evidence['self-noise.json'] = self.ref(prefix+'self-noise.json', noise)
+        reviews = [self.ref(prefix+'DATA-'+str(i)+'.json', dict(
+            reviewer_id='SYNTHETIC reviewer '+str(i), verdict='PASS', complete=True,
+            scope='complete-official-DATA', identity=identity, evidence=evidence)) for i in (1, 2)]
+        authority = dict(schema=1, status='ROOT_ACCEPTS_COMPLETED_FRESH_SELF_OWN_BASE_NOISE_AND_ACTUAL_FREEZE',
+                         accepted_UTC='2026-10-31T22:45:00+00:00', identity=identity,
+                         moved_receipt=moved['receipt'], evidence=evidence, data_reviews=reviews,
+                         baseline_frozen=True, self_started_after_move=True)
+        auth = self.ref(prefix+'ROOT-acceptance.json', authority)
+        receipt = dict(identity, schema=1, status='ACTUAL_REVIEWED_BASELINE_FROZEN',
+                       recorded_UTC='2026-10-31T22:46:00+00:00', moved_receipt=moved['receipt'],
+                       evidence=evidence, ROOT_authority_sha256=auth['sha256'], remote_after=source['remote_after'])
+        ref = self.ref(prefix+'actual-freeze.json', receipt)
+        row = dict(date='2026-10-31', solver='scip', kind='baseline', name='scip-baseline', pr='',
+                   commit=identity['commit'], baseline='', runs=identity['self_run'], outcome='frozen',
+                   chapter='chapters/baselines.tex',
+                   note='SYNTHETIC freeze; no actual authority. Receipt: '+ref['path'].removeprefix('report/')+'.')
+        fields, rows = ext.ledger_bytes((self.root/ext.REGISTRIES[3]).read_bytes())
+        self.append_row(fields, row)
+        self.baselines['events'].append(dict(ledger_index=len(rows), ledger_sha256=ext.object_hash(row),
+                                             receipt=ref, authority=auth))
+        self.approve_baselines()
+        return row
+
+    def replace_bound(self, role, value):
+        """Reseal the changed object and direct descriptor binding only."""
+        entry = self.baselines['events'][-1]
+        entry[role] = self.ref(entry[role]['path'], value)
+        if role == 'authority':
+            receipt = self.read(entry['receipt']['path'])
+            receipt['ROOT_authority_sha256'] = entry['authority']['sha256']
+            entry['receipt'] = self.ref(entry['receipt']['path'], receipt)
+        self.approve_baselines()
+
+    def test_freeze_changes_only_baseline_context_and_ledger(self):
+        self.move();before = self.load();self.freeze();after = self.load()
+        for key in ('matrix', 'mapping', 'source', 'current_decisions', 'current_sources',
+                    'accepted_receipts', 'successor_events', 'extension_measurements', 'pending'):
+            self.assertEqual(before[key], after[key], key)
+        self.assertEqual(before['ledger'], after['ledger'][:-1])
+        self.assertEqual(after['baseline_events'], 2)
+        self.assertEqual(after['baseline_context']['scip'], dict(before['baseline_context']['scip'], frozen=True))
+        self.assertEqual(ext.BASELINES['scip'], 'ab5d7f0d7f94588f9112b5a2800e53da1a855bcf')
+
+    def test_move_and_freeze_interleaved_with_successors_preserve_snapshot(self):
+        self.add_successor();self.move();self.freeze();self.capture('e'*40);self.add_successor()
+        result = self.load()
+        self.assertTrue(result['baseline_context']['scip']['frozen'])
+        self.assertEqual((len(result['matrix']), len(result['ledger']), result['extension_measurements']), (68, 81, 7))
+        self.assertEqual(result['current_decisions'][self.fid]['candidate'], 'c'*40)
+        saved = self.snapshots['e'*40][ext.REGISTRIES[3]]
+        self.snapshots['e'*40][ext.REGISTRIES[3]] = saved.replace(b'SYNTHETIC freeze;', b'FORGED freeze;')
+        with self.assertRaisesRegex(ValueError, 'snapshot ledger prefix'): self.load()
+
+    def test_move_freeze_before_later_first_admission_keeps_positions(self):
+        self.move();self.freeze()
+        self.valid_addition(feature_name='synthetic-second', run='999998', candidate='d'*40)
+        self.descriptor['positions'].append(dict(kind='first', feature='discopt-synthetic-second',
+                                                 matrix_index=66, ledger_index=79))
+        self.approve_history()
+        result = self.load()
+        self.assertEqual(len(result['matrix']), 67)
+        self.assertIn('discopt-synthetic-second', result['current_decisions'])
+
+    def test_synthetic_freeze_without_new_root_pin_or_authority_fails(self):
+        self.move();old_pin = history.BASELINE_SHA256;self.freeze()
+        history.BASELINE_SHA256 = old_pin
+        with self.assertRaisesRegex(ValueError, 'unapproved baseline descriptor'): self.load()
+        self.approve_baselines()
+        entry = self.baselines['events'][-1]
+        value = self.read(entry['authority']['path']);value['status'] = 'PLANNED_FREEZE'
+        self.replace_bound('authority', value)
+        with self.assertRaisesRegex(ValueError, 'freeze ROOT acceptance'): self.load()
+        entry.pop('authority');self.approve_baselines()
+        with self.assertRaisesRegex(ValueError, 'baseline event fields'): self.load()
+
+    def test_plans_wrong_source_tag_run_move_and_row_cannot_freeze(self):
+        self.move();self.freeze();entry = self.baselines['events'][-1]
+        original = self.read(entry['receipt']['path'])
+        for key, value in [('status','PLANNED_FREEZE'), ('commit','1'*40), ('annotated_tag','2'*40),
+                           ('solver','discopt'), ('self_run','41167673425'), ('self_run', True),
+                           ('moved_receipt',{}), ('ROOT_authority_sha256','0'*64), ('remote_after',{})]:
+            self.replace_bound('receipt', dict(original, **{key:value}))
+            with self.subTest(key=key), self.assertRaises(ValueError): self.load()
+        self.replace_bound('receipt', original)
+        data = (self.root/ext.REGISTRIES[3]).read_bytes()
+        fields, rows = ext.ledger_bytes(data)
+        prefix = data[:data.rfind(b'2026-10-31,scip,baseline,scip-baseline')]
+        for key,value in [('baseline',original['commit']), ('runs','999992'), ('date','2026-10-30')]:
+            self.write(ext.REGISTRIES[3],prefix);row=dict(rows[-1],**{key:value});self.append_row(fields,row)
+            entry['ledger_sha256']=ext.object_hash(row);self.approve_baselines()
+            with self.subTest(row_key=key), self.assertRaisesRegex(ValueError,'freeze row/receipt'): self.load()
+
+    def test_self_completion_source_profile_cache_and_origin_are_checked_after_resealing(self):
+        self.move();self.freeze();entry = self.baselines['events'][-1]
+        receipt = self.read(entry['receipt']['path']);evidence = receipt['evidence']
+        # Update every higher binding, so these fail on facts rather than stale hashes.
+        originals = {name:self.read(evidence[name]['path']) for name in ('run.json','own-base.json','self-noise.json')}
+        changes = [('run.json','finished',None), ('run.json','finished','2026-10-31T16:00:00'),
+                   ('run.json','status','running'), ('run.json','base_reused_from','40779254550'),
+                   ('run.json','dir','/SYNTHETIC/runs/40779254550-scip-full'),
+                   ('run.json','workers',12), ('run.json','arms',{'base':{'sha':ext.BASELINES['scip'],'opts':{}},
+                                                                'cand':{'sha':receipt['commit'],'opts':{}}}),
+                   ('own-base.json','base_reused_from','40779254550'),
+                   ('own-base.json','measured','old AB5'), ('own-base.json','identity',{}),
+                   ('self-noise.json','identity',{}), ('self-noise.json','own_base',{}),
+                   ('self-noise.json','csv',{})]
+        for name,key,value in changes:
+            with self.subTest(name=name,key=key):
+                changed=dict(originals[name],**{key:value})
+                self.rebind_evidence(receipt, name, changed)
+                with self.assertRaises(ValueError): self.load()
+                # Reset all originals and acceptance before the next independent mutation.
+                for n,obj in originals.items(): self.ref(evidence[n]['path'],obj)
+                self.replace_bound('receipt',receipt)
+                auth=self.read(entry['authority']['path']);auth['evidence']=evidence
+                auth['data_reviews']=[self.ref(r['path'],dict(self.read(r['path']),evidence=evidence)) for r in auth['data_reviews']]
+                self.replace_bound('authority',auth)
+
+    def rebind_evidence(self, receipt, name, value):
+        changed=copy.deepcopy(receipt)
+        changed['evidence'][name]=self.ref(changed['evidence'][name]['path'],value)
+        entry=self.baselines['events'][-1]
+        auth=self.read(entry['authority']['path']);auth['evidence']=changed['evidence']
+        auth['data_reviews']=[self.ref(r['path'],dict(self.read(r['path']),evidence=changed['evidence'])) for r in auth['data_reviews']]
+        self.replace_bound('receipt',changed);self.replace_bound('authority',auth)
+
+    def test_complete_distinct_data_passes_and_root_acceptance_required(self):
+        self.move();self.freeze();entry=self.baselines['events'][-1]
+        original=self.read(entry['authority']['path'])
+        for key,value in [('baseline_frozen',False), ('self_started_after_move',False),
+                          ('identity',{}), ('evidence',{}), ('data_reviews',[]),
+                          ('data_reviews',[original['data_reviews'][0]]*2),
+                          ('accepted_UTC','2026-10-30T22:45:00+00:00')]:
+            self.replace_bound('authority',dict(original,**{key:value}))
+            with self.subTest(authority_key=key),self.assertRaises(ValueError):self.load()
+        self.replace_bound('authority',original)
+        ref=original['data_reviews'][1];review=self.read(ref['path'])
+        for key,value in [('reviewer_id','SYNTHETIC reviewer 1'), ('verdict','FAIL'), ('complete',False),
+                          ('scope','partial-DATA'), ('identity',{}), ('evidence',{})]:
+            auth=copy.deepcopy(original);auth['data_reviews'][1]=self.ref(ref['path'],dict(review,**{key:value}))
+            self.replace_bound('authority',auth)
+            with self.subTest(review_key=key),self.assertRaisesRegex(ValueError,'freeze two distinct'):self.load()
+
+    def test_duplicate_freeze_reordered_missing_move_and_old_prefix_mutation_fail(self):
+        self.move();row=self.freeze();original=copy.deepcopy(self.baselines)
+        fields,rows=ext.ledger_bytes((self.root/ext.REGISTRIES[3]).read_bytes())
+        self.append_row(fields,row);extra=copy.deepcopy(self.baselines['events'][-1]);extra['ledger_index']=len(rows)
+        self.baselines['events'].append(extra);self.approve_baselines()
+        with self.assertRaisesRegex(ValueError,'duplicate baseline event'):self.load()
+        self.baselines=copy.deepcopy(original);self.baselines['events'].reverse();self.approve_baselines()
+        with self.assertRaises(ValueError):self.load()
+        self.baselines=copy.deepcopy(original);self.baselines['events']=self.baselines['events'][1:];self.approve_baselines()
+        with self.assertRaisesRegex(ValueError,'freeze requires'):self.load()
+        self.baselines=copy.deepcopy(original);self.approve_baselines()
+        matrix=self.read(ext.REGISTRIES[2]);matrix[0]['judgment_reason']='FORGED historical'
+        self.write(ext.REGISTRIES[2],matrix)
+        with self.assertRaisesRegex(ValueError,'prefix'):self.load()
+
+    def test_resealed_nested_profile_types_must_match_exact_identity(self):
+        self.move();self.freeze();entry=self.baselines['events'][-1]
+        receipt=self.read(entry['receipt']['path']);auth=self.read(entry['authority']['path'])
+        baseline=copy.deepcopy(self.baselines)
+        refs=[entry['receipt'],entry['authority'],*receipt['evidence'].values(),*auth['data_reviews']]
+        originals={ref['path']:(self.root/ref['path']).read_bytes() for ref in refs}
+        def reset():
+            for path,data in originals.items():self.write(path,data)
+            self.baselines=copy.deepcopy(baseline);self.approve_baselines()
+        for name in ('own-base.json','self-noise.json'):
+            original=self.read(receipt['evidence'][name]['path'])
+            for key,value in (('shift',True),('workers',24.0)):
+                changed=copy.deepcopy(original);changed['identity']['profile'][key]=value
+                self.rebind_evidence(receipt,name,changed)
+                with self.subTest(role=name,key=key),self.assertRaisesRegex(ValueError,'freeze (own BASE|self noise) origin'):self.load()
+                reset()
+        for role in ('ROOT','DATA'):
+            changed=copy.deepcopy(auth)
+            if role=='ROOT':changed['identity']['profile']['shift']=True
+            else:
+                ref=changed['data_reviews'][0];review=self.read(ref['path'])
+                review['identity']['profile']['workers']=24.0
+                changed['data_reviews'][0]=self.ref(ref['path'],review)
+            self.replace_bound('authority',changed)
+            with self.subTest(role=role),self.assertRaisesRegex(ValueError,'freeze (ROOT acceptance|two distinct)'):self.load()
+            reset()
+        self.assertTrue(self.load()['baseline_context']['scip']['frozen'])
+
+    def test_each_bound_evidence_authority_and_receipt_tamper_fails(self):
+        self.move();self.freeze();entry=self.baselines['events'][-1]
+        receipt=self.read(entry['receipt']['path']);authority=self.read(entry['authority']['path'])
+        refs=[entry['receipt'],entry['authority'],*receipt['evidence'].values(),*authority['data_reviews']]
+        for ref in refs:
+            path=ref['path'];before=(self.root/path).read_bytes();self.write(path,before+b' ')
+            with self.subTest(path=path),self.assertRaisesRegex(ValueError,'bound input hash'):self.load()
+            self.write(path,before)
+
+
 if __name__ == '__main__': unittest.main()

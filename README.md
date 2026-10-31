@@ -10,6 +10,9 @@ through a self-hosted GitHub Actions runner attached to this repository only.
 and decided on with this harness; [report/](report/) holds the resulting
 report and the decisions ledger.
 
+
+Future experiments dispatch ref `bench/measurement-25583189`, pinned to measured harness `255831890a6a446257916e8f9e2df039976a9456`. Report-only merges advance `main`; they do not qualify a different execution source. The benchmark files and profile remain unchanged.
+
 ## Solver repositories and baselines
 
 Each benchmark compares a candidate commit with the `baseline` tag of its
@@ -18,7 +21,7 @@ solver repository, unless another base is given.
 | Repository | Baseline (`baseline` tag) |
 | --- | --- |
 | [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | Official `jkitchin/discopt` `main` at `8740242d1688072bd9b444cc106a5b2370ccad86` (2026-10-26, the merge of [#1998](https://github.com/jkitchin/discopt/pull/1998)), whose full CI passed; includes the fixes for [#1952](https://github.com/jkitchin/discopt/issues/1952)–[#1956](https://github.com/jkitchin/discopt/issues/1956) and [#1958](https://github.com/jkitchin/discopt/issues/1958) ([#1967](https://github.com/jkitchin/discopt/pull/1967)) and for [#1964](https://github.com/jkitchin/discopt/issues/1964)–[#1966](https://github.com/jkitchin/discopt/issues/1966) ([#1971](https://github.com/jkitchin/discopt/pull/1971)). The `official` tag stays at `c974c4ac0511ef088040b65756f99c33996f1aa6` (2026-10-23), the commit the work started from |
-| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Corrected source `b4a481d944097755c652877421d4d40ba043f3fa`, through annotated tag `94246651ae80fcfcb631fc4b68049caf3f1d30c7` and new holding branch `baseline/corrected-20261031`. The tag moved after reviewed source correction and full comparison `41167673425`. **Not frozen:** mandatory fresh [self-comparison `41243606306`](https://github.com/sergey-gusev94/minlp-bench/actions/runs/41243606306) must be reviewed before feature experiments. Old AB5, its annotated object, holding branch and self `40779254550` remain preserved for historical measurements. Solver `main` remains at historical `a767087e2e1cc3908eb4fbb9581b2336a9a4529b`; all PRs remain unmerged. The [baseline chapter](report/chapters/baselines.tex) retains the exact fixes, source history, qualification and limitations. |
+| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Corrected source `b4a481d944097755c652877421d4d40ba043f3fa`, through annotated tag `94246651ae80fcfcb631fc4b68049caf3f1d30c7` and new holding branch `baseline/corrected-20261031`. The tag moved after reviewed source correction and full comparison `41167673425`. **Frozen:** fresh [self-comparison `41243606306`](https://github.com/sergey-gusev94/minlp-bench/actions/runs/41243606306), its own BASE and descriptive source/profile-specific noise have two complete official DATA PASS receipts and ROOT acceptance. The [actual freeze receipt and six queued comparisons](report/data/scip-b4-actual-freeze-20261031/README.md) record the release; new feature performance remains UNMEASURED. Old AB5, its annotated object, holding branch and self `40779254550` remain preserved for historical measurements. Solver `main` remains at historical `a767087e2e1cc3908eb4fbb9581b2336a9a4529b`; all PRs remain unmerged. The [baseline chapter](report/chapters/baselines.tex) retains the exact fixes, source history, qualification and limitations. |
 
 Discopt's existing tag remains a historical measurement reference, not a renewed
 correctness endorsement. Its known affine-source defect and practical recovery
@@ -168,7 +171,7 @@ MINLPLib reference data (from the September 2026 bound audit in
   its constraints by only 1.6e-8, while other solvers prove bounds of about
   482.50. A solver that accepts that point is classified wrong. It is in
   `dev` and `full`.
-- The current frozen AB5 SCIP baseline's accepted self-comparison
+- The historical frozen AB5 SCIP baseline's accepted self-comparison
   `40779254550` retains four wrong-class flags in each arm:
   emfl050_5_5, ex7_3_5, hybriddynamic_fixedcc and hybriddynamic_varcc.
   These remain flagged; the source freeze neither waives them nor establishes

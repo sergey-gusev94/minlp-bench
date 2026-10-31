@@ -7,6 +7,8 @@ import hashlib
 import json
 import re
 import subprocess
+from datetime import datetime
+from pathlib import Path
 
 import measured_extension as v1
 
@@ -17,16 +19,16 @@ DESCRIPTOR = 'report/data/source-history/revisions.json'
 INTERLEAVING_COMMIT = '3dbdf186668e3c7b9817c269116f9a3c5b1e0b79'
 HISTORY_SHA256 = '8adf2e2eeb82af19b170f1a5374670c7467c8c929a90311837e642d5ba9fd344'
 # Independent from feature/DATA history. ROOT installs this pin only after
-# checking actual move receipts. Tooling alone authorizes no baseline event.
+# checking actual move/freeze receipts. Tooling alone authorizes no baseline event.
 BASELINE_DESCRIPTOR = 'report/data/source-history/baseline-events.json'
-BASELINE_SHA256 = '7127b92a60f1a498a4032f6c95b47c489a0baf68ec89fc0d25ed6e04dd437c0d'
+BASELINE_SHA256 = '34fe52e9a4eef597f08df6e21b5d11aa022c5b4264cffaa2aa5300e460820d66'
 
 
 def baseline_events(root, fields, ledger, ledger_start):
     """Own ledger-only moves without changing any historical feature baseline.
 
-    This schema admits actual moves only. A future freeze needs its own reviewed
-    receipt contract; neither an adoption request nor a queued self is a freeze.
+    A freeze requires a prior validated move and independently pinned ROOT
+    acceptance of the completed fresh self and its own BASE/noise evidence.
     """
     path = v1.path_in(root, BASELINE_DESCRIPTOR)
     if BASELINE_SHA256 is None:
@@ -41,6 +43,7 @@ def baseline_events(root, fields, ledger, ledger_start):
     v1.require(fields == ['date', 'solver', 'kind', 'name', 'pr', 'commit', 'baseline',
                           'runs', 'outcome', 'chapter', 'note'], 'baseline ledger schema')
     indices, receipts, hashes, context = [], set(), set(), {}
+    moves = {}
     for entry in descriptor['events']:
         v1.require(isinstance(entry, dict) and set(entry) == {
             'ledger_index', 'ledger_sha256', 'receipt', 'authority'}, 'baseline event fields')
@@ -61,51 +64,156 @@ def baseline_events(root, fields, ledger, ledger_start):
         solver = row['solver']
         v1.require(solver in v1.BASELINES and row['kind'] == 'baseline'
                    and row['name'] == solver + '-baseline' and row['pr'] == ''
-                   and row['outcome'] == 'moved' and row['chapter'] == 'chapters/baselines.tex',
+                   and row['outcome'] in ('moved', 'frozen') and row['chapter'] == 'chapters/baselines.tex',
                    'baseline row identity/outcome')
-        for key in ('old_commit', 'new_commit', 'old_annotated_tag_object', 'new_annotated_tag_object'):
-            v1.require(type(receipt.get(key)) is str and re.fullmatch('[0-9a-f]{40}', receipt[key]),
-                       'baseline source/tag type')
-        prior = context.get(solver)
-        v1.require(receipt['old_commit'] == (prior['commit'] if prior else v1.BASELINES[solver])
-                   and receipt['new_commit'] != receipt['old_commit']
-                   and receipt['new_annotated_tag_object'] != receipt['old_annotated_tag_object']
-                   and (not prior or receipt['old_annotated_tag_object'] == prior['annotated_tag']),
-                   'baseline source transition')
-        v1.require(receipt.get('status') == 'ACTUAL_REMOTE_ANNOTATED_BASELINE_MOVED_NOT_FROZEN'
-                   and receipt.get('actual_push_atomic_and_expected_old_leases') is True
-                   and receipt.get('old_holding_branch_preserved_at_AB5') is True
-                   and receipt.get('main_official_feature_heads_or_PR_merge_changed') is False
-                   and receipt.get('baseline_frozen') is False
-                   and receipt.get('feature_comparisons_released') is False, 'actual baseline move receipt')
-        v1.require(authority.get('status') == 'ROOT_ACCEPTS_EXACT_CORRECTED_SOURCE_FOR_BASELINE_TRANSITION_AND_NEW_SELF_NOT_FREEZE'
-                   and authority.get('old_baseline_commit') == receipt['old_commit']
-                   and authority.get('new_baseline_commit') == receipt['new_commit']
-                   and authority.get('old_annotated_tag_object') == receipt['old_annotated_tag_object']
-                   and authority.get('completed_old_to_fixed_comparison') == receipt.get('old_to_fixed_run')
-                   and authority.get('baseline_frozen') is False
-                   and authority.get('feature_benchmarks_released') is False
-                   and receipt.get('ROOT_adoption_sha256') == entry['authority']['sha256'],
-                   'baseline ROOT authority')
-        remote = receipt.get('remote_after', {})
-        holding = receipt.get('new_holding_branch')
-        v1.require(type(holding) is str and holding.startswith('refs/heads/baseline/')
-                   and remote.get(holding) == receipt['new_commit']
-                   and remote.get('refs/tags/baseline') == receipt['new_annotated_tag_object']
-                   and remote.get('refs/tags/baseline^{}') == receipt['new_commit'], 'baseline actual refs')
-        v1.require(row['baseline'] == receipt['old_commit'] and row['commit'] == receipt['new_commit']
-                   and re.fullmatch('[1-9][0-9]*', row['runs'])
-                   and row['runs'] == receipt.get('old_to_fixed_run')
-                   and re.fullmatch(r'\d{4}-\d{2}-\d{2}', row['date'])
-                   and row['date'] == str(receipt.get('recorded_UTC', ''))[:10]
-                   and 'Receipt: ' + entry['receipt']['path'].removeprefix('report/') + '.' in row['note'],
-                   'baseline row/receipt correspondence')
+        if row['outcome'] == 'frozen':
+            validate_freeze(root, row, entry, receipt, authority, context.get(solver), moves.get(solver))
+            context[solver] = dict(context[solver], frozen=True)
+        else:
+            for key in ('old_commit', 'new_commit', 'old_annotated_tag_object', 'new_annotated_tag_object'):
+                v1.require(type(receipt.get(key)) is str and re.fullmatch('[0-9a-f]{40}', receipt[key]),
+                           'baseline source/tag type')
+            prior = context.get(solver)
+            v1.require(receipt['old_commit'] == (prior['commit'] if prior else v1.BASELINES[solver])
+                       and receipt['new_commit'] != receipt['old_commit']
+                       and receipt['new_annotated_tag_object'] != receipt['old_annotated_tag_object']
+                       and (not prior or receipt['old_annotated_tag_object'] == prior['annotated_tag']),
+                       'baseline source transition')
+            v1.require(receipt.get('status') == 'ACTUAL_REMOTE_ANNOTATED_BASELINE_MOVED_NOT_FROZEN'
+                       and receipt.get('actual_push_atomic_and_expected_old_leases') is True
+                       and receipt.get('old_holding_branch_preserved_at_AB5') is True
+                       and receipt.get('main_official_feature_heads_or_PR_merge_changed') is False
+                       and receipt.get('baseline_frozen') is False
+                       and receipt.get('feature_comparisons_released') is False, 'actual baseline move receipt')
+            v1.require(authority.get('status') == 'ROOT_ACCEPTS_EXACT_CORRECTED_SOURCE_FOR_BASELINE_TRANSITION_AND_NEW_SELF_NOT_FREEZE'
+                       and authority.get('old_baseline_commit') == receipt['old_commit']
+                       and authority.get('new_baseline_commit') == receipt['new_commit']
+                       and authority.get('old_annotated_tag_object') == receipt['old_annotated_tag_object']
+                       and authority.get('completed_old_to_fixed_comparison') == receipt.get('old_to_fixed_run')
+                       and authority.get('baseline_frozen') is False
+                       and authority.get('feature_benchmarks_released') is False
+                       and receipt.get('ROOT_adoption_sha256') == entry['authority']['sha256'],
+                       'baseline ROOT authority')
+            remote = receipt.get('remote_after', {})
+            holding = receipt.get('new_holding_branch')
+            v1.require(type(holding) is str and holding.startswith('refs/heads/baseline/')
+                       and remote.get(holding) == receipt['new_commit']
+                       and remote.get('refs/tags/baseline') == receipt['new_annotated_tag_object']
+                       and remote.get('refs/tags/baseline^{}') == receipt['new_commit'], 'baseline actual refs')
+            v1.require(row['baseline'] == receipt['old_commit'] and row['commit'] == receipt['new_commit']
+                       and re.fullmatch('[1-9][0-9]*', row['runs'])
+                       and row['runs'] == receipt.get('old_to_fixed_run')
+                       and re.fullmatch(r'\d{4}-\d{2}-\d{2}', row['date'])
+                       and row['date'] == str(receipt.get('recorded_UTC', ''))[:10]
+                       and 'Receipt: ' + entry['receipt']['path'].removeprefix('report/') + '.' in row['note'],
+                       'baseline row/receipt correspondence')
+            context[solver] = {'commit': receipt['new_commit'],
+                               'annotated_tag': receipt['new_annotated_tag_object'], 'frozen': False}
+            moves[solver] = (entry['receipt'], receipt)
         indices.append(index)
         receipts.add(entry['receipt']['path'])
         hashes.add(row_hash)
-        context[solver] = {'commit': receipt['new_commit'],
-                           'annotated_tag': receipt['new_annotated_tag_object'], 'frozen': False}
     return indices, context
+
+
+def utc_record(value):
+    """Receipt clocks are explicit UTC; raw harness clocks retain their own role."""
+    v1.require(type(value) is str, 'freeze UTC timestamp')
+    result = datetime.fromisoformat(value)
+    v1.require(result.tzinfo is not None and result.utcoffset().total_seconds() == 0,
+               'freeze UTC timestamp')
+    return result
+
+
+def validate_freeze(root, row, entry, receipt, authority, prior, move):
+    """Check bound facts; ROOT owns the human DATA/noise/correctness assessment."""
+    v1.require(prior is not None and not prior['frozen'] and move is not None,
+               'freeze requires an unfrozen validated move')
+    move_ref, moved = move
+    v1.require(type(receipt.get('schema')) is int and receipt['schema'] == 1
+               and receipt.get('status') == 'ACTUAL_REVIEWED_BASELINE_FROZEN'
+               and receipt.get('moved_receipt') == move_ref
+               and receipt.get('solver') == row['solver']
+               and receipt.get('commit') == prior['commit']
+               and receipt.get('annotated_tag') == prior['annotated_tag'], 'freeze source/move identity')
+    run_id = receipt.get('self_run')
+    v1.require(type(run_id) is str and re.fullmatch('[1-9][0-9]*', run_id)
+               and run_id != moved['old_to_fixed_run'], 'freeze fresh self identity')
+    profile = receipt.get('profile')
+    keys = {'solver', 'set', 'time_limit', 'memory_mb', 'workers', 'cpus', 'shift',
+            'bench_commit', 'results_recipe', 'host', 'platform'}
+    v1.require(isinstance(profile, dict) and set(profile) == keys
+               and profile['solver'] == row['solver'] and profile['set'] == 'full'
+               and type(profile['time_limit']) in (int, float) and profile['time_limit'] == 60
+               and type(profile['shift']) in (int, float) and profile['shift'] == 1
+               and type(profile['workers']) is int and profile['workers'] == 24
+               and type(profile['memory_mb']) is int and profile['memory_mb'] == 16000
+               and profile['cpus'] is None
+               and type(profile['bench_commit']) is str and re.fullmatch('[0-9a-f]{40}', profile['bench_commit'])
+               and type(profile['results_recipe']) is str and re.fullmatch('[0-9a-f]{12}', profile['results_recipe'])
+               and all(type(profile[k]) is str and profile[k].strip() for k in ('host', 'platform')),
+               'freeze self profile')
+    identity = {k: receipt[k] for k in ('solver', 'commit', 'annotated_tag', 'self_run', 'profile')}
+    evidence = receipt.get('evidence')
+    v1.require(isinstance(evidence, dict) and set(evidence) == {
+        'run.json', 'summary.json', 'instances.csv', 'report.md', 'results.jsonl',
+        'own-base.json', 'self-noise.json'}, 'freeze complete evidence')
+    for name, ref in evidence.items():
+        v1.require(Path(ref['path']).name == name, 'freeze evidence role')
+        v1.bound_bytes(root, ref)
+    v1.require(len({ref['path'] for ref in evidence.values()}) == len(evidence), 'freeze evidence aliases')
+    run = v1.bound(root, evidence['run.json'])
+    v1.require(v1.object_hash({k: run.get(k) for k in keys}) == v1.object_hash(profile)
+               and all(run.get('arms', {}).get(arm, {}).get('sha') == prior['commit']
+                       and run['arms'][arm].get('opts') == {} for arm in ('base', 'cand')),
+               'freeze same-source/profile self')
+    v1.require('base_reused_from' in run and run['base_reused_from'] is None
+               and type(run.get('dir')) is str and Path(run['dir']).is_absolute()
+               and Path(run['dir']).name == run_id + '-' + row['solver'] + '-full', 'freeze own fresh BASE')
+    v1.require(run.get('status', 'completed') == 'completed'
+               and run.get('conclusion', 'success') == 'success'
+               and type(run.get('started')) is str and type(run.get('finished')) is str
+               and datetime.fromisoformat(run['started']) < datetime.fromisoformat(run['finished']),
+               'freeze completed self')
+    own = v1.bound(root, evidence['own-base.json'])
+    noise = v1.bound(root, evidence['self-noise.json'])
+    v1.require(v1.object_hash(own.get('identity')) == v1.object_hash(identity) and own.get('run') == evidence['run.json']
+               and own.get('run_directory') == run['dir'] and own.get('measured') == run['finished']
+               and 'base_reused_from' in own and own['base_reused_from'] is None
+               and own.get('raw') == evidence['results.jsonl'] and own.get('csv') == evidence['instances.csv'],
+               'freeze own BASE origin')
+    v1.require(v1.object_hash(noise.get('identity')) == v1.object_hash(identity) and noise.get('run') == evidence['run.json']
+               and noise.get('own_base') == evidence['own-base.json']
+               and noise.get('raw') == evidence['results.jsonl'] and noise.get('csv') == evidence['instances.csv'],
+               'freeze self noise origin')
+    v1.require(type(authority.get('schema')) is int and authority['schema'] == 1
+               and authority.get('status') == 'ROOT_ACCEPTS_COMPLETED_FRESH_SELF_OWN_BASE_NOISE_AND_ACTUAL_FREEZE'
+               and v1.object_hash(authority.get('identity')) == v1.object_hash(identity) and authority.get('moved_receipt') == move_ref
+               and authority.get('evidence') == evidence and authority.get('baseline_frozen') is True
+               and authority.get('self_started_after_move') is True
+               and receipt.get('ROOT_authority_sha256') == entry['authority']['sha256'], 'freeze ROOT acceptance')
+    refs = authority.get('data_reviews')
+    v1.require(isinstance(refs, list) and len(refs) == 2
+               and len({ref['path'] for ref in refs}) == 2
+               and len({ref['sha256'] for ref in refs}) == 2, 'freeze two distinct complete DATA passes')
+    reviews = [v1.bound(root, ref) for ref in refs]
+    v1.require(all(type(r.get('reviewer_id')) is str and r['reviewer_id'].strip()
+                   and r.get('verdict') == 'PASS' and r.get('complete') is True
+                   and r.get('scope') == 'complete-official-DATA'
+                   and v1.object_hash(r.get('identity')) == v1.object_hash(identity) and r.get('evidence') == evidence for r in reviews)
+               and reviews[0]['reviewer_id'] != reviews[1]['reviewer_id'],
+               'freeze two distinct complete DATA passes')
+    remote = receipt.get('remote_after', {})
+    v1.require(remote.get(moved['new_holding_branch']) == prior['commit']
+               and remote.get('refs/tags/baseline') == prior['annotated_tag']
+               and remote.get('refs/tags/baseline^{}') == prior['commit'], 'freeze actual refs')
+    recorded = utc_record(receipt.get('recorded_UTC'))
+    v1.require(utc_record(moved['recorded_UTC']) <= utc_record(authority.get('accepted_UTC')) <= recorded,
+               'freeze receipt ordering')
+    v1.require(row['commit'] == prior['commit'] and row['baseline'] == '' and row['runs'] == run_id
+               and row['date'] == recorded.date().isoformat()
+               and 'Receipt: ' + entry['receipt']['path'].removeprefix('report/') + '.' in row['note'],
+               'freeze row/receipt correspondence')
 
 
 class Snapshot:
