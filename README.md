@@ -290,3 +290,15 @@ python3 bench.py report ~/minlp-bench-data/runs/<run>
 
 The result classification, the gaps and the reading of killed SCIP solves are
 tested with `python3 -m unittest discover -s tests`.
+
+## Numerical restoration theory checkpoint (31 October 2026)
+
+The [engineering document](report/engineering.pdf) now includes the complete
+reviewed Discopt numerical-restoration derivation and completion refinement.
+The plan distinguishes numerical primals from exact-witness interval
+certificates and includes directed objective and projection exports.
+[Integration evidence](report/data/discopt-numerical-restoration-plan-20261031/root-integration.json)
+records the reused mathematical reviews and affected-report check. Native
+implementation, source coverage and speed benefit remain unqualified; both
+feature-comparison holds remain. No baseline, default or benchmark finishing
+rule changes.

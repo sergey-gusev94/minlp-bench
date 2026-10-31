@@ -1,0 +1,39 @@
+# Independent scoped review B — PASS
+
+I verified frozen subject `7f9e1179fe41f122ada778c476164ee46239831accbee15e1c133c6bcebf8817` and all seven payload hashes before review. This review covers new mathematical claims and affected result, owner, cost and consumer contracts in refinement.tex/source-plan.md. It reuses unchanged v1 coverage on subject `24e8051fa0fd5f813b7298f8d5fce9861f77a3c58329b9d0af9a148e423e8d5f`. It does not reopen the whole report or certify the complete numerical backend. No required finding remains.
+
+## Mathematical conclusions checked
+
+1. **An outward exact-witness objective supplies the missing primal endpoint.** With an exactly feasible final snapped original witness and a qualified normalized lower bound, `L <= optimum <= q <= D_+(q)` is valid. This works without exact binary64 objective export. A nearest display scalar can round toward a better value, so keeping it distinct from the public outward primal endpoint on the proof path is necessary. The max convention `objective=-U, bound=-L` reverses the directions correctly. The additional exact `L <= q` consistency gate prevents an inversion being hidden inside the rounding width. An outward value cannot turn a tolerance-feasible point into an exact primal bound.
+
+2. **The interval-gap test is sound within its stated endpoint contract.** The checked rational absolute/relative comparisons establish closure on delivered endpoints, with binary64 tolerances and denominator floor lifted exactly. The second ordinary floating returned-pair check preserves consistency with existing consumers. Positive tolerances certify an interval gap rather than equality. Zero tolerances conservatively refuse when the outward interval has positive width. The displayed gap remains an ordinary rounded ratio; the packet does not call that floating quotient an exact rational number. These choices are appropriately explicit.
+
+3. **A qualified LP-relaxation dual lower bound applies to the MILP.** For arbitrary equality multipliers, decomposing `c^T x+d` into `b^T y+d+(c-A^T y)^T x` and minimizing the last term over a containing box proves the bound. No dual optimality, integral LP point or branch-and-bound-tree certificate is needed. A finite LP dual proposed by a feasible-only outcome can be independently recertified. Incorrectly signed reduced costs on open sides give no finite lower bound. A fixed-integer repair LP and a heuristic trust region do not provide a global MILP bound. The original/working box distinction and source identity requirements are sufficient.
+
+4. **Clipping and offset transport are handled conservatively.** Clipping an already qualified lower bound downward remains valid and may destroy gap closure; numeric gaps cannot recover its lost strength. The source's ordinary floating offset addition does not itself provide a directed enclosure, while the exact-correction path separately includes its offset rationally. The proposed zero-offset native certificate followed by exact offset addition and downward export avoids that ambiguity. The one-adjacent-step repair is sound only for the explicitly authenticated single-addition case and is not misapplied to a tree value or unknown arithmetic history.
+
+5. **Directed endpoint export preserves inference containment.** Lower endpoints rounded down and upper endpoints rounded up contain the already-proved rational interval. Intersecting with a valid existing box preserves every original feasible point. The 1/3 example gives a concrete contraction without creating an exact singleton or an exact floating witness. Integer ceil/floor rules stay separate. The proposal preserves strict coefficient/matrix/RHS/offset exports and sticky failures.
+
+6. **The adverse examples support the stated limits.** Independent exact checks confirm the nonrepresentable objective fixed-box LP/MILP example, both objective senses, the `3x=1` dyadic obstruction, and the ill-conditioned NP counterexample with accepted `z=0` but exact optimum `2^20`. The last is a policy counterexample, not evidence of an executed production wrong answer. Generic simultaneous repair or objective-error guarantees do not follow from row tolerances.
+
+## Source and consumer audit
+
+I read the frozen baseline LP/MILP result assembly and candidate source-bound owner, candidate SolveResult documentation/normalization, unchanged LP safe-bound/offset/root code, native safe-kernel mode and enclosure paths, and immutable worker/benchmark finishing classification as data.
+
+The report accurately distinguishes the baseline's numerical MILP-tree acceptance policy from an exact-tree proof, and the candidate's strict source-point route from that baseline adapter. SolveResult documents global gap/bound claims and can derive bound validity from certified-gap flags, so explicit initialization and final normalized-tuple checks are needed. The worker exports status/objective/bound rather than certificate scope; the benchmark recognizes optimal/infeasible claims and does not independently verify a global proof. The proposal changes neither classification nor reference data.
+
+The retained feasible/actual-limit policy for merely numerical primals is a conservative bounded-release choice. The report correctly avoids asserting that every ordinary numerical global solver must supply a rational tree proof. The separate interval route can finish without a tree proof and can even close independently of a feasible backend label. A numerical-only convergence policy remains a separate contract/consumer scope rather than being smuggled into optimal status through a stats tag.
+
+Native `DISCOPT_NS_MARGIN` is cached through OnceLock; the disabled legacy arm is not the rigorous enclosure mode. The implementation gate must authenticate actual built implementation and mode, not merely the current environment string. The plan already requires this. I have not attested runtime mode, linked extension identity, native arithmetic on real calls, or the full safe-kernel implementation. Bound reuse remains conditional on those gates and valid array/box provenance.
+
+## Independent evidence and costs
+
+I wrote and ran only my own fresh stdlib checker in this review directory. Its 88 exact assertions cover rounding direction, nearest-display failure, positive/negative offset addition, min/max endpoint transport, arbitrary duals, integer-relaxation inclusion, working-box refusal, clipping, counterexamples, directed endpoint containment and exact/adjacent gap thresholds. I did not run the author's checker, any archived program, solver import, native build/test/solve or experiment.
+
+The plan accounts for sparse certificate passes, directed export, original exact classification, optional extra LP subdeliveries, final normalization and source/deadline validation, including failures. The optional extra LP remains capped at one owner request and cannot be required for returning merely numerical primals. Its measured cap/reserve remains a named production-scope uncertainty; disabling it is a valid first scope. Costs of opaque backend calls and late withdrawal are stated honestly. No arithmetic fixture count supports a performance claim.
+
+## Nonblocking note and limits
+
+The sentence saying a local or feasible-only result cannot supply a global lower bound is best read as applying to its **label alone**; independently qualified bound evidence can coexist with a feasible result, as the rest of the report explicitly allows. Adding those words would remove a possible ambiguity without changing the accepted mathematics.
+
+This PASS is for the new mathematics and affected plan only. It does not approve solver code, numerical policy expansion, actual report integration, full-backend correctness, measured speed/coverage or a production release. PDF page inspection belongs to the author. `ready_for_code=false` and `actual_report_integration_reviewed=false` remain appropriate.
