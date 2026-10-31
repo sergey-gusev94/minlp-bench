@@ -330,3 +330,13 @@ known examples offer weak or already available bounds, and native payoff remains
 unestablished. Accepted scientific reviews are reused; report review covers the
 changed sections and affected contracts. No new speed result, measured decision,
 main-report/count change, baseline/default transition or merge follows.
+
+The engineering report records the qualified MIQP result-authority repair in
+Discopt PR31 (`f0fc221337af632b80a356d902f724e136b92527`), stacked on the
+unchanged PR30 source. Checked primal values and valid dual floors are separate;
+lazy veto/failure transitions withdraw stale primal evidence. Thirty focused
+Python tests, 342 Rust B&B tests and both independent complete source reviews
+pass. Broader failures, local-only binary custody and a missing compiler-failure
+source preimage remain explicit. Model MIQP is still suspended; no combined
+deadline, restored finish, DATA or speed qualification follows. Report review
+covers changed and affected sections, with unchanged scientific coverage reused.
