@@ -32,8 +32,11 @@ reviews. Preserved submission evidence uniquely identifies run `41167673425`,
 observed `in_progress` at that earlier checkpoint. The later
 [complete comparison](chapters/scip-correction-results-41167673425.tex) retains
 all 1,609 pairs, actual settings, observed cached-BASE identity and adverse
-outcomes. Official DATA acceptance and ROOT's judgment remain pending;
-server binary/cache physical identity and timing causality remain unproved. The protocol's baseline gates still precede future feature experiments. The baseline tag still
+outcomes. Both fresh independent official DATA reviews passed; ROOT accepted
+recorded DATA accuracy and completeness. No speed gain or global correctness
+is established. The source-impact/action plan and exact transition authorization
+remain pending; server binary/cache physical identity and timing causality
+remain unproved. The protocol's baseline gates still precede future feature experiments. The baseline tag still
 names AB5; this hold neither rescores old results nor assigns a cause to an
 old loss, error or kill. The [current ROOT context](chapters/evidence/root-adoption-context-20261031.tex)
 states these boundaries.
@@ -64,10 +67,10 @@ ROOT's [intake](data/discopt-native-followups-20261031/ROOT-controls/root-native
 accepts diagnostic evidence within its limits; it issues no global source
 clearance, new admission or production release.
 
-The report retains reviewed developments for **42 of 45 notes families**,
-with 3 remaining to integrate as completed current packets. Its 90 first-port
+The report retains reviewed developments for **all 45 notes families**,
+with no remaining theory/source packet to integrate in this inventory. Its 90 first-port
 slots partition as seven admitted OFF, zero qualified without an accepted
-measurement, 77 other reviewed slots and six slots in unreviewed families.
+measurement, 83 other reviewed slots and zero slots in unreviewed families.
 BT06, BT09 and DC10 retain reviewed theory with separate source/cost deferrals.
 DC10 adds conditional residual pruning and unconditional comparison envelopes;
 no real component, production consumer or total payoff is qualified in either solver. BT11 adds bounded interval/cutoff screening, with equality possibly unresolved;
@@ -89,8 +92,11 @@ DC06 adds recourse catalogs and guarded master contracts; DC07 adds certified
 scenario grouping with complete original completion. All four defer both native
 ports. DC03/DC06 missing initial originals and DC07's unauthenticated early
 checker reconstruction remain explicitly qualified. These are conditional slots,
-not promised PRs.
-The [current snapshot](data/four-family-correction-actual-integration-20261031/work-remaining.json)
+not promised PRs. JC10 adds the exact quadratic contact-hull staircase;
+DC05 adds certified local-response tables; DC09 adds fixed-charge-flow
+approximation and exact-recovery contracts. All six native ports remain
+deferred, and their historical and new preparation losses remain explicit.
+The [current snapshot](data/final-three-DATA-actual-integration-20261031/work-remaining.json)
 preserves the earlier frozen family records and reconciles current admissions.
 
 The correction progress update publishes source patches, complete review reports,

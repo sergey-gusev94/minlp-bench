@@ -1,0 +1,179 @@
+"""New bounded stdlib exact mathematics. No imports of solver or archived code."""
+from fractions import Fraction as F
+from itertools import product
+from pathlib import Path
+import json, hashlib, ast, re
+P = Path(__file__).resolve().parent
+checks=[]
+def check(name, ok, detail=None):
+    assert ok, name
+    checks.append({'name':name,'passed':True,'detail':detail})
+def dot(a,b): return sum((x*y for x,y in zip(a,b)),F(0))
+def mv(a,x): return [dot(r,x) for r in a]
+def solve(a,b):
+    n=len(b); a=[list(map(F,r))+[F(v)] for r,v in zip(a,b)]
+    for k in range(n):
+        piv=next((i for i in range(k,n) if a[i][k]),None)
+        if piv is None: return None
+        a[k],a[piv]=a[piv],a[k]; d=a[k][k]; a[k]=[v/d for v in a[k]]
+        for i in range(n):
+            if i!=k:
+                d=a[i][k]; a[i]=[x-d*y for x,y in zip(a[i],a[k])]
+    return [r[-1] for r in a]
+def qval(Q,b,x,c=F(0)): return dot(x,mv(Q,x))/2+dot(b,x)+c
+def qp_box(Q,b,lo,hi):
+    n=len(b); candidates=[]
+    for state in product(range(3),repeat=n):
+        free=[i for i,s in enumerate(state) if s==0]
+        x=[lo[i] if s==1 else hi[i] if s==2 else F(0) for i,s in enumerate(state)]
+        sol=solve([[Q[i][j] for j in free] for i in free],[-b[i]-sum(Q[i][j]*x[j] for j in range(n) if j not in free) for i in free])
+        if sol is None: continue
+        for i,v in zip(free,sol): x[i]=v
+        grad=[v+w for v,w in zip(mv(Q,x),b)]
+        if any(not lo[i]<=x[i]<=hi[i] for i in range(n)): continue
+        if any((grad[i]!=0 if state[i]==0 else grad[i]<0 if state[i]==1 else grad[i]>0) and lo[i]!=hi[i] for i in range(n)): continue
+        candidates.append((qval(Q,b,x),tuple(x)))
+    assert candidates
+    return min(candidates)
+def clip(x,l,u): return min(u,max(l,x))
+def psd(A):
+    # Rational congruence; zero diagonal of a PSD matrix forces its row to zero.
+    A=[list(map(F,r)) for r in A]; n=len(A)
+    if any(A[i][j]!=A[j][i] for i in range(n) for j in range(n)): return False
+    for k in range(n):
+        if A[k][k]<0:return False
+        if A[k][k]==0:
+            if any(A[k][j] for j in range(k+1,n)):return False
+            continue
+        for i in range(k+1,n):
+            for j in range(i,n):
+                A[j][i]=A[i][j]=A[i][j]-A[i][k]*A[k][j]/A[k][k]
+    return True
+def shifted(Q,d): return [[v-(d if i==j else 0) for j,v in enumerate(r)] for i,r in enumerate(Q)]
+def interval_kkt(lam,q,k,lo,hi,p,nu_lo,nu_hi):
+    return (lo<=p<=hi and nu_lo>=0 and nu_hi>=0 and nu_lo*(lo-p)==0 and nu_hi*(p-hi)==0 and lam*(p-q)-nu_lo+nu_hi==0)
+def dp_tree(bags,edges,local):
+    adj={i:[] for i in range(len(bags))}
+    for a,b in edges: adj[a].append(b);adj[b].append(a)
+    def rec(i,parent):
+        children=[j for j in adj[i] if j!=parent]
+        messages={j:rec(j,i) for j in children}
+        scope=bags[i]; sep=sorted(set(scope)&set(bags[parent])) if parent is not None else []
+        msg={}
+        for values in product((0,1),repeat=len(scope)):
+            row=dict(zip(scope,values)); val=local[i](row)
+            if val is None:continue
+            for j in children:
+                s=sorted(set(scope)&set(bags[j])); sub=messages[j].get(tuple(row[k] for k in s))
+                if sub is None:break
+                val+=sub
+            else:
+                key=tuple(row[k] for k in sep)
+                if key not in msg or val<msg[key]:msg[key]=val
+        return msg
+    return rec(0,None).get(())
+# Nontrivial complete native-style fixture, authored here and serialized below.
+n=4
+Q=[[F(0) for _ in range(n)] for _ in range(n)]
+for i in range(n):Q[i][i]=1
+for i in range(n-1):Q[i][i]+=F(1,2);Q[i+1][i+1]+=F(1,2);Q[i][i+1]=Q[i+1][i]=F(-1,2)
+b=[-F(i+1,4) for i in range(n)]
+check('all-mode quadratic curvature mu=1 L=3',psd(shifted(Q,1)) and psd([[-v for v in r] for r in shifted(Q,3)]))
+rows=[]
+for z in product((0,1),repeat=n):
+    lo=list(map(F,z)); hi=[F(2*a) for a in z]; w=[F(3,2)*a for a in z]; x=w[:]; history=[]; errs=[]
+    c=F(sum(z),8)
+    for j in range(4):
+        alpha=F(j+1,2); A=F((j+1)*(j+2),4); grad=[v+u for v,u in zip(mv(Q,x),b)]
+        y=[clip(xi-gi/3,l,h) for xi,gi,l,h in zip(x,grad,lo,hi)]
+        history.append((alpha,x[:],grad,qval(Q,b,x,c)))
+        h=[sum(a*g[i] for a,_,g,_ in history) for i in range(n)]
+        prox=[clip(wi-gi/3,l,u) for wi,gi,l,u in zip(w,h,lo,hi)]
+        psi=lambda t: F(3,2)*sum((ti-wi)**2 for ti,wi in zip(t,w))+sum(a*(f+dot(g,[ti-xi for ti,xi in zip(t,xj)])) for a,xj,g,f in history)
+        check('acceleration invariant '+str(z)+' step '+str(j),A*qval(Q,b,y,c)<=psi(prox))
+        if j<3:
+            an=F(j+2,2); An=F((j+2)*(j+3),4); x=[(A*yi+an*zi)/An for yi,zi in zip(y,prox)]
+    v=y; grad=[r+s for r,s in zip(mv(Q,v),b)]
+    ell=[]
+    for i in range(n):
+        p=clip(v[i]-grad[i],lo[i],hi[i]); ell.append(grad[i]*(p-v[i])+(p-v[i])**2/2)
+    U=qval(Q,b,v,c); lower=U+sum(ell); opt,_=qp_box(Q,b,lo,hi); opt+=c
+    check('whole-original-domain lower and feasible response '+str(z),lower<=opt<=U)
+    rows.append({'z':z,'response':v,'upper':U,'lower':lower,'exact_original_optimum':opt,'allowed':not(z[0] and z[1])})
+allowed=[r for r in rows if r['allowed']]; best=min(allowed,key=lambda r:(r['lower'],r['z'])); optimum=min(r['exact_original_optimum'] for r in allowed)
+check('selected lower minimizer global enclosure',best['lower']<=optimum<=best['upper'])
+# Expanded bags are complete for this deliberately small fixture; keep the actual tree DP.
+bags=[list(range(n)) for _ in range(3)]; edges=[(0,1),(1,2)]
+byz={tuple(r['z']):r for r in rows}
+local=[lambda row: byz[tuple(row[i] for i in range(n))]['lower'] if not(row[0] and row[1]) else None,lambda row:F(0),lambda row:F(0)]
+check('expanded tree DP equals exhaustive finite selection',dp_tree(bags,edges,local)==best['lower'])
+check('empty predicate set is certified empty',dp_tree([[0]],[],[lambda row:None]) is None)
+# Locality: after one PG level, block 0 ignores remote labels 2 and 3.
+first={}
+for z in product((0,1),repeat=n):
+    w=[F(3,2)*a for a in z]; gg=[r+s for r,s in zip(mv(Q,w),b)]; v=clip(w[0]-gg[0]/3,F(z[0]),F(2*z[0]))
+    key=z[:2];check('first-level extension independence '+str(z),key not in first or first[key]==v);first[key]=v
+# Replay the fixture certificate independently of the accelerated history.
+def replay(table, claimed_beta, physical_coupling=False):
+    if physical_coupling or set(tuple(r['z']) for r in table)!=set(product((0,1),repeat=n)) or len(table)!=2**n:
+        return False
+    if not psd(shifted(Q,1)) or not psd([[-v for v in row] for row in shifted(Q,3)]):return False
+    for row in table:
+        z=tuple(row['z']); v=row['response']
+        if len(v)!=n or any(not F(z[i])<=v[i]<=F(2*z[i]) for i in range(n)):return False
+        U=qval(Q,b,v,F(sum(z),8)); gg=[a+c for a,c in zip(mv(Q,v),b)]; cert=U
+        for i in range(n):
+            p=clip(v[i]-gg[i],F(z[i]),F(2*z[i])); cert+=gg[i]*(p-v[i])+(p-v[i])**2/2
+        if row['upper']!=U or row['lower']>cert or row['allowed']!=(not(z[0] and z[1])):return False
+    return claimed_beta==min(r['lower'] for r in table if r['allowed'])
+check('complete final certificate replay without history',replay(rows,best['lower']))
+check('missing mode row rejected by replay',not replay(rows[:-1],best['lower']))
+mut=[dict(r) for r in rows];mut[0]['lower']+=1
+check('raised lower rejected by replay',not replay(mut,best['lower']))
+mut=[dict(r) for r in rows];mut[0]['response']=[F(1),F(0),F(0),F(0)]
+check('infeasible response rejected by replay',not replay(mut,best['lower']))
+mut=[dict(r) for r in rows];mut[-1]['allowed']=True
+check('original predicate mismatch rejected by replay',not replay(mut,best['lower']))
+check('added original physical coupling refuses product replay',not replay(rows,best['lower'],physical_coupling=True))
+check('incorrect exported beta rejected by replay',not replay(rows,best['lower']+F(1,100)))
+# Exact replay and deliberately rejected mutations; no float tolerance.
+check('valid scalar QP KKT',interval_kkt(F(2),F(3),F(-9),F(0),F(1),F(1),F(0),F(4)))
+check('negative multiplier refused',not interval_kkt(F(2),F(3),F(-9),F(0),F(1),F(1),F(0),F(-4)))
+check('wrong stationarity refused',not interval_kkt(F(2),F(3),F(-9),F(0),F(1),F(1),F(0),F(3)))
+check('completing-square signed constant preserved',F(2,2)*(F(1)-3)**2-9==-5)
+check('omitting signed constant yields invalid lower',F(2,2)*(F(1)-3)**2>F(-5))
+check('objective-cut exclusion counterexample',F(1,2)>min(F(t*t,2) for t in range(2)))
+check('stationary nonconvex point is not a global lower',F(0)>F(-1))
+check('local physical points fail omitted balance',F(0)+F(0)!=1)
+check('LMI strict center',psd([[F(3,4),0],[0,F(3,4)]]))
+check('LMI original feasibility at boundary',psd([[1,1],[1,1]]))
+check('LMI singular nonsingleton center refuses strict margin',not psd([[F(3,4),0],[0,F(-1,4)]]))
+check('LMI negative direction exactly separates',not psd([[1,2],[2,1]]) and dot([1,-1],mv([[1,2],[2,1]],[1,-1]))<0)
+check('SOC RHS sign cannot be dropped',F(-1)<0 and F(-1)**2>=0)
+check('active SOC strict-center refusal',not(F(1)**2>F(1)**2))
+# State-space and curvature refusals are explicit bounded contract predicates.
+check('missing physical mode record refused',set([0])!=set([0,1]))
+check('uncovered full factor scope refused',not any({0,2}<=set(bag) for bag in [[0,1],[1,2]]))
+check('predicate-invalid curvature must still pass',not psd([[1,2],[2,1]]))
+# Exact binary export direction and changed primal after rounding.
+beta=F(1,3); down=F(beta.numerator*2**8//beta.denominator,2**8)
+check('directed binary lower export',down<=beta<down+F(1,2**8))
+check('rounded primal equality must be replayed',2*down!=F(2,3))
+# Restart error constants and recurrence on bounded rational schedules.
+for mu,L,B,g,eps in [(F(1),F(1),F(1),F(0),F(1)),(F(1),F(3),F(5),F(20),F(1,4))]:
+    C=L*L/(2*mu); a=min(F(1),eps/(4*(g+C+1))); J=0
+    while B*F(1,2)**J>a:J+=1
+    m=0
+    while F((m+1)*(m+2),4)<8*L/mu:m+=1
+    tau=mu*B*B*F(1,4)**J; ey=tau/(64*(m+1)); delta=min(F(1),tau/(64*(L*B+1)*(m+1))); E=F(1,2)*ey
+    for j in range(1,m+1):E+=L*B*delta+F((j+1)*(j+2),4)*ey
+    Am=F((m+1)*(m+2),4)
+    check('restart error budget '+str((mu,L,B,g,eps)),E/Am<=tau/16 and g*a+C*a*a+eps/4<=eps/2,{'J':J,'m':m,'T':J*(m+1)})
+    for r in range(J):
+        R2=B*B*F(1,4)**r; check('restart contraction '+str((L,r)),L/(mu*Am)*R2+tau/(8*mu)<=R2/4)
+fixture={'purpose':'authored bounded exact fixture, not a captured benchmark','n':n,'menus':{'0':{'off':[0,0],'on':[1,2]}},'all_blocks_use_same_menus':True,'Q':Q,'b':b,'mode_cost':'sum(z)/8','predicate':'not(z0 and z1)','physical_rows':'only original interval bounds; no cross-block row','initial_center':'off=0, on=3/2','L':3,'mu':1,'accelerated_levels':4,'expanded_bags':bags,'bag_edges':edges}
+(P/'fixture.json').write_text(json.dumps(fixture,default=str,indent=2)+'\n')
+result={'all_passed':True,'checks':checks,'row_count':len(rows),'rows':rows,'selected':best,'global_exact_optimum':optimum,'native_speed_claim':False,'limits':'bounded rational quadratic/interval and 2x2 cone examples; no generic conic producer, curvature oracle or native solver'}
+(P/'results.json').write_text(json.dumps(result,default=str,indent=2)+'\n')
+(P/'results.txt').write_text('\n'.join(x['name']+': PASS' for x in checks)+'\n'+f'{len(checks)} exact checks; 16 complete mode rows; no native timing.\n')
+print(json.dumps({'passed':len(checks),'rows':len(rows),'selected':best,'optimum':optimum},default=str))

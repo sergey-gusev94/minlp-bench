@@ -1,0 +1,73 @@
+from pathlib import Path
+from fractions import Fraction as F
+from itertools import product
+import json,hashlib,subprocess,importlib.util
+P=Path(__file__).resolve().parents[2];R=Path(__file__).parent
+
+def compositions(n,k):
+ if k==1:
+  yield (n,);return
+ for t in range(n+1):
+  for z in compositions(n-t,k-1):yield (t,)+z
+# Enumerate every integer 3x3 transport table of total mass four, group by margins.
+a=[F(-3),F(0),F(2)];b=[F(-2),F(1),F(1)];al=F(2);be=F(3);A=al+be;h=F(5,7)
+cost=[[((al*x+be*y)/A-h)**2 for y in b] for x in a]
+groups={};tables=0
+for z in compositions(4,9):
+ rows=tuple(sum(z[3*i+j] for j in range(3)) for i in range(3));cols=tuple(sum(z[3*i+j] for i in range(3)) for j in range(3))
+ val=sum(F(z[3*i+j],4)*cost[i][j] for i in range(3) for j in range(3));key=(rows,cols)
+ groups[key]=max(groups.get(key,val),val);tables+=1
+# Independent quantile-overlap coupling, not the staircase recurrence.
+for (rows,cols),opt in groups.items():
+ ps=[F(x,4) for x in rows];qs=[F(x,4) for x in cols]
+ pc=[F(0)];qc=[F(0)]
+ for x in ps:pc.append(pc[-1]+x)
+ for x in qs:qc.append(qc[-1]+x)
+ plan=[[max(F(0),min(pc[i+1],qc[j+1])-max(pc[i],qc[j])) for j in range(3)] for i in range(3)]
+ val=sum(plan[i][j]*cost[i][j] for i in range(3) for j in range(3));assert val==opt
+# Independently constructed vector completion and loss identity, 2x2 modes.
+va=[(F(-1),F(2)),(F(2),F(0))];vb=[(F(1),F(-2)),(F(3),F(1))]
+pp=[F(1,3),F(2,3)];qq=[F(1,2),F(1,2)]
+dot=lambda x,y:sum(v*w for v,w in zip(x,y))
+add=lambda x,y:tuple(v+w for v,w in zip(x,y))
+scale=lambda t,x:tuple(t*v for v in x)
+C=[[scale(1/A,add(scale(al,x),scale(be,y))) for y in vb] for x in va]
+plans=[]
+for x in (max(F(0),pp[0]+qq[0]-1),min(pp[0],qq[0])):
+ gam=[[x,pp[0]-x],[qq[0]-x,1-pp[0]-qq[0]+x]]
+ D=sum(gam[i][j]*dot(C[i][j],C[i][j]) for i in range(2) for j in range(2));plans.append((D,gam))
+D,gam=max(plans,key=lambda z:z[0]);bar=tuple(sum(gam[i][j]*C[i][j][k] for i in range(2) for j in range(2)) for k in range(2))
+w=D-dot(bar,bar);m=(F(3,7),F(-2,5));lam=F(7,3);variance=lam*lam*w;Q=dot(m,m)+variance
+S=[[add(m,scale(lam,add(C[i][j],scale(-1,bar)))) for j in range(2)] for i in range(2)]
+assert tuple(sum(gam[i][j]*S[i][j][k] for i in range(2) for j in range(2)) for k in range(2))==m
+assert sum(gam[i][j]*dot(S[i][j],S[i][j]) for i in range(2) for j in range(2))==Q
+z=sum(gam[i][j]*dot(S[i][j],C[i][j]) for i in range(2) for j in range(2));assert z==dot(m,bar)+lam*w
+K=al*sum(pp[i]*dot(va[i],va[i]) for i in range(2))+be*sum(qq[j]*dot(vb[j],vb[j]) for j in range(2));H=K+A*Q-2*A*z
+E=sum(gam[i][j]*(al*dot(add(S[i][j],scale(-1,va[i])),add(S[i][j],scale(-1,va[i])))+be*dot(add(S[i][j],scale(-1,vb[j])),add(S[i][j],scale(-1,vb[j])))) for i in range(2) for j in range(2));assert E==H
+# Feasible but generally nonoptimal potentials; verify full quantitative loss with translation.
+t=F(4,7);shift=(F(5,8),F(-3,11));g=[[dot(add(C[i][j],scale(-1,shift)),add(C[i][j],scale(-1,shift))) for j in range(2)] for i in range(2)]
+u=[max(row) for row in g];v=[F(0),F(0)];pot=sum(pp[i]*u[i] for i in range(2))
+B=A*(1-t)*Q+K-2*A*dot(shift,m)-A/t*pot
+delta=pot-(D-2*dot(shift,bar)+dot(shift,shift));assert delta>=0
+loss=A*(t*variance+w/t-2*lam*w+dot(add(shift,scale(-1,add(bar,scale(-t,m)))),add(shift,scale(-1,add(bar,scale(-t,m)))))/t+delta/t)
+assert H-B==loss
+# Authenticate each captured Git payload against the retained immutable revision tree.
+idx=json.loads((P/'originals/index.json').read_text());n_git=0
+for item in idx:
+ original=item['original']
+ if original.startswith('git:'):
+  repo_rev,path=original[4:].split(':',1);repo,rev=repo_rev.rsplit('@',1)
+  name='report' if 'minlp-campaign-report' in repo else ('discopt' if 'discopt-dev' in repo else 'scip')
+  tree={line.split('\t',1)[1]:line.split()[2] for line in (P/'logs'/f'{name}-tree.stdout').read_text().splitlines()}
+  payload=(P/item['retained']).read_bytes();blob=hashlib.sha1(b'blob '+str(len(payload)).encode()+b'\0'+payload).hexdigest();assert tree[path]==blob
+  raw=(P/'logs'/f'{name}-commit.stdout').read_bytes();assert hashlib.sha1(b'commit '+str(len(raw)).encode()+b'\0'+raw).hexdigest()==rev
+  n_git+=1
+# Only after independent reasoning/checks above, import the author's NEW checker for cross-comparison.
+spec=importlib.util.spec_from_file_location('jc10_new_checker',P/'checks/exact_checker.py');mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+for (rows,cols),opt in groups.items():
+ ps=[F(x,4) for x in rows];qs=[F(x,4) for x in cols]
+ path,uu,vv,val=mod.staircase(a,b,ps,qs,al,be,h);assert val==opt
+ assert mod.verify_dual(a,b,al,be,h,uu,vv)
+newresult=mod.run();assert newresult==json.loads((P/'checks/results.json').read_text())
+res={'status':'PASS','all_integer_tables_total4_3x3':tables,'distinct_margin_pairs':len(groups),'independent_method':'all table enumeration + interval-overlap quantile plan; independent vector completion + exact loss identity; then new-checker cross-comparison','vector_dimension':2,'git_payloads_bound_to_revision_tree':n_git,'new_checker_result_equal':True,'native_or_archived_execution':False}
+print(json.dumps(res,indent=2))

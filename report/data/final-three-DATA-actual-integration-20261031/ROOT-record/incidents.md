@@ -1,0 +1,3 @@
+Initial metadata inspection found 2,179 regular frozen integration files and no source links. The sealed private preflight contains 7,196 current physical files, including its controls and derived copies; the task's 7,193 payload count is not used as an exclusion. Both supplied private-preflight control hashes and the task hash matched. The largest observed logical file is 10,196,393 bytes, below 32 MiB.
+
+Only fresh standard-library metadata, hashing and reconstruction code is executed. Existing programs and compressed records remain inert. The running actual-review output is outside this capture. Any fresh packaging exception is saved separately without overwriting a prior candidate. No missing historical transcript is fabricated.

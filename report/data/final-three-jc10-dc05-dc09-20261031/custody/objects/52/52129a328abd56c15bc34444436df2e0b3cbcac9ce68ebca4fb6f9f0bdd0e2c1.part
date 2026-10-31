@@ -1,0 +1,19 @@
+from pathlib import Path
+import subprocess,hashlib,json
+P=Path(__file__).resolve().parents[1]
+specs=[('discopt','/home/sgusev/repo/discopt-dev','8740242d1688072bd9b444cc106a5b2370ccad86',['python/discopt/solvers/mip_nlp.py','python/discopt/solvers/mip_nlp_candidates.py','python/discopt/_relax/lp_spatial_bb.py','python/discopt/_relax/differentiable_qp.py','discopt_benchmarks/benchmarks/problems/qp_problems.py','discopt_benchmarks/benchmarks/problems/decomposition_problems.py']),('scip','/home/sgusev/repo/scip-dev','ab5d7f0d7f94588f9112b5a2800e53da1a855bcf',['src/scip/scip_sol.c','src/scip/scip_relax.c','src/scip/type_relax.h','src/scip/heur_subnlp.c','src/scip/relax.c','examples/Relaxator/src/relax_nlp.c','src/scip/cons_nonlinear.c','check/instances/MINLP/parincQuadratic.osil'])]
+records=[]
+for name,repo,rev,files in specs:
+ tree={v.split('\t',1)[1]:v.split()[2] for v in (P/'inputs/source'/name/'tree.txt').read_text().splitlines()}
+ for file in files:
+  cmd=['git','-C',repo,'show',f'{rev}:{file}']; r=subprocess.run(cmd,capture_output=True)
+  log={'argv':cmd,'exit':r.returncode,'stderr':r.stderr.decode()}; dest=P/'inputs/source'/name/'files'/file
+  if r.returncode==0:
+   dest.parent.mkdir(parents=True,exist_ok=True); dest.write_bytes(r.stdout)
+   blob=hashlib.sha1(b'blob '+str(len(r.stdout)).encode()+b'\0'+r.stdout).hexdigest()
+   assert blob==tree[file]
+   records.append({'solver':name,'commit':rev,'original':file,'frozen':str(dest.relative_to(P)),'git_blob':blob,'sha256':hashlib.sha256(r.stdout).hexdigest(),'bytes':len(r.stdout)})
+   log['stdout_file']=str(dest.relative_to(P))
+  (P/'logs'/('source-'+name+'-'+file.replace('/','_')+'.json')).write_text(json.dumps(log,indent=2)+'\n')
+(P/'inputs/source-index.json').write_text(json.dumps(records,indent=2)+'\n')
+print(json.dumps({'frozen':len(records),'bytes':sum(v['bytes'] for v in records),'failures_retained':len([x for x in specs[1][3] if x not in {v['original'] for v in records}])}))

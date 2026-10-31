@@ -1,0 +1,24 @@
+"""Finalize the private packet after both scoped reviewers have finished."""
+from pathlib import Path
+import hashlib,json
+P=Path(__file__).resolve().parents[1]
+def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+def write(name,obj):(P/name).write_text(json.dumps(obj,indent=2,sort_keys=True)+'\n')
+target=P/'review-target.json';target_sha=sha(target)
+for rec in json.loads(target.read_text())['files']:
+ f=P/rec['path'];assert sha(f)==rec['sha256'] and f.stat().st_size==rec['bytes']
+reviews=[]
+for name in ['math','contract']:
+ f=P/'reviews'/name/'review.md';assert f.is_file();s=f.read_text();assert target_sha in s
+ for rec in json.loads(target.read_text())['files']:assert rec['sha256'] in s
+ reviews.append({'path':str(f.relative_to(P)),'sha256':sha(f),'bytes':f.stat().st_size})
+# Three outer metadata files are excluded to avoid self-reference. No other payload omissions.
+excluded={'MANIFEST.json','SHA256SUMS','FINAL-SEAL.json'}
+files=sorted(f for f in P.rglob('*') if f.is_file() and f.relative_to(P).as_posix() not in excluded)
+records=[{'path':f.relative_to(P).as_posix(),'sha256':sha(f),'bytes':f.stat().st_size} for f in files]
+write('MANIFEST.json',{'schema':'JC10-private-packet-v1','scope':'all packet payloads including used originals, logs, failures, old candidate, reviewer prep and reports','self_reference_exclusions':sorted(excluded),'payloads':records,'retention_limitation':'Pre-capture console-only discovery streams not available as physical originals; disclosed in logs and report. No fabricated reconstruction.'})
+checksum_records=records+[{'path':'MANIFEST.json','sha256':sha(P/'MANIFEST.json')}]
+(P/'SHA256SUMS').write_text(''.join(r['sha256']+'  '+r['path']+'\n' for r in checksum_records))
+for r in records:assert sha(P/r['path'])==r['sha256'] and (P/r['path']).stat().st_size==r['bytes']
+write('FINAL-SEAL.json',{'schema':'JC10-private-final-seal-v1','family':'JC10','task_sha256':'9796c8b39b45255d312d5af83a065ab44d7a342107fb56a88b946e905273d949','manifest_sha256':sha(P/'MANIFEST.json'),'checksums_sha256':sha(P/'SHA256SUMS'),'review_target_sha256':target_sha,'reviews':reviews,'payload_count':len(records),'payload_bytes':sum(r['bytes'] for r in records),'all_payload_hashes_verified':True,'ready_for_code':False,'report_integration_pending':True,'native_speed_established':False,'native_or_archived_scientific_execution':False,'release':'sealed private theory handoff only; ROOT owns integration/release','stop':True})
+print(json.dumps({'status':'SEALED','payloads':len(records),'seal_sha256':sha(P/'FINAL-SEAL.json'),'review_target_sha256':target_sha,'reviews':reviews},indent=2))

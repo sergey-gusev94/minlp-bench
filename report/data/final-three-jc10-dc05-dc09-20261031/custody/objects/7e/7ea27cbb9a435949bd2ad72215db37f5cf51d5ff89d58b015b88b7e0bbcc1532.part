@@ -1,0 +1,33 @@
+from pathlib import Path
+import hashlib,json,subprocess
+P=Path(__file__).resolve().parents[2]; R=Path(__file__).resolve().parent
+checks=[]
+def check(name,condition,details=None):
+ checks.append({'name':name,'passed':bool(condition),'details':details});assert condition,name
+for solver,expected in [('discopt','8740242d1688072bd9b444cc106a5b2370ccad86'),('scip','ab5d7f0d7f94588f9112b5a2800e53da1a855bcf')]:
+ d=P/'inputs/source'/solver; commit=(d/'commit.txt').read_bytes();check(solver+' commit object hash',hashlib.sha1(b'commit '+str(len(commit)).encode()+b'\0'+commit).hexdigest()==expected)
+ declared_root=commit.decode().splitlines()[0].split()[1];trie={}
+ for line in (d/'tree.txt').read_text().splitlines():
+  meta,path=line.split('\t',1); mode,kind,oid=meta.split();pieces=path.split('/');node=trie
+  for component in pieces[:-1]:node=node.setdefault(component,{})
+  node[pieces[-1]]=(mode,oid)
+ def tree_hash(node):
+  data=b''
+  for name,value in sorted(node.items(),key=lambda item:(item[0]+('/' if isinstance(item[1],dict) else '')).encode()):
+   mode,oid=('40000',tree_hash(value)) if isinstance(value,dict) else value
+   data+=mode.encode()+b' '+name.encode()+b'\0'+bytes.fromhex(oid)
+  return hashlib.sha1(b'tree '+str(len(data)).encode()+b'\0'+data).hexdigest()
+ rebuilt=tree_hash(trie);check(solver+' full flattened tree reconstructs committed root',rebuilt==declared_root,{'rebuilt':rebuilt,'declared':declared_root})
+ for entry in json.loads((P/'inputs/source-index.json').read_text()):
+  if entry['solver']!=solver:continue
+  b=(P/entry['frozen']).read_bytes();blob=hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest();check('blob '+entry['original'],blob==entry['git_blob'] and hashlib.sha256(b).hexdigest()==entry['sha256'])
+  node=trie
+  for component in entry['original'].split('/'):node=node[component]
+  check('committed path '+entry['original'],node[1]==blob)
+# Capture affected contracts with complete bounded stdout retained; no source execution.
+cmd=['rg','-n','SCIP_DECL_RELAXEXEC|COLUMN variables|SCIPtrySol|SCIPcheckSol|subscipisvalid|SCIP_NLPSOLSTAT_LOCOPT|lowerbound|verify_point|def _try_direct_qp|def _requires_known_convexity|bound_valid|unresolved_lb',str(P/'inputs/source')]
+r=subprocess.run(cmd,capture_output=True);(R/'affected-source.stdout').write_bytes(r.stdout);(R/'affected-source.stderr').write_bytes(r.stderr);(R/'affected-source-command.json').write_text(json.dumps({'argv':cmd,'returncode':r.returncode},indent=2)+'\n');check('bounded affected-source static search',r.returncode==0)
+# Compare newly reproduced exact fixture output byte-for-byte.
+for file in ['results.json','results.txt','fixture.json']:
+ check('independent rerun byte identity '+file,(P/file).read_bytes()==(R/file).read_bytes())
+(R/'independent-static-results.json').write_text(json.dumps(checks,indent=2)+'\n');print(json.dumps({'checks':len(checks),'all_passed':True}))

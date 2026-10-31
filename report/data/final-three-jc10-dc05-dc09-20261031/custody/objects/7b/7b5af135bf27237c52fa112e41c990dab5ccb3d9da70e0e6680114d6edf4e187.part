@@ -1,0 +1,78 @@
+"""Independent reviewer A bounded exact original-polytope projection check.
+Only current NEW checker definitions are loaded in memory, main is not run.
+No captured/archive/native programs are executed. Writes only reviewer output.
+"""
+from pathlib import Path
+from fractions import Fraction as F
+from itertools import combinations,product
+import hashlib,json
+P=Path(__file__).resolve().parents[2];O=P/'reviews/A'
+def gaussian(rows,bs,n):
+ mat=[list(map(F,r))+[F(b)] for r,b in zip(rows,bs)]
+ for col in range(n):
+  piv=next((i for i in range(col,n) if mat[i][col]),None)
+  if piv is None:return None
+  mat[col],mat[piv]=mat[piv],mat[col];factor=mat[col][col];mat[col]=[x/factor for x in mat[col]]
+  for i in range(n):
+   if i!=col:
+    factor=mat[i][col];mat[i]=[x-factor*y for x,y in zip(mat[i],mat[col])]
+ return tuple(mat[i][-1] for i in range(n))
+def independent_projection(arcs,h,bounds):
+ n=len(arcs);eq=[([int(u==w)-int(v==w) for u,v in arcs],b) for w,b in h.items()]
+ candidates=list(eq)
+ for i,(l,u) in enumerate(bounds):
+  row=[0]*n;row[i]=1;candidates.extend([(row,l),(row,u)])
+ points=set()
+ for chosen in combinations(candidates,n):
+  point=gaussian([a for a,b in chosen],[b for a,b in chosen],n)
+  if point is None:continue
+  if any(sum(a*x for a,x in zip(row,point))!=b for row,b in eq):continue
+  if any(not l<=x<=u for x,(l,u) in zip(point,bounds)):continue
+  points.add(point)
+ if not points:return None
+ sourcevals=[sum(x for x,(u,v) in zip(point,arcs) if u=='S') for point in points]
+ return min(sourcevals),max(sourcevals)
+checks=0
+# Each topology introduces native balance ownership independently of the numerical capacities.
+for topology,arcs,hkeys,tree in [
+ ('parallel_paths',[('S','u'),('u','T'),('S','v'),('v','T')],['u','v'],('p',('s',0,1),('s',2,3))),
+ ('series_parallel',[('S','u'),('S','u'),('u','v'),('v','T')],['u','v'],('s',('s',('p',0,1),2),3))]:
+ for hv in [(F(-1,2),F(1,3)),(F(0),F(0)),(F(1,2),F(-1,2)),(F(-2,3),F(-1,3))]:
+  h=dict(zip(hkeys,hv));B={}
+  def iv(t,bounds):
+   if isinstance(t,int):B[t]=F(0);return bounds[t]
+   tag,a,b=t;x=iv(a,bounds);y=iv(b,bounds)
+   if tag=='p':B[t]=B[a]+B[b];return None if x is None or y is None else (x[0]+y[0],x[1]+y[1])
+   # infer glue endpoint of left subtree from literal slot sets
+   def poles(t):
+    if isinstance(t,int):return arcs[t]
+    return poles(t[1])[0],poles(t[2])[1]
+   w=poles(a)[1];shift=B[a]+h[w];B[t]=B[a]+h[w]+B[b]
+   if x is None or y is None:return None
+   l,u=max(x[0],y[0]-shift),min(x[1],y[1]-shift)
+   return (l,u) if l<=u else None
+  for zs in product((0,1),repeat=4):
+   mins=[F(1),F(0),F(1),F(0)];caps=[F(2),F(3),F(2),F(2)]
+   bounds=[(mi*z,ca*z) for mi,ca,z in zip(mins,caps,zs)]
+   assert iv(tree,bounds)==independent_projection(arcs,h,bounds),(topology,h,zs)
+   checks+=1
+# Reuse only newly authored definitions, with __main__ disabled: no payload writes.
+env={'__name__':'review_only','__file__':str(P/'tools/check_exact.py')}
+exec(compile((P/'tools/check_exact.py').read_text(),str(P/'tools/check_exact.py'),'exec'),env)
+ratio=[]
+for raw in json.loads((P/'inputs/models.json').read_text()):
+ d=env['load_model'](raw);exact,supports=env['brute'](d);r=env['approx'](d,F(1,2))
+ if exact is None:assert r['status']=='infeasible'
+ elif exact==0:assert r['status']=='zero'
+ else:
+  assert r['lower']<=exact<=r['upper']<=F(3,2)*r['lower']
+  assert all(pr['beta']<=exact for pr in r['probes'])
+ ratio.append({'name':raw['name'],'status':r['status'],'exact':str(exact)})
+# Every declared source excerpt is an exact line slice of its retained full file.
+e=json.loads((P/'results/source-evidence.json').read_text())
+for scope in e['scopes']:
+ r=next(r for r in e['identities'] if r['path']==scope['path'] and r['solver']==scope['solver'])
+ lines=(P/r['retained']).read_text().splitlines()
+ for (a,b),ex in zip(scope['inspected_line_ranges'],scope['excerpts']):assert ex=='\n'.join(f'{i}: {lines[i-1]}' for i in range(a,b+1))
+result={'status':'PASS','independent_original_support_projections':checks,'extra_accuracy_models':ratio,'exact_source_excerpt_slices':len(e['scopes']),'scope':'bounded diagnostic only, not native timing or universal proof'}
+(O/'check-results.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2))
