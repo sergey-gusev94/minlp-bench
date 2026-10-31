@@ -32,6 +32,21 @@ names AB5; this hold neither rescores old results nor assigns a cause to an
 old loss, error or kill. The [current ROOT context](chapters/evidence/root-adoption-context-20261031.tex)
 states these boundaries.
 
+ROOT also places **new Discopt production feature comparisons on prospective hold**.
+The [later diagnostic context](chapters/evidence/root-native-followup-context-20261031.tex)
+records the distinct frozen-source observer trace, installed API restriction
+and unattested historical instruction/toolchain boundary; eight temporary
+domain states and native-access accounting limits remain explicit. The complete
+new scientific bodies follow their [JC01 cancellation owner](chapters/jc01-cardinality-anchors.tex)
+and [cheap-quadratic owner](chapters/native-cheap-quadratic.tex). Cheap-cut
+strength and incremental cost remain unmeasured because complete live state
+and an actual warm sink are unavailable. Both solvers retain the correction
+and baseline gates; local theory, diagnosis and source repair may continue.
+Old DATA/OFF advice, counts, frozen mapped layers and pins stay unchanged.
+ROOT's [intake](data/discopt-native-followups-20261031/ROOT-controls/root-native-followup-dispositions-20261031/ROOT-diagnostic-intake.json)
+accepts diagnostic evidence within its limits; it issues no global source
+clearance, new admission or production release.
+
 The report retains reviewed developments for **27 of 45 notes families**,
 with 18 remaining. Its 90 first-port slots partition as seven admitted OFF,
 zero qualified without an accepted measurement, 47 other reviewed slots and
