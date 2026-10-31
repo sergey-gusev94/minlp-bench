@@ -308,3 +308,9 @@ records complete decoding of twelve official models and a full identity/header
 screen. None of those twelve original models is wholly affine; the other
 1,597 bodies remain semantically unexamined. A binary-square reduction is
 a narrow research seed, with useful native reach and payoff still unqualified.
+
+The [bounded binary-square extension](report/data/discopt-binary-square-reach-20261031/root-integration.json)
+records 64 additional selected sources: 35 complete decodes and 29 partial
+refusals. Four additional source-only qualifiers broaden fixtures, but do not
+establish consequential speed potential. Production and further broad scanning
+are deferred; native activation and payoff remain unqualified.
