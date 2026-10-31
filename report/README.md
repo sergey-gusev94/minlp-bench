@@ -42,6 +42,13 @@ old loss, error or kill. The [current ROOT context](chapters/evidence/root-adopt
 states these boundaries.
 
 ROOT also places **new Discopt production feature comparisons on prospective hold**.
+
+The later [qualified exact-affine correction](chapters/discopt-affine-correction-qualified.tex)
+records PR30/source25 and ROOT's accepted comparison-only request; unique run
+correlation remains pending. It materially narrows supported models and proof
+routes and establishes no speed result. The failed-attempt and continuation
+wording below is preserved as an earlier checkpoint. Both feature holds remain.
+
 The [later diagnostic context](chapters/evidence/root-native-followup-context-20261031.tex)
 records the distinct frozen-source observer trace, installed API restriction
 and unattested historical instruction/toolchain boundary; eight temporary

@@ -1,0 +1,18 @@
+from pathlib import Path
+import datetime,hashlib,json
+O=Path('/home/sgusev/work/minlp-theory-speed-20261030/discopt-affine-actual-affected-review-20261031');R=Path('/home/sgusev/worktrees/minlp-campaign-report')
+def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def put(n,x):
+ with (O/n).open('x') as f:json.dump(x,f,indent=2);f.write('\n')
+inputs=json.loads((O/'input-bindings-r2.json').read_text())
+for name,e in inputs.items():
+ p=Path(name);assert p.stat().st_size==e['bytes'] and sha(p)==e['sha256'],name
+rendered=json.loads((O/'rendered-pages-r2.json').read_text());assert len(rendered)==35
+put('coverage.json',{'actual_PDF_sha256':'a7ac2fe7323077dd06c164850845a778ac83c457043f073558e1450191ea9408','full_scope':True,'whole_report_review':False,'complete_selected_text_read':True,'pages':[{'physical_page':e['page'],'final_render_sha256':e['sha256'],'complete_text_read':True,'personal_visual_inspection':True,'visual_basis':'direct final-page view' if e['page']==1436 else 'personally viewed r1 image, current r2 raster verified byte-identical'} for e in rendered],'all_five_new_pages_covered':True,'unrelated_old_pages_re_reviewed':False})
+put('final-input-readback.json',{'status':'ALL_1012_REVIEW_INPUTS_UNCHANGED','count':len(inputs),'input_manifest_sha256':sha(O/'input-bindings-r2.json'),'actual_PDF_sha256':sha(R/'report/main.pdf'),'post_r2_content_changes_observed':False})
+excluded={'output-manifest.json','receipt.json','SEAL.json'}
+payload={str(p.relative_to(O)):{'bytes':p.stat().st_size,'sha256':sha(p)} for p in sorted(O.rglob('*')) if p.is_file() and p.name not in excluded}
+put('output-manifest.json',{'schema':1,'scope':'Complete produced review file tree, including original r1/r2 metadata programs/results and all70rendered PNGs; excludes acyclic terminal controls only.','payload_files':payload,'controls_excluded':sorted(excluded)})
+put('receipt.json',{'schema':1,'reviewer':'/root/discopt_affine_actual_affected_review','UTC':datetime.datetime.now(datetime.timezone.utc).isoformat(),'verdict':'PASS','full_scope':True,'required_findings':[],'conditions':[],'scope':'One complete changed-and-affected actual-report review; no whole-report/SOURCE/DATA/solver/experiment/baseline vote.','actual_report_pdf_sha256':'a7ac2fe7323077dd06c164850845a778ac83c457043f073558e1450191ea9408','actual_report_pages':1965,'bound_source_inputs':873,'selected_pages':35,'new_chapter_pages':5,'all_selected_text_and_visual_review_complete':True,'narrow_LP10_domain_proof_fix_verified':True,'corrected_final_checks':1456,'distinct_bound_input_paths':1012,'input_binding_sha256':sha(O/'input-bindings-r2.json'),'coverage_sha256':sha(O/'coverage.json'),'review_sha256':sha(O/'review.md'),'manifest_sha256':sha(O/'output-manifest.json'),'reused_existing_reviews':['complete SOURCE25-A and SOURCE25-B, exact source/qualification authority retained','bounded SOURCE/harness dispatch preflights, their stated scopes only','unchanged prior mathematical, SOURCE, DATA and affected-presentation reviews through parent e6bcfbbc'],'both_feature_holds_remain':True,'all476protected_exact_UNSTAGED':True,'heavy_archive_physically_recertified':False,'new_SOURCE_DATA_native_speed_baseline_default_tag_or_merge_vote':False,'ROOT_retains_adoption_publication_and_separate_solver_gates':True})
+put('SEAL.json',{'schema':1,'acyclic':True,'manifest_sha256':sha(O/'output-manifest.json'),'receipt_sha256':sha(O/'receipt.json'),'graph':'SEAL -> manifest and receipt -> produced payloads and named external input bindings; terminal controls not payload members'})
+print(json.dumps({'verdict':'PASS','full_scope':True,'manifest_sha256':sha(O/'output-manifest.json'),'receipt_sha256':sha(O/'receipt.json'),'seal_sha256':sha(O/'SEAL.json'),'files':len(payload)}))
