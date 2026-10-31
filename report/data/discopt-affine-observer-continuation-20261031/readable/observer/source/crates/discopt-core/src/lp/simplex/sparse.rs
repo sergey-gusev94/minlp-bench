@@ -1,0 +1,184 @@
+//! Compressed sparse-column (CSC) view of the constraint matrix.
+//!
+//! The revised simplex prices every nonbasic column each iteration (reduced cost
+//! `d_j = c_j − yᵀA_j`) and, for Devex, dots the pivot row against every nonbasic
+//! column. Done from the dense row-major matrix these are `O(n·m)` per pass and
+//! rebuild a dense column vector each time. Building this CSC once per solve makes
+//! a column dot `O(nnz_j)` and a scatter into a dense buffer `O(nnz_j)`, which is
+//! what lets cut-augmented LPs (many sparse cut rows + unit slacks) stay cheap.
+
+/// CSC storage of an `m × n` matrix: `col_ptr[j..j+1]` bounds column `j`'s
+/// nonzeros in `row_idx`/`vals`.
+#[derive(Clone, Debug)]
+pub struct SparseCols {
+    col_ptr: Vec<usize>,
+    row_idx: Vec<usize>,
+    vals: Vec<f64>,
+}
+
+impl SparseCols {
+    /// Build from a dense row-major `m × n` matrix (one `O(m·n)` pass per solve).
+    pub fn from_dense(a: &[f64], m: usize, n: usize) -> Self {
+        let mut col_ptr = vec![0usize; n + 1];
+        for i in 0..m {
+            let row = &a[i * n..(i + 1) * n];
+            for j in 0..n {
+                if row[j] != 0.0 {
+                    col_ptr[j + 1] += 1;
+                }
+            }
+        }
+        for j in 0..n {
+            col_ptr[j + 1] += col_ptr[j];
+        }
+        let nnz = col_ptr[n];
+        let mut row_idx = vec![0usize; nnz];
+        let mut vals = vec![0.0; nnz];
+        let mut pos = col_ptr.clone();
+        for i in 0..m {
+            let row = &a[i * n..(i + 1) * n];
+            for j in 0..n {
+                let v = row[j];
+                if v != 0.0 {
+                    let p = pos[j];
+                    row_idx[p] = i;
+                    vals[p] = v;
+                    pos[j] = p + 1;
+                }
+            }
+        }
+        Self {
+            col_ptr,
+            row_idx,
+            vals,
+        }
+    }
+
+    /// Read-only view of the raw CSC arrays (`col_ptr`, `row_idx`, `vals`). Lets
+    /// the equilibration sweeps read every nonzero in storage order (cache-
+    /// friendly) instead of striding the dense row-major matrix per column.
+    #[inline]
+    pub fn raw(&self) -> (&[usize], &[usize], &[f64]) {
+        (&self.col_ptr, &self.row_idx, &self.vals)
+    }
+
+    /// Build directly from caller-supplied CSC arrays (one `O(nnz)` move, no dense
+    /// `m·n` scan). `col_ptr` has length `n_cols + 1`; `row_idx`/`vals` are the
+    /// column-major nonzeros. The sparse-native ingestion path for the warm LP
+    /// solve, so a 0.3%-dense lifted relaxation is never materialized dense.
+    pub fn from_csc(col_ptr: Vec<usize>, row_idx: Vec<usize>, vals: Vec<f64>) -> Self {
+        debug_assert!(!col_ptr.is_empty());
+        debug_assert_eq!(*col_ptr.last().unwrap(), row_idx.len());
+        debug_assert_eq!(row_idx.len(), vals.len());
+        Self {
+            col_ptr,
+            row_idx,
+            vals,
+        }
+    }
+
+    /// Number of columns.
+    #[inline]
+    pub fn ncols(&self) -> usize {
+        self.col_ptr.len() - 1
+    }
+
+    /// Smallest and largest nonzero magnitude (for the equilibration trigger), or
+    /// `(inf, 0)` when all-zero. `O(nnz)`.
+    pub fn value_range(&self) -> (f64, f64) {
+        let (mut lo, mut hi) = (f64::INFINITY, 0.0f64);
+        for &v in &self.vals {
+            let av = v.abs();
+            if av > 0.0 {
+                lo = lo.min(av);
+                hi = hi.max(av);
+            }
+        }
+        (lo, hi)
+    }
+
+    /// Apply diagonal row/column scaling in place: `A[i,j] *= row[i] * col[j]`.
+    /// `O(nnz)` — the sparse analogue of `scaling::Scaling::scale_matrix`, with no
+    /// dense `m·n` copy.
+    pub fn scale_in_place(&mut self, row: &[f64], col: &[f64]) {
+        for (j, &cj) in col.iter().enumerate().take(self.ncols()) {
+            for k in self.col_ptr[j]..self.col_ptr[j + 1] {
+                self.vals[k] *= row[self.row_idx[k]] * cj;
+            }
+        }
+    }
+
+    /// Nonzero `(row, value)` pairs of column `j`.
+    #[inline]
+    pub fn col(&self, j: usize) -> (&[usize], &[f64]) {
+        let s = self.col_ptr[j];
+        let e = self.col_ptr[j + 1];
+        (&self.row_idx[s..e], &self.vals[s..e])
+    }
+
+    /// Sparse dot `yᵀ A_j`.
+    #[inline]
+    pub fn dot(&self, j: usize, y: &[f64]) -> f64 {
+        let (rows, vals) = self.col(j);
+        let mut s = 0.0;
+        for (k, &r) in rows.iter().enumerate() {
+            s += y[r] * vals[k];
+        }
+        s
+    }
+
+    /// Sparse dot `yᵀ A_j` **with the magnitudes its rounding error is bounded by**:
+    /// returns `(Σ y_i a_ij, Σ|y_i a_ij|, k)` where `k` is the number of terms summed.
+    /// The classic bound is `|fl(x·y) − x·y| ≤ γ_k · Σ|x_i y_i|` (Higham, *Accuracy and
+    /// Stability of Numerical Algorithms*, §3.1) — the *result* alone says nothing
+    /// about the error of a cancelling sum, so a rigorous consumer (the Farkas
+    /// certificate in [`super::primal::farkas_ray_certifies_cols`]) needs the absolute
+    /// sum and the length, not just the dot.
+    #[inline]
+    pub fn dot_with_magnitude(&self, j: usize, y: &[f64]) -> (f64, f64, usize) {
+        let (rows, vals) = self.col(j);
+        let mut s = 0.0;
+        let mut abs = 0.0;
+        for (k, &r) in rows.iter().enumerate() {
+            let t = y[r] * vals[k];
+            s += t;
+            abs += t.abs();
+        }
+        (s, abs, rows.len())
+    }
+
+    /// Scatter column `j` into a dense buffer (only the nonzero rows are written;
+    /// the caller must supply a zeroed buffer of length `m`).
+    #[inline]
+    pub fn scatter(&self, j: usize, buf: &mut [f64]) {
+        let (rows, vals) = self.col(j);
+        for (k, &r) in rows.iter().enumerate() {
+            buf[r] = vals[k];
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csc_roundtrip_dot_scatter() {
+        // 3×3 dense, row-major.
+        let a = [2.0, 0.0, 1.0, 0.0, 3.0, 0.0, 4.0, 0.0, 5.0];
+        let sp = SparseCols::from_dense(&a, 3, 3);
+        // column 0 = [2,0,4]
+        let (r, v) = sp.col(0);
+        assert_eq!(r, &[0, 2]);
+        assert_eq!(v, &[2.0, 4.0]);
+        // dot with y = [1,1,1] → col sums
+        let y = [1.0, 1.0, 1.0];
+        assert!((sp.dot(0, &y) - 6.0).abs() < 1e-12);
+        assert!((sp.dot(1, &y) - 3.0).abs() < 1e-12);
+        assert!((sp.dot(2, &y) - 6.0).abs() < 1e-12);
+        // scatter column 2 = [1,0,5]
+        let mut buf = vec![0.0; 3];
+        sp.scatter(2, &mut buf);
+        assert_eq!(buf, vec![1.0, 0.0, 5.0]);
+    }
+}

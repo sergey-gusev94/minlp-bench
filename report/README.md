@@ -344,3 +344,5 @@ mathematical packets. The current 27-family draft adds OT04, qualified OT02
 implementation evidence and the complete centered JC04 diagnostic. It still
 requires its own actual-report gate. Native and experimental gates remain
 separate.
+
+The later bounded affine correction contract and authentic root-LP observer continuation are preserved in `data/discopt-affine-observer-continuation-20261031/`. Their actual integration and scoped review are recorded separately there. They add no measured feature, speed judgment or baseline transition; both prospective feature-comparison holds remain.
