@@ -1,0 +1,1 @@
+The first actual report build failed because Pandoc table width expressions require calc. The private component build loaded calc only in its temporary preamble; the proposal did not include that dependency for the actual report. ROOT will add the missing standard LaTeX package to the actual preamble. Both exact scientific body files remain unchanged.

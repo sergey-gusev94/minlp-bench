@@ -1,0 +1,7 @@
+Read report.md, source.json, repair.patch and full-feature.patch, the complete final-source tree, qualification.json, native-final.json, dual-final.json, controls-final and identity-final.json. CONTENT.json binds the frozen complete review subject. The two independent whole-source reviews and later publication/restoration/ready/seal records are separate noncircular closeout.
+
+The whole original packet and saved-data intake remain external immutable authorities at the exact paths and hashes recorded in authentication.json. Read their complete reports, both old final round-3 reviews, all failed source histories and retained adverse data. No old vote transfers to this source. Current report review status grants no authority.
+
+Only newly authored qualification programs and current source tests may run. Do not execute old diagnostic, reproducer, scientific producer/checker or archived programs. Native work here uses ordinary existing APIs and authenticated existing artifacts. The affine diagnostic quota is not renewed. Reviewers use inherited settings, work alone with no children, assess the whole scope independently, do not read the other new review, and write only their assigned reviews directory. No source/PR/ref/default/baseline/report/SCIP action is delegated.
+
+Final source: ef302b5661f42f420ff1c9c74d3448ab164ecce5. Base: 8740242d1688072bd9b444cc106a5b2370ccad86. Exact option: DISCOPT_RECIPROCAL_RESOURCE_CERTIFICATE=1. Default OFF. Cohort stockcycle. ROOT alone queues the justified repeat; no merge or watch.

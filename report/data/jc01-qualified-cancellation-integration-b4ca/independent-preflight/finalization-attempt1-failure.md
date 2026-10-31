@@ -1,0 +1,1 @@
+A final supplemental sparse-affine assertion assumed scalar constant zero; the stored affine constant is a one-element array. The assertion stopped before receipt/manifest or supplemental outputs were written. Raw packet data was read only and no native operation occurred. The final corrected assertion respects the recorded array shape.
