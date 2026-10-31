@@ -115,15 +115,13 @@ The SCIP `baseline` tag now names allocation/ownership correction
 `b4a481d944097755c652877421d4d40ba043f3fa` through annotated object
 `94246651ae80fcfcb631fc4b68049caf3f1d30c7`. The new holding branch is
 `baseline/corrected-20261031`; the older `baseline/corrected-20261028`
-remains at AB5. Mandatory fresh self-comparison `41243606306` has been
-dispatched; the new source is not frozen and feature comparisons remain held.
+remains at AB5. Mandatory fresh self-comparison `41243606306` completed;
+its two complete official DATA reviews passed, ROOT accepted its own BASE/noise/outcomes and real chronology, and the actual receipt, ledger, descriptor and independent pin record b4 frozen. Six exact qualified feature comparisons are queued; all remain unmeasured.
 Solver `main` remains at `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` because
 the user prohibits merges. No baseline or feature PR is merged, and a tag
 update or isolated feature comparison establishes no integration result.
 
-Published SCIP feature PRs still target the retained AB5 holding branch.
-After the new source is frozen, retarget continuing requalified PRs to
-`baseline/corrected-20261031` so their diffs contain feature changes alone.
+The six released SCIP feature PRs now target `baseline/corrected-20261031`, with exact prepared heads and feature-only diffs against b4. Other retained AB5 PRs preserve their old target. Continuing requalified PRs must use the matching source holding branch.
 Verify the selected holding branch's remote head against the approved
 source at every publication. Publishing a holding branch does not itself
 move the baseline tag or approve a benchmark dispatch.
@@ -230,17 +228,17 @@ measurement ID and the recovery-workflow ID with distinct roles.
 
 | Solver | Current `baseline` tag commit | Operational status | Self-comparison |
 | --- | --- | --- | --- |
-| SCIP | `b4a481d944097755c652877421d4d40ba043f3fa`, annotated object `94246651ae80fcfcb631fc4b68049caf3f1d30c7` | Moved; not frozen. Holding branch `baseline/corrected-20261031` points to b4. | Mandatory fresh [run `41243606306`](https://github.com/sergey-gusev94/minlp-bench/actions/runs/41243606306) awaits independent DATA and ROOT source/profile/outcome/noise acceptance and a recorded freeze. |
+| SCIP | `b4a481d944097755c652877421d4d40ba043f3fa`, annotated object `94246651ae80fcfcb631fc4b68049caf3f1d30c7` | Frozen after two complete official DATA PASS receipts and ROOT source/profile/outcome/own-BASE/noise acceptance. Holding branch `baseline/corrected-20261031` points to b4. | Completed fresh [run `41243606306`](https://github.com/sergey-gusev94/minlp-bench/actions/runs/41243606306); [actual frozen receipt and release evidence](report/data/scip-b4-actual-freeze-20261031/README.md). |
 | discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | Old baseline retained; new production feature comparisons remain held pending practical recovery of the correction. | Historical self `40441271447` remains source-bound evidence, not a correctness endorsement or release of the practical hold. |
 
 The [published ROOT transition record](report/chapters/evidence/scip-b4-baseline-transition-20261031.tex)
 and its [actual moved receipt](report/data/scip-baseline-transition-b4a481d9/actual-moved-receipt.json)
 govern the current SCIP source. The move followed reviewed correction source
 and accepted old-to-fixed comparison `41167673425`; it is not a speed result.
-The mandatory new self was dispatched, but its acceptance and freeze remain
-pending here. No planned completion, freeze or feature release is recorded as
-accomplished. Solver `main` and runtime defaults remain unchanged. Existing
-feature PRs remain unchanged and unmerged.
+The mandatory new self completed. Its [complete evidence](report/data/scip-baseline-corrected-b4a481d9/README.md) retains the exact artifact, original ZIP/logs, own BASE, source-bound noise and adverse results. Two complete independent DATA reviews passed, ROOT accepted the recorded outcomes/limits, own BASE, descriptive noise and real self-after-move chronology, and the actual receipt/ledger/descriptor/pin now record the freeze. The prior preliminary PDF and changed bound inputs are preserved for both DATA reviews. The six exact requalified feature heads are published and queued; their new-source performance remains UNMEASURED. Queued identity is not DATA acceptance.
+
+Dispatch uses `bench/measurement-25583189` at measured harness `255831890a6a446257916e8f9e2df039976a9456`, full/60s/16000MB/24 workers/automatic CPUs/shift 1, empty BASE options, exact candidate option and `fresh_base=false`. Report-only `main` merges do not change that execution pin or qualify new runtime files.
+Solver `main` and runtime defaults remain unchanged. Six exact feature PR heads are now published against b4; all solver PRs remain unmerged.
 
 Old AB5 self `40779254550`, its noise, raw DATA and controls `40817702688`
 and `40876751066` remain preserved only for their old source and profile.
@@ -274,8 +272,7 @@ records bounded evidence and limits. The additional
 fixes local build applicability; it remains unmeasured, with the old OFF
 decision and all adverse evidence retained. Local SOURCE, runtime and
 activation checks do not authorize benchmark dispatch or transfer historical
-ON advice to b4. All prepared features remain default OFF and `dispatch=false`
-until ROOT's accepted baseline self/freeze, publication and final revalidation.
+ON advice to b4. All prepared features remain default OFF. Their exact author leaves retain `dispatch=false` at the preparation checkpoint. ROOT's accepted self/freeze, publication and final revalidation are now recorded for the six queued heads; performance remains unmeasured.
 New-source comparisons and reviewed DATA/outcome decisions remain required
 for new-source performance advice.
 
@@ -489,7 +486,7 @@ is the normal outcome for a correct feature that does not win.
 
 - Feature branches start from `baseline`, so every comparison isolates one
   feature against the same reference and reuses the stored base results.
-- Current SCIP feature PRs target `baseline/corrected-20261028`; Discopt
+- The six newly published SCIP candidates target `baseline/corrected-20261031`; retained AB5 feature PRs still target `baseline/corrected-20261028`. Discopt
   feature PRs target `main`. Both repositories remain unmerged in this
   campaign, and ON advice does not flip branch defaults. Any later integration
   must use the tested corrected source and needs separate user authorization.

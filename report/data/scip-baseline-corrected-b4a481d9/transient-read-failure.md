@@ -1,0 +1,1 @@
+An early pdftotext call read the private PDF while pass 2 was writing it and failed with “Couldn’t read xref table”. No source or build failed. The final read waited for pass 3 completion and succeeded; retain final output and build logs.
