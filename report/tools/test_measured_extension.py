@@ -62,7 +62,7 @@ def fixture(cls, commit):
     authority_name = 'report/data/measured-topic-extension/root-authorization.json'
     (path.parent / 'root-authorization.json').write_bytes(subprocess.check_output(
         ['git', '--git-dir', cls.gitdir, 'show', history.INTERLEAVING_COMMIT + ':' + authority_name]))
-    with patch.dict(os.environ, {'GIT_DIR': cls.gitdir}), hydration(cls.root, commit, cls.gitdir):
+    with patch.dict(os.environ, {'GIT_DIR': cls.gitdir}), hydration(cls.root, commit, cls.gitdir), patch.object(history, 'BASELINE_SHA256', None):
         if commit == extension.HISTORICAL_COMMIT:
             with patch.object(extension, 'TRANCHE_SHA256', extension.digest(path.read_bytes())), patch.object(history, 'HISTORY_SHA256', None), patch.object(history, 'CHECKPOINT_COMMIT', extension.HISTORICAL_COMMIT):
                 checker.check(cls.report)
@@ -91,6 +91,9 @@ class ExtensionTests(unittest.TestCase):
 
     def setUp(self):
         self.originals = {}
+        # These historical/synthetic fixtures contain no ROOT baseline moves.
+        self.empty_baseline = patch.object(history, 'BASELINE_SHA256', None)
+        self.empty_baseline.start()
         # This synthetic v1 fixture has no successor descriptor, even after a real admission.
         self.empty_history = patch.object(history, "HISTORY_SHA256", None)
         self.empty_history.start()
@@ -113,6 +116,7 @@ class ExtensionTests(unittest.TestCase):
         self.env.stop()
         self.checkpoint.stop()
         self.empty_history.stop()
+        self.empty_baseline.stop()
 
     def read(self, name):
         return json.loads((self.root / name).read_bytes())

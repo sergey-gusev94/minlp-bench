@@ -111,16 +111,22 @@ finite review proves the solver globally bug-free.
    before its new decision run. Keep rerun roots and artifacts in new
    baseline-epoch paths; never overwrite the old canonical judgment files.
 
-The reviewed SCIP corrections are already applied to the benchmark
-`baseline` tag and holding branch `baseline/corrected-20261028`. Solver
-`main` remains at `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` because the
-user prohibits merges. No baseline or feature PR is merged, and a baseline
-tag update or isolated feature comparison establishes no integration result.
+The SCIP `baseline` tag now names allocation/ownership correction
+`b4a481d944097755c652877421d4d40ba043f3fa` through annotated object
+`94246651ae80fcfcb631fc4b68049caf3f1d30c7`. The new holding branch is
+`baseline/corrected-20261031`; the older `baseline/corrected-20261028`
+remains at AB5. Mandatory fresh self-comparison `41243606306` has been
+dispatched; the new source is not frozen and feature comparisons remain held.
+Solver `main` remains at `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` because
+the user prohibits merges. No baseline or feature PR is merged, and a tag
+update or isolated feature comparison establishes no integration result.
 
-Current SCIP feature PRs target the corrected holding branch so their diffs
-contain feature changes alone. Verify its remote head against the approved
-baseline at every publication. Publication of a holding branch does not
-itself move the baseline tag or approve a benchmark dispatch.
+Published SCIP feature PRs still target the retained AB5 holding branch.
+After the new source is frozen, retarget continuing requalified PRs to
+`baseline/corrected-20261031` so their diffs contain feature changes alone.
+Verify the selected holding branch's remote head against the approved
+source at every publication. Publishing a holding branch does not itself
+move the baseline tag or approve a benchmark dispatch.
 
 After the tag moves, every clone must run `git fetch --tags --force` before
 branching or rebasing. Each PR description records its exact baseline and

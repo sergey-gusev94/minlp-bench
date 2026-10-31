@@ -428,3 +428,16 @@ It captures reported export, budget and nonlinear-authority refusals and
 feasible-only scope. This small development-exposed run does not identify
 the earlier full-set error distribution or rescore its results. Both feature
 holds and the decision to withhold candidate baseline promotion remain.
+
+
+31 October baseline continuation: the SCIP tag now points to corrected source
+`b4a481d944097755c652877421d4d40ba043f3fa`, with old AB5 references preserved.
+Mandatory fresh [self-comparison 41243606306](https://github.com/sergey-gusev94/minlp-bench/actions/runs/41243606306)
+was dispatched; no corrected-source freeze or feature benchmark release is
+claimed. The [baseline chapter](chapters/baselines.tex) records the exact move,
+retained numerical limits and new holding branch. The ledger now has 81 events,
+including this actual move; prior feature advice and topic counts are unchanged.
+Boolean and grid-count private candidates have scoped local qualification only.
+The [engineering report](engineering.pdf) includes the reviewed diagonal-objective
+source/consumer theory for Discopt; ordinary activation still requires combined
+source qualification and a separately qualified implementation.

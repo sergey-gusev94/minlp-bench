@@ -104,7 +104,8 @@ class SourceHistoryTests(unittest.TestCase):
                            {'reviewer_id': 'SYNTHETIC independent ' + str(i), 'model': 'gpt-6.1-sol', 'verdict': 'PASS',
                             'identity': identity, 'evidence': evidence}) for i in (1, 2)]
         fields, ledger = ext.ledger_bytes((self.root / ext.REGISTRIES[3]).read_bytes())
-        event = dict(ledger[-1], commit=record['candidate'], runs=record['run'], outcome='on',
+        previous_event = next(r for r in reversed(ledger) if r['solver'] + '-' + r['name'] == self.fid)
+        event = dict(previous_event, commit=record['candidate'], runs=record['run'], outcome='on',
                      note='SYNTHETIC successor ' + str(n))
         topic = self.read(ext.REGISTRIES[0])['topics'][-1];feature = topic['features'][0]
         receipt = dict(identity, schema=1, status='ACCEPTED', merged=False, default_enabled=False,

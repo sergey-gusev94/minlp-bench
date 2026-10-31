@@ -16,6 +16,96 @@ DESCRIPTOR = 'report/data/source-history/revisions.json'
 # descriptor after reviewing migration and DATA. There is no CLI/env override.
 INTERLEAVING_COMMIT = '3dbdf186668e3c7b9817c269116f9a3c5b1e0b79'
 HISTORY_SHA256 = '8adf2e2eeb82af19b170f1a5374670c7467c8c929a90311837e642d5ba9fd344'
+# Independent from feature/DATA history. ROOT installs this pin only after
+# checking actual move receipts. Tooling alone authorizes no baseline event.
+BASELINE_DESCRIPTOR = 'report/data/source-history/baseline-events.json'
+BASELINE_SHA256 = '7127b92a60f1a498a4032f6c95b47c489a0baf68ec89fc0d25ed6e04dd437c0d'
+
+
+def baseline_events(root, fields, ledger, ledger_start):
+    """Own ledger-only moves without changing any historical feature baseline.
+
+    This schema admits actual moves only. A future freeze needs its own reviewed
+    receipt contract; neither an adoption request nor a queued self is a freeze.
+    """
+    path = v1.path_in(root, BASELINE_DESCRIPTOR)
+    if BASELINE_SHA256 is None:
+        v1.require(not path.exists(), 'unapproved baseline descriptor')
+        return [], {}
+    raw = path.read_bytes()
+    v1.require(v1.digest(raw) == BASELINE_SHA256, 'unapproved baseline descriptor')
+    descriptor = json.loads(raw)
+    v1.require(isinstance(descriptor, dict) and set(descriptor) == {'schema', 'events'}
+               and type(descriptor['schema']) is int and descriptor['schema'] == 1
+               and isinstance(descriptor['events'], list), 'baseline descriptor schema')
+    v1.require(fields == ['date', 'solver', 'kind', 'name', 'pr', 'commit', 'baseline',
+                          'runs', 'outcome', 'chapter', 'note'], 'baseline ledger schema')
+    indices, receipts, hashes, context = [], set(), set(), {}
+    for entry in descriptor['events']:
+        v1.require(isinstance(entry, dict) and set(entry) == {
+            'ledger_index', 'ledger_sha256', 'receipt', 'authority'}, 'baseline event fields')
+        index = entry['ledger_index']
+        v1.require(type(index) is int and ledger_start <= index < len(ledger)
+                   and (not indices or index > indices[-1]), 'baseline physical index/order')
+        row = ledger[index]
+        v1.require(set(row) == set(fields) and all(type(v) is str for v in row.values()),
+                   'baseline row fields/types')
+        row_hash = v1.object_hash(row)
+        v1.require(type(entry['ledger_sha256']) is str
+                   and re.fullmatch('[0-9a-f]{64}', entry['ledger_sha256'])
+                   and entry['ledger_sha256'] == row_hash, 'baseline row hash')
+        receipt = v1.bound(root, entry['receipt'])
+        authority = v1.bound(root, entry['authority'])
+        v1.require(entry['receipt']['path'] not in receipts and row_hash not in hashes,
+                   'duplicate baseline event')
+        solver = row['solver']
+        v1.require(solver in v1.BASELINES and row['kind'] == 'baseline'
+                   and row['name'] == solver + '-baseline' and row['pr'] == ''
+                   and row['outcome'] == 'moved' and row['chapter'] == 'chapters/baselines.tex',
+                   'baseline row identity/outcome')
+        for key in ('old_commit', 'new_commit', 'old_annotated_tag_object', 'new_annotated_tag_object'):
+            v1.require(type(receipt.get(key)) is str and re.fullmatch('[0-9a-f]{40}', receipt[key]),
+                       'baseline source/tag type')
+        prior = context.get(solver)
+        v1.require(receipt['old_commit'] == (prior['commit'] if prior else v1.BASELINES[solver])
+                   and receipt['new_commit'] != receipt['old_commit']
+                   and receipt['new_annotated_tag_object'] != receipt['old_annotated_tag_object']
+                   and (not prior or receipt['old_annotated_tag_object'] == prior['annotated_tag']),
+                   'baseline source transition')
+        v1.require(receipt.get('status') == 'ACTUAL_REMOTE_ANNOTATED_BASELINE_MOVED_NOT_FROZEN'
+                   and receipt.get('actual_push_atomic_and_expected_old_leases') is True
+                   and receipt.get('old_holding_branch_preserved_at_AB5') is True
+                   and receipt.get('main_official_feature_heads_or_PR_merge_changed') is False
+                   and receipt.get('baseline_frozen') is False
+                   and receipt.get('feature_comparisons_released') is False, 'actual baseline move receipt')
+        v1.require(authority.get('status') == 'ROOT_ACCEPTS_EXACT_CORRECTED_SOURCE_FOR_BASELINE_TRANSITION_AND_NEW_SELF_NOT_FREEZE'
+                   and authority.get('old_baseline_commit') == receipt['old_commit']
+                   and authority.get('new_baseline_commit') == receipt['new_commit']
+                   and authority.get('old_annotated_tag_object') == receipt['old_annotated_tag_object']
+                   and authority.get('completed_old_to_fixed_comparison') == receipt.get('old_to_fixed_run')
+                   and authority.get('baseline_frozen') is False
+                   and authority.get('feature_benchmarks_released') is False
+                   and receipt.get('ROOT_adoption_sha256') == entry['authority']['sha256'],
+                   'baseline ROOT authority')
+        remote = receipt.get('remote_after', {})
+        holding = receipt.get('new_holding_branch')
+        v1.require(type(holding) is str and holding.startswith('refs/heads/baseline/')
+                   and remote.get(holding) == receipt['new_commit']
+                   and remote.get('refs/tags/baseline') == receipt['new_annotated_tag_object']
+                   and remote.get('refs/tags/baseline^{}') == receipt['new_commit'], 'baseline actual refs')
+        v1.require(row['baseline'] == receipt['old_commit'] and row['commit'] == receipt['new_commit']
+                   and re.fullmatch('[1-9][0-9]*', row['runs'])
+                   and row['runs'] == receipt.get('old_to_fixed_run')
+                   and re.fullmatch(r'\d{4}-\d{2}-\d{2}', row['date'])
+                   and row['date'] == str(receipt.get('recorded_UTC', ''))[:10]
+                   and 'Receipt: ' + entry['receipt']['path'].removeprefix('report/') + '.' in row['note'],
+                   'baseline row/receipt correspondence')
+        indices.append(index)
+        receipts.add(entry['receipt']['path'])
+        hashes.add(row_hash)
+        context[solver] = {'commit': receipt['new_commit'],
+                           'annotated_tag': receipt['new_annotated_tag_object'], 'frozen': False}
+    return indices, context
 
 
 class Snapshot:
@@ -70,14 +160,19 @@ def checkpoint(root):
     return old
 
 
-def physical_positions(history, tranche, matrix_start, ledger_start):
+def physical_positions(history, tranche, matrix_start, ledger_start, baseline_indices=()):
     """Schema 2 keeps its suffix contract; schema 3 names every physical row."""
     if history['schema'] == 2:
         members = [{'kind': 'first', 'feature': a['feature']} for a in tranche['admissions']]
         members += [{'kind': 'successor', 'acceptance': e['acceptance']}
                     for c in history['chains'] for e in c['events']]
-        return [dict(p, matrix_index=matrix_start + i, ledger_index=ledger_start + i)
-                for i, p in enumerate(members)]
+        positions, ledger_index = [], ledger_start
+        for i, member in enumerate(members):
+            while ledger_index in baseline_indices:
+                ledger_index += 1
+            positions.append(dict(member, matrix_index=matrix_start + i, ledger_index=ledger_index))
+            ledger_index += 1
+        return positions
     return history['positions']
 
 
@@ -119,8 +214,9 @@ def interleaving_checkpoint(root, history, positions):
         v1.require(v1.path_in(root, name).read_bytes() == old(name), 'immutable actual report gate: ' + name)
 
 
-def validate_positions(history, tranche, positions, matrix_start, ledger_start, matrix, ledger):
-    v1.require(len(positions) == len(matrix) - matrix_start == len(ledger) - ledger_start,
+def validate_positions(history, tranche, positions, matrix_start, ledger_start, matrix, ledger, baseline_indices=()):
+    feature_ledger = [i for i in range(ledger_start, len(ledger)) if i not in baseline_indices]
+    v1.require(len(positions) == len(matrix) - matrix_start == len(feature_ledger),
                'physical event membership')
     first, successors = [], []
     seen_first = set()
@@ -130,7 +226,7 @@ def validate_positions(history, tranche, positions, matrix_start, ledger_start, 
         v1.require(kind in ('first', 'successor') and set(position) == fields, 'physical event fields')
         v1.require(type(position['matrix_index']) is int and type(position['ledger_index']) is int
                    and position['matrix_index'] == matrix_start + i
-                   and position['ledger_index'] == ledger_start + i, 'physical event order')
+                   and position['ledger_index'] == feature_ledger[i], 'physical event order')
         if kind == 'first':
             record = matrix[position['matrix_index']]
             event = ledger[position['ledger_index']]
@@ -184,16 +280,15 @@ def load_history(report):
     frozen = {c['feature']: Snapshot(root, c['origin_commit']) for c in chains}
     tranche = json.loads(v1.path_in(root, v1.DESCRIPTOR).read_bytes())
     matrix = json.loads(v1.path_in(root, v1.REGISTRIES[2]).read_bytes())
-    _, ledger = v1.ledger_bytes(v1.path_in(root, v1.REGISTRIES[3]).read_bytes())
+    fields, ledger = v1.ledger_bytes(v1.path_in(root, v1.REGISTRIES[3]).read_bytes())
     matrix_start = len(json.loads(v1.git_bytes(root, v1.REGISTRIES[2])))
     ledger_start = len(v1.ledger_bytes(v1.git_bytes(root, v1.REGISTRIES[3]))[1])
-    positions = physical_positions(history, tranche, matrix_start, ledger_start)
-    first_positions, event_positions = validate_positions(history, tranche, positions, matrix_start, ledger_start, matrix, ledger)
+    baseline_indices, baseline_context = baseline_events(root, fields, ledger, ledger_start)
+    positions = physical_positions(history, tranche, matrix_start, ledger_start, baseline_indices)
+    first_positions, event_positions = validate_positions(history, tranche, positions, matrix_start, ledger_start, matrix, ledger, baseline_indices)
     if history['schema'] == 3:
         interleaving_checkpoint(root, history, positions)
-        campaign = v1.load_first_admissions(report, frozen=frozen, first_positions=first_positions)
-    else:
-        campaign = v1.load_first_admissions(report, len(entries), frozen)
+    campaign = v1.load_first_admissions(report, frozen=frozen, first_positions=first_positions)
     features = {f['id']: (t, f) for t in campaign['new_topics'] for f in t['features']}
     sources = {s['solver'] + '-' + s['feature']: s for s in campaign['source']['features']}
     current = {r['feature']: r for r in campaign['matrix']}
@@ -260,7 +355,13 @@ def load_history(report):
                 v1.require(v1.object_hash(read.json(v1.REGISTRIES[2])) == v1.object_hash(matrix[:index + 1]), 'snapshot matrix prefix')
                 snap_ledger = read(v1.REGISTRIES[3])
                 _, snap_rows = v1.ledger_bytes(snap_ledger)
-                v1.require(snap_rows == ledger[:ledger_index + 1] and v1.path_in(root, v1.REGISTRIES[3]).read_bytes().startswith(snap_ledger), 'snapshot ledger prefix')
+                # A source snapshot may have been captured after a ledger-only
+                # move. Its complete physical prefix must still be exact; only
+                # independently validated baseline rows may follow this event.
+                v1.require(len(snap_rows) >= ledger_index + 1
+                           and snap_rows == ledger[:len(snap_rows)]
+                           and all(i in baseline_indices for i in range(ledger_index + 1, len(snap_rows)))
+                           and v1.path_in(root, v1.REGISTRIES[3]).read_bytes().startswith(snap_ledger), 'snapshot ledger prefix')
             measurement = (fid, record['candidate'], str(record['run']))
             if entry['kind'] == 'source':
                 v1.require(record['candidate'] != previous_record['candidate'] and measurement not in measurements
@@ -284,5 +385,6 @@ def load_history(report):
     campaign.update(matrix=matrix, ledger=ledger, current_decisions=current,
                     current_sources=source_current, first_graphs=first_graphs,
                     revision_graphs=revision_graphs,
+                    baseline_events=len(baseline_indices), baseline_context=baseline_context,
                     successor_events=len(entries), extension_measurements=len(measurements))
     return campaign
