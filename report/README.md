@@ -38,20 +38,29 @@ records the distinct frozen-source observer trace, installed API restriction
 and unattested historical instruction/toolchain boundary; eight temporary
 domain states and native-access accounting limits remain explicit. The complete
 new scientific bodies follow their [JC01 cancellation owner](chapters/jc01-cardinality-anchors.tex)
-and [cheap-quadratic owner](chapters/native-cheap-quadratic.tex). Cheap-cut
-strength and incremental cost remain unmeasured because complete live state
-and an actual warm sink are unavailable. Both solvers retain the correction
-and baseline gates; local theory, diagnosis and source repair may continue.
+and [cheap-quadratic owner](chapters/native-cheap-quadratic.tex). That installed-API
+checkpoint could not acquire complete live state or a warm sink. The later
+[source-bound local observer](chapters/evidence/discopt-root-transaction-observer-20261031.tex)
+acquired actual post-OA state and bounded warm transactions, with no material
+local LP-objective strengthening observed. Candidate/fallback tracing and
+production source/cost qualification remain incomplete; no solver-speed result
+follows. The [bounded affine correction contract](chapters/evidence/discopt-certified-affine-correction-20261031.tex)
+now has a separate implementation/local-qualification release; this is no source
+clearance or baseline transition. Both solvers retain the correction and baseline
+gates; local theory, diagnosis and separately authorized source repair may continue.
 Old DATA/OFF advice, counts, frozen mapped layers and pins stay unchanged.
 ROOT's [intake](data/discopt-native-followups-20261031/ROOT-controls/root-native-followup-dispositions-20261031/ROOT-diagnostic-intake.json)
 accepts diagnostic evidence within its limits; it issues no global source
 clearance, new admission or production release.
 
-The report retains reviewed developments for **27 of 45 notes families**,
-with 18 remaining. Its 90 first-port slots partition as seven admitted OFF,
-zero qualified without an accepted measurement, 47 other reviewed slots and
-36 slots in unreviewed families. These are conditional slots, not promised
-implementations. Native source/cost deferrals remain separate from theory.
+The report retains reviewed developments for **29 of 45 notes families**,
+with 16 remaining to integrate as completed current packets. Its 90 first-port
+slots partition as seven admitted OFF, zero qualified without an accepted
+measurement, 51 other reviewed slots and 32 slots in unreviewed families.
+BT06 and BT09 add reviewed theory and four source/cost deferrals, with no
+implementation or speed claim. These are conditional slots, not promised PRs.
+The [current snapshot](data/bt06-bt09-actual-integration-20261031/work-remaining.json)
+preserves the earlier frozen family records and reconciles current admissions.
 
 The [combined custody map](data/jc01-ot02-integration-20261031/recovery-map.json)
 preserves complete private proposals, source/review histories, failures and
@@ -340,9 +349,10 @@ python tools/decision_impact_table.py data/campaign-decisions/measured-decisions
 The published b883 checkpoint has 26 complete theory/source families.
 Its actual report gate binds the IM02 and SCIP JC04 OFF admissions, complete
 results, JC01 source-certificate theory, separate deadline repair and earlier
-mathematical packets. The current 27-family draft adds OT04, qualified OT02
-implementation evidence and the complete centered JC04 diagnostic. It still
-requires its own actual-report gate. Native and experimental gates remain
-separate.
+mathematical packets. A subsequent 27-family draft added OT04, qualified OT02
+implementation evidence and the complete centered JC04 diagnostic. Its pending
+actual-gate statement describes that earlier capture. The current inventory and
+later actual gates above govern subsequent adoptions. Native and experimental
+gates remain separate.
 
 The later bounded affine correction contract and authentic root-LP observer continuation are preserved in `data/discopt-affine-observer-continuation-20261031/`. Their actual integration and scoped review are recorded separately there. They add no measured feature, speed judgment or baseline transition; both prospective feature-comparison holds remain.
