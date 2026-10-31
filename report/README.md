@@ -29,8 +29,11 @@ comparisons are held** because ordinary AB5 LP paths reach shared native
 allocation defects. ROOT has accepted fix-only source `b4a481d944097755c652877421d4d40ba043f3fa`
 for its scoped correction comparison after two complete independent SOURCE PASS
 reviews. Preserved submission evidence uniquely identifies run `41167673425`,
-observed `in_progress`; actual settings/cache lineage and DATA judgment remain
-pending. The protocol's baseline gates still precede future feature experiments. The baseline tag still
+observed `in_progress` at that earlier checkpoint. The later
+[complete comparison](chapters/scip-correction-results-41167673425.tex) retains
+all 1,609 pairs, actual settings, observed cached-BASE identity and adverse
+outcomes. Official DATA acceptance and ROOT's judgment remain pending;
+server binary/cache physical identity and timing causality remain unproved. The protocol's baseline gates still precede future feature experiments. The baseline tag still
 names AB5; this hold neither rescores old results nor assigns a cause to an
 old loss, error or kill. The [current ROOT context](chapters/evidence/root-adoption-context-20261031.tex)
 states these boundaries.
@@ -61,10 +64,10 @@ ROOT's [intake](data/discopt-native-followups-20261031/ROOT-controls/root-native
 accepts diagnostic evidence within its limits; it issues no global source
 clearance, new admission or production release.
 
-The report retains reviewed developments for **38 of 45 notes families**,
-with 7 remaining to integrate as completed current packets. Its 90 first-port
+The report retains reviewed developments for **42 of 45 notes families**,
+with 3 remaining to integrate as completed current packets. Its 90 first-port
 slots partition as seven admitted OFF, zero qualified without an accepted
-measurement, 69 other reviewed slots and 14 slots in unreviewed families.
+measurement, 77 other reviewed slots and six slots in unreviewed families.
 BT06, BT09 and DC10 retain reviewed theory with separate source/cost deferrals.
 DC10 adds conditional residual pruning and unconditional comparison envelopes;
 no real component, production consumer or total payoff is qualified in either solver. BT11 adds bounded interval/cutoff screening, with equality possibly unresolved;
@@ -81,8 +84,13 @@ limits retained. BT08 adds inexact forest endpoint profiles with a paid
 full-witness stopping improvement; DC01 adds exact core/hub oracle contracts
 and a singular-hub reduction. Both defer both native ports. Their preparation
 history has a disclosed derived-output loss; final source and review authority
-remain bound. These are conditional slots, not promised PRs.
-The [current snapshot](data/bt08-dc01-actual-integration-20261031/work-remaining.json)
+remain bound. DC03 and DC04 add finite original-feasible grid certificates;
+DC06 adds recourse catalogs and guarded master contracts; DC07 adds certified
+scenario grouping with complete original completion. All four defer both native
+ports. DC03/DC06 missing initial originals and DC07's unauthenticated early
+checker reconstruction remain explicitly qualified. These are conditional slots,
+not promised PRs.
+The [current snapshot](data/four-family-correction-actual-integration-20261031/work-remaining.json)
 preserves the earlier frozen family records and reconciles current admissions.
 
 The correction progress update publishes source patches, complete review reports,

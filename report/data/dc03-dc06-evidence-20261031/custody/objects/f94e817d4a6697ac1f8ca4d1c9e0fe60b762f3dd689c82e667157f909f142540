@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+"""NEW bounded stdlib diagnostics for DC06; not an archived/native solver.
+Runs synthetic finite tree tables, scalar rational geometry and guard intervals.
+No imported project code, float optimization, scientific packages or subprocesses.
+"""
+from fractions import Fraction as F
+from itertools import product, combinations
+import hashlib, json, random
+from pathlib import Path
+
+
+def rat(x):
+    if type(x) is int:
+        return F(x)
+    if not isinstance(x, str):
+        raise ValueError('exact integer or rational string required')
+    return F(x)
+
+
+def assignments(variables):
+    return [dict(zip(variables, v)) for v in product((0, 1), repeat=len(variables))]
+
+
+def key(a, variables):
+    return tuple(a[i] for i in variables)
+
+
+def validate(model):
+    bags, edges, factors = model
+    assert bags and len(bags) <= 8 and len(factors) <= 12
+    assert len(edges) == len(bags)-1
+    adj = {i: [] for i in range(len(bags))}
+    for i, j in edges:
+        assert i != j and j not in adj[i]
+        adj[i].append(j); adj[j].append(i)
+    def visit(i, blocked=None):
+        seen = set() if blocked is None else set(blocked)
+        todo = [i]
+        while todo:
+            j = todo.pop()
+            if j not in seen:
+                seen.add(j); todo.extend(adj[j])
+        return seen
+    assert len(visit(0)) == len(bags)
+    variables = sorted(set().union(*map(set, bags)))
+    assert len(variables) <= 7 and all(len(b) == len(set(b)) <= 3 for b in bags)
+    for v in variables:
+        has = {i for i, b in enumerate(bags) if v in b}
+        assert has <= visit(min(has), set(adj)-has)
+    for home, scope, table in factors:
+        assert set(scope) <= set(bags[home])
+        assert set(table) == set(product((0, 1), repeat=len(scope)))
+        for row in table.values():
+            assert row is None or (isinstance(row[0], F) and len(row[1]) == 2
+                                   and all(type(x) is int for x in row[1]))
+    return variables, adj
+
+
+def solve(model):
+    variables, adj = validate(model)
+    bags, edges, factors = model
+    parent = {0: None}; order = [0]
+    for i in order:
+        for j in adj[i]:
+            if j != parent[i]: parent[j] = i; order.append(j)
+    children = {i: [j for j in adj[i] if parent.get(j) == i] for i in order}
+    sep = {i: tuple(sorted(set(bags[i]) & set(bags[parent[i]]))) if i else () for i in order}
+    local = {}
+    for i in order:
+        local[i] = []
+        for a in assignments(bags[i]):
+            rows = [t[key(a, s)] for home, s, t in factors if home == i]
+            if None in rows: continue
+            cost = sum((r[0] for r in rows), F(0))
+            slope = tuple(sum(r[1][l] for r in rows) for l in range(2))
+            local[i].append((a, cost, slope))
+    def extrema(sign):
+        msg = {}
+        for i in reversed(order):
+            msg[i] = {}
+            for a, cost, slope in local[i]:
+                ks = [key(a, sep[j]) for j in children[i]]
+                if any(k not in msg[j] for j, k in zip(children[i], ks)): continue
+                value = tuple(sign*slope[l]+sum(msg[j][k][l] for j,k in zip(children[i],ks)) for l in range(2))
+                k = key(a, sep[i])
+                if k not in msg[i]: msg[i][k] = value
+                else: msg[i][k] = tuple(min(x,y) for x,y in zip(msg[i][k],value))
+        return msg
+    gamma = extrema(1); negmax = extrema(-1)
+    if () not in gamma[0]: return {}, {'infeasible': True}
+    m = gamma[0][()]; R = tuple(-negmax[0][()][l]-m[l] for l in range(2))
+    profile = {}; work = 0
+    for i in reversed(order):
+        profile[i] = {}
+        for a, cost, slope in local[i]:
+            if any(key(a, sep[j]) not in gamma[j] for j in children[i]): continue
+            k = key(a, sep[i])
+            u = tuple(slope[l]+sum(gamma[j][key(a,sep[j])][l] for j in children[i])-gamma[i][k][l] for l in range(2))
+            assert all(v >= 0 for v in u)
+            current = {u: (cost, a)} if all(u[l] <= R[l] for l in range(2)) else {}
+            for j in children[i]:
+                new = {}
+                for s, (value,witness) in current.items():
+                    for t, (val2,wit2) in profile[j].get(key(a,sep[j]), {}).items():
+                        work += 1
+                        q = tuple(x+y for x,y in zip(s,t))
+                        if any(q[l] > R[l] for l in range(2)): continue
+                        assert all(witness[v] == wit2[v] for v in witness.keys() & wit2.keys())
+                        candidate = (value+val2, witness | wit2)
+                        if q not in new or candidate[0] < new[q][0]: new[q] = candidate
+                current = new
+            out = profile[i].setdefault(k,{})
+            for s, cand in current.items():
+                if s not in out or cand[0] < out[s][0]: out[s] = cand
+    catalog = {tuple(m[l]+s[l] for l in range(2)): value for s,value in profile[0].get((),{}).items()}
+    exhaustive = {}
+    for a in assignments(variables):
+        rows = [t[key(a,s)] for _,s,t in factors]
+        if None in rows: continue
+        cost = sum((r[0] for r in rows),F(0)); slope = tuple(sum(r[1][l] for r in rows) for l in range(2))
+        if slope not in exhaustive or cost < exhaustive[slope]: exhaustive[slope] = cost
+    assert {s:v[0] for s,v in catalog.items()} == exhaustive
+    for slope,(value,a) in catalog.items():
+        rows=[t[key(a,s)] for _,s,t in factors]
+        assert None not in rows and len(a)==len(variables)
+        assert value==sum((r[0] for r in rows),F(0))
+        assert slope==tuple(sum(r[1][l] for r in rows) for l in range(2))
+    return catalog, {'minimum':m,'range':R,'H':(R[0]+1)*(R[1]+1),'catalog':len(catalog),'convolution_pairs':work}
+
+
+def lineval(p,x): return p[0]+p[1]*x
+
+
+def vertices(lines,lo,hi):
+    xs={lo,hi}
+    for p,q in combinations(lines,2):
+        if p[1]!=q[1]:
+            x=(q[0]-p[0])/(p[1]-q[1])
+            if lo<=x<=hi and lineval(p,x)==min(lineval(r,x) for r in lines):xs.add(x)
+    return sorted(xs)
+
+
+def produce(lines,lo,hi):
+    # Scalar specialization of the stated region-preserving perturbation.
+    assert lo < 0 < hi
+    lines=sorted(set(lines)); D=1
+    for p in lines:
+        for x in p:D*=x.denominator
+    C0=1+max(abs(D*x) for p in lines for x in p)
+    G=max(abs(p[1]) for p in lines)
+    calls=0
+    def price(x):
+        nonlocal calls
+        calls+=1
+        return min(lines,key=lambda p:(lineval(p,x),p))
+    def proper(u=None,gap=None):
+        y=F(0) if u is None else (1-min(F(1,2),gap/(16*(G+1)*(abs(u)+1))))*u
+        Uy=1+(2*C0*y.denominator*(1+abs(y))).__ceil__()
+        opts=[F(1,2),1/(8*Uy),(y-lo)/4,(hi-y)/4]
+        if gap is not None: opts.append(gap/(16*(G+1)))
+        w=y+min(opts)
+        assert lo < w < hi
+        vals=sorted(lineval(p,w) for p in lines)
+        assert len(vals)==1 or vals[0]<vals[1]
+        p=price(w)
+        if gap is not None:assert lineval(p,u)<min(lineval(q,u) for q in catalog)
+        return p
+    catalog=[proper()]; verified=set();failed=0
+    while True:
+        for x in vertices(catalog,lo,hi):
+            t=min(lineval(p,x) for p in catalog)
+            if (x,t) in verified:continue
+            p=price(x);v=lineval(p,x)
+            if t==v:verified.add((x,t))
+            else:
+                q=proper(x,t-v); assert q not in catalog;catalog.append(q);failed+=1;break
+        else:break
+    # Independent proper-piece oracle: all pair crossings and rational intervals.
+    crossings={lo,hi}
+    for p,q in combinations(lines,2):
+        if p[1]!=q[1]:
+            x=(q[0]-p[0])/(p[1]-q[1])
+            if lo<x<hi:crossings.add(x)
+    cuts=sorted(crossings);expected=set()
+    for x,y in zip(cuts,cuts[1:]):expected.add(min(lines,key=lambda p:lineval(p,(x+y)/2)))
+    assert set(catalog)==expected
+    for x in cuts+[(x+y)/2 for x,y in zip(cuts,cuts[1:])]:
+        assert min(lineval(p,x) for p in catalog)==min(lineval(p,x) for p in lines)
+    V=len(vertices(catalog,lo,hi))+2 # including two floor vertices
+    assert calls<=2*len(expected)-1+V
+    return {'proper':len(catalog),'price_calls':calls,'failed_vertices':failed,'true_hypograph_vertices':V}
+
+
+def qp_interval(a,b,c,lo,hi):
+    assert a>=0 and lo<=hi
+    xs=[lo,hi]
+    if a:xs.append(max(lo,min(hi,-b/(2*a))))
+    x=min(xs,key=lambda x:a*x*x+b*x+c)
+    return a*x*x+b*x+c,x
+
+
+def guards():
+    # One universal cost-one label, one face-only zero label.
+    lo,hi=F(-1),F(1)
+    labels=[(lo,hi,F(1),F(0)),(F(0),F(0),F(0),F(0))]
+    faces=[(lo,F(0),F(-1,2)),(F(0),F(0),F(0)),(F(0),hi,F(1,2))]
+    vals=[]
+    for left,right,w in faces:
+        available=[p for p in labels if p[0]<=w<=p[1]]
+        p=min(available,key=lambda p:p[2]+p[3]*w)
+        assert p[0]<=left<=right<=p[1]
+        vals.append(qp_interval(F(1),p[3],p[2],left,right)[0])
+    assert vals==[1,0,1] and min(vals)==0
+    # Adaptive affine local bounds + convex core; both guards contain safe 0.
+    # Root already certifies x=0 using the face-only mode.
+    core,x0=qp_interval(F(1),F(0),F(0),F(0),F(1))
+    lower=core+F(0); repaired=F(0); upper=repaired**2
+    assert lower==upper==0
+    # Incompatible cheap selections individually intersect a tiny cell, jointly empty.
+    r=F(1,100); selected=[(-r,-r),(r,r)]
+    assert max(x[0] for x in selected)>min(x[1] for x in selected)
+    # Actual adaptive interval cover for two affine all-domain labels and x^2.
+    cells=[(F(0),F(1))]; upper=F(100);splits=0
+    while True:
+        records=[]
+        for left,right in cells:
+            local=[(left,F(1),F(0)),(-right+F(1,2),F(-1),F(1,2))]
+            v,slope,intercept=min(local)
+            core,_=qp_interval(F(1),F(0),F(0),left,right)
+            lower=core+v
+            c=(left+right)/2
+            u=c*c+slope*c+intercept
+            assert u-lower<=3*(right-left) # chi=1, L=3 gives K=6, tighter here
+            upper=min(upper,u);records.append((lower,left,right))
+        beta=min(v[0] for v in records)
+        if upper-beta<=F(1,32):break
+        _,left,right=min(records);mid=(left+right)/2
+        cells.remove((left,right));cells.extend([(left,mid),(mid,right)]);splits+=1
+        assert splits<128
+    exact=min(qp_interval(F(1),F(1),F(0),F(0),F(1))[0],qp_interval(F(1),F(-1),F(1,2),F(0),F(1))[0])
+    assert beta<=exact<=upper and upper-beta<=F(1,32)
+    assert sorted(cells)[0][0]==0 and sorted(cells)[-1][1]==1
+    assert all(x[1]==y[0] for x,y in zip(sorted(cells),sorted(cells)[1:]))
+    return dict(all_face_values=vals,chambers_only_invalid_bound=1,adaptive_cells=len(cells),adaptive_splits=splits,lower=str(beta),upper=str(upper),exact=str(exact))
+
+
+def tv_resource(c, x, labels, gamma, budget, alpha):
+    """Original TR-IP finite resource DP, quadratic and two-sweep transitions.
+    Exact small bounded fixtures only. Resource is never dualized away.
+    """
+    assert 1 <= len(x) == len(c) == len(gamma) <= 6
+    assert labels == sorted(set(labels)) and 1 <= len(labels) <= 6
+    assert all(type(w) is int and w > 0 for w in gamma)
+    assert type(budget) is int and 0 <= budget <= 20
+    assert alpha >= 0 and all(v in labels for v in x)
+    K=len(labels); inf=None
+    def compute(fast):
+        prev={}
+        for j,u in enumerate(labels):
+            r=gamma[0]*abs(u-x[0])
+            assert r.denominator==1
+            r=int(r)
+            if r<=budget:prev[r,j]=(c[0]*(u-x[0]),(u,))
+        operations=0
+        for i in range(1,len(x)):
+            out={}
+            for r in range(budget+1):
+                if fast:
+                    left=[];best=None
+                    for j,u in enumerate(labels):
+                        operations+=1
+                        if (r,j) in prev:
+                            value,wit=prev[r,j]; cand=(value-alpha*u,wit)
+                            if best is None or cand < best:best=cand
+                        left.append(None if best is None else (best[0]+alpha*u,best[1]))
+                    right=[None]*K;best=None
+                    for j in reversed(range(K)):
+                        u=labels[j];operations+=1
+                        if (r,j) in prev:
+                            value,wit=prev[r,j];cand=(value+alpha*u,wit)
+                            if best is None or cand<best:best=cand
+                        right[j]=None if best is None else (best[0]-alpha*u,best[1])
+                for j,u in enumerate(labels):
+                    candidates=[]
+                    if fast:candidates=[z for z in [left[j],right[j]] if z is not None]
+                    else:
+                        for k,v in enumerate(labels):
+                            operations+=1
+                            if (r,k) in prev:
+                                value,wit=prev[r,k];candidates.append((value+alpha*abs(u-v),wit))
+                    if not candidates:continue
+                    step=gamma[i]*abs(u-x[i]);assert step.denominator==1
+                    rr=r+int(step)
+                    if rr>budget:continue
+                    value,wit=min(candidates);cand=(value+c[i]*(u-x[i]),wit+(u,))
+                    if (rr,j) not in out or cand < out[rr,j]:out[rr,j]=cand
+            prev=out
+        return prev,operations
+    slow,nslow=compute(False);fast,nfast=compute(True)
+    assert {k:v[0] for k,v in slow.items()}=={k:v[0] for k,v in fast.items()}
+    exhaustive=[]
+    for u in product(labels,repeat=len(x)):
+        resource=sum(w*abs(a-b) for w,a,b in zip(gamma,u,x))
+        if resource<=budget:
+            obj=sum(cc*(a-b) for cc,a,b in zip(c,u,x))+alpha*sum(abs(a-b) for a,b in zip(u,u[1:]))
+            exhaustive.append(obj)
+    optimum=min(v[0] for v in fast.values());assert optimum==min(exhaustive)
+    for value,u in fast.values():
+        assert sum(w*abs(a-b) for w,a,b in zip(gamma,u,x))<=budget
+        assert value==sum(cc*(a-b) for cc,a,b in zip(c,u,x))+alpha*sum(abs(a-b) for a,b in zip(u,u[1:]))
+    return {'optimum':str(optimum),'states':len(fast),'slow_transition_visits':nslow,'sweep_visits':nfast}
+
+
+def run():
+    rng=random.Random(6106); results=[]
+    shapes=[([(0,1),(1,2),(1,3)],[(0,1),(0,2)]), ([(0,),(0,1),(1,2)],[(0,1),(1,2)])]
+    for case in range(48):
+        bags,edges=shapes[case%2]; factors=[]
+        for i,bag in enumerate(bags):
+            table={}
+            for k in product((0,1),repeat=len(bag)):
+                table[k]=None if rng.randrange(9)==0 else (F(rng.randrange(-4,5),rng.randrange(1,5)),(rng.randrange(-3,4),rng.randrange(-2,3)))
+            factors.append((i,bag,table))
+        _,stat=solve((bags,edges,factors));results.append(stat)
+    A=2**80
+    bags=[(0,1),(1,2)];equal={k:((F(0),(0,0)) if k[0]==k[1] else None) for k in product((0,1),repeat=2)}
+    factors=[(0,(0,1),equal),(1,(1,2),equal),(0,(0,),{(0,):(F(0),(0,0)),(1,):(F(2),(A,0))}),(1,(2,),{(0,):(F(0),(0,0)),(1,):(F(-1),(-(A-1),0))})]
+    _,cancellation=solve((bags,[(0,1)],factors));assert cancellation['range']==(1,0)
+    _,empty=solve(([()],[],[(0,(),{():(F(3),(0,0))})]));assert empty['catalog']==1
+    bads=[]
+    for m in [([(0,1),(1,2)],[(0,1)],[(0,(0,),{(0,):(F(0),(0,0))})]), ([(0,),(1,),(0,)],[(0,1),(1,2)],[])]:
+        try:validate(m)
+        except AssertionError:bads.append('refused')
+        else:raise AssertionError('invalid model accepted')
+    linecases=[]
+    for i in range(24):
+        lines=[(F(rng.randrange(-5,6),3),F(rng.randrange(-6,7))) for _ in range(10)]
+        linecases.append(produce(lines,F(-1),F(1)))
+    boundary=produce([(F(0),F(0)),(F(1),F(1)),(F(0),F(0))],F(-1),F(1));assert boundary['proper']==1
+    # Resource dual authority and exact export refusal.
+    policies=[(F(0),2),(F(3),0)]; lam=F(1);budget=1
+    priced=min(policies,key=lambda p:p[0]+lam*(p[1]-budget))
+    dual=priced[0]+lam*(priced[1]-budget)
+    primal=min(p[0] for p in policies if p[1]<=budget)
+    assert priced[1]>budget and dual<=primal
+    refusals=[]
+    for x in [0.1,float('inf'),True]:
+        try:rat(x)
+        except ValueError:refusals.append(repr(x))
+        else:raise AssertionError('inexact input accepted')
+    # Exact scalar QP branch masters and Taylor envelope +/- e.
+    catalog=[(F(0),F(1)),(F(1),F(-1))]; e=F(1,8)
+    masters=[qp_interval(F(1),g,a-e,F(-1),F(1)) for a,g in catalog]
+    lb,x=min(masters)
+    a,g=min(catalog,key=lambda p:lineval(p,x)); original=x*x+a+g*x+e*x*x
+    assert original-lb<=2*e
+    tv=[]
+    for case in range(40):
+        n=1+case%4;labels=list(map(F,[-2,0,1,3]));x=[rng.choice(labels) for _ in range(n)]
+        tv.append(tv_resource([F(rng.randrange(-4,5),3) for _ in x],x,labels,[rng.randrange(1,4) for _ in x],case%12,F(case%5,3)))
+    return dict(tv_two_sweep=tv,status='PASS',scope='synthetic bounded exact mathematics only; no native speed evidence',tree_cases=results,cancellation=cancellation,no_variables=empty,invalid_models=bads,scalar_catalog_cases=linecases,boundary_tie=boundary,guards=guards(),resource=dict(dual=str(dual),primal=str(primal),price_minimizer_feasible=False),refused_inputs=refusals,taylor=dict(lower=str(lb),upper=str(original),gap=str(original-lb)))
+
+if __name__=='__main__':
+    print(json.dumps(run(),indent=2,default=str))

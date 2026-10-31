@@ -1,0 +1,83 @@
+"""Independent bounded exact review checks; no frozen source is executed/imported."""
+from pathlib import Path
+from fractions import Fraction as R
+import json, hashlib
+HERE=Path(__file__).resolve().parent
+P=HERE.parent.parent
+r=json.loads((P/'results.json').read_text())
+f=r['fixture'];p=list(map(R,f['p']));theta=[list(map(R,t)) for t in f['theta']]
+a=list(map(R,f['slopes']));b0=list(map(R,f['intercepts']));X=list(map(R,f['X']))
+G=f['groups'];alpha=[R(g['alpha']) for g in G];W=[list(map(R,g['w'])) for g in G]
+B=list(map(R,f['resources_b']));caps=list(map(R,f['reserves_R']));price=list(map(R,f['prices']))
+def pos(z):return max(R(0),z)
+def z(x,s):return pos(x-theta[s][0]),pos(1-x-theta[s][1])
+def val(x,s,i):
+ u,v=z(x,s)
+ return [a[s]*x+b0[s]+x*x/2-x+u+2*v,u+v,u*u+v*v][i]
+def T(x,i):return sum(p[s]*val(x,s,i) for s in range(4))
+def Q(x,i,w):return sum(w[s]*val(x,s,i) for s in range(4))+(sum((p[s]-w[s])*(a[s]*x+b0[s]) for s in range(4))*(i==0))
+def phi(x):return T(x,0)+sum(price[l]*pos(T(x,l+1)-B[l]) for l in range(2))
+def H(x,w):return Q(x,0,w)+sum(price[l]*pos(Q(x,l+1,w)-B[l]) for l in range(2))
+assert sum(alpha)==1 and all(t>0 for t in alpha)
+for s in range(4):assert sum(alpha[g]*W[g][s] for g in range(len(G)))==p[s]
+# On each hinge interval every response error is degree <=2. Reconstruct its
+# polynomial and check stationary points in addition to endpoints.
+knots=sorted({R(0),R(1),*(t[0] for t in theta),*(1-t[1] for t in theta)})
+uniform=[]
+for gi,(g,w) in enumerate(zip(G,W)):
+ for i in range(3):
+  checks=[]
+  def error(x):return Q(x,i,w)-T(x,i)
+  for left,right in zip(knots,knots[1:]):
+   mid=(left+right)/2;fl=error(left);fm=error(mid);fr=error(right)
+   width=right-left
+   qa=2*(fl+fr-2*fm)/(width*width)
+   qb=(fr-fl)/width-qa*(left+right)
+   candidates=[left,right]
+   if qa:
+    x0=-qb/(2*qa)
+    if left<x0<right:candidates.append(x0)
+   checks += [(x,error(x)) for x in candidates]
+  low,high,coarse=map(R,g['asymmetric'][i])
+  actual_low=min(y for x,y in checks);actual_high=max(y for x,y in checks)
+  assert low<=actual_low<=actual_high<=high
+  uniform.append(dict(group=gi,row=i,actual_min=str(actual_low),actual_max=str(actual_high),certified_low=str(low),certified_high=str(high),checked_polynomial_intervals=len(knots)-1))
+# Entire finite original problem, without author helper functions.
+for g,w in zip(G,W):
+ xg=R(g['x']);assert H(xg,w)==R(g['u'])==min(H(x,w) for x in X)
+ ell=R(g['u']);d=list(map(R,g['delta']));kappa=d[0]+sum(price[l]*d[l+1] for l in range(2));assert kappa==R(g['kappa'])
+for x in X:
+ for i in range(3):assert sum(alpha[g]*Q(x,i,W[g]) for g in range(len(G)))==T(x,i)
+ opt=min(phi(x) for x in X)
+chosen=min(range(len(G)),key=lambda i:R(G[i]['u'])+R(G[i]['kappa']))
+x=R(G[chosen]['x']);assert x==R(f['chosen_x'])
+res=[pos(T(x,l+1)-B[l]) for l in range(2)]
+assert res==list(map(R,f['reserve'])) and all(v<=c for v,c in zip(res,caps))
+assert R(f['L'])<=opt<=phi(x)<=R(f['U'])
+assert phi(x)==R(f['actual_upper']) and opt==R(f['true_finite_optimum'])
+for witness in f['replay']:
+ s=witness['s'];assert R(witness['x'])==x
+ zs=tuple(map(R,witness['y']));assert zs==z(x,s)
+ assert all(0<=v<=1 for v in zs)
+ assert zs[0]>=x-theta[s][0] and zs[1]>=1-x-theta[s][1]
+ assert list(map(R,witness['rows']))==[val(x,s,i) for i in range(3)]
+assert len(f['replay'])==len(p) and {v['s'] for v in f['replay']}==set(range(4))
+# Every complete used source blob and exact origin is authenticated locally.
+count=0
+for item in json.loads((P/'inputs/source-map.json').read_text()):
+ data=(P/item['captured']).read_bytes();assert len(data)==item['bytes']
+ assert hashlib.sha256(data).hexdigest()==item['sha256']
+ assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==item['git_blob']
+ tree=(P/'inputs'/item['solver']/'tree.txt').read_text().splitlines()
+ assert any(t.split('\t',1)[1]==item['source_path'] and t.split()[2]==item['git_blob'] for t in tree)
+ count+=1
+for item in json.loads((P/'inputs/provenance.json').read_text()):
+ data=(P/item['path']).read_bytes();assert len(data)==item['bytes'] and hashlib.sha256(data).hexdigest()==item['sha256']
+# Direct original newsvendor model, all breakpoints and all original witnesses.
+demands=list(map(R,[40,60,80]));probs=[R(1,2),R(3,10),R(1,5)]
+pts=[R(0),*demands,R(100)]
+nv=lambda q:2*q-5*sum(pr*min(q,d) for pr,d in zip(probs,demands))
+q=min(pts,key=nv);assert q==60 and nv(q)==-130
+out={'status':'PASS','native_executions':0,'archived_imports':0,'uniform_entire_interval_checks':uniform,'finite_reserve_true_optimum':str(opt),'chosen_state':str(x),'source_files_authenticated':count,'discopt_direct_q':str(q),'discopt_direct_objective':str(nv(q))}
+(HERE/'independent-results.json').write_text(json.dumps(out,indent=2)+'\n')
+print(json.dumps({k:v for k,v in out.items() if k!='uniform_entire_interval_checks'},indent=2))

@@ -1,0 +1,23 @@
+"""Read immutable Git blobs only; no imports or execution of captured code."""
+from pathlib import Path
+import subprocess, hashlib, json
+P=Path(__file__).resolve().parent
+SPECS={
+'discopt':('/home/sgusev/repo/discopt-dev','8740242d1688072bd9b444cc106a5b2370ccad86',[
+'python/discopt/stochastic/__init__.py','python/discopt/stochastic/scenario.py','python/discopt/stochastic/extensive_form.py','python/discopt/stochastic/lshaped.py','python/discopt/stochastic/ph.py','python/discopt/stochastic/risk.py','python/discopt/stochastic/saa.py','python/discopt/stochastic/dro.py','python/discopt/stochastic/multistage.py',
+'python/tests/test_stochastic_phase0.py','python/tests/test_stochastic_phase1.py','python/tests/test_stochastic_phase2.py','python/tests/test_stochastic_phase3.py',
+'crates/discopt-core/src/nl_parser.rs','crates/discopt-python/src/nl_bindings.rs','crates/discopt-core/src/decomp/mod.rs','crates/discopt-core/src/decomp/components.rs','python/discopt/batch.py']),
+'scip':('/home/sgusev/repo/scip-dev','ab5d7f0d7f94588f9112b5a2800e53da1a855bcf',[
+'src/scip/reader_nl.cpp','src/scip/benders_default.c','src/scip/scip_benders.h','src/scip/scip_sol.h',
+'examples/SCFLP/src/cmain.c','examples/SCFLP/src/probdata_scflp.c','examples/SCFLP/src/probdata_scflp.h','examples/SCFLP/src/reader_scflp.c','examples/SCFLP/src/reader_scflp.h','examples/SCFLP/doc/xternal_scflp.c','examples/SCFLP/data/cap41.cap'])}
+rows=[]
+for solver,(repo,rev,paths) in SPECS.items():
+ tree={s.split('\t',1)[1]:s.split()[2] for s in (P/f'inputs/{solver}/tree.txt').read_text().splitlines()}
+ for path in paths:
+  data=subprocess.check_output(['git','-C',repo,'show',f'{rev}:{path}'])
+  oid=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+  assert oid==tree[path]
+  out=P/f'inputs/{solver}/files/{path}';out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(data)
+  rows.append(dict(solver=solver,repository=repo,revision=rev,source_path=path,git_blob=oid,sha256=hashlib.sha256(data).hexdigest(),bytes=len(data),captured=str(out.relative_to(P))))
+(P/'inputs/source-map.json').write_text(json.dumps(rows,indent=2)+'\n')
+print(json.dumps({'captured_files':len(rows),'bytes':sum(r['bytes'] for r in rows),'all_blob_ids_verified':True},indent=2))

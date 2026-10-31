@@ -1,0 +1,27 @@
+"""Independently reconstruct complete immutable Git trees from retained listings."""
+from pathlib import Path
+import hashlib,json
+H=Path(__file__).resolve().parent;P=H.parent.parent
+REVS={'discopt':'8740242d1688072bd9b444cc106a5b2370ccad86','scip':'ab5d7f0d7f94588f9112b5a2800e53da1a855bcf'}
+def git_hash(kind,b):return hashlib.sha1(kind.encode()+b' '+str(len(b)).encode()+b'\0'+b).hexdigest()
+def root_hash(tree):
+ entries=[]
+ for name,value in tree.items():
+  if isinstance(value,dict):mode='40000';oid=root_hash(value);key=name.encode()+b'/'
+  else:mode,oid=value;key=name.encode()
+  entries.append((key,mode.encode()+b' '+name.encode()+b'\0'+bytes.fromhex(oid)))
+ return git_hash('tree',b''.join(raw for key,raw in sorted(entries)))
+out={}
+for s,rev in REVS.items():
+ c=(P/f'inputs/{s}/commit.txt').read_bytes();assert git_hash('commit',c)==rev
+ expected=c.decode().splitlines()[0].split()[1];tree={};count=0
+ for line in (P/f'inputs/{s}/tree.txt').read_text().splitlines():
+  metadata,path=line.split('\t',1);mode,kind,oid=metadata.split();node=tree
+  # Current maps contain no Git quoted paths. Refuse rather than misdecode one.
+  assert not path.startswith('"')
+  parts=path.split('/')
+  for part in parts[:-1]:node=node.setdefault(part,{})
+  assert parts[-1] not in node;node[parts[-1]]=(mode,oid);count+=1
+ actual=root_hash(tree);assert actual==expected
+ out[s]={'revision':rev,'commit_object_authenticated':True,'complete_recursive_tree_authenticated':True,'root_tree':actual,'file_entries':count}
+(H/'git-roots-results.json').write_text(json.dumps(out,indent=2)+'\n');print(json.dumps(out,indent=2))

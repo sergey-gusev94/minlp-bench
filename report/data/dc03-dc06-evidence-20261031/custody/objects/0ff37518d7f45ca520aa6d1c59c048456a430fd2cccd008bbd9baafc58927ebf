@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""New bounded stdlib exact-math diagnostics; never imports solver/archive code."""
+from fractions import Fraction as Q
+from itertools import product
+from pathlib import Path
+import hashlib
+import json
+import math
+
+P = Path(__file__).resolve().parents[1]
+
+def variance_cap(knots, integer=False):
+    assert knots and knots == sorted(set(knots))
+    if integer:
+        assert all(x.denominator == 1 for x in knots)
+    return max([Q(0)] + [Q(int((b-a)**2)//4) if integer else (b-a)**2/4
+                            for a,b in zip(knots,knots[1:])])
+
+def dp_path(states, unary, edge):
+    """Exact min-sum messages with witnesses, fixed tiny path fixtures only."""
+    msg = {x: (unary(0,x),(x,)) for x in states}
+    tables = [dict(msg)]
+    for i in range(1,3):
+        msg = {y:min((v+edge(x,y)+unary(i,y),w+(y,))
+                     for x,(v,w) in msg.items()) for y in states}
+        tables.append(dict(msg))
+    return min(msg.values()), tables
+
+def polynomial_curvature(terms, bounds, i):
+    """Absolute coefficient majorant of d_ii on full continuous box."""
+    total=Q(0)
+    for c,exps in terms:
+        if exps[i]<2: continue
+        v=abs(c)*exps[i]*(exps[i]-1)
+        for j,e in enumerate(exps):
+            v*=max(abs(bounds[j][0]),abs(bounds[j][1]))**(e-2 if j==i else e)
+        total+=v
+    return total
+
+def exp_interval(x, ell):
+    if not Q(0)<=x<=Q(1): raise ValueError('exponential argument outside [0,1]')
+    t=s=Q(1);n=0
+    while Q(3,math.factorial(n+1))>Q(1,2**ell):
+        n+=1;t=t*x/n;s+=t
+    return s,s+Q(3,math.factorial(n+1)),n
+
+def run():
+    r={}
+    # Authenticity is independent of filenames; bind full source bytes to tree IDs.
+    origins=json.loads((P/'inputs/origins.json').read_text())
+    count=0
+    for o in origins:
+        b=(P/o['copy']).read_bytes();assert len(b)==o['bytes'];assert hashlib.sha256(b).hexdigest()==o['sha256']
+        if 'git_blob' in o:
+            blob=hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest();assert blob==o['git_blob']
+            tree=(P/('inputs/source/'+('discopt' if 'discopt' in o['original'] else 'scip')+'/tree.txt')).read_text().splitlines()
+            assert any(s.split('\t')==[f'100644 blob {blob}',o['path']] for s in tree);count+=1
+    r['full_source_blobs_authenticated']=count
+    # Irrational optimum: exact finite path DP vs independent exhaustive enumeration.
+    states=[Q(1)+Q(k,8) for k in range(9)]
+    unary=lambda i,x:(x*x-2)**2
+    edge=lambda x,y:Q(1,16)*(x-y)**2
+    (v,w),tables=dp_path(states,unary,edge)
+    brute=min((sum(unary(i,x[i]) for i in range(3))+sum(edge(x[i],x[i+1]) for i in range(2)),x) for x in product(states,repeat=3))
+    assert (v,w)==brute
+    # d_ii F <=40+degree(i)/8 <=161/4, on [1,2]^3.
+    L=Q(161,4); E=3*L*variance_cap(states)/2; beta=v-E
+    assert beta<=0<=v and v-beta==E
+    assert w==(Q(11,8),)*3
+    r['quartic_path']={'grid_min':str(v),'witness':list(map(str,w)),'beta':str(beta),'gap':str(E),'states':9,'bag_size':2,'factor_entries':3*9+2*81,'brute_assignments':9**3,'messages':[[[str(x),str(z[0])] for x,z in t.items()] for t in tables]}
+    # Independent derivative-majorant example, deliberately conservative.
+    terms=[(Q(1),(4,)),(Q(-4),(2,)),(Q(4),(0,))]
+    assert polynomial_curvature(terms,[(Q(1),Q(2))],0)==56
+    r['safe_curvature_absolute_majorant']=56
+    # Integer exact states have no variance; coarse integer gaps need charged error.
+    assert variance_cap(list(map(Q,range(4))),True)==0
+    assert variance_cap([Q(0),Q(3)],True)==2
+    assert min((x-Q(1))**2 for x in [Q(0),Q(3)])-Q(2)*2/2<=0
+    r['integer_caps']={'unit':'0','gap_3':'2'}
+    # Order common-quantile diagnostic, exact integration over breakpoints.
+    x=(Q(1,3),Q(2,3)); cuts=[Q(0),*x,Q(1)];out=[]
+    for a,b in zip(cuts,cuts[1:]):
+        u=(a+b)/2;y=tuple(Q(int(u<t)) for t in x);assert y[0]<=y[1];out.append((b-a,y))
+    assert tuple(sum(prob*y[i] for prob,y in out) for i in range(2))==x
+    # Diagonal-only curvature fails on correlated equality/order cycle.
+    F=lambda x,y:2*x*y
+    assert (F(0,0)+F(1,1))/2-F(Q(1,2),Q(1,2))==Q(1,2)
+    r['order']={'mean_preserved':True,'diagonal_only_counterexample_excess':'1/2','valid_block_L':'2'}
+    # Exact active-mode conversion of complete Discopt simple_minlp.
+    slice_values=[(1-z)**2+3*z for z in [0,1]]; assert slice_values==[1,3]
+    r['discopt_simple']={'original_rows':1,'mode_boxes':[['1','5'],['0','5']],'slice_optima':slice_values,'optimum':1,'grid_declined':True}
+    # Nonuniform active records; every grid state and all costs retained.
+    gs={0:[Q(0)],1:[Q(1),Q(3,2),Q(2)]}
+    allowed=[z for z in product([0,1],repeat=3) if all(not(z[i] and z[i+1]) for i in range(2))]
+    rows=[]
+    for z in allowed:
+        vals=[(sum((x[i]**2-2*z[i])**2+Q(1,100)*z[i] for i in range(3)),x) for x in product(*(gs[a] for a in z))]
+        val,pt=min(vals);err=sum(Q(40,2)*variance_cap(gs[a]) for a in z)
+        assert val-err<=Q(sum(z),100)<=val
+        rows.append({'z':z,'min':str(val),'error':str(err)})
+    r['active_mode_records']={'allowed_slices':len(allowed),'all_slices':rows,'expanded_bound_scope':['x_i','z_i'],'predicate_scope':['z_i','z_(i+1)']}
+    # Verified enclosure error, no exact transcendental comparisons.
+    a,b,n=exp_interval(Q(1,2),24);assert b-a<=Q(1,2**24)
+    c,d,_=exp_interval(Q(1,2),30);assert a<=c<=d<=b
+    assert exp_interval(Q(0),24)[0]==1
+    r['analytic']={'point':'1/2','lower':str(a),'upper':str(b),'width':str(b-a),'N':n,'nested':True}
+    # Equality-replay failure: independent rounding of feasible (.5,.5) hits (0,0).
+    assert Q(1,2)+Q(1,2)==1 and Q(0)+Q(0)!=1
+    rejects=['arbitrary side row x+y=1','mode+order+analytic unproved composition','missing mode bound record','unbounded native box','binary uncharged degree','restricted grid without deletion replay','float-rounded equality witness','unverified curvature','unknown source target constants']
+    try: exp_interval(Q(2),8)
+    except ValueError: rejects.append('exp argument outside [0,1]')
+    else: raise AssertionError('missing refusal')
+    r['refusal_contract_diagnostics']=rejects
+    # Spring: conservative finite n-coils bound, retaining all residual rows.
+    nmax=Q(14)/(Q(105,100)*Q(207,1000));assert 64<nmax<65
+    r['spring_baseline']={'n_upper_floor':nmax.numerator//nmax.denominator,'wire_choices':11,'at_most_univariate_slices':704,'full_engine_refused':True,'residual_rows_removed':0}
+    r['status']='PASS';r['scope']='small exact fixtures and static authenticity only; no solver, no timing, no universal proof by testing'
+    return r
+
+if __name__=='__main__':
+    print(json.dumps(run(),indent=2))

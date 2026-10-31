@@ -1,0 +1,91 @@
+"""Independent bounded review calculations; stdlib only, no captured-code imports."""
+from fractions import Fraction as Q
+from itertools import product
+from pathlib import Path
+import json
+P=Path(__file__).resolve().parents[2];R=Path(__file__).resolve().parent
+
+def plus(x): return max(Q(0),x)
+def compose(total,n):
+ if n==1: return [(total,)]
+ return [(v,*tail) for v in range(total+1) for tail in compose(total-v,n-1)]
+
+count=0
+for n in range(1,5):
+ for nums in compose(5,n):
+  p=[Q(v,5) for v in nums]
+  for nums2 in compose(5,n):
+   w=[Q(v,5) for v in nums2]
+   signed=[a-b for a,b in zip(w,p)]
+   pref=[sum(signed[:r+1]) for r in range(n-1)]
+   for vals in product([-1,0,2],repeat=n):
+    actual=sum(v*z for v,z in zip(vals,signed))
+    summation=-sum(c*(vals[r+1]-vals[r]) for r,c in enumerate(pref))
+    assert actual==summation
+    coarse=max(map(abs,pref),default=0)*sum(abs(vals[r+1]-vals[r]) for r in range(n-1))
+    assert abs(actual)<=coarse
+    count+=1
+
+jensen=0
+for a in [Q(1,4),Q(1,3),Q(1,2),Q(3,4)]:
+ for e in [Q(v,3) for v in range(-6,7)]:
+  f=-a*e/(1-a)
+  for t in [Q(v,4) for v in range(-12,13)]:
+   actual=a*plus(t+e)+(1-a)*plus(t+f)-plus(t)
+   assert 0<=actual<=(a*abs(e)+(1-a)*abs(f))/2
+   jensen+=1
+
+r=json.loads((P/'results.json').read_text());f=r['fixture']
+p=list(map(Q,f['p']));theta=[[Q(v) for v in row] for row in f['theta']];X=list(map(Q,f['X']));slopes=list(map(Q,f['slopes']));intercepts=list(map(Q,f['intercepts']));b=list(map(Q,f['resources_b']));cap=list(map(Q,f['reserves_R']));rho=list(map(Q,f['prices']))
+def response(x,s):
+ y=[plus(x-theta[s][0]),plus(1-x-theta[s][1])]
+ return [slopes[s]*x+intercepts[s]+x*x/2-x+y[0]+2*y[1],sum(y),sum(v*v for v in y)]
+def original(x): return [sum(p[s]*response(x,s)[i] for s in range(4)) for i in range(3)]
+def grouped(x,w):
+ out=[sum(w[s]*response(x,s)[i] for s in range(4)) for i in range(3)]
+ out[0]+=sum((p[s]-w[s])*(slopes[s]*x+intercepts[s]) for s in range(4));return out
+def actual(x):
+ t=original(x);return t[0]+sum(rho[l]*plus(t[l+1]-b[l]) for l in range(2))
+gs=f['groups']
+for s in range(4):assert sum(Q(g['alpha'])*Q(g['w'][s]) for g in gs)==p[s]
+for g in gs:
+ w=list(map(Q,g['w']));assert sum(w)==1 and all(v>=0 for v in w)
+ for j in range(2):
+  for atom in set(t[j] for t in theta):
+   assert abs(sum((w[s]-p[s]) for s in range(4) if theta[s][j]<=atom))<=Q(1,2)
+ for x in X:
+  t=original(x);z=grouped(x,w)
+  for i in range(3):
+   lo,hi,coarse=map(Q,g['asymmetric'][i]);assert lo<=z[i]-t[i]<=hi
+ def H(x):
+  z=grouped(x,w);return z[0]+sum(rho[l]*plus(z[l+1]-b[l]) for l in range(2))
+ assert Q(g['u'])==min(map(H,X))==H(Q(g['x']))
+assert min(map(actual,X))==Q(f['true_finite_optimum'])
+chosen=min(gs,key=lambda g:Q(g['u'])+Q(g['kappa']));x=Q(chosen['x'])
+assert x==Q(f['chosen_x'])==0
+for s,row in enumerate(f['replay']):
+ yy=list(map(Q,row['y']));assert Q(row['x'])==x and row['s']==s
+ assert 0<=yy[0]<=1 and 0<=yy[1]<=1 and yy[0]>=x-theta[s][0] and yy[1]>=1-x-theta[s][1]
+ assert list(map(Q,row['rows']))==response(x,s)
+loads=original(x);ys=[plus(loads[l+1]-b[l]) for l in range(2)]
+assert ys==list(map(Q,f['reserve'])) and all(ys[l]<=cap[l] for l in range(2))
+B=sum(Q(g['alpha'])*Q(g['u']) for g in gs)
+E=[sum(Q(g['alpha'])*Q(g['delta'][i]) for g in gs) for i in range(3)]
+beta=sum(rho[l]*E[l+1] for l in range(2))/2
+assert B-beta==Q(f['L']) and beta==Q(f['beta'])
+assert Q(f['L'])<=min(map(actual,X))<=actual(x)==Q(f['actual_upper'])<=Q(f['U'])
+assert Q(f['U'])-Q(f['L'])<=E[0]+3*sum(rho[l]*E[l+1] for l in range(2))/2
+# Uniform hinge-increment endpoints, in a dense rational test independent of the proof.
+increments=0
+for u,v,t in product([Q(i,8) for i in range(9)],repeat=3):
+ if u>=v:continue
+ for power in [1,2]:
+  difference=plus(t-v)**power-plus(t-u)**power
+  assert -((1-u)**power-(1-v)**power)<=difference<=0
+  increments+=1
+# Independently derive actual source-template scalar baseline.
+d=[Q(40),Q(60),Q(80)];weights=[Q(1,2),Q(3,10),Q(1,5)]
+def nv(q):return 2*q-5*sum(p*min(q,t) for p,t in zip(weights,d))
+assert min((nv(q),q) for q in [Q(0),*d,Q(100)])==(Q(-130),Q(60))
+result={'status':'PASS','finite_summation_by_parts_cases':count,'hinge_centering_cases':jensen,'uniform_increment_spot_checks':increments,'complete_fixture_recomputed':True,'native_executions':0,'universal_proof_substitute':False}
+(R/'independent-results.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2))
