@@ -1,0 +1,5 @@
+One image-display request containing seven page rasters exceeded the available display context and was truncated. Those pages were not counted as viewed from that request. They were subsequently displayed in smaller batches and personally inspected. The final coverage record lists all 42 completed page inspections.
+
+A preparation-control discovery command requested lowercase `seal.json` and nonexistent `verification.json`. It printed the existing ROOT instructions and exited 1 for the two missing names. A directory listing established uppercase `SEAL.json` and `reconstruction.json`; both actual controls were then read and hash-verified. No stored program was executed to discover or repair this filename error.
+
+The fresh audit, render and supplemental metadata programs completed successfully. The initial rendered.json says personal_visual_review_yet=false because it predates the personal inspections; coverage.json and receipt.json record the completed later review. No source, solver, saved checker, recovery, reproducer or build program was run or imported.

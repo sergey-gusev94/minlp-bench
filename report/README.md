@@ -61,14 +61,17 @@ ROOT's [intake](data/discopt-native-followups-20261031/ROOT-controls/root-native
 accepts diagnostic evidence within its limits; it issues no global source
 clearance, new admission or production release.
 
-The report retains reviewed developments for **30 of 45 notes families**,
-with 15 remaining to integrate as completed current packets. Its 90 first-port
+The report retains reviewed developments for **32 of 45 notes families**,
+with 13 remaining to integrate as completed current packets. Its 90 first-port
 slots partition as seven admitted OFF, zero qualified without an accepted
-measurement, 53 other reviewed slots and 30 slots in unreviewed families.
+measurement, 57 other reviewed slots and 26 slots in unreviewed families.
 BT06, BT09 and DC10 retain reviewed theory with separate source/cost deferrals.
 DC10 adds conditional residual pruning and unconditional comparison envelopes;
-no real component, production consumer or total payoff is qualified in either solver. These are conditional slots, not promised PRs.
-The [current snapshot](data/correction-dc10-actual-integration-20261031/work-remaining.json)
+no real component, production consumer or total payoff is qualified in either solver. BT11 adds bounded interval/cutoff screening, with equality possibly unresolved;
+DC02 adds conditional ordered-guard/lattice optimization and two smaller reductions.
+Both independently defer both native ports for missing consumer and total-payoff
+qualification. These are conditional slots, not promised PRs.
+The [current snapshot](data/bt11-dc02-actual-integration-20261031/work-remaining.json)
 preserves the earlier frozen family records and reconciles current admissions.
 
 The correction progress update publishes source patches, complete review reports,

@@ -1,0 +1,1 @@
+No preservation check has failed. Initial metadata inspection found 912 files in the frozen ROOT integration and 174 files in the accepted actual-review directory. New standard-library data preservation code is used; no previous saved program is executed or imported. Any failure will be retained with its actual log, without inventing a transcript.
