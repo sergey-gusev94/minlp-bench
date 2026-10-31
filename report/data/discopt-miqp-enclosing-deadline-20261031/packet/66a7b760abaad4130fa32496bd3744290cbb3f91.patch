@@ -1,0 +1,260 @@
+From 66a7b760abaad4130fa32496bd3744290cbb3f91 Mon Sep 17 00:00:00 2001
+From: Sergey Gusev <94sergey.gusev@gmail.com>
+Date: Sat, 31 Oct 2026 14:46:04 -0400
+Subject: [PATCH] fix(deadline): admit native calls after final argument
+ preparation
+
+---
+ python/discopt/solver.py                |  6 ++-
+ python/discopt/solvers/lp_milp_highs.py |  5 +-
+ python/discopt/solvers/lp_pounce.py     | 11 ++--
+ python/discopt/solvers/lp_simplex.py    | 31 ++++++-----
+ python/discopt/solvers/qp_pounce.py     | 11 ++--
+ python/tests/test_enclosing_deadline.py | 68 +++++++++++++++++++++++++
+ 6 files changed, 108 insertions(+), 24 deletions(-)
+
+diff --git a/python/discopt/solver.py b/python/discopt/solver.py
+index 6b6552cc..ffb2245f 100644
+--- a/python/discopt/solver.py
++++ b/python/discopt/solver.py
+@@ -29570,13 +29570,15 @@ def _structured_node_recovery(
+     b_ub_m = None if b_ub is None else np.asarray(b_ub, dtype=np.float64)
+     A_eq_m = None if A_eq is None else _matrix_operand(A_eq)
+     b_eq_m = None if b_eq is None else np.asarray(b_eq, dtype=np.float64)
++    P_m = None if Q is None else _matrix_operand(Q)
++    c_m = np.asarray(c, dtype=np.float64)
+     left = remaining(deadline)
+     if left is not None and left <= 0.0:
+         return None
+     try:
+         res = pounce.solve_qp(
+-            P=None if Q is None else _matrix_operand(Q),
+-            c=np.asarray(c, dtype=np.float64),
++            P=P_m,
++            c=c_m,
+             G=A_ub_m,
+             h=b_ub_m,
+             A=A_eq_m,
+diff --git a/python/discopt/solvers/lp_milp_highs.py b/python/discopt/solvers/lp_milp_highs.py
+index dc8737e1..a55395e4 100644
+--- a/python/discopt/solvers/lp_milp_highs.py
++++ b/python/discopt/solvers/lp_milp_highs.py
+@@ -1687,12 +1687,13 @@ def solve_lp_std(sf: StdForm, *, time_limit: Optional[float] = None, deadline=No
+         return deadline_remaining(deadline)
+ 
+     def done(out: HighsOutcome) -> HighsOutcome:
+-        if expired(deadline):
++        finished = time.perf_counter()
++        if deadline is not None and finished >= deadline:
+             out.status = "time_limit"
+             out.bound = None
+             out.gap_certified = False
+             out.ray = None
+-        out.wall_time = time.perf_counter() - t0
++        out.wall_time = finished - t0
+         out.stats = {**stats, **out.stats}
+         return out
+ 
+diff --git a/python/discopt/solvers/lp_pounce.py b/python/discopt/solvers/lp_pounce.py
+index 23a70a9d..3acb9f9a 100644
+--- a/python/discopt/solvers/lp_pounce.py
++++ b/python/discopt/solvers/lp_pounce.py
+@@ -618,11 +618,12 @@ def solve_lp(
+         solve_report=solve_report,
+         deadline=deadline,
+     )
+-    if expired(deadline):
++    finished = time.perf_counter()
++    if deadline is not None and finished >= deadline:
+         # Preserve ordinary point information; expired work grants no new proof.
+         result.status = SolveStatus.TIME_LIMIT
+         result.infeasibility_certificate = None
+-    result.wall_time = time.perf_counter() - started
++    result.wall_time = finished - started
+     return result
+ 
+ 
+@@ -1222,7 +1223,11 @@ def _solve_core(
+ 
+     n = len(c)
+     m = A.shape[0]
+-    problem = pounce.Problem(n=n, m=m, problem_obj=_LPCallbacks(c, A), lb=lb, ub=ub, cl=cl, cu=cu)
++    callbacks = _LPCallbacks(c, A)
++    opts = bounded_options(opts, deadline)
++    if opts is None:
++        return LPResult(status=SolveStatus.TIME_LIMIT)
++    problem = pounce.Problem(n=n, m=m, problem_obj=callbacks, lb=lb, ub=ub, cl=cl, cu=cu)
+     for key, value in opts.items():
+         try:
+             if isinstance(value, (np.floating, float)):
+diff --git a/python/discopt/solvers/lp_simplex.py b/python/discopt/solvers/lp_simplex.py
+index da8821a5..32dba46e 100644
+--- a/python/discopt/solvers/lp_simplex.py
++++ b/python/discopt/solvers/lp_simplex.py
+@@ -181,11 +181,12 @@ def solve_lp(
+     deadline = enclosing_deadline(time_limit, deadline)
+ 
+     def done(result):
+-        if expired(deadline):
++        finished = time.perf_counter()
++        if deadline is not None and finished >= deadline:
+             result.status = SolveStatus.TIME_LIMIT
+             result.infeasibility_certificate = None
+             result.ray_verified = None
+-        result.wall_time = time.perf_counter() - _t0
++        result.wall_time = finished - _t0
+         return result
+ 
+     if expired(deadline):
+@@ -249,6 +250,19 @@ def solve_lp(
+     # 0.1 s per-LP grant ran to optimality instead (``autocorr_bern30-23``: one
+     # DBBT pass outlived a 60 s solve by 75 s). An exit on the deadline returns no
+     # objective, like any non-optimal exit, so no caller can take a bound from it.
++    native_args = (
++        np.ascontiguousarray(c_std),
++        m,
++        n + m,
++        np.ascontiguousarray(a_std.indptr, dtype=np.int64),
++        np.ascontiguousarray(a_std.indices, dtype=np.int64),
++        np.ascontiguousarray(a_std.data, dtype=np.float64),
++        np.ascontiguousarray(b_vec),
++        np.ascontiguousarray(lb_std),
++        np.ascontiguousarray(ub_std),
++        None,  # no warm basis (cold solve)
++        None,
++    )
+     left = remaining(deadline)
+     if left is not None:
+         if left <= 0.0:
+@@ -258,18 +272,7 @@ def solve_lp(
+ 
+     with _timing.charge("rust"):
+         status, x_full, obj, iters, _cs, _bv, dual, _ray = solve_lp_warm_csc_py(
+-            np.ascontiguousarray(c_std),
+-            m,
+-            n + m,
+-            np.ascontiguousarray(a_std.indptr, dtype=np.int64),
+-            np.ascontiguousarray(a_std.indices, dtype=np.int64),
+-            np.ascontiguousarray(a_std.data, dtype=np.float64),
+-            np.ascontiguousarray(b_vec),
+-            np.ascontiguousarray(lb_std),
+-            np.ascontiguousarray(ub_std),
+-            None,  # no warm basis (cold solve)
+-            None,
+-            **_warm_kw,
++            *native_args, **_warm_kw
+         )
+ 
+     if expired(deadline):
+diff --git a/python/discopt/solvers/qp_pounce.py b/python/discopt/solvers/qp_pounce.py
+index 5146c202..b9093454 100644
+--- a/python/discopt/solvers/qp_pounce.py
++++ b/python/discopt/solvers/qp_pounce.py
+@@ -150,11 +150,12 @@ def solve_qp(
+         solve_report=solve_report,
+         deadline=deadline,
+     )
+-    if expired(deadline):
++    finished = time.perf_counter()
++    if deadline is not None and finished >= deadline:
+         # Preserve ordinary point information; expired work grants no new proof.
+         result.status = SolveStatus.TIME_LIMIT
+         result.bound = result.gap = result.infeasibility_certificate = None
+-    result.wall_time = time.perf_counter() - started
++    result.wall_time = finished - started
+     return result
+ 
+ 
+@@ -456,8 +457,12 @@ def _solve_qp_core(
+ 
+     n = len(c)
+     m = A.shape[0]
++    callbacks = _QPCallbacks(Q, c, A)
++    opts = bounded_options(opts, deadline)
++    if opts is None:
++        return QPResult(status=SolveStatus.TIME_LIMIT)
+     problem = pounce.Problem(
+-        n=n, m=m, problem_obj=_QPCallbacks(Q, c, A), lb=lb, ub=ub, cl=cl, cu=cu
++        n=n, m=m, problem_obj=callbacks, lb=lb, ub=ub, cl=cl, cu=cu
+     )
+     for key, value in opts.items():
+         try:
+diff --git a/python/tests/test_enclosing_deadline.py b/python/tests/test_enclosing_deadline.py
+index ccc15648..4cbef361 100644
+--- a/python/tests/test_enclosing_deadline.py
++++ b/python/tests/test_enclosing_deadline.py
+@@ -512,3 +512,71 @@ def test_fixed_integer_reporting_declines_expired_owner(monkeypatch, clock):
+     assert calls == pytest.approx([0.05])
+     assert S._mip_recover_relaxation_duals(model, **kw) == (None, None, None)
+     assert len(calls) == 1
++
++
++def test_final_contiguous_marshaling_precedes_final_native_budget_admission(monkeypatch):
++    import discopt._rust as native
++
++    now = [100.0]
++    monkeypatch.setattr(D.time, "perf_counter", lambda: now[0])
++    original = np.ascontiguousarray
++
++    def marshal(*a, **kw):
++        value = original(*a, **kw)
++        now[0] = 102.0
++        return value
++
++    monkeypatch.setattr(np, "ascontiguousarray", marshal)
++    calls = []
++
++    def backend(*a, **kw):
++        calls.append((now[0], kw["time_limit_s"]))
++        return ("iter_limit", np.zeros(1), 0, 0, None, None, np.zeros(0), np.zeros(1))
++
++    monkeypatch.setattr(native, "solve_lp_warm_csc_py", backend)
++    result = LS.solve_lp(np.ones(1), bounds=[(0, 1)], time_limit=1)
++    assert result.status == SolveStatus.TIME_LIMIT
++    assert calls == [], (
++        f"Native call admitted after final argument marshaling expired owner: {calls}"
++    )
++
++
++def test_qp_callback_preparation_precedes_backend_problem_admission(monkeypatch):
++    import pounce
++    import pytest
++    from discopt.solvers import qp_pounce as Q
++
++    now = [100.0]
++    monkeypatch.setattr(D.time, "perf_counter", lambda: now[0])
++    original = Q._QPCallbacks
++
++    def callbacks(*a, **kw):
++        value = original(*a, **kw)
++        now[0] = 102.0
++        return value
++
++    monkeypatch.setattr(Q, "_QPCallbacks", callbacks)
++    monkeypatch.setattr(
++        pounce,
++        "Problem",
++        lambda *a, **kw: pytest.fail(
++            "Started native Problem after callback preparation expired deadline"
++        ),
++    )
++    result = Q.solve_qp(np.eye(1), np.ones(1), time_limit=1)
++    assert result.status == SolveStatus.TIME_LIMIT
++
++
++def test_lp_callback_preparation_precedes_backend_problem_admission(monkeypatch, clock):
++    import pounce
++
++    original = L._LPCallbacks
++
++    def callbacks(*a, **kw):
++        value = original(*a, **kw)
++        clock[0] += 2
++        return value
++
++    monkeypatch.setattr(L, "_LPCallbacks", callbacks)
++    monkeypatch.setattr(pounce, "Problem", lambda **kw: pytest.fail("expired LP construction"))
++    assert L.solve_lp(np.ones(1), time_limit=1).status == SolveStatus.TIME_LIMIT
+-- 
+2.43.0
+

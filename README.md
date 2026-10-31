@@ -340,3 +340,13 @@ pass. Broader failures, local-only binary custody and a missing compiler-failure
 source preimage remain explicit. Model MIQP is still suspended; no combined
 deadline, restored finish, DATA or speed qualification follows. Report review
 covers changed and affected sections, with unchanged scientific coverage reused.
+
+The engineering report also records the separately qualified enclosing-deadline
+repair in Discopt PR32 (`b8c685459b693ee67a720fa1a120145a91cde758`). The final
+focused suite passes 145 tests with two skips, including 27 new deadline cases;
+both independent complete SOURCE reviews pass. Six legacy Model-route failures
+reproduce at base. Soft-deadline/nonpreemption limits, explicit no-limit policy,
+private-environment custody and incomplete transient-history retention remain
+visible. Model MIQP stays suspended. PR31/PR32 composition, activation, DATA and
+speed remain unqualified; no baseline/default/count/decision change or merge
+follows. Report review covers only changed and affected content.
