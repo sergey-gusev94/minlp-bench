@@ -302,3 +302,9 @@ records the reused mathematical reviews and affected-report check. Native
 implementation, source coverage and speed benefit remain unqualified; both
 feature-comparison holds remain. No baseline, default or benchmark finishing
 rule changes.
+
+The [source-reach audit](report/data/discopt-affine-source-reach-20261031/root-integration.json)
+records complete decoding of twelve official models and a full identity/header
+screen. None of those twelve original models is wholly affine; the other
+1,597 bodies remain semantically unexamined. A binary-square reduction is
+a narrow research seed, with useful native reach and payoff still unqualified.
