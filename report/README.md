@@ -26,8 +26,11 @@ current admission state. No runtime default changes.
 JC04's bounded selector at 9b8ddca0 has two complete whole-source passes and
 native storage/application/reoptimization evidence. **New SCIP feature
 comparisons are held** because ordinary AB5 LP paths reach shared native
-allocation defects. A separate fix-only correction and the protocol's
-baseline gates precede future feature experiments. The baseline tag still
+allocation defects. ROOT has accepted fix-only source `b4a481d944097755c652877421d4d40ba043f3fa`
+for its scoped correction comparison after two complete independent SOURCE PASS
+reviews. Preserved submission evidence uniquely identifies run `41167673425`,
+observed `in_progress`; actual settings/cache lineage and DATA judgment remain
+pending. The protocol's baseline gates still precede future feature experiments. The baseline tag still
 names AB5; this hold neither rescores old results nor assigns a cause to an
 old loss, error or kill. The [current ROOT context](chapters/evidence/root-adoption-context-20261031.tex)
 states these boundaries.
@@ -45,22 +48,35 @@ acquired actual post-OA state and bounded warm transactions, with no material
 local LP-objective strengthening observed. Candidate/fallback tracing and
 production source/cost qualification remain incomplete; no solver-speed result
 follows. The [bounded affine correction contract](chapters/evidence/discopt-certified-affine-correction-20261031.tex)
-now has a separate implementation/local-qualification release; this is no source
-clearance or baseline transition. Both solvers retain the correction and baseline
+has a sealed unqualified implementation attempt: 26 focused tests pass, but
+ordinary retained and nonzero LP solves still issue wrong certificates. Both
+revised SOURCE reviews request changes; no correction PR exists. ROOT has
+authorized a continuation within the same bounded contract, with no asserted
+implementation success. The [correction progress component](chapters/evidence/shared-core-correction-progress-20261031.tex)
+preserves the full technical accounts and remaining gates; this supplies no
+source clearance or baseline transition. Both solvers retain the correction and baseline
 gates; local theory, diagnosis and separately authorized source repair may continue.
 Old DATA/OFF advice, counts, frozen mapped layers and pins stay unchanged.
 ROOT's [intake](data/discopt-native-followups-20261031/ROOT-controls/root-native-followup-dispositions-20261031/ROOT-diagnostic-intake.json)
 accepts diagnostic evidence within its limits; it issues no global source
 clearance, new admission or production release.
 
-The report retains reviewed developments for **29 of 45 notes families**,
-with 16 remaining to integrate as completed current packets. Its 90 first-port
+The report retains reviewed developments for **30 of 45 notes families**,
+with 15 remaining to integrate as completed current packets. Its 90 first-port
 slots partition as seven admitted OFF, zero qualified without an accepted
-measurement, 51 other reviewed slots and 32 slots in unreviewed families.
-BT06 and BT09 add reviewed theory and four source/cost deferrals, with no
-implementation or speed claim. These are conditional slots, not promised PRs.
-The [current snapshot](data/bt06-bt09-actual-integration-20261031/work-remaining.json)
+measurement, 53 other reviewed slots and 30 slots in unreviewed families.
+BT06, BT09 and DC10 retain reviewed theory with separate source/cost deferrals.
+DC10 adds conditional residual pruning and unconditional comparison envelopes;
+no real component, production consumer or total payoff is qualified in either solver. These are conditional slots, not promised PRs.
+The [current snapshot](data/correction-dc10-actual-integration-20261031/work-remaining.json)
 preserves the earlier frozen family records and reconciles current admissions.
+
+The correction progress update publishes source patches, complete review reports,
+qualification and dispatch records. Its [local-capture index](data/correction-dc10-actual-integration-20261031/local-heavy-captures.json)
+identifies the preserved heavy build/binary archives by exact local path and hash;
+those archives are not included in Git and are not remotely recoverable from this PR.
+The original full-application proposal remains preserved and was superseded only
+for this publication scope. DC10's complete packet and portable custody are included.
 
 The [combined custody map](data/jc01-ot02-integration-20261031/recovery-map.json)
 preserves complete private proposals, source/review histories, failures and

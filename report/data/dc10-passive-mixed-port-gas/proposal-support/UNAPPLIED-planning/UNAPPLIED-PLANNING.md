@@ -1,0 +1,7 @@
+# Unapplied DC10 planning guidance
+
+`current-45-family-snapshot.json` preserves the entire original checkpoint byte for byte, including its old capture and parent-revision fields. `DC10-replacement.json` is the full replacement for DC10 alone. `UNAPPLIED-PLANNING.json` binds the snapshot, the exact array position, the original DC10 object and the replacement. An in-memory substitution confirmed that the other 44 families and all checkpoint fields remain unchanged. The initial opportunity scores stay historical metadata. No global registry is changed or proposed in the application manifest.
+
+`DC10-roadmap-preimage.tex` and `DC10-roadmap-replacement.tex` supply the complete bounded prose entry if ROOT later decides to update that planning paragraph. They do not authorize editing its neighbors. Retain the original snapshot and all earlier candidates/history. Keep capture-time fields historical; add a separate adoption record if adoption occurs.
+
+Only after ROOT actually adopts DC10 alone would theory completion become 30 of 45, with 15 remaining. First-port slots would be 90 = 7 accepted OFF + 0 qualified + 53 other reviewed + 30 unreviewed; Discopt 4/0/26/15 and SCIP 3/0/27/15. Main 26 topics, 47 assessments, 13 ON and 34 OFF; master 30 topics, 51 features; matrix 69; ledger 80; seven first-port measurements and one book successor remain unchanged. These theory counts add no performance event or source clearance. Other active topics are not counted as integrated.

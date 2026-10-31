@@ -1,0 +1,1 @@
+First authored candidate retained for history, not a final review target. Final version avoids clipping unconditional comparison envelopes and rejects fractional vertex IDs rather than coercing them. Initial deterministic result bytes were regenerated with this retained new self-contained checker after preservation; no archived external program ran.

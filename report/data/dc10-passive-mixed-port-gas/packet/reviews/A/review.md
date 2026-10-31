@@ -1,0 +1,47 @@
+# Independent scoped review A — ACCEPT
+
+Final target: `review-target.json`, SHA-256 `02b4a03e1d2932a0bd6b9bafec9d18d641432e21122971fcadcba487c3c6ad50`.
+
+I am a non-author reviewer. I independently reviewed the complete new DC10 theory and checker packet, both solver dispositions and their affected source contracts, and the full standalone report. This acceptance covers that target and its 129 content-manifest members. It does not review or approve the accumulated shared report, unchanged antecedent proofs, a production implementation, native execution, or speed claims. No earlier acceptance is inherited.
+
+## Finding and correction
+
+The initial target `702b530b9a849d81939662a61d87a6968857ebc8c4cd1980cce83b187951398e` had one admission bug: converting distinct dictionary keys `"0"` and `"00"` with `int()` silently discarded a fixed port row. A singleton with contradictory fixed values could return `ENCLOSED_PASSIVE_STATE`. The exact input, observed output, initial rejection/finding record, copied code, logs and result bytes remain in `round1/`. Injection keys had the same risk.
+
+The final three-line validation rejects noncanonical keys in both port and injection dictionaries before conversion. I checked the code delta, both new fixtures and independent port/injection reproducers. Both malformed maps now refuse. This is a narrow admission repair and requires no change to either mathematical proof. The final report states the canonical-ID contract and correctly reports 21 fixtures. No material objection remains for the stated scope.
+
+## Mathematics and physical meaning
+
+Equation (1) consistently uses positive tail incidence, signed flow, fixed positive resistance, actual absolute Dirichlet data and every remaining fixed injection. Boundary net flows are outputs. They are not silently fixed or independently supplied; fixed boundary-flow rows require separate constraints. The exclusions for active devices, variable resistance, unfixed input boxes and OT06 uncertainty are necessary and clear.
+
+The flow energy has the correct negative boundary field, `-h^T x`. Reduced incidence is full row rank by zero-extension to the nonempty fixed port set. The affine balance set is therefore nonempty. The positive cubic objective is strictly convex and coercive, so its unique stationary minimizer yields the required pressure laws. Multiplier uniqueness fixes the nonport potentials, and prescribed ports prevent a later gauge shift. Original boxes are not inserted into the energy minimization. Singleton and all-Dirichlet cases are covered.
+
+For Theorem 1, both candidate and putative feasible pressure drops lie in the stated edge drop interval. The forward gas law is Lipschitz on the resulting flow ceiling, so the inverse-law secant slope is bounded below by `1/(2 beta M)`, including opposite signs and zero flow. The energy identity has the correct sign `E = -e_R^T r`. Weighted Cauchy--Schwarz on actual root paths gives `||e||_infinity^2 <= K E`; cancellation after the zero-error branch proves the stated `K epsilon` bound. The argument uses original potential bounds only conditionally. Pressure/flow disjointness consequently gives sound pruning, while a surviving conditional interval does not prove existence. The checker preserves this separation and always leaves surviving residual certificates unresolved.
+
+Theorem 2's maximum-set argument is valid: a positive maximum difference cannot touch a fixed port, and a boundary edge of its maximizing set gives a strict inverse-law imbalance at a free vertex. It works with arbitrary edge orientation, parallel edges and zero flow. The comparison mode retains its unconditional bracket rather than clipping it to original boxes. Its feasible-subsystem status requires all raw potential intervals and flow intervals to fit all original boxes. Uncertain signs refuse, overlap can remain unresolved, and no exact-contact decision or convergence guarantee is invented.
+
+The irrational series example is correct: the unique middle potential is `2/3`, both oriented flows are `-sqrt(2/3)`, and the terminal outputs have opposite nonzero signs. The enclosure status does not claim that rational centers satisfy nonlinear equations or that an external MINLP has a feasible incumbent. External rows, shared outputs, objective uses and integrality remain distinct completion obligations.
+
+## Exact checker and evidence
+
+The checker uses `Fraction` and integer square root throughout. The dyadic floor-sqrt enclosure is valid; perfect rational squares are recognized exactly. Signed endpoint ordering, incidence signs and identical-radicand cancellation are correct. General algebraic cancellation is not assumed. The rooted BFS forest and edge weights implement the proof constants, and all original potential/flow boxes, including fixed-port boxes, receive the supported checks. Declared size/precision limits are fixture limits rather than production knobs.
+
+I ran copies of the newly written checker and constructed-state regression only, with bytecode writes disabled. All 21 fixtures, 361 scalar cubic checks, 2,337 square-root cases and 90 constructed-state cases pass. Both complete result files reproduce the author's final result bytes exactly. I additionally enumerated 1,875 rational forward-law Lipschitz/secant cases independently of radical arithmetic. These finite checks support implementation confidence; they do not replace the proofs. Complete inputs, copied programs, outputs and logs remain in `final/`.
+
+## Sources, baselines and separate solver gates
+
+I independently verified every content-manifest size/hash and all 29 source/input receipts. Fifteen complete Git file blobs were recomputed with the Git blob header and matched to the captured revision tree entries. This confirms the captured complete-file identities. It does not authenticate a current mutable checkout, every transitive numerical routine, or a real physical component. I checked the selected affected source regions and relevant frozen Vuffray/Groß predecessor passages. The mixed-boundary energy/output overlap and original-box obligations are acknowledged accurately; none is imported as an unproved executable primitive.
+
+Discopt's captured propagation routine has the documented live-box fixed-row/product/one-dimensional propagation and a before-LP receiving branch for a proven empty region. It does not by itself establish graph recognition, exact represented-coefficient admission, outward conversion or a DC10 adapter. Its native tolerance/cutoff semantics must remain part of any future consumer proof. Source authenticity passes for the selected files; real-component admission, current DC10 consumer and total payoff remain unproved. The synthetic prune is not evidence of improvement over native propagation.
+
+SCIP's captured signed-power interval/reverse propagation, nonlinear propagation, quadratic handling and applicable SOC detection give substantial baseline overlap. A signed equality is not generically an SOC. The disabled nonlinear conflict-resolving callback does not imply a blanket ban on propagation, but also supplies no automatic explanation for a new cross-row deduction. Physical model recognition, presolved maps, receiving-path ownership and safe local export remain open. Its source authenticity gate therefore does not imply consumer readiness or native payoff.
+
+Both solver cost assessments appropriately charge extraction, candidate production, exact radical work, replay, export and invalidation. The forest constant can be loose; graph-linear verification alone need not save solver time. Single-root trees and special series/parallel classes may have simpler dominating reductions. The improvement table concretely implements the justified small changes and declines weighted shortest paths, general algebraic sign decisions, uncertain resistance, generic architecture and public knobs for stated reasons. No additional material improvement is required to support this limited packet.
+
+## Ownership, export and rendering
+
+The ownership contract binds the actual source/transformation map, graph, signs, exact coefficients, fixed inputs, original bounds and outside uses. Local conclusions cannot become global without global assumptions. Bound relaxation/backtracking, changed fixed data or structure invalidate the dependent certificate; tightening can reuse a prior wider assumption set by replay. Outward export must recheck representability, strict separation and solver tolerances. Coefficient model mismatch is expressly refused. Neither export adapter nor a production cache/consumer is claimed.
+
+I read the complete final report text and opened all ten final PNG page renders. I independently regenerated the full text and each page image directly from the final PDF; every byte matches the retained readback. Equations (1)--(8), proof signs, continuation pages, the split improvement table, the alias contract and both solver dispositions are legible with no clipped content. The largely empty final page is a layout inefficiency only. The final LaTeX log records a successful ten-page build without overfull/underfull warnings. Rendering checks do not establish theorems or native performance.
+
+Acceptance is for a self-contained theory/report and bounded exact-checking packet. The appropriate final status remains `ready_for_code=false`, `report_integration_pending=true`, and `native_speed_established=false`. ROOT retains report integration and the later implementation gate.
