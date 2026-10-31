@@ -1,0 +1,229 @@
+"""New stdlib packaging only. Never import or execute captured evidence."""
+import os, stat, json, hashlib, subprocess, re
+from pathlib import Path
+O=Path(__file__).parent
+B=O.parent
+R=Path('/home/sgusev/worktrees/minlp-campaign-report')
+P=O/'payload'
+D=P/'report/data/bt08-dc01-proposal-20261031'
+def sha(b): return hashlib.sha256(b).hexdigest()
+def write(p,b):
+    p.parent.mkdir(parents=True,exist_ok=True)
+    p.write_bytes(b if isinstance(b,bytes) else b.encode())
+def js(p,x): write(p,json.dumps(x,indent=2,ensure_ascii=True)+'\n')
+def bind(p):
+    b=p.read_bytes();return dict(bytes=len(b),sha256=sha(b))
+def protected(name):
+    x=json.loads((B/'preserved-worktree.json').read_bytes()); rows=[]
+    for p,h in x['files'].items():
+        assert sha((R/p).read_bytes())==h,p
+        rows.append(dict(path=p,sha256=h))
+    q=subprocess.run(['git','-C',str(R),'diff','--cached','--name-only','-z'],capture_output=True,check=True)
+    assert not set(q.stdout.decode().split('\0')) & set(x['files'])
+    js(O/name,dict(exact= len(rows),protected_unstaged=True,rows=rows,staged_paths=q.stdout.decode().split('\0')[:-1]))
+protected('protected-entry.json')
+root=json.loads((B/'six-theory-report-intake-20261031/ROOT-intake.json').read_bytes())
+assert root['published_parent']['head']=='b458640466936c2764738b2d2366c9ae372c155a'
+assert json.loads((B/'im09-ot03-publication-20261031/remote-publication.json').read_bytes())==root['published_parent']
+checks=[]
+for fam,outer,core in [('BT08','MANIFEST.json','CONTENT-MANIFEST.json'),('DC01','packet-manifest.json','content-manifest.json')]:
+    f=root['families'][fam]; p=Path(f['packet']); i=Path(f['intake'])
+    assert sha((p/f['seal']).read_bytes())==f['seal_sha256']
+    assert sha((i/'receipt.json').read_bytes())==f['intake_receipt_sha256']
+    assert sha((i/'output-manifest.json').read_bytes())==f['intake_manifest_sha256']
+    seal=json.loads((p/f['seal']).read_bytes())
+    assert sha((p/outer).read_bytes())==seal.get('manifest_sha256',seal.get('packet_manifest_sha256'))
+    assert sha((p/core).read_bytes())==seal['content_manifest_sha256']
+    for base,m in [(p,outer),(p,core),(i,'output-manifest.json')]:
+        data=json.loads((base/m).read_bytes()); rows=data['files']
+        if isinstance(rows,dict): rows=[dict(path=k,**v) for k,v in rows.items()]
+        for row in rows:
+            q=base/row['path']; b=q.read_bytes()
+            assert sha(b)==row['sha256'] and len(b)==row.get('bytes',row.get('size')),q
+        checks.append(dict(family=fam,manifest=str(base/m),**bind(base/m),members=len(rows)))
+    for row in seal['reviews']:
+        assert sha((p/row['path']).read_bytes())==row['sha256']
+    if fam=='BT08':
+        for row in json.loads((i/'review-bindings.json').read_bytes()):
+            assert sha((p/row['path']).read_bytes())==row['sha256']
+            v=p/('reviews/'+row['reviewer']+'/final-content-verification.json')
+            assert sha(v.read_bytes())==row['final_content_verification_sha256']
+    else:
+        for row in json.loads((i/'review-authorities.json').read_bytes())['existing_reviews']:
+            assert sha((p/row['path']).read_bytes())==row['sha256']
+            assert sha((p/row['prose']).read_bytes())==row['prose_sha256']
+js(O/'authentication.json',dict(root_intake=bind(B/'six-theory-report-intake-20261031/ROOT-intake.json'),checks=checks,existing_math_reviews_reused=True,new_vote=False))
+
+# One content-addressed copy per unique byte string; links never dereferenced.
+entries=[]; aliases={}
+def capture(path,scope):
+    st=path.lstat(); mode=stat.S_IMODE(st.st_mode)
+    row=dict(path=str(path),scope=scope,mode=mode,mtime_ns=st.st_mtime_ns)
+    if stat.S_ISLNK(st.st_mode): row.update(type='symlink',target=os.readlink(path))
+    elif stat.S_ISDIR(st.st_mode): row.update(type='directory')
+    elif stat.S_ISREG(st.st_mode):
+        b=path.read_bytes(); chunks=[]
+        for k in range(0,max(1,len(b)),16*1024*1024):
+            c=b[k:k+16*1024*1024]; h=sha(c); q=D/'objects'/h
+            if not q.exists(): write(q,c)
+            else: assert q.read_bytes()==c
+            chunks.append(dict(object='objects/'+h,bytes=len(c),sha256=h))
+        key=(st.st_dev,st.st_ino)
+        row.update(type='file',bytes=len(b),sha256=sha(b),chunks=chunks,known_within_capture_alias_of=aliases.get(key))
+        aliases.setdefault(key,str(path))
+        after=path.lstat();assert (st.st_mtime_ns,st.st_size,st.st_ino)==(after.st_mtime_ns,after.st_size,after.st_ino)
+    else: raise ValueError(('unsupported node',path))
+    entries.append(row)
+    if row['type']=='directory':
+        for q in sorted(path.iterdir()): capture(q,scope)
+roots=[(Path(root['families'][f]['packet']),f+'-packet') for f in ['BT08','DC01']]
+roots += [(B/(f+'-root-intake-20261031'),f.upper()+'-intake') for f in ['bt08','dc01']]
+roots += [(B/'bt08-dc01-report-proposal-task-20261031','assigned-task'),(B/'six-theory-report-intake-20261031','ROOT-intake'),(B/'root-native-followup-dispositions-20261031','native-intakes')]
+# Release controls and original private task preparation, including failures.
+pub=B/'im09-ot03-publication-20261031'
+roots += [(pub/n,'ROOT-release') for n in ['remote-publication.json','ROOT-disposition.md','next-task-bindings.json','prepare_parallel_tasks.py','prepare_parallel_tasks.log','history']]
+roots += [(B/'preserved-worktree.json','protected-contract'),(R/'report/main.tex','main-preimage'),(R/'report/preamble/ot05-calibration.tex','preamble-helper'),(R/'report/data/im09-ot03-actual-integration-20261031/work-remaining.json','family-preimage')]
+for p,s in roots: capture(p,s)
+js(D/'custody-index.json',dict(schema=1,entries=entries,roots=[dict(path=str(p),scope=s) for p,s in roots],limits='Preserves paths/types/bytes/mode/nsmtime, link targets and observed within-capture aliases. No uid/gid/xattr/original inode/external alias or unavailable historical original guarantees. Objects are inert. Chunk concatenations are lossless; no duplicate archive.'))
+
+# Fresh complete data-only reconstruction, independent of original file reads.
+dest=O/'validation/reconstructed'
+for row in entries:
+    q=dest/row['path'].lstrip('/'); q.parent.mkdir(parents=True,exist_ok=True)
+    if row['type']=='directory':q.mkdir(exist_ok=True)
+    elif row['type']=='symlink':os.symlink(row['target'],q)
+    else:
+        b=b''.join((D/c['object']).read_bytes() for c in row['chunks'])
+        assert sha(b)==row['sha256'] and len(b)==row['bytes']
+        if row['known_within_capture_alias_of']:os.link(dest/row['known_within_capture_alias_of'].lstrip('/'),q)
+        else:write(q,b)
+    if row['type']!='symlink':os.chmod(q,row['mode'])
+    os.utime(q,ns=(row['mtime_ns'],row['mtime_ns']),follow_symlinks=False)
+for row in reversed(entries):
+    q=dest/row['path'].lstrip('/')
+    if row['type']=='directory':os.utime(q,ns=(row['mtime_ns'],row['mtime_ns']))
+for row in entries:
+    q=dest/row['path'].lstrip('/');st=q.lstat()
+    assert st.st_mtime_ns==row['mtime_ns'] and stat.S_IMODE(st.st_mode)==row['mode']
+    if row['type']=='file':assert bind(q)==dict(bytes=row['bytes'],sha256=row['sha256'])
+    if row['type']=='symlink':assert os.readlink(q)==row['target']
+js(O/'reconstruction.json',dict(complete=True,entries=len(entries),regular_files=sum(e['type']=='file' for e in entries),links=sum(e['type']=='symlink' for e in entries),all_bytes_modes_nsmtime_links_verified=True,execution='data-only; derived reconstructions are not additional originals'))
+
+normal=[]
+for fam,bodyname in [('BT08','exact-article-body.tex'),('DC01','exact-report-body.tex')]:
+    f=root['families'][fam]; i=Path(f['intake']); body=(i/bodyname).read_bytes(); n=fam.lower()
+    assert len(body)==f['body_bytes'] and sha(body)==f['body_sha256']
+    nd=D/'normalization'/n;write(nd/'body.tex',body)
+    names=['article-prefix.tex','article-suffix.tex'] if fam=='BT08' else ['standalone-prefix.tex','standalone-input-command.tex','standalone-suffix.tex']
+    for name in names:write(nd/name,(i/name).read_bytes())
+    if fam=='BT08':
+        recomposed=(nd/names[0]).read_bytes()+body+(nd/names[1]).read_bytes()
+        original=Path(f['packet'])/'report-ready.tex'
+        assert recomposed==original.read_bytes()
+    else:
+        pre,cmd,suf=[(nd/name).read_bytes() for name in names]
+        original=Path(f['packet'])/'standalone.tex'
+        assert pre+cmd+suf==original.read_bytes()
+        write(nd/'expanded-standalone-derived.tex',pre+body+suf)
+    labels=re.findall(rb'\\label\{([^}]+)\}',body); anchors=re.findall(rb'\\hypertarget\{([^}]+)\}',body)
+    assert labels==anchors and len(labels)==f['label_anchor_pairs']
+    assert not re.search(rb'\\(?:ref|eqref|autoref|hyperref|hyperlink)\b',body)
+    normal.append(dict(family=fam,body=bind(nd/'body.tex'),original=str(original),standalone=bind(original),recomposition_exact=True,labels=[x.decode() for x in labels],body_refs=0,namespace=n+':',scientific_tokens_rewritten=False))
+js(D/'normalization.json',normal)
+
+statuses={
+'bt08':r'''BT08 admits a complete bounded rational continuous affine-incidence forest.
+Terminal actual-cost mixing only tightens an already paid full greedy witness
+and may avoid a later rebuild after exact replay and a gap certificate.
+Compact handles and exact-policy charges are unchanged. The fourfold bound
+compares conservative reservations; it establishes no runtime bound.
+Earlier derived rasters are not all retained. Authoritative candidate PDFs
+and final images are retained; no claim covers every historical preview.''',
+'dc01':r'''DC01 requires exact original QP values, paid strong oracle-LP/SFM,
+and an original feasible completion. CA and sufficient all-face
+positive-definite SH are distinct. A singular PSD two-hub model maps to CA
+through the proved rank-one interface. The initial checker content recovery
+matches a retained execution SHA and exact old stdout; it is not original
+inode survival. Three missing origin locations remain negative records.'''}
+chapters=[]
+for fam,title in [('bt08','BT08: inexact forest endpoint profiles'),('dc01','DC01: exact indicator core and hub oracles')]:
+    helper={'bt08':'btEight','dc01':'dcOne'}[fam]
+    chapter='chapters/bt08-dc01-'+fam
+    text='\\chapter{'+title+'}\n\\label{chapter:bt08-dc01-'+fam+'}\n'
+    text+=r'''\section*{Current proposal and evidence limits}
+This complete component is proposed privately against published report
+\nolinkurl{b458640466936c2764738b2d2366c9ae372c155a}.
+ROOT has accepted its bounded intake for preparation. Actual report
+application, build, affected review and publication remain ROOT's work.
+The two existing final scoped mathematical and affected-contract opinions
+are reused. This preparation supplies no new proof, SOURCE, DATA,
+whole-report, native-speed or baseline vote. Both solver ports remain
+\nolinkurl{DEFERRED}, with \nolinkurl{ready_for_code=false}.
+Both feature comparison holds remain. Native model admission, an accepting
+current consumer and inclusive total payoff remain unqualified independently
+for Discopt and SCIP.
+
+'''+statuses[fam]+'\n\n'
+    text+=r'''The full frozen body follows without scientific-token changes. Its
+publication counts and pending flags describe capture time. Current
+adoption is governed outside that body. Full original model maps,
+improvement dispositions and both solver source/cost discussions remain
+in the body; the indexed evidence retains their complete supporting files.
+
+\begingroup
+'''
+    text+='\\let\\'+helper+'OriginalLabel\\label\n\\renewcommand{\\label}[1]{\\'+helper+'OriginalLabel{'+fam+':#1}}\n'
+    text+='\\let\\'+helper+'OriginalHypertarget\\hypertarget\n\\renewcommand{\\hypertarget}[2]{\\'+helper+'OriginalHypertarget{'+fam+':#1}{#2}}\n'
+    text+=r'''\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\csname c@secnumdepth\endcsname=-1\relax
+'''
+    text+='\\input{data/bt08-dc01-proposal-20261031/normalization/'+fam+'/body}\n\\endgroup\n'
+    text+=r'''\section*{Custody and later gates}
+All surviving assigned packet, task and intake originals, including
+failed candidates, original source/input bytes and full review preparation,
+are preserved as inert indexed objects. Reconstruction is data-only;
+missing originals are not manufactured. The index records exact paths,
+types, bytes, modes, nanosecond mtimes, observed within-capture aliases and
+link targets, with explicit portable limits.
+'''
+    text+=r'''\href{data/bt08-dc01-proposal-20261031/EVIDENCE.md}{\nolinkurl{data/bt08-dc01-proposal-20261031/EVIDENCE.md}}
+resolves every retained source leaf. No saved program was executed or
+imported. The exact standalone boundaries are retained separately;
+the report uses its own preamble and family-local helpers and identifiers.
+No production implementation, native speed or baseline change follows.
+'''
+    write(P/'report'/(chapter+'.tex'),text);chapters.append(chapter)
+main=(R/'report/main.tex').read_bytes();assert main.count(b'\\appendix')==1
+includes=b''.join(('\\include{'+c+'}\n').encode() for c in chapters)+b'\n'
+write(P/'report/main.tex',main.replace(b'\\appendix',includes+b'\\appendix'))
+write(O/'main-preimage.tex',main)
+write(O/'work-preimage.json',(R/'report/data/im09-ot03-actual-integration-20261031/work-remaining.json').read_bytes())
+js(O/'family-proposal.json',dict(parent_path='report/data/im09-ot03-actual-integration-20261031/work-remaining.json',parent=bind(O/'work-preimage.json'),replacements=[dict(family=f,expected_row=next(x for x in json.loads((O/'work-preimage.json').read_bytes())['families'] if x['family']==f),proposed_row=dict(next(x for x in json.loads((O/'work-preimage.json').read_bytes())['families'] if x['family']==f),full_report_theory_packet=True,ports=dict(discopt='reviewed_family_without_accepted_measurement',scip='reviewed_family_without_accepted_measurement')),source_leaf='report/data/bt08-dc01-proposal-20261031/normalization/'+f.lower()+'/body.tex',body_sha256=root['families'][f]['body_sha256'],packet_seal=root['families'][f]['seal_sha256'],intake_receipt=root['families'][f]['intake_receipt_sha256']) for f in ['BT08','DC01']],counts_unapplied_guidance=dict(pair_alone='38/7; 90=7+0+69+14; D4/0/34/7; S3/0/35/7',all_three_pairs_later='42/3; 90=7+0+77+6; D4/0/38/3; S3/0/39/3'),ROOT_must_compose_actual_state=True))
+
+# Only assigned components plus synthetic adjoining counter/appendix probes.
+pre=main.split(b'\\begin{document}')[0]
+write(O/'component/preamble/ot05-calibration.tex',(R/'report/preamble/ot05-calibration.tex').read_bytes())
+for c in chapters:write(O/'component'/(c+'.tex'),(P/'report'/(c+'.tex')).read_bytes())
+for f in ['bt08','dc01']:write(O/'component/data/bt08-dc01-proposal-20261031/normalization'/f/'body.tex',(D/'normalization'/f/'body.tex').read_bytes())
+probe=r'''\begin{document}
+\tableofcontents
+\setcounter{chapter}{70}
+\setcounter{secnumdepth}{2}
+\chapter{Preceding counter probe}\label{probe:before}
+\begin{equation}1=1\label{probe:before-equation}\end{equation}
+\typeout{PROBE-BEFORE secnumdepth=\arabic{secnumdepth}}
+'''
+for c in chapters:
+    probe+='\\include{'+c+'}\n'
+    probe+='\\typeout{PROBE-AFTER-'+c.split('-')[-1]+' secnumdepth=\\arabic{secnumdepth}; equation=\\arabic{equation}}\n'
+probe+=r'''\chapter{Following counter probe}\label{probe:after}
+\section{Numbered section after both components}\label{probe:after-section}
+\begin{equation}2=2\label{probe:after-equation}\end{equation}
+\appendix
+\chapter{Appendix counter probe}\label{probe:appendix}
+\section{Numbered appendix section}\label{probe:appendix-section}
+\begin{equation}3=3\label{probe:appendix-equation}\end{equation}
+\end{document}
+'''
+write(O/'component/main.tex',pre+probe.encode())
+print(json.dumps(dict(captured=len(entries),normalization=normal,ready_for_build=True)))

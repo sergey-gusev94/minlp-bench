@@ -1,0 +1,477 @@
+FILE discopt/python/discopt/_relax/quadratic_form.py
+30:   reject any monomial of degree > 2. The flat variable indexing is the
+31:   identical prefix-sum layout used by the convexity certificate
+32:   (``interval_ad._var_offset`` == ``term_classifier._compute_var_offset``),
+33:   so a ``Q`` produced here is directly consistent with the coordinate
+34:   system :func:`discopt._relax.convexity.certificate.certify_convex` works
+35:   in.
+36: 
+37: * **Symmetric-split convention.** For a cross term ``b·x_i·x_j`` with
+38:   ``i != j`` we set ``Q[i,j] = Q[j,i] = b/2`` so that the quadratic form
+39:   ``xᵀ Q x`` reproduces ``b·x_i·x_j`` (the form contributes
+40:   ``Q[i,j]·x_i·x_j + Q[j,i]·x_j·x_i = 2·Q[i,j]·x_i·x_j``). For a square
+41:   ``a·x_i²`` we set ``Q[i,i] = a`` (``xᵀ Q x`` contributes
+42:   ``Q[i,i]·x_i²`` directly).
+43: 
+44: The Hessian of ``xᵀ Q x + cᵀ x + d`` is the constant matrix ``2·Q``.
+188:             d += float(coeff)
+189:         elif degree == 1:
+190:             i = position[int(monomial[0])]
+191:             c[i] += float(coeff)
+192:         else:
+193:             i, j = position[int(monomial[0])], position[int(monomial[1])]
+194:             if i == j:
+195:                 # a·x_i²  ->  Q[i,i] += a
+196:                 Q[i, i] += float(coeff)
+197:             else:
+198:                 # b·x_i·x_j (i != j)  ->  Q[i,j] = Q[j,i] += b/2
+199:                 half = 0.5 * float(coeff)
+200:                 Q[i, j] += half
+201:                 Q[j, i] += half
+202: 
+203:     return support, Q, c, d
+204: 
+205: 
+206: _DEGREE_UNKNOWN = None
+207: 
+208: 
+209: def polynomial_degree_bound(expr: Expression, _depth: int = 0) -> Optional[int]:
+210:     """A cheap UPPER BOUND on ``expr``'s polynomial degree, or ``None`` if unknown.
+211: 
+212:     :func:`extract_quadratic_support` recognizes a row by *expanding* it into a
+213:     monomial list, and the expansion is what costs: a row like st_e36's
+214:     ``(x0² - 6x0 - 11 + 0.8x1) * (-0.62x1 + 3.25x0)² ...`` blows up to degree 6
+215:     and takes 554 ms to expand before the degree check rejects it. Walking the
+313: def quadratic_is_psd(Q: np.ndarray) -> Optional[bool]:
+314:     """Exact PSD test on a symmetric ``Q``: ``True`` PSD, ``False`` not, ``None`` unusable.
+315: 
+316:     Uses the symmetric eigenvalue decomposition (``numpy.linalg.eigvalsh``)
+317:     on ``½·(Q + Qᵀ)`` (the symmetric part; ``Q`` is already symmetric by
+318:     construction from :func:`extract_quadratic`, but symmetrizing is
+319:     defensive and free). A matrix is accepted as PSD when its minimum
+320:     eigenvalue clears ``-psd_decision_slack(‖Q‖_F)``.
+321: 
+322:     The slack is the eigensolver's own error at this matrix's magnitude and
+323:     nothing else (#1397). It used to be an absolute ``tol=1e-10``, which is
+324:     dimensionally incoherent — an eigenvalue carries the units of ``Q`` — and
+325:     was measurably wrong in *both* directions: it refused genuinely PSD
+326:     matrices carrying an exact zero eigenvalue once ``‖Q‖_F ≳ 1e7``, and it
+327:     certified indefinite matrices as convex with a relative nonconvexity up to
+328:     8900·u. See :func:`~discopt._relax.convexity.eigenvalue.psd_decision_slack`
+329:     for the measurement. The ``tol`` parameter is gone rather than defaulted,
+330:     because a caller passing an absolute one would reintroduce exactly the
+331:     defect.
+332: 
+333:     Returns ``None`` if ``Q`` is not finite (the eigen-decomposition would be
+334:     meaningless), so the caller can abstain to its existing rigorous path.
+335: 
+336:     Args:
+337:         Q: A square, (approximately) symmetric matrix.
+338: 
+339:     Returns:
+340:         ``True`` if ``Q`` is PSD to within the arithmetic's resolution,
+341:         ``False`` if it is measurably indefinite/negative, ``None`` if ``Q``
+342:         is not usable (non-finite entries, non-square).
+343:     """
+344:     # Local import: ``convexity`` pulls in the interval machinery, and this
+345:     # module is imported from inside that package's functions — keep the
+346:     # dependency one-directional at module-import time.
+347:     from discopt._relax.convexity.eigenvalue import psd_decision_slack
+348: 
+349:     Qa = np.asarray(Q, dtype=np.float64)
+350:     if Qa.ndim != 2 or Qa.shape[0] != Qa.shape[1]:
+351:         return None
+352:     if not np.all(np.isfinite(Qa)):
+353:         return None
+354:     if Qa.shape[0] == 0:
+355:         # The zero-dimensional form xᵀ Q x with n == 0 is the constant 0,
+356:         # trivially PSD (convex).
+357:         return True
+358:     sym = 0.5 * (Qa + Qa.T)
+359:     lam_min = float(np.linalg.eigvalsh(sym)[0])
+360:     return lam_min >= -psd_decision_slack(float(np.linalg.norm(sym, "fro")))
+361: 
+362: 
+FILE discopt/python/discopt/_relax/differentiable_qp.py
+26: def _qp_forward_host(Q, c, A, b, x_l, x_u):
+27:     """Host forward solve via POUNCE's interior-point QP, returning the KKT point.
+28: 
+29:     Interior-point ⇒ analytic-center solution, keeping the KKT sensitivity in
+30:     ``qp_solve_jvp`` nonsingular (as the JAX IPM did before).
+31:     """
+32:     from discopt.solvers.qp_pounce import solve_qp_kkt
+33: 
+34:     obj, x, y, z_l, z_u = solve_qp_kkt(
+35:         np.asarray(Q, dtype=np.float64),
+36:         np.asarray(c, dtype=np.float64),
+37:         np.asarray(A, dtype=np.float64),
+38:         np.asarray(b, dtype=np.float64),
+39:         np.asarray(x_l, dtype=np.float64),
+40:         np.asarray(x_u, dtype=np.float64),
+41:     )
+42:     return (np.float64(obj), x, y, z_l, z_u)
+43: 
+FILE discopt/python/discopt/solvers/qp_pounce.py
+1: """POUNCE QP solver: solve a convex quadratic program through the pure-Rust IPM.
+2: 
+3: This is the QP backend: discopt's QP path is HiGHS-free (issue #359), so
+4: ``solve_qp`` here is the sole matrix-form continuous-QP engine. It follows the
+5: shared QP contract (signature + ``QPResult`` with HiGHS-convention duals).
+6: Differences, all inherent to an interior-point backend:
+7: 
+8: - **No integrality**: POUNCE has no branch & bound, so ``integrality`` with
+9:   any integer entries raises ``ValueError`` (the model-level seam keeps MIQPs
+10:   on the self-hosted B&B path).
+11: - **Convex Q assumed**: an IPM converges to a KKT point; for indefinite ``Q``
+12:   that is only a local solution. The model-level dispatch already gates this
+13:   path on detected convexity.
+14: - On a degenerate optimal face the primal/dual is the analytic center, not a
+15:   vertex (objective matches); there is no basis.
+16: 
+17: The objective is ``0.5 * x^T Q x + c^T x`` (the shared QP convention): the
+18: callbacks expose gradient ``Q x + c``, the constant linear Jacobian, and the
+19: constant Hessian ``obj_factor * Q`` (lower triangle).
+20: 
+21: Status mapping, dual sign reconciliation (Ipopt ``mult_g`` is the negation of
+22: the HiGHS shadow-price convention), and the elastic Phase-1 infeasibility
+23: certificate (roadmap P0.2) are shared with :mod:`discopt.solvers.lp_pounce` —
+24: the Phase-1 probe only involves the linear constraints and the box, so it is
+291: def solve_qp_kkt(
+292:     Q: np.ndarray,
+293:     c: np.ndarray,
+294:     A: np.ndarray,
+295:     b: np.ndarray,
+296:     x_l: np.ndarray,
+297:     x_u: np.ndarray,
+298:     options: Optional[dict] = None,
+299: ) -> Tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+300:     """Solve ``min 0.5 xᵀQx + cᵀx  s.t.  A x = b,  x_l ≤ x ≤ x_u`` and return the
+301:     interior-point KKT point ``(obj, x, y, z_l, z_u)``.
+302: 
+303:     Same sign convention as :func:`discopt.solvers.lp_pounce.solve_lp_kkt`:
+304:     stationarity ``Qx + c − Aᵀy − z_l + z_u = 0`` with ``z_l, z_u ≥ 0``, so
+305:     ``y = −mult_g``, ``z_l = mult_x_L``, ``z_u = mult_x_U``. All-equality form
+306:     only (the differentiable QP layer feeds ``A_eq``/``b_eq``).
+307:     """
+308:     if not POUNCE_AVAILABLE:
+309:         raise ImportError(
+310:             "pounce is required for this backend. Install it with:\n  pip install pounce-solver"
+311:         )
+312:     import pounce
+313: 
+314:     Q_arr = np.asarray(Q, dtype=np.float64)
+315:     c_arr = np.asarray(c, dtype=np.float64).ravel()
+316:     n = c_arr.size
+317:     A_arr = (
+318:         np.asarray(A, dtype=np.float64).reshape(-1, n)
+319:         if A is not None
+320:         else np.empty((0, n), dtype=np.float64)
+321:     )
+322:     b_arr = np.asarray(b, dtype=np.float64).ravel()
+323:     m = A_arr.shape[0]
+324: 
+325:     lb = np.asarray(x_l, dtype=np.float64).ravel().copy()
+326:     ub = np.asarray(x_u, dtype=np.float64).ravel().copy()
+327:     _bound_inf = finite_bound_threshold()
+328:     lb = np.where(lb <= -_bound_inf, -_INF, lb)
+329:     ub = np.where(ub >= _bound_inf, _INF, ub)
+330: 
+331:     cl = b_arr.copy()
+332:     cu = b_arr.copy()
+333:     x0 = _interior_start(lb, ub)
+334: 
+335:     opts: dict[str, Any] = pounce_option_defaults()
+336:     if options:
+337:         opts.update(options)
+338: 
+339:     problem = pounce.Problem(
+340:         n=n, m=m, problem_obj=_QPCallbacks(Q_arr, c_arr, A_arr), lb=lb, ub=ub, cl=cl, cu=cu
+341:     )
+342:     for key, value in opts.items():
+343:         try:
+344:             if isinstance(value, (np.floating, float)):
+345:                 problem.add_option(key, float(value))
+346:             elif isinstance(value, (np.integer, int)):
+347:                 problem.add_option(key, int(value))
+348:             else:
+349:                 problem.add_option(key, value)
+350:         except (TypeError, ValueError, RuntimeError):
+351:             pass
+352: 
+353:     with _timing.charge("pounce"):
+354:         x, info = problem.solve(x0)
+355:     # The differentiable QP layer linearizes the KKT system here, so a
+356:     # non-converged solve would yield silently wrong gradients. Fail loudly.
+357:     status_code = info.get("status", -100)
+358:     if status_code not in (0, 1):
+359:         raise PounceKKTError(
+360:             f"solve_qp_kkt did not converge (Ipopt status {status_code}); "
+361:             "the KKT point is non-stationary and would give invalid gradients."
+362:         )
+FILE discopt/python/discopt/gdp/propagate.py
+104:         for v in work._variables:
+105:             if int(v.size) == 1:
+106:                 self._col_of_var[id(v)] = offset
+107:             offset += int(v.size)
+108:         self.logic = [lc.expression for lc in space.tree.logic]
+109:         rows = []
+110:         for c in work._constraints:
+111:             if not isinstance(c, Constraint):
+112:                 continue
+113:             coeffs = _extract_body_coeffs(c.body, work, n)
+114:             if coeffs is None:
+115:                 continue
+116:             a, const = coeffs
+117:             a = np.asarray(a, dtype=np.float64)
+118:             support = np.flatnonzero(np.abs(a) > 0.0)
+119:             if support.size == 0 or not set(support.tolist()) <= self.indicator_cols:
+120:                 continue
+121:             # ``body sense 0`` with body = a @ y + const.
+122:             rows.append((support, a[support], c.sense, float(const)))
+123:         self.rows = rows
+124:         self.checks = 0
+125:         self.refuted = 0
+126: 
+127:     def _value_of(self, assign: Assignment) -> Any:
+128:         def value_of(bv: Any) -> Optional[bool]:
+129:             col = self._col_of_var.get(id(bv.variable))
+130:             if col is None or col not in assign:
+131:                 return None
+132:             return bool(assign[col])
+133: 
+134:         return value_of
+135: 
+136:     def refutes(self, assign: Assignment, tol: float = 1e-9) -> bool:
+137:         """Whether no completion of ``assign`` satisfies the logic and the rows."""
+138:         self.checks += 1
+139:         value_of = self._value_of(assign)
+140:         for e in self.logic:
+141:             if _kleene(e, value_of) is False:
+142:                 self.refuted += 1
+143:                 return True
+144:         for support, coef, sense, const in self.rows:
+145:             lo = hi = const
+146:             for j, a in zip(support.tolist(), coef.tolist()):
+147:                 if j in assign:
+148:                     lo += a * assign[j]
+149:                     hi += a * assign[j]
+150:                 elif a > 0:
+151:                     hi += a
+152:                 else:
+153:                     lo += a
+154:             if (
+155:                 (sense == "<=" and lo > tol)
+156:                 or (sense == ">=" and hi < -tol)
+157:                 or (sense == "==" and (lo > tol or hi < -tol))
+158:             ):
+159:                 self.refuted += 1
+160:                 return True
+198: def pruned_configurations(
+199:     space: Any, checker: Optional[LogicChecker] = None
+200: ) -> Iterator[list[DisjunctNode]]:
+201:     """Every configuration of ``space`` that ``checker`` cannot refute, by a
+202:     depth-first walk over the roots that abandons a refuted prefix."""
+203:     checker = checker if checker is not None else LogicChecker(space)
+204:     per_root = [list(_subtree_assignments(r, space)) for r in space.tree.disjunctions]
+205: 
+206:     def walk(i: int, chosen: list[DisjunctNode], assign: Assignment) -> Iterator[list]:
+207:         if i == len(per_root):
+208:             yield list(chosen)
+209:             return
+210:         for selection, a in per_root[i]:
+211:             merged = {**assign, **a}
+212:             if checker.refutes(merged):
+213:                 continue
+214:             yield from walk(i + 1, chosen + selection, merged)
+215: 
+216:     yield from walk(0, [], {})
+217: 
+218: 
+219: def count_pruned(space: Any, cap: int, checker: Optional[LogicChecker] = None) -> Optional[int]:
+FILE discopt/python/discopt/_relax/disjunctive_config_bound.py
+1: """Disjunctive configuration bound for gated-configuration MINLPs (#732 Stage 2).
+2: 
+3: For models whose objective couples through integer-multilinear products (the #707
+4: reform class), the tree's global dual is dominated by shallow nodes where the
+5: configuration selectors are fractional and every cost coupling relaxes to ~0
+6: (the L3 wall of ``docs/dev/ex1252-certification-plan.md``). But the configuration
+7: space itself is tiny: the reform records which integer factors gate the products
+8: (``model._ipx_config_indicators`` — range-{0,1} selectors — and
+9: ``model._ipx_config_counts`` — small-range counts, e.g. pump multiplicities).
+10: 
+11: This pass computes a valid global lower bound by **partitioning on the
+12: configuration variables** instead of relaxing across them:
+13: 
+14: 1. Enumerate the ``2^k`` indicator patterns (every feasible point has integral
+15:    indicators; the patterns partition the box).
+16: 2. Per configuration box: interval **FBBT** (fresh Rust repr per box — proves the
+17:    degenerate patterns crossed/empty in milliseconds, which the ill-conditioned
+18:    LP cannot Farkas-certify), then budgeted **OBBT** with the incumbent cutoff,
+19:    then the node **LP** bound.
+20: 3. **Unit-peel** the weakest surviving leaf on a configuration count variable
+21:    (``{lo}`` vs ``[lo+1, ub]`` — a partition of the integer domain, the same
+22:    implied-integrality trust the #707 reform itself relies on), best-first,
+23:    under a leaf/wall budget.
+24: 
+25: Anytime-valid by construction: every child inherits its parent's bound until its
+26: own is certified, so ``min over leaves`` is a valid lower bound at any budget
+27: cutoff; leaves pruned infeasible contribute nothing and leaves pruned by the
+28: incumbent cutoff contribute their certified bound. Soundness: FBBT/OBBT/LP are
+29: each sound per box, the indicator patterns partition the box exactly, and the
+30: unit-peel partitions the integer domain of a reform-expanded (declared or
+31: implied integer) variable.
+32: 
+FILE scip/src/scip/cons_indicator.c
+27:  * @brief  constraint handler for indicator constraints
+28:  * @author Marc Pfetsch
+29:  *
+30:  * An indicator constraint is given by a binary variable \f$y\f$ and an inequality \f$ax \leq
+31:  * b\f$. It states that if \f$y = 1\f$ then \f$ax \leq b\f$ holds.
+32:  *
+33:  * This constraint is handled by adding a slack variable \f$s:\; ax - s \leq b\f$ with \f$s \geq
+34:  * 0\f$. The constraint is enforced by fixing \f$s\f$ to 0 if \f$y = 1\f$.
+35:  *
+36:  * @note The constraint only implements an implication not an equivalence, i.e., it does not ensure
+37:  * that \f$y = 1\f$ if \f$ax \leq b\f$ or equivalently if \f$s = 0\f$ holds.
+38:  *
+39:  * This constraint is equivalent to a linear constraint \f$ax - s \leq b\f$ and an SOS1 constraint on
+40:  * \f$y\f$ and \f$s\f$ (at most one should be nonzero). In the indicator context we can, however,
+41:  * separate more inequalities.
+42:  *
+6255:          assert( consdata->lincons != NULL );
+6256:          assert( consdata->slackvar != NULL );
+6257:          assert( SCIPconsIsTransformed(consdata->lincons) );
+6258: 
+6259:          SCIP_STRINGEQ( SCIPconshdlrGetName(SCIPconsGetHdlr(consdata->lincons)), "linear", SCIP_INVALIDCALL );
+6260: 
+6261:          /* add implications if not yet done */
+6262:          if ( ! consdata->implicationadded )
+6263:          {
+6264:             int nbnds = 0;
+6265:             SCIP_CALL( SCIPaddVarImplication(scip, consdata->binvar, TRUE, consdata->slackvar, SCIP_BOUNDTYPE_UPPER, 0.0,
+6266:                   &cutoff, &nbnds) );
+6267:             *nchgbds += nbnds;
+6268: 
+6269:             /* cutoff/infeasible might be true if preprocessing was truncated */
+6270:             /* note: nbdchgs == 0 is not necessarily true, because preprocessing might be truncated. */
+6271:             consdata->implicationadded = TRUE;
+6272:             if ( cutoff )
+FILE scip/src/scip/cons_knapsack.c
+21: /*  along with SCIP; see the file LICENSE. If not visit scipopt.org.         */
+22: /*                                                                           */
+23: /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+24: 
+25: /**@file   cons_knapsack.c
+26:  * @ingroup DEFPLUGINS_CONS
+27:  * @brief  Constraint handler for knapsack constraints of the form  \f$a^T x \le b\f$, x binary and \f$a \ge 0\f$.
+28:  * @author Tobias Achterberg
+29:  * @author Xin Liu
+30:  * @author Kati Wolter
+31:  * @author Michael Winkler
+32:  * @author Tobias Fischer
+FILE scip/src/scip/nlhdlr_quadratic.c
+22: /*                                                                           */
+23: /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+24: 
+25: /**@file   nlhdlr_quadratic.c
+26:  * @ingroup DEFPLUGINS_NLHDLR
+27:  * @brief  nonlinear handler to handle quadratic expressions
+28:  * @author Felipe Serrano
+29:  * @author Antonia Chmiela
+30:  *
+31:  * Some definitions:
+32:  * - a `BILINEXPRTERM` is a product of two expressions
+33:  * - a `QUADEXPRTERM` stores an expression `expr` that is known to appear in a nonlinear, quadratic term, that is
+34:  *   `expr^2` or `expr*other_expr`. It stores its `sqrcoef` (that can be 0), its linear coef and all the bilinear expression
+35:  *   terms in which expr appears.
+36:  */
+37: 
+38: /*---+----1----+----2----+----3----+----4----+----5----+----6----+----7----+----8----+----9----+----0----+----1----+----2*/
+39: 
+40: /* #define DEBUG_INTERSECTIONCUT */
+41: /* #define DEBUG_MONOIDAL */
+42: /* #define INTERCUT_MOREDEBUG */
+43: /* #define INTERCUTS_VERBOSE */
+44: 
+45: #ifdef INTERCUTS_VERBOSE
+90: 
+91: /** nonlinear handler expression data */
+92: struct SCIP_NlhdlrExprData
+93: {
+94:    SCIP_EXPR*            qexpr;              /**< quadratic expression (stored here again for convenient access) */
+95: 
+96:    SCIP_EXPRCURV         curvature;          /**< curvature of the quadratic representation of the expression */
+97: 
+98:    SCIP_INTERVAL         linactivity;        /**< activity of linear part */
+99: 
+100:    /* activities of quadratic parts as defined in nlhdlrIntevalQuadratic */
+101:    SCIP_Real             minquadfiniteact;   /**< minimum activity of quadratic part where only terms with finite min
+102:                                                   activity contribute */
+103:    SCIP_Real             maxquadfiniteact;   /**< maximum activity of quadratic part where only terms with finite max
+104:                                                   activity contribute */
+105:    int                   nneginfinityquadact;/**< number of quadratic terms contributing -infinity to activity */
+FILE scip/src/scip/nlpi.h
+248: SCIP_RETCODE SCIPnlpiSolve(
+249:    SCIP_SET*             set,                /**< global SCIP settings */
+250:    SCIP_STAT*            stat,               /**< problem statistics */
+251:    SCIP_NLPI*            nlpi,               /**< solver interface */
+252:    SCIP_NLPIPROBLEM*     problem,            /**< problem instance */
+253:    SCIP_NLPPARAM*        param               /**< solve parameters */
+254:    );
+255: 
+256: /** gives solution status */
+257: SCIP_NLPSOLSTAT SCIPnlpiGetSolstat(
+258:    SCIP_SET*             set,                /**< global SCIP settings */
+259:    SCIP_NLPI*            nlpi,               /**< solver interface */
+260:    SCIP_NLPIPROBLEM*     problem             /**< problem instance */
+261:    );
+262: 
+263: /** gives termination reason */
+264: SCIP_NLPTERMSTAT SCIPnlpiGetTermstat(
+265:    SCIP_SET*             set,                /**< global SCIP settings */
+266:    SCIP_NLPI*            nlpi,               /**< solver interface */
+267:    SCIP_NLPIPROBLEM*     problem             /**< problem instance */
+268:    );
+269: 
+270: /** gives primal and dual solution
+271:  * for a ranged constraint, the dual variable is positive if the right hand side is active and negative if the left hand side is active
+272:  */
+273: SCIP_RETCODE SCIPnlpiGetSolution(
+274:    SCIP_SET*             set,                /**< global SCIP settings */
+275:    SCIP_NLPI*            nlpi,               /**< solver interface */
+276:    SCIP_NLPIPROBLEM*     problem,            /**< problem instance */
+277:    SCIP_Real**           primalvalues,       /**< buffer to store pointer to array to primal values, or NULL if not needed */
+278:    SCIP_Real**           consdualvalues,     /**< buffer to store pointer to array to dual values of constraints, or NULL if not needed */
+279:    SCIP_Real**           varlbdualvalues,    /**< buffer to store pointer to array to dual values of variable lower bounds, or NULL if not needed */
+280:    SCIP_Real**           varubdualvalues,    /**< buffer to store pointer to array to dual values of variable lower bounds, or NULL if not needed */
+281:    SCIP_Real*            objval              /**< pointer to store the objective value, or NULL if not needed */
+282:    );
+283: 
+FILE scip/src/scip/lpexact.h
+21: /*  along with SCIP; see the file LICENSE. If not visit scipopt.org.         */
+22: /*                                                                           */
+23: /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+24: 
+25: /**@file   lpexact.h
+26:  * @ingroup INTERNALAPI
+27:  * @brief  internal methods for exact LP management
+28:  * @author Leon Eifler
+29:  */
+30: 
+31: /*---+----1----+----2----+----3----+----4----+----5----+----6----+----7----+----8----+----9----+----0----+----1----+----2*/
+32: 
+33: #ifndef __SCIP_LPEXACT_H__
+34: #define __SCIP_LPEXACT_H__
+35: 
+36: 
+37: #include <stdio.h>
+38: 
+39: #include "scip/def.h"
+40: #include "blockmemshell/memory.h"
+41: #include "scip/rational.h"
+42: #include "scip/type_event.h"
+43: #include "scip/type_lpexact.h"
+44: #include "scip/type_misc.h"
+45: #include "scip/type_prob.h"
+46: #include "scip/type_rational.h"
+47: #include "scip/type_set.h"

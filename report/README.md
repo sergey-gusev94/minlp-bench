@@ -61,10 +61,10 @@ ROOT's [intake](data/discopt-native-followups-20261031/ROOT-controls/root-native
 accepts diagnostic evidence within its limits; it issues no global source
 clearance, new admission or production release.
 
-The report retains reviewed developments for **36 of 45 notes families**,
-with 9 remaining to integrate as completed current packets. Its 90 first-port
+The report retains reviewed developments for **38 of 45 notes families**,
+with 7 remaining to integrate as completed current packets. Its 90 first-port
 slots partition as seven admitted OFF, zero qualified without an accepted
-measurement, 65 other reviewed slots and 18 slots in unreviewed families.
+measurement, 69 other reviewed slots and 14 slots in unreviewed families.
 BT06, BT09 and DC10 retain reviewed theory with separate source/cost deferrals.
 DC10 adds conditional residual pruning and unconditional comparison envelopes;
 no real component, production consumer or total payoff is qualified in either solver. BT11 adds bounded interval/cutoff screening, with equality possibly unresolved;
@@ -77,8 +77,12 @@ checks, while both complete native gas models fail its admission. Both topics
 defer both native ports. IM09 adds bounded cycle value/attainment certificates;
 OT03 adds regional quadratic floors, dominated by cheaper bounds on both new
 fixtures. Both also defer both native ports, with their historical evidence
-limits retained. These are conditional slots, not promised PRs.
-The [current snapshot](data/im09-ot03-actual-integration-20261031/work-remaining.json)
+limits retained. BT08 adds inexact forest endpoint profiles with a paid
+full-witness stopping improvement; DC01 adds exact core/hub oracle contracts
+and a singular-hub reduction. Both defer both native ports. Their preparation
+history has a disclosed derived-output loss; final source and review authority
+remain bound. These are conditional slots, not promised PRs.
+The [current snapshot](data/bt08-dc01-actual-integration-20261031/work-remaining.json)
 preserves the earlier frozen family records and reconciles current admissions.
 
 The correction progress update publishes source patches, complete review reports,

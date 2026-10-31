@@ -1,0 +1,20 @@
+from pathlib import Path
+import subprocess,json,hashlib,re
+P=Path(__file__).resolve().parent
+meta=json.loads((P/'provenance.json').read_text());idx=[]
+selection={'discopt':['python/discopt/_relax/quadratic_form.py','python/discopt/_relax/qp_solve.py','python/discopt/gdp/propagate.py','python/discopt/_relax/disjunctive_config_bound.py','python/discopt/_relax/differentiable_qp.py'], 'scip':['src/scip/cons_indicator.c','src/scip/nlhdlr_quadratic.c','src/scip/nlpi.h','src/scip/lpexact.h','src/scip/cons_knapsack.c']}
+for name,paths in selection.items():
+ repo='/home/sgusev/repo/'+name+'-dev';sha={'discopt':'8740242d1688072bd9b444cc106a5b2370ccad86','scip':'ab5d7f0d7f94588f9112b5a2800e53da1a855bcf'}[name]
+ tree=(P/'inputs/source'/name/'tree.txt').read_text();by={line.split('\t')[1]:line.split()[2] for line in tree.splitlines()}
+ screen=[line for line in tree.splitlines() if re.search(r'qp|quadratic|indicator|submod|exact',line,re.I)]
+ (P/'logs'/f'{name}-path-screen.txt').write_text('\n'.join(screen)+'\n')
+ for path in paths:
+  r=subprocess.run(['git','-C',repo,'show',sha+':'+path],capture_output=True);(P/'logs'/f'{name}-{Path(path).name}.stderr').write_bytes(r.stderr)
+  if r.returncode:idx.append(dict(repo=repo,commit=sha,path=path,exit=r.returncode,missing=True));continue
+  b=r.stdout;oid=hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest();assert oid==by[path]
+  d=P/'inputs/source'/name/path;d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b)
+  idx.append(dict(repo=repo,commit=sha,path=path,blob=oid,sha256=hashlib.sha256(b).hexdigest(),copy=str(d.relative_to(P))))
+for paper in ['kozlov1980-the-polynomial-solvability-of-convex','grotschel1988-geometric-algorithms-and-combinatorial-optimization','gomez2025-convex-submodular-minimization-with-indicator']:
+ src=Path('/home/sgusev/repo/minlp-notes/literature/papers')/paper/'fulltext.md';b=src.read_bytes();d=P/'inputs/literature'/paper/'fulltext.md';d.parent.mkdir(parents=True,exist_ok=True);d.write_bytes(b);meta.append(dict(source=str(src),sha256=hashlib.sha256(b).hexdigest(),copy=str(d.relative_to(P))))
+(P/'inputs/source-index.json').write_text(json.dumps(idx,indent=2)+'\n');(P/'provenance.json').write_text(json.dumps(meta,indent=2)+'\n')
+print(json.dumps(idx,indent=2))

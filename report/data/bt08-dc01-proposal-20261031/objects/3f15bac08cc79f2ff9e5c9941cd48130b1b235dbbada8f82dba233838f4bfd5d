@@ -1,0 +1,65 @@
+from pathlib import Path
+from fractions import Fraction as F
+from itertools import combinations,product
+import json,hashlib
+P=Path(__file__).resolve().parents[2]
+def fv(v):return [F(x) for x in v]
+def dot(x,y):assert len(x)==len(y);return sum((a*b for a,b in zip(x,y)),F(0))
+def det(A):
+ if not A:return F(1)
+ return sum(((-1)**j*A[0][j]*det([r[:j]+r[j+1:] for r in A[1:]]) for j in range(len(A))),F(0))
+def principal_psd(Q):
+ for k in range(1,len(Q)+1):
+  for S in combinations(range(len(Q)),k):assert det([[Q[i][j] for j in S] for i in S])>=0
+models=json.loads((P/'checker/models.json').read_text());ws=json.loads((P/'checker/witnesses.json').read_text());res=json.loads((P/'checker/results.json').read_text());count=0;sub=0
+for m,rr in zip(models,res['cases']):
+ if m['kind']=='ca':
+  d=len(m['H']);n=len(m['R']);H=[fv(r) for r in m['H']];R=[fv(r) for r in m['R']];v=fv(m['v']);a=fv(m['a'])
+  Q=[H[i]+[-v[i]*z for z in a] for i in range(d)]+[[-a[i]*z for z in v]+R[i] for i in range(n)]
+  p=fv(m['bh'])+fv(m['br']);E=[fv(r)+[F(0)]*n for r in m['E']];eq=fv(m['eq'])
+ else:
+  d=0;n=len(m['matrix']);Q=[[2*F(x) for x in r] for r in m['matrix']];p=[-2*F(x) for x in m['b']];E=[];eq=[]
+ principal_psd(Q)
+ values={}
+ for ss,w in ws[m['id']].items():
+  s=int(ss);x=fv(w['x']);lam=fv(w['lam']);nu=fv(w['nu']);N=len(Q);assert len(x)==N
+  if m['kind']=='ca':
+   lo=fv(m['core_lo'])+[F(m['ell'][i]) if s>>i&1 else F(0) for i in range(n)];up=fv(m['core_up'])+[F(m['u'][i]) if s>>i&1 else F(0) for i in range(n)]
+   A=[fv(r)+[F(0)]*n for r in m['A']];b=fv(m['rhs'])
+  else:lo=[F(0)]*n;up=[F(m['u'][i]) if s>>i&1 else F(0) for i in range(n)];A=[];b=[]
+  for i in range(N):
+   e=[F(int(i==j)) for j in range(N)];A.extend([e,[-z for z in e]]);b.extend([up[i],-lo[i]])
+  assert len(lam)==len(A) and len(nu)==len(E)
+  assert all(z>=0 for z in lam)
+  for row,rhs,l in zip(A,b,lam):assert dot(row,x)<=rhs and l*(dot(row,x)-rhs)==0
+  assert [dot(row,x) for row in E]==eq
+  for i in range(N):assert dot(Q[i],x)+p[i]+sum((lam[j]*A[j][i] for j in range(len(A))),F(0))+sum((nu[j]*E[j][i] for j in range(len(E))),F(0))==0
+  c=F(m['constant'])+sum((F(z) for i,z in enumerate(m['charge']) if s>>i&1),F(0));val=dot(x,[dot(row,x) for row in Q])/2+dot(p,x)+c
+  assert val==F(w['value']);values[s]=val;count+=1
+ # Separate full values into the actual hub modes.
+ k=n if m['kind']=='ca' else n-2
+ for delta,br in enumerate(rr['branches']):
+  tab={s:values[s if m['kind']=='ca' else delta|(s<<2)] for s in range(1<<k)}
+  for s,t in product(tab,repeat=2):assert tab[s]+tab[t]>=tab[s&t]+tab[s|t];sub+=1
+  lb,j,l,theta,bw=br['best'];theta=F(theta);assert 0<=theta<=1
+  from itertools import permutations
+  perms=list(permutations(range(k)))
+  def greedy(perm):
+   w=[F(0)]*k;s=0
+   for i in perm:t=s|1<<i;w[i]=tab[t]-tab[s];s=t
+   return w
+  wa,wb=greedy(perms[j]),greedy(perms[l]);mix=[theta*x+(1-theta)*y for x,y in zip(wa,wb)]
+  assert mix==fv(bw)
+  lower=tab[0]+sum((min(F(0),x) for x in mix),F(0));assert lower==F(lb)==F(br['optimum'])==min(tab.values())
+# Independent singular-H exact objective-map equality on bounded rational points.
+m=next(m for m in models if m['id']=='sh-singularH');B=[[F(x) for x in row] for row in m['matrix']];alpha,beta=B[0][0],B[0][1];r=[F(1),beta/alpha];a=[-B[0][j] for j in range(2,4)];assert all(-B[1][j]==r[1]*a[j-2] for j in range(2,4))
+identities=0
+for x in product([F(0),F(1,3),F(1)],repeat=4):
+ raw=dot(x,[dot(row,x) for row in B])-2*dot(fv(m['b']),x)
+ h,y=list(x[:2]),list(x[2:]);ca=dot(h,[dot([2*B[i][j] for j in range(2)],h) for i in range(2)])/2-dot([2*t for t in r],h)*dot(a,y)+dot(y,[dot([2*B[i][j] for j in range(2,4)],y) for i in range(2,4)])/2-2*dot(fv(m['b'][:2]),h)-2*dot(fv(m['b'][2:]),y)
+ assert ca==raw;identities+=1
+sources=0
+for r in json.loads((P/'inputs/source-index.json').read_text()):
+ if r.get('missing'):continue
+ b=(P/r['copy']).read_bytes();assert hashlib.sha256(b).hexdigest()==r['sha256'];assert hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()==r['blob'];assert r['blob'] in (P/'inputs/source'/('discopt' if 'discopt' in r['repo'] else 'scip')/'tree.txt').read_text();sources+=1
+print(json.dumps(dict(status='PASS',independent_witnesses=count,principal_minor_PSD_models=len(models),submodular_inequalities=sub,branch_lower_replay=True,singular_objective_identities=identities,authenticated_source_files=sources),indent=2))

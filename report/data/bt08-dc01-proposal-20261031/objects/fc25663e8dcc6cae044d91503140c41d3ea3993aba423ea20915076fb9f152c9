@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""New bounded exact-math/static BT08 checker. Imports only the Python stdlib.
+No solver execution, archive imports, timing comparison, or complete profile engine.
+"""
+from fractions import Fraction as F
+from itertools import product
+from pathlib import Path
+import hashlib
+import heapq
+import json
+import sys
+
+ROOT = Path(__file__).resolve().parent
+
+def need(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+def cost(t, base, slope, atoms):
+    return base + slope*t + sum(h*max(F(0), t-x) for x,h in atoms)
+
+def coarsen(a, b, base, slope, atoms, k):
+    atoms = [(x,h) for x,h in atoms if h > 0]
+    interior = [(x,h) for x,h in atoms if a < x < b]
+    if a == b:
+        return [a], F(0)
+    if len(interior)+1 <= k:
+        keys = sorted({a,b,*[x for x,h in interior]})
+    else:
+        keys = {a + F(j,k)*(b-a) for j in range(k+1)}
+        mass = sum(h for x,h in interior)
+        if mass:
+            for j in range(1,k):
+                threshold=F(j,k)*mass
+                cumulative=F(0)
+                for x,h in interior:
+                    cumulative += h
+                    if cumulative >= threshold:
+                        keys.add(x)
+                        break
+        keys=sorted(keys)
+    gap=F(0)
+    mass=sum(h for x,h in interior)
+    for x,y in zip(keys,keys[1:]):
+        vx=cost(x,base,slope,atoms);vy=cost(y,base,slope,atoms)
+        for t in [x,y,*[z for z,h in interior if x < z < y]]:
+            chord=vx+(vy-vx)*(t-x)/(y-x)
+            gap=max(gap,chord-cost(t,base,slope,atoms))
+    need(len(keys)<=2*k, 'state count')
+    need(0<=gap<=F(1,4)*(b-a)*mass/(k*k), 'quadratic chord bound')
+    return keys,gap
+
+def allocation(bs, n, gamma):
+    need(n>=1 and gamma>=0 and all(b>=0 for b in bs), 'invalid allocation')
+    ks=[1]*len(bs); total=sum(bs,F(0))
+    if total<=gamma:
+        return ks,'sufficient',0
+    if sum((b/(n*n) for b in bs),F(0))>gamma:
+        return [n]*len(bs),'global_exact',0
+    heap=[]; chunks=0
+    def push(i):
+        k=ks[i]
+        if k<n and bs[i]>0:
+            kp=min(2*k,n)
+            d=bs[i]*(F(1,k*k)-F(1,kp*kp))
+            heapq.heappush(heap,(-d/(kp-k),i,k,kp,d))
+    for i in range(len(bs)):
+        push(i)
+    while total>gamma:
+        need(bool(heap),'finite heap unexpectedly exhausted')
+        _,i,k,kp,d=heapq.heappop(heap)
+        need(k==ks[i], 'stale chunk')
+        ks[i]=kp;total-=d;chunks+=1;push(i)
+    need(total==sum((b/F(k*k) for b,k in zip(bs,ks)),F(0)), 'certificate scan')
+    need(chunks<=sum(ks)-len(ks),'chunk count')
+    return ks,'sufficient',chunks
+
+def replay(fixture, point, expected_version='fixture-v1', cutoff=None):
+    need(fixture['version']==expected_version,'version mismatch')
+    variables=fixture['variables']
+    ids=[v['id'] for v in variables]
+    need(len(set(ids))==len(ids) and set(point)==set(ids),'coordinate map mismatch')
+    need(set(fixture['map']['original_coordinates'])==set(ids),'missing original map')
+    need(fixture['map']['raw_rows']==[r['id'] for r in fixture['rows']], 'missing row map')
+    need(fixture['map']['objective_terms']==fixture['objective']['terms'],'missing objective map')
+    need(fixture['map']['normalization']=='aggregate per row, subtract constant; add fixed zero slack', 'normalization map')
+    for v in variables:
+        need(F(v['lower'])<=point[v['id']]<=F(v['upper']),'raw bound failure')
+    for r in fixture['rows']:
+        value=F(r['constant'])+sum((F(c)*point[v] for v,c in r['terms']),F(0))
+        need(F(r['lower'])<=value<=F(r['upper']),'raw row failure')
+    objective=F(fixture['objective']['constant'])+sum((F(c)*point[v] for v,c in fixture['objective']['terms']),F(0))
+    norm=fixture['map']['normalized_row']
+    need(sum((F(c)*point[v] for v,c in norm['terms']),F(0))+F(norm['slack_value'])==0,'normalized row failure')
+    if cutoff is not None:
+        need(objective<=cutoff,'cutoff failure')
+    return objective
+
+def mix(point, anchor, weight):
+    return {v:(1-weight)*point[v]+weight*anchor[v] for v in point}
+
+def checked_improvement(fixture):
+    anchor={'x':F(-1),'y':F(0),'z':F(-1)}
+    outer={'x':F(1,2),'y':F(1,2),'z':F(0)}
+    b=replay(fixture,anchor);v=replay(fixture,outer)
+    u=F(1,4);w=F(3,4);t=outer['x'];e=F(1,2)
+    need(b==0 and v==F(1,2) and w-e<=max(0,t)<=v<=w, 'root bracket')
+    lw=(w-u)/(w-b); lv=(v-u)/(v-b)
+    yw=mix(outer,anchor,lw);yv=mix(outer,anchor,lv)
+    need(replay(fixture,yw,cutoff=u)<=u,'W inner')
+    need(replay(fixture,yv,cutoff=u)==u,'V inner exact cutoff')
+    need(lv<=lw and t-yv['x']<=t-yw['x'],'gap improvement')
+    need(yw['x']==F(-1,2) and yv['x']==F(-1,4),'fixture inner coordinates')
+    delta=F(2,5);width=F(2)
+    need(t-yv['x']<=delta*width<t-yw['x'],'strict stopping certificate')
+    # Full raw/original row determines x=y+z, so y>=max(0,x).
+    # For any t in [-1,1], the displayed construction attains that lower bound.
+    for t0 in [F(j,16) for j in range(-16,17)]:
+        q=max(F(0),t0)
+        need(replay(fixture,{'x':t0,'y':q,'z':min(F(0),t0)})==q,'exact q fixture')
+    failures=[]
+    for label,changed,point,version,cutoff in [
+        ('missing-coordinate',fixture,{'x':F(0),'y':F(0)},'fixture-v1',None),
+        ('stale-version',fixture,outer,'fixture-v0',None),
+        ('raw-row-failure',fixture,{'x':F(1,2),'y':F(0),'z':F(0)},'fixture-v1',None),
+        ('outer-is-not-cutoff-feasible',fixture,outer,'fixture-v1',u),
+    ]:
+        try:
+            replay(changed,point,version,cutoff)
+        except ValueError as exc:
+            failures.append({'case':label,'refusal':str(exc)})
+        else:
+            raise ValueError('expected refusal '+label)
+    incomplete=json.loads(json.dumps(fixture));incomplete['map']['raw_rows']=[]
+    try:
+        replay(incomplete,outer)
+    except ValueError as exc:
+        failures.append({'case':'missing-row-map','refusal':str(exc)})
+    else:
+        raise ValueError('expected map refusal')
+    return {'b':str(b),'U':str(u),'W':str(w),'V':str(v),'e_x':str(e),
+            'outer_x':'1/2','lambda_W':str(lw),'lambda_V':str(lv),
+            'inner_W_x':str(yw['x']),'inner_V_x':str(yv['x']),
+            'gap_W':str(t-yw['x']),'gap_V':str(t-yv['x']),
+            'target_gap':str(delta*width),'prescribed_later_rebuild_unnecessary':True,
+            'refusals':failures}
+
+def source_checks():
+    records=json.loads((ROOT/'inputs/source/acquisition.json').read_text())
+    screen={}
+    patterns=['forest','SCIPstartProbing','SCIPchgVarObjProbing','SCIPsolveProbingLP',
+              'filterExistingLP','findNewBounds','_PersistentProbeLP','solve_lp_cols_warm',
+              'BT08','inexact_forest_endpoint','same_child_profile']
+    for r in records:
+        data=(ROOT/r['frozen']).read_bytes()
+        need(hashlib.sha256(data).hexdigest()==r['sha256'],'source SHA256')
+        blob=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+        need(r['authenticated'] and blob==r['git_blob']==r['tree_blob'],'Git blob authentication')
+        txt=data.decode('utf-8')
+        screen[r['solver']+'/'+r['path']]={pattern:[i for i,line in enumerate(txt.splitlines(),1) if pattern in line] for pattern in patterns}
+    for r in json.loads((ROOT/'inputs/acquisition.json').read_text()):
+        need(hashlib.sha256((ROOT/r['frozen']).read_bytes()).hexdigest()==r['sha256'],'frozen physical input mismatch')
+        need(r.get('pin_match',True),'antecedent pin mismatch')
+    for pin in json.loads((ROOT/'inputs/source-pin-check.json').read_text()):
+        need(hashlib.sha256((ROOT/pin['frozen']).read_bytes()).hexdigest()==pin['expected']==pin['actual'], 'ordered pin mismatch')
+    return {'files':len(records),'all_authenticated':True,'scope':'complete captured blobs only; literal negatives are bounded'},screen
+
+def main():
+    fixture=json.loads((ROOT/'fixtures.json').read_text())
+    samples=0; largest=F(0)
+    # Atom locations include endpoint atoms and asymmetric clipping; large repeated
+    # quantile atoms, exact cumulative equality, signed affine slopes and reflection.
+    for heights in product([0,1,9],repeat=3):
+        atoms=[(F(1,4),F(heights[0])),(F(1,2),F(heights[1])),(F(3,4),F(heights[2]))]
+        atoms=[(F(0),F(7)),*atoms,(F(1),F(11))]
+        reflected=sorted((1-x,h) for x,h in atoms)
+        for a,b in [(F(0),F(1)),(F(1,4),F(3,4)),(F(1,3),F(4,5)),(F(1,2),F(1,2))]:
+            for k in range(1,6):
+                for slope in [F(-5),F(0),F(3,7)]:
+                    _,gap=coarsen(a,b,F(-2,3),slope,atoms,k)
+                    _,gapr=coarsen(1-b,1-a,F(2),-slope,reflected,k)
+                    # First-reaching equality conventions can select different
+                    # meshes after reflection. Both bounds, not equal observed
+                    # errors, are the invariant (checked inside coarsen).
+                    samples+=1;largest=max(largest,gap)
+    allocation_cases=0;fallbacks=0;max_ratio=F(1)
+    for m in range(0,4):
+        for bs0 in product([0,1,7],repeat=m):
+            bs=list(map(F,bs0))
+            for n in range(1,8):
+                vectors=list(product(range(1,n+1),repeat=m))
+                allowances={ks:sum((b/F(k*k) for b,k in zip(bs,ks)),F(0)) for ks in vectors}
+                levels=sorted(set(allowances.values()))
+                gammas=set(levels)|{F(0),sum(bs,F(0))+1}
+                gammas.update((a+b)/2 for a,b in zip(levels,levels[1:]))
+                for gamma in sorted(gammas):
+                    ks,branch,p=allocation(bs,n,gamma)
+                    feasible=[sum(k) for k,e in allowances.items() if e<=gamma]
+                    if branch=='global_exact':
+                        need(not feasible,'false conservative infeasibility')
+                        need(ks==[n]*m,'exact fallback must be global')
+                        fallbacks+=1
+                    else:
+                        need(sum((b/F(k*k) for b,k in zip(bs,ks)),F(0))<=gamma,'sufficient predicate')
+                        optimum=min(feasible)
+                        need(optimum<=sum(ks)<=4*optimum,'fourfold reservation theorem')
+                        if optimum:
+                            max_ratio=max(max_ratio,F(sum(ks),optimum))
+                    allocation_cases+=1
+    # Terminal scalar monotonicity and all direct/equality/tiny-headroom branches.
+    mixtures=0
+    for b in [F(-2),F(0),F(5,7)]:
+        for sigma in [F(1,10**20),F(1,4),F(3)]:
+            u=b+sigma
+            for dv,dw in product([F(0),sigma/2,sigma,2*sigma,7*sigma],repeat=2):
+                v=b+dv;w=b+dw
+                if v>w:
+                    continue
+                lv=F(0) if v<=u else (v-u)/(v-b)
+                lw=F(0) if w<=u else (w-u)/(w-b)
+                need(0<=lv<=lw<1,'terminal lambda ordering')
+                need((1-lv)*v+lv*b<=u,'terminal actual cutoff')
+                mixtures+=1
+    src,screen=source_checks()
+    results={'status':'PASS','scope':'bounded exact math/static checker; no native execution or speed evidence',
+             'chord_cases':samples,'largest_tested_gap':str(largest),'allocator_cases':allocation_cases,
+             'conservative_infeasible_global_branches':fallbacks,'max_observed_reservation_ratio':str(max_ratio),
+             'terminal_mixture_cases':mixtures,'full_fixture':checked_improvement(fixture),'source':src}
+    output=Path(sys.argv[1]) if len(sys.argv)>1 else ROOT/'results.json'
+    output.write_text(json.dumps(results,indent=2)+'\n')
+    (output.parent/(output.stem+'-source-screen.json')).write_text(json.dumps(screen,indent=2)+'\n')
+    print(json.dumps(results,indent=2))
+
+if __name__=='__main__':
+    main()
