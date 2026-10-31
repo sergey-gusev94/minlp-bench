@@ -1,0 +1,32 @@
+    /// Fixed-size diagnostic state. Inspecting it never admits a raw model.
+    /// Zero counters without owner_attached mean no attached counters, not a
+    /// claim that a failed admission performed no work.
+    fn exact_status(&self, py: Python<'_>) -> PyResult<PyObject> {
+        let _gc = CaptureGcGuard::new(py);
+        let (owner_attached, refusal, ops, entries, payload, edges) = match self.exact.get() {
+            None => (false, None, 0, 0, 0, 0),
+            Some(Err(reason)) => (false, Some(*reason), 0, 0, 0, 0),
+            Some(Ok(shared)) => {
+                let context = shared.lock().map_err(|_| exact_error(Refusal::Source))?;
+                let stats = context.stats();
+                (
+                    true,
+                    context.refusal(),
+                    stats.ops,
+                    stats.entries,
+                    stats.payload,
+                    stats.edges,
+                )
+            }
+        };
+        let out = PyDict::new(py);
+        out.set_item("owner_attached", owner_attached)?;
+        out.set_item("refusal", refusal.map(|r| format!("{r:?}")))?;
+        out.set_item("ops", ops)?;
+        out.set_item("entries", entries)?;
+        out.set_item("payload", payload)?;
+        out.set_item("edges", edges)?;
+        out.set_item("source_nodes", self.source_nodes.len())?;
+        out.set_item("source_capture", self.source_stamp.is_some())?;
+        Ok(out.into())
+    }

@@ -420,3 +420,11 @@ have their own authority. No speed/baseline
 recommendation, new SCIP result, transition authority or inventory change follows;
 both feature-comparison holds remain. Evidence and exact custody are in
 `data/discopt-affine-correction-results-41205577690/`.
+
+The later [returned-error diagnostic](chapters/evidence/discopt-returned-error-diagnostic-41214048098.tex)
+records all eight frozen cases from run `41214048098` on the reviewed,
+unmerged [worker PR #2](https://github.com/sergey-gusev94/minlp-bench/pull/2).
+It captures reported export, budget and nonlinear-authority refusals and
+feasible-only scope. This small development-exposed run does not identify
+the earlier full-set error distribution or rescore its results. Both feature
+holds and the decision to withhold candidate baseline promotion remain.
