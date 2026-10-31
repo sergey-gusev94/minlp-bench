@@ -407,3 +407,16 @@ later actual gates above govern subsequent adoptions. Native and experimental
 gates remain separate.
 
 The later bounded affine correction contract and authentic root-LP observer continuation are preserved in `data/discopt-affine-observer-continuation-20261031/`. Their actual integration and scoped review are recorded separately there. They add no measured feature, speed judgment or baseline transition; both prospective feature-comparison holds remain.
+
+
+Later Discopt results checkpoint: completed correction run `41205577690` is now
+uniquely authenticated. The earlier request receipt remains dated history. The
+[complete preliminary results](chapters/discopt-affine-correction-results-41205577690.tex)
+record zero candidate finishes, 609 lost BASE finishes and 1,550 errors whose
+returned causes were not exported. The original owner packet remains
+`PRELIMINARY_UNACCEPTED`; the later official NEW-run DATA reviews and ROOT
+[applicability judgment](data/discopt-affine-correction-results-41205577690/root-integration.json)
+have their own authority. No speed/baseline
+recommendation, new SCIP result, transition authority or inventory change follows;
+both feature-comparison holds remain. Evidence and exact custody are in
+`data/discopt-affine-correction-results-41205577690/`.
