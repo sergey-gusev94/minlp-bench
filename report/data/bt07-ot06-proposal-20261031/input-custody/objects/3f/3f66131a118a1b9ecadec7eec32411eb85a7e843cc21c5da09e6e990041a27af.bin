@@ -1,0 +1,27 @@
+"""Seal only this private packet after the two complete scoped reviews."""
+from pathlib import Path
+import hashlib,json
+P=Path(__file__).resolve().parent
+sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+core=P/'content-manifest.json';digest=sha(core)
+for r in json.loads(core.read_text())['files']:
+ p=P/r['path'];assert p.stat().st_size==r['bytes'] and sha(p)==r['sha256'],r['path']
+assert not (P/'seal.json').exists(),'Do not overwrite a sealed handoff.'
+reviews=[]
+for label in ['A','B']:
+ review=P/'reviews'/label/'review.md';binding=P/'reviews'/label/'binding.json'
+ assert review.is_file() and binding.is_file()
+ b=json.loads(binding.read_text());assert b['content_manifest_sha256']==digest,'Reviewer must bind final content digest'
+ assert b.get('files',b.get('bound_files_verified'))==json.loads(core.read_text())['files']
+ assert all(b['coverage']['R'+str(i)]=='PASS' for i in range(10))
+ assert not b['required_mathematical_or_source_corrections']
+ assert 'PASS' in review.read_text(),'Need independently complete scoped pass'
+ reviews.append({'reviewer':label,'review_path':str(review.relative_to(P)),'review_sha256':sha(review),'binding_path':str(binding.relative_to(P)),'binding_sha256':sha(binding),'content_manifest_sha256':digest})
+rows=[]
+for p in sorted(P.rglob('*')):
+ if not p.is_file() or p.name in ['manifest.json','seal.json'] and p.parent==P:continue
+ data=p.read_bytes();rows.append({'path':str(p.relative_to(P)),'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()})
+(P/'manifest.json').write_text(json.dumps({'schema':1,'scope':'All retained packet files, including all inputs/history/logs/review preparation and output; excludes only this outer manifest and seal to avoid recursion. Reconstructed intermediate results are explicitly labeled and not surviving-original authentication.','files':rows},indent=2)+'\n')
+seal={'family':'BT07','status':'SEALED_PRIVATE_HANDOFF_WITH_DISCLOSED_HISTORICAL_RETENTION_LIMITATION','content_manifest_sha256':digest,'manifest_sha256':sha(P/'manifest.json'),'manifest_files':len(rows),'manifest_bytes':sum(r['bytes'] for r in rows),'reviews':reviews,'scope':'New theory/exact bounded checker/affected immutable-source contracts only; no whole-report review','review_coverage':'2/2 independent scoped mathematical and affected-contract reviews','ready_for_code':False,'report_integration_pending':True,'native_speed_established':False,'solver_disposition':{'discopt':'DEFER','scip':'DEFER'},'both_feature_holds_remain':True,'historical_retention_limitation':'Pre-review generated r3/r4 results were overwritten before separate capture. Labeled static reconstructions and stdout logs survive; reconstructions have no independent original digest comparison. All used task/source/input originals, earlier checker source bytes and final checker/results are retained.','report_integration_owner':'ROOT','merging_authorized':False,'stop':'No packet mutation after this seal.'}
+(P/'seal.json').write_text(json.dumps(seal,indent=2)+'\n')
+print(json.dumps({'status':seal['status'],'manifest_files':len(rows),'manifest_sha256':seal['manifest_sha256'],'seal_sha256':sha(P/'seal.json'),'content_manifest_sha256':digest},indent=2))

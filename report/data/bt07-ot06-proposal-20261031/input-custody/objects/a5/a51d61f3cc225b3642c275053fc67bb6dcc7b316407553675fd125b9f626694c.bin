@@ -1,0 +1,45 @@
+from pathlib import Path
+import subprocess,hashlib,json
+P=Path(__file__).resolve().parent
+B=P.parent.parent
+N=Path('/home/sgusev/repo/minlp-notes')
+R='/home/sgusev/worktrees/minlp-campaign-report'
+REV='2f11576658e1530b344c488e4b1d0f5e78abfb66'
+records=[]
+def save(rel,data,origin,**kw):
+ q=P/'inputs'/rel;q.parent.mkdir(parents=True,exist_ok=True);assert not q.exists();q.write_bytes(data)
+ records.append(dict(path=str(q.relative_to(P)),origin=str(origin),bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),**kw))
+def physical(path,rel):save(rel,Path(path).read_bytes(),path)
+def git(gd,*args):return subprocess.check_output(['git','--git-dir='+gd,*args])
+def blob(gd,rev,path,rel):
+ data=git(gd,'show',rev+':'+path);oid=git(gd,'rev-parse',rev+':'+path).decode().strip()
+ assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==oid
+ save(rel,data,gd+' '+rev+':'+path,git_blob=oid,git_blob_verified=True)
+physical(B/'parallel-theory-next-20261031/BT07-TASK.md','BT07-TASK.md')
+assert records[-1]['sha256']=='f6d7ec1337121952955cc4a2ee0d0ec7d6bda6a6c283dbbe9d188ef746941c67'
+for f in ['remote-publication.json','publication-files.json']:
+ physical(B/'correction-dc10-publication-20261031'/f,'publication/'+f)
+assert records[-1]['sha256']=='dcdfd3c2cc7cdd36e2653a46c9b8e98d482ba84b8a8ac2156376c6227f6dd864'
+pub=json.loads((P/'inputs/publication/remote-publication.json').read_text());assert pub['head']==REV
+for f in ['AGENTS.md','research-20261026-bound-tightening/AGENTS.md']:
+ physical(N/f,'notes/'+f)
+for d in ['implicit-economic-core-responses','branch-compiled-forest-responses']:
+ for f in ['CURRENT.md','RESULTS.md','VERIFICATION.md','LOCAL-AUDIT.md','sources.sha256']:
+  physical(N/'research-20261026-bound-tightening/directions'/d/f,'notes/'+d+'/'+f)
+for f in ['report/chapters/evidence/bt06-affine-forest-body.tex','report/chapters/evidence/bt09-series-parallel-flow-body.tex','report/chapters/development-status.tex','report/chapters/evidence/root-bt06-bt09-adoption-20261031.tex','report/decisions.csv']:
+ blob(R+'/.git',REV,f,'report/'+Path(f).name)
+for name in ['affine-forest-backend','laminar-derivative-screening']:
+ for f in ['development.md','discopt-source-cost.md','scip-source-cost.md','seal.json']:
+  physical(P.parent/name/f,'context/'+name+'/'+f)
+repos={'discopt':('/home/sgusev/repo/discopt-dev/.git','8740242d1688072bd9b444cc106a5b2370ccad86',[
+'crates/discopt-core/src/bnb/obbt_sweep.rs','crates/discopt-core/src/presolve/obbt.rs','crates/discopt-core/src/presolve/aggregate.rs','crates/discopt-core/src/presolve/eliminate.rs','crates/discopt-core/src/lp/simplex/mod.rs','crates/discopt-core/src/lp/simplex/presolve.rs','python/discopt/_relax/obbt.py']),
+'scip':('/home/sgusev/repo/scip-dev/.git','ab5d7f0d7f94588f9112b5a2800e53da1a855bcf',[
+'src/scip/prop_obbt.c','src/scip/cons_linear.c','src/scip/cons_components.c','src/scip/scip_lp.h'])}
+for name,(gd,rev,files) in repos.items():
+ commit=git(gd,'cat-file','commit',rev)
+ assert hashlib.sha1(b'commit '+str(len(commit)).encode()+b'\0'+commit).hexdigest()==rev
+ save(name+'/commit.txt',commit,gd+' '+rev,git_commit_verified=True)
+ save(name+'/tree.txt',git(gd,'ls-tree','-r','--full-tree',rev),gd+' '+rev+' recursive tree')
+ for f in files:blob(gd,rev,f,name+'/'+f)
+(P/'input-manifest.json').write_text(json.dumps(records,indent=2)+'\n')
+print(json.dumps({'files':len(records),'source_blobs':sum(r.get('git_blob_verified',False) for r in records),'bytes':sum(r['bytes'] for r in records),'publication_manifest_authenticated':True},indent=2))

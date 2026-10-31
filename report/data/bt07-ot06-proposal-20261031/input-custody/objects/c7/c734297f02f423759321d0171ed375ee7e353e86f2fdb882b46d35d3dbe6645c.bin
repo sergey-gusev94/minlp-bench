@@ -1,0 +1,31 @@
+"""Seal after final independent scoped reviews; only writes this packet."""
+from pathlib import Path
+import hashlib,json
+r=Path(__file__).resolve().parent
+sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+core=json.loads((r/'content-manifest.json').read_text())
+for name,meta in core['files'].items():
+ p=r/name
+ if p.stat().st_size!=meta['bytes'] or sha(p)!=meta['sha256']:
+  raise ValueError('changed reviewed core: '+name)
+for name in ['reviews/A/final-review.json','reviews/B/final-review.json']:
+ data=json.loads((r/name).read_text())
+ if data.get('content_manifest_sha256',data.get('manifest_sha256'))!=sha(r/'content-manifest.json'):
+  raise ValueError('review not bound: '+name)
+ if data.get('verdict',data.get('status'))!='PASS':raise ValueError('review not accepted: '+name)
+files={}
+for p in sorted(r.rglob('*')):
+ if not p.is_file() or p.name in ['MANIFEST.json','SEAL.json']:continue
+ if p.is_symlink():raise ValueError('symlink not admitted')
+ files[str(p.relative_to(r))]={'bytes':p.stat().st_size,'sha256':sha(p)}
+manifest={'family':'OT06','scope':'private sealed theory packet; all physical files except this manifest and SEAL.json','ready_for_code':False,'report_integration_pending':True,'native_speed_established':False,'files':files}
+(r/'MANIFEST.json').write_text(json.dumps(manifest,indent=2)+'\n')
+seal={'family':'OT06','status':'SEALED_THEORY_ONLY','manifest_sha256':sha(r/'MANIFEST.json'),'content_manifest_sha256':sha(r/'content-manifest.json'),'review_A_sha256':sha(r/'reviews/A/final-review.json'),'review_B_sha256':sha(r/'reviews/B/final-review.json'),'PDF_sha256':sha(r/'report-ready.pdf'),'file_count':len(files),'ready_for_code':False,'report_integration_pending':True,'native_speed_established':False,'both_feature_holds_remain':True,'DC10_contract_imported':False,'mutable_solver_source_content_read':False,'initial_metadata_discovery_scope':'An overbroad filename-only AGENTS search traversed home directories; no mutable solver source content was read. See logs/initial-events.md.','archived_or_native_program_execution':False,'merged_PRs':False}
+(r/'SEAL.json').write_text(json.dumps(seal,indent=2)+'\n')
+# Read back the seal and every indexed byte without changing them.
+s=json.loads((r/'SEAL.json').read_text());m=json.loads((r/'MANIFEST.json').read_text())
+if s['manifest_sha256']!=sha(r/'MANIFEST.json'):raise ValueError('manifest readback')
+for name,meta in m['files'].items():
+ p=r/name
+ if p.stat().st_size!=meta['bytes'] or sha(p)!=meta['sha256']:raise ValueError('sealed readback: '+name)
+print(json.dumps(s,indent=2))

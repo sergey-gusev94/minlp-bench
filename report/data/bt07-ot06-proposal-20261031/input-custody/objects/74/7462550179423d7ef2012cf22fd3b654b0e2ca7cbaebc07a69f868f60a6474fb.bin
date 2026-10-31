@@ -1,0 +1,27 @@
+from pathlib import Path
+import hashlib,json,subprocess
+P=Path(__file__).resolve().parents[2];A=Path(__file__).resolve().parent
+expected='7bc5b9fce6ff3a5ec51828d83a7781d2edc92e56da3ce4a06be50198b6b795fd'
+def digest(b):return hashlib.sha256(b).hexdigest()
+m=P/'content-manifest.json';assert digest(m.read_bytes())==expected
+rows=json.loads(m.read_text())['files'];checked=[]
+for row in rows:
+ b=(P/row['path']).read_bytes();assert len(b)==row['bytes'];assert digest(b)==row['sha256'];checked.append(row)
+source=[]
+for row in json.loads((P/'input-manifest.json').read_text()):
+ if not row.get('git_blob_verified'):continue
+ origin=row['origin'];gd,revpath=origin.split(' ',1);rev,path=revpath.split(':',1)
+ exact=subprocess.check_output(['git','--git-dir='+gd,'show',rev+':'+path]);captured=(P/row['path']).read_bytes()
+ assert exact==captured;assert hashlib.sha1(b'blob '+str(len(exact)).encode()+b'\0'+exact).hexdigest()==row['git_blob']
+ source.append({'path':row['path'],'revision':rev,'git_blob':row['git_blob'],'sha256':digest(exact),'equal_immutable_source':True})
+for solver,gd,rev in [('discopt','/home/sgusev/repo/discopt-dev/.git','8740242d1688072bd9b444cc106a5b2370ccad86'),('scip','/home/sgusev/repo/scip-dev/.git','ab5d7f0d7f94588f9112b5a2800e53da1a855bcf')]:
+ b=(P/'inputs'/solver/'commit.txt').read_bytes();assert hashlib.sha1(b'commit '+str(len(b)).encode()+b'\0'+b).hexdigest()==rev
+ tree=subprocess.check_output(['git','--git-dir='+gd,'ls-tree','-r','--full-tree',rev]);assert tree==(P/'inputs'/solver/'tree.txt').read_bytes()
+ source.append({'solver':solver,'commit_verified':True,'recursive_tree_equal':True,'revision':rev})
+pub=json.loads((P/'inputs/publication/remote-publication.json').read_text());assert pub['head']=='2f11576658e1530b344c488e4b1d0f5e78abfb66'
+assert digest((P/'inputs/publication/publication-files.json').read_bytes())==pub['publication_manifest_sha256']
+context=json.loads((P/'context-manifest.json').read_text())
+for row in context:
+ b=(P/row['path']).read_bytes();assert len(b)==row['bytes'] and digest(b)==row['sha256']
+(A/'authentication.json').write_text(json.dumps({'manifest_sha256':expected,'content_files_verified':checked,'selected_source_authentication':source,'context_records_verified':len(context),'remote_publication_note':'Frozen record authenticated locally; no new remote/publication-wide verification.'},indent=2)+'\n')
+print(json.dumps({'content_files':len(rows),'selected_blobs':len(source)-2,'commit_and_trees':2,'context_records':len(context),'pass':True},indent=2))

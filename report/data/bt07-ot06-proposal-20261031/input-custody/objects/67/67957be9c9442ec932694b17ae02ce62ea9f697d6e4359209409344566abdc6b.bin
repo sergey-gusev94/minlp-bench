@@ -1,0 +1,134 @@
+from pathlib import Path
+import hashlib,json,re,subprocess,shutil,datetime,stat
+B=Path('/home/sgusev/work/minlp-theory-speed-20261030')
+P=B/'theory/immutable-exact-forest-responses'
+O=B/'bt07-root-intake-20261031/independent'
+R=Path('/home/sgusev/worktrees/minlp-campaign-report')
+checks=[]
+def ck(label,value):
+ checks.append({'check':label,'pass':bool(value)})
+ if not value:raise AssertionError(label)
+def sha(data):return hashlib.sha256(data).hexdigest()
+def h(p):return sha(p.read_bytes())
+def load(p):return json.loads(p.read_text())
+def dump(p,x):p.write_text(json.dumps(x,indent=2)+'\n')
+def obj(typ,data):return hashlib.sha1((typ+' '+str(len(data))+'\0').encode()+data).hexdigest()
+def entry_guard(tag):
+ protected=load(B/'preserved-worktree.json')['files'];ck(tag+' protected count',len(protected)==476)
+ for name,digest in protected.items():ck(tag+' protected '+name,h(R/name)==digest)
+ staged=set(subprocess.run(['git','-C',str(R),'diff','--cached','--name-only','-z'],capture_output=True,check=True).stdout.decode().split('\0'))
+ ck(tag+' protected all UNSTAGED',not staged.intersection(protected))
+ dump(O/('protected-'+tag+'.json'),{'files':len(protected),'exact':True,'UNSTAGED':True,'protection_manifest_sha256':h(B/'preserved-worktree.json'),'other_index_changes_allowed':True})
+entry_guard('entry')
+physical={str(q.relative_to(P)):q for q in P.rglob('*') if q.is_file()}
+outer=load(P/'manifest.json');core=load(P/'content-manifest.json');seal=load(P/'seal.json')
+for name,rows in [('outer',outer['files']),('core',core['files']),('inputs',load(P/'input-manifest.json')),('context',load(P/'context-manifest.json'))]:
+ ck(name+' unique paths',len(rows)==len({x['path'] for x in rows}))
+ for z in rows:
+  path=z['path'];ck(name+' safe relative '+path,not Path(path).is_absolute() and '..' not in Path(path).parts)
+  p=P/path;ck(name+' file '+path,p.is_file() and not p.is_symlink())
+  ck(name+' bytes '+path,p.stat().st_size==z['bytes']);ck(name+' SHA256 '+path,h(p)==z['sha256'])
+ck('outer physical closure',set(physical)=={x['path'] for x in outer['files']}|{'manifest.json','seal.json'})
+ck('outer manifest hash',h(P/'manifest.json')==seal['manifest_sha256'])
+ck('core manifest hash',h(P/'content-manifest.json')==seal['content_manifest_sha256'])
+ck('outer count',len(outer['files'])==seal['manifest_files']==218)
+ck('outer bytes',sum(x['bytes'] for x in outer['files'])==seal['manifest_bytes'])
+ck('core count',len(core['files'])==98)
+reviews=[]
+for rv in seal['reviews']:
+ n=rv['reviewer'];ck(n+' review SHA256',h(P/rv['review_path'])==rv['review_sha256'])
+ ck(n+' binding SHA256',h(P/rv['binding_path'])==rv['binding_sha256'])
+ z=load(P/rv['binding_path']);ck(n+' core binding',z['content_manifest_sha256']==h(P/'content-manifest.json'))
+ rows=z['bound_files_verified'] if 'bound_files_verified' in z else z['files']
+ ck(n+' complete identical final file rows',rows==core['files'])
+ ck(n+' all R0-R9 coverage',z['coverage']=={'R'+str(i):'PASS' for i in range(10)})
+ ck(n+' no required math/source correction',not z['required_mathematical_or_source_corrections'])
+ ck(n+' not code ready',not z['ready_for_code'] and z['report_integration_pending'] and not z['native_speed_established'])
+ ck(n+' explicit retention limit','overwritten' in json.dumps(z).lower())
+ reviews.append({'reviewer':n,'verdict':z['verdict'],'review_sha256':h(P/rv['review_path']),'binding_sha256':h(P/rv['binding_path']),'core_manifest_sha256':z['content_manifest_sha256'],'coverage':z['coverage'],'retention_exception_preserved':True})
+ck('separate two review identities',{x['reviewer'] for x in reviews}=={'A','B'})
+# Rebuild both complete Git tree roots from frozen recursive listings. No checkout/object reads needed.
+source=[];trees={}
+for solver,commit in [('discopt','8740242d1688072bd9b444cc106a5b2370ccad86'),('scip','ab5d7f0d7f94588f9112b5a2800e53da1a855bcf')]:
+ commit_bytes=(P/f'inputs/{solver}/commit.txt').read_bytes();ck(solver+' raw commit ID',obj('commit',commit_bytes)==commit)
+ expected=commit_bytes.splitlines()[0].split()[1].decode();root={};flat={}
+ for line in (P/f'inputs/{solver}/tree.txt').read_text().splitlines():
+  header,path=line.split('\t',1);mode,typ,oid=header.split();ck(solver+' tree unique '+path,path not in flat);ck(solver+' leaf type '+path,typ=='blob')
+  flat[path]=(mode,oid);node=root;parts=path.split('/')
+  for part in parts[:-1]:node=node.setdefault(part,{})
+  ck(solver+' leaf collision '+path,parts[-1] not in node);node[parts[-1]]=(mode,oid)
+ def treeid(node):
+  entries=[]
+  for name,item in node.items():
+   if isinstance(item,dict):entries.append((name+'/',b'40000 '+name.encode()+b'\0'+bytes.fromhex(treeid(item))))
+   else:entries.append((name,item[0].encode()+b' '+name.encode()+b'\0'+bytes.fromhex(item[1])))
+  entries.sort(key=lambda z:z[0].encode());return obj('tree',b''.join(z[1] for z in entries))
+ rootid=treeid(root);ck(solver+' complete reconstructed tree',rootid==expected);trees[solver]={'commit':commit,'tree':rootid,'leaf_entries':len(flat)}
+ for z in load(P/'input-manifest.json'):
+  prefix=f'inputs/{solver}/'
+  if z['path'].startswith(prefix) and 'git_blob' in z:
+   path=z['path'][len(prefix):];body=(P/z['path']).read_bytes();got=obj('blob',body)
+   ck(solver+' selected blob '+path,got==z['git_blob']);ck(solver+' selected tree map '+path,flat[path][1]==got)
+   source.append({'solver':solver,'path':path,'commit':commit,'git_blob':got,'bytes':len(body),'sha256':sha(body)})
+ck('selected solver blob count',len(source)==11)
+report=[]
+for z in load(P/'input-manifest.json'):
+ if z['path'].startswith('inputs/report/'):
+  got=obj('blob',(P/z['path']).read_bytes());ck('report own blob '+z['path'],got==z['git_blob'])
+  spec=z['origin'].split('.git ',1)[1];actual=subprocess.run(['git','-C',str(R),'show',spec],capture_output=True,check=True).stdout
+  ck('report immutable Git exact '+z['path'],actual==(P/z['path']).read_bytes())
+  report.append({'path':z['path'],'immutable_spec':spec,'git_blob':got,'sha256':z['sha256']})
+ck('selected report blobs',len(report)==5)
+notes=[]
+for family in ['implicit-economic-core-responses','branch-compiled-forest-responses']:
+ for line in (P/f'inputs/notes/{family}/sources.sha256').read_text().splitlines():
+  digest,path=line.split(None,1);q=P/'inputs/pinned-notes'/path;ck('note pin '+family+' '+path,h(q)==digest)
+  notes.append({'pin_family':family,'path':'inputs/pinned-notes/'+path,'sha256':digest})
+ck('ordered note pins',len(notes)==42)
+# Selected literal screens remain scoped. Independently check their counts and retained displayed lines.
+audit=load(P/'source-audit.json')
+for f in audit['files']:
+ p=P/f['path'];text=p.read_text();lines=text.splitlines();ck('source audit blob '+f['path'],obj('blob',p.read_bytes())==f['git_blob']);ck('source audit SHA '+f['path'],h(p)==f['sha256']);ck('source audit line count '+f['path'],len(lines)==f['lines'])
+ for sc in f['scans']:
+  occurrences=[(i+1,line) for i,line in enumerate(lines) if sc['term'] in line]
+  ck('literal scan count '+f['path']+' '+sc['term'],len(occurrences)==sc['count'])
+  ck('literal scan display '+f['path']+' '+sc['term'],sc['displayed']==[{'line':i,'text':line} for i,line in occurrences[:sc['display_limit']]])
+  if not occurrences:ck('literal negative scope '+f['path']+' '+sc['term'],sc['negative_scope']=='this complete selected blob and literal word only')
+# Read final bounded results as saved data, never execute its checker.
+results=load(P/'checker/results.json');ck('final results PASS',results['passed']);ck('final fixture count',len(results['fixtures'])==16)
+ck('final exact saved counts',results['counts']=={'target':112,'endpoint':120,'dense':272,'refusal':15,'invalidation':41})
+ck('A saved rerun same final', (P/'reviews/A/results.json').read_bytes()==(P/'checker/results.json').read_bytes())
+ck('B saved rerun same final',(P/'reviews/B/new-checker/results.json').read_bytes()==(P/'checker/results.json').read_bytes())
+for n in ['A','B']:ck(n+' independent saved results PASS',load(P/f'reviews/{n}/independent-results.json')['passed'])
+# Exact body extraction: no normalization, no scientific byte edits.
+tex=(P/'report-ready.tex').read_bytes();marker=b'\\begin{document}\n\\maketitle\n\n';ck('unique exact body prefix',tex.count(marker)==1);prefix,after=tex.split(marker,1);ck('unique exact suffix',after.count(b'\\end{document}')==1);body,tail=after.split(b'\\end{document}',1)
+(O/'exact-report-body.tex').write_bytes(body);(O/'article-prefix.tex').write_bytes(prefix+marker);(O/'article-suffix.tex').write_bytes(b'\\end{document}'+tail)
+ck('exact article recomposition',(O/'article-prefix.tex').read_bytes()+body+(O/'article-suffix.tex').read_bytes()==tex)
+s=body.decode();labels=re.findall(r'\\label\{([^}]*)\}',s);targets=re.findall(r'\\hypertarget\{([^}]*)\}',s)
+ck('15 labels targets',len(labels)==len(targets)==15 and labels==targets);ck('unique labels',len(labels)==len(set(labels)))
+refs=re.findall(r'\\(?:ref|eqref|autoref|hyperlink|nameref)\{([^}]*)\}',s);ck('no body references',not refs)
+ck('no body macro declarations',not re.search(r'\\(?:newcommand|renewcommand|providecommand|newtheorem|DeclareMathOperator)',s))
+ck('scientific article lacks explicit overwrite exception','overwritten' not in s)
+# Fresh ordinary PDF text extraction only. No visual-readback claim is supplied by this intake.
+proc=subprocess.run(['pdftotext','-layout',str(P/'render/report-ready.pdf'),str(O/'fresh-pdf-text.txt')],capture_output=True)
+(O/'pdftotext.stderr').write_bytes(proc.stderr);ck('fresh PDF extraction exit',proc.returncode==0);ck('fresh extracted text exact',(O/'fresh-pdf-text.txt').read_bytes()==(P/'render/report-ready.txt').read_bytes())
+ck('fresh PDF ten pages',len((O/'fresh-pdf-text.txt').read_text().split('\f'))-1==10)
+rb=load(P/'render/readback.json');ck('saved PDF readback binding',rb['pdf_sha256']==h(P/'render/report-ready.pdf') and rb['text_sha256']==h(P/'render/report-ready.txt'))
+for z in rb['complete_visual_readback']['pages']:ck('saved raster binding '+z['path'],h(P/z['path'])==z['sha256'] and (P/z['path']).stat().st_size==z['bytes'])
+# Two indexed discovery originals are outside the frozen packet. Copy them as inert intake originals.
+(O/'discovery-originals').mkdir()
+discovery=[]
+for i,z in enumerate(load(P/'discovery-index.json')):
+ q=Path(z['origin']);ck('indexed discovery '+str(i),q.stat().st_size==z['bytes'] and h(q)==z['sha256'])
+ target=O/'discovery-originals'/f'{i+1}-{q.name}';shutil.copy2(q,target);ck('copied discovery '+str(i),h(target)==z['sha256']);discovery.append({**z,'intake_retained_path':str(target.relative_to(O))})
+entry_guard('exit')
+# Recheck every frozen packet byte after intake.
+for path,fp in physical.items():
+ z=next((z for z in outer['files'] if z['path']==path),None)
+ if z:ck('exit packet '+path,fp.stat().st_size==z['bytes'] and h(fp)==z['sha256'])
+ck('exit outer digest',h(P/'manifest.json')==seal['manifest_sha256']);ck('exit packet closure',set(physical)=={str(q.relative_to(P)) for q in P.rglob('*') if q.is_file()})
+dump(O/'source-authentication.json',{'method':'Fresh standard-library Git object/tree hashing of frozen originals; five exact immutable report Git reads only. No mutable source checkout reads.','selected_solver_blobs':source,'complete_trees':trees,'report_blobs':report,'note_pin_occurrences':notes,'discovery_originals':discovery,'limits':'Selected source authenticity does not establish complete actual native models, useful consumers, payoff or repository-wide absence.'})
+dump(O/'body-metadata.json',{'source':'report-ready.tex','source_bytes':len(tex),'source_sha256':sha(tex),'body':'exact-report-body.tex','body_bytes':len(body),'body_sha256':sha(body),'prefix':'article-prefix.tex','suffix':'article-suffix.tex','exact_recomposition':True,'labels':labels,'hypertargets':targets,'body_refs':refs,'recommended_namespace':'bt07:','required_local_wrapping':['Retain body byte-identical; scope local label and hypertarget namespace mappings around input.','Omit article preamble, title/date and maketitle from report input; retain exact originals as packet evidence.','Use group-local primitive secnumdepth assignment if unnumbered article-style sections are desired; restore report chapter/appendix counters.','Ensure standard Pandoc tightlist helper is available locally; no custom body math definitions are needed.','State dated 2f115... 30/15 context is historical; use separate current inventory outside sealed body.','Add explicit outside-wrapper missing r3/r4 original-output retention exception.'],'guarded_flags':{'ready_for_code':False,'report_integration_pending':True,'native_speed_established':False},'body_itself_states_overwrite_exception':False})
+dump(O/'review-bindings.json',{'final_content_manifest_sha256':h(P/'content-manifest.json'),'reviews':reviews,'unchanged_math_reviews_reused':True,'new_math_or_SOURCE_DATA_review':False})
+dump(O/'checks.json',{'status':'PASS','count':len(checks),'all_pass':all(z['pass'] for z in checks),'checks':checks})
+print(json.dumps({'status':'PASS','checks':len(checks),'physical_packet_files':len(physical),'outer_members':len(outer['files']),'body_bytes':len(body),'body_sha256':sha(body),'trees':trees}))
