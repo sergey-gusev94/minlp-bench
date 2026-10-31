@@ -314,3 +314,9 @@ records 64 additional selected sources: 35 complete decodes and 29 partial
 refusals. Four additional source-only qualifiers broaden fixtures, but do not
 establish consequential speed potential. Production and further broad scanning
 are deferred; native activation and payoff remain unqualified.
+
+The [minimal-correction assessment](report/data/discopt-minimal-correction-assessment-20261031/root-integration.json)
+explains why correcting final coefficient summation alone does not close the
+consumer, fallback, lifetime and result contracts. Production restoration remains
+deferred. One bounded convex-MIQP route trace and a complementary independent
+separable-certificate study are the next research steps; neither is a code release.
