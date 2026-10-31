@@ -1,0 +1,72 @@
+"""New data-only reconstruction and static source/tree checks; executes no retained code."""
+from pathlib import Path
+import os,stat,json,hashlib
+O=Path(__file__).parent
+D=O/'proposed/report/data/dc03-dc06-evidence-20261031'
+idx=json.loads((D/'custody/index.json').read_bytes())
+X=O/'reconstruction';X.mkdir()
+def sha(b):return hashlib.sha256(b).hexdigest()
+def out(p,x):p.write_text(json.dumps(x,indent=2)+'\n')
+aliases={p:g[0] for g in idx['known_within_capture_aliases'] for p in g[1:]}
+def loc(n):return X/n.removeprefix('/')
+dirs=[];rows=[]
+for e in idx['entries']:
+    p=loc(e['path']);p.parent.mkdir(parents=True,exist_ok=True)
+    if e['type']=='directory':p.mkdir(exist_ok=True);dirs.append((p,e));continue
+    if e['type']=='symlink':p.symlink_to(e['target'])
+    elif e['path'] in aliases:os.link(loc(aliases[e['path']]),p)
+    else:
+        b=(D/'custody'/e['object']).read_bytes();assert len(b)==e['bytes'] and sha(b)==e['sha256'];p.write_bytes(b)
+    if e['type']!='symlink':os.chmod(p,e['mode'])
+    os.utime(p,ns=(e['mtime_ns'],e['mtime_ns']),follow_symlinks=False)
+for p,e in reversed(dirs):os.chmod(p,e['mode']);os.utime(p,ns=(e['mtime_ns'],e['mtime_ns']))
+for e in idx['entries']:
+    p=loc(e['path']);s=p.lstat();assert stat.S_IMODE(s.st_mode)==e['mode'] and s.st_mtime_ns==e['mtime_ns']
+    if e['type']=='directory':assert stat.S_ISDIR(s.st_mode)
+    elif e['type']=='symlink':assert stat.S_ISLNK(s.st_mode) and os.readlink(p)==e['target']
+    else:
+        assert stat.S_ISREG(s.st_mode);b=p.read_bytes();assert len(b)==e['bytes'] and sha(b)==e['sha256']
+    rows.append({'path':e['path'],'type':e['type'],'bytes_mode_mtime_and_target_exact':True})
+for g in idx['known_within_capture_aliases']:
+    ss=[loc(p).lstat() for p in g];assert len({(s.st_dev,s.st_ino) for s in ss})==1
+out(O/'reconstruction-verification.json',{'all_included_originals_reconstructed':True,'entries':rows,'counts':{t:sum(e['type']==t for e in idx['entries']) for t in ['file','directory','symlink']},'all_known_alias_groups_preserved':True,'derived_tree':str(X),'derived_tree_is_not_an_extra_original':True,'uses_only_included_objects_and_index':True,'programs_loaded_or_executed_from_reconstruction':0,'portable_limits':idx['portable_limits']})
+
+# Complete recursive listings reconstruct all tree nodes, not just selected files.
+B=Path('/home/sgusev/work/minlp-theory-speed-20261030')
+root=json.loads(loc(str(B/'six-theory-report-intake-20261031/ROOT-intake.json')).read_bytes())
+trees=[];sources=[]
+def git(kind,b):return hashlib.sha1(kind.encode()+b' '+str(len(b)).encode()+b'\0'+b).hexdigest()
+for fam in ['DC03','DC06']:
+    P=Path(root['families'][fam]['packet']);I=Path(root['families'][fam]['intake'])
+    origins=json.loads(loc(str(P/'inputs/origins.json')).read_bytes())
+    listings={}
+    for solver,commit in [('discopt','8740242d1688072bd9b444cc106a5b2370ccad86'),('scip','ab5d7f0d7f94588f9112b5a2800e53da1a855bcf')]:
+        if fam=='DC03':
+            treepath=P/'inputs/source'/solver/'tree.txt';commitpath=I/(solver+'-commit-object.txt')
+        else:treepath=P/'inputs'/(solver+'-tree.txt');commitpath=P/'inputs'/(solver+'-commit.txt')
+        cb=loc(str(commitpath)).read_bytes();assert git('commit',cb)==commit
+        root_oid=cb.splitlines()[0].decode().split()[1]
+        tree={};leaves={}
+        for line in loc(str(treepath)).read_bytes().splitlines():
+            header,path=line.split(b'\t',1);mode,typ,oid=header.split();parts=path.split(b'/');node=tree
+            for part in parts[:-1]:node=node.setdefault(part,{})
+            assert parts[-1] not in node;node[parts[-1]]=(mode,typ,oid)
+            leaves[os.fsdecode(path)]={'mode':mode.decode(),'type':typ.decode(),'oid':oid.decode()}
+        def digest(node):
+            records=[]
+            for name,v in node.items():
+                if isinstance(v,dict):mode=b'40000';oid=digest(v);key=name+b'/'
+                else:mode,typ,raw=v;oid=raw.decode();key=name
+                records.append((key,mode+b' '+name+b'\0'+bytes.fromhex(oid)))
+            return git('tree',b''.join(v for k,v in sorted(records)))
+        assert digest(tree)==root_oid
+        trees.append({'family':fam,'solver':solver,'commit':commit,'root_tree':root_oid,'all_leaves':len(leaves),'raw_commit_and_complete_tree_authenticated':True})
+        listings[commit]=leaves
+    for r in origins:
+        n=r.get('copy',r.get('frozen'));b=loc(str(P/n)).read_bytes()
+        assert sha(b)==r['sha256']
+        if 'git_blob' in r:
+            assert git('blob',b)==r['git_blob'];assert listings[r['commit']][r['path']]['oid']==r['git_blob']
+            sources.append({'family':fam,'leaf':n,'sha256':sha(b),'git_blob':r['git_blob'],'commit':r['commit'],'full_source_leaf_tree_member':True})
+out(O/'source-custody-verification.json',{'trees':trees,'all_selected_source_blobs':sources,'no_mutable_solver_source_read':True,'no_new_SOURCE_vote':True,'authority':'Authentication of retained bytes; final scoped review and bounded intake opinions reused. Not a current implementation/call-graph or numerical-correctness audit.'})
+print(json.dumps({'complete_reconstruction':'PASS','entries':len(rows),'tree_roots':len(trees),'selected_blobs':len(sources)}))

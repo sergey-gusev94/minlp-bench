@@ -1,0 +1,1 @@
+The preliminary report opening was clarified to describe the immutable published-report/proposal inputs supplied to this task, rather than assert the state of a concurrently edited shared report. No shared report was inspected as mutable authority or changed. The former helper and generated text are retained as exact reconstructed preimages of that single wording edit.

@@ -1,0 +1,36 @@
+"""Final private seal. Does not execute any research/source program."""
+from pathlib import Path
+import hashlib,json
+P=Path(__file__).resolve().parents[2]
+H=lambda b:hashlib.sha256(b).hexdigest()
+C='d5ed982be3c532cde840f6c1d7c3e0d1ebfc4023288dde91ffd7cc1dd69a0c5a'
+assert H((P/'candidate-manifest.json').read_bytes())==C
+candidate=json.loads((P/'candidate-manifest.json').read_text())
+for r in candidate['files']:
+ b=(P/r['path']).read_bytes();assert len(b)==r['bytes'] and H(b)==r['sha256'],r['path']
+reviews=[]
+for who in ('A','B'):
+ for name in ('review.md','review.json'):assert (P/f'reviews/{who}/{name}').is_file()
+ raw=(P/f'reviews/{who}/review.json').read_bytes();obj=json.loads(raw)
+ assert obj['candidate_manifest_sha256']==C,who+' missing candidate digest'
+ assert obj['verdict'].startswith('ACCEPT') and obj.get('blocking_findings')==[]
+ bindings=obj.get('bindings',{})
+ for r in obj.get('subjects',[]):bindings[r['path']]=r['sha256']
+ for path,sha in bindings.items():assert H((P/path).read_bytes())==sha,(who,path)
+ for path in ('development.md','tools/check_exact.py','tools/check_source.py','results/exact-results.json','results/source-evidence.json','report-ready.tex','report-ready.pdf','results/report-readback.txt'):assert path in bindings,(who,path)
+ if 'review_md_sha256' in obj:assert obj['review_md_sha256']==H((P/f'reviews/{who}/review.md').read_bytes())
+ reviews.append(dict(reviewer=who,json=f'reviews/{who}/review.json',json_sha256=H(raw),markdown=f'reviews/{who}/review.md',markdown_sha256=H((P/f'reviews/{who}/review.md').read_bytes()),verdict=obj['verdict']))
+meta=json.loads((P/'metadata.json').read_text());assert meta['ready_for_code'] is False and meta['report_integration_pending'] is True and meta['native_speed_established'] is False
+(P/'reviews/root/sealing-audit.json').write_text(json.dumps(dict(status='PASS',candidate_sha256=C,candidate_member_count=len(candidate['files']),reviewers_complete=2,scope='New DC09 mathematics and affected contracts, no exhaustive unchanged antecedent audit',ready_for_code=False,report_integration_pending=True,native_speed_established=False,readback='11 pages complete text and visual author readback, zero final overfull boxes',retention_limit='Initial unsaved/truncated tool transcripts remain missing; not reconstructed. Complete consumed physical originals and every retained history/log/review-prep artifact indexed.'),indent=2)+'\n')
+files=[]
+for f in sorted(P.rglob('*')):
+ assert not f.is_symlink(),str(f)
+ if not f.is_file():continue
+ rel=f.relative_to(P).as_posix()
+ if rel in ('manifest.json','seal.json'):continue
+ b=f.read_bytes();files.append(dict(path=rel,bytes=len(b),sha256=H(b)))
+manifest=dict(schema=1,packet='DC09 fixed-charge-flow-approximation-compiler',exclusions=['manifest.json','seal.json'],exclusion_reason='Acyclic self-exclusion only; no directory or historical original excluded.',files=files)
+mb=(json.dumps(manifest,indent=2)+'\n').encode();(P/'manifest.json').write_bytes(mb)
+seal=dict(schema=1,status='SEALED',manifest_sha256=H(mb),manifest_members=len(files),retained_bytes=sum(r['bytes'] for r in files),candidate_manifest_sha256=C,independent_scoped_reviews=reviews,ready_for_code=False,report_integration_pending=True,native_speed_established=False,production_feature_holds={'discopt':True,'scip':True},retention_limit='Initial unsaved/truncated tool transcripts missing; all retained physical inputs/history/logs/review-prep indexed. A seal cannot authenticate missing originals.',report='report-ready.pdf',development='development.md',integration_owner='ROOT',stop='Sealed private handoff only; no release, external registry mutation or PR merge.')
+(P/'seal.json').write_text(json.dumps(seal,indent=2)+'\n')
+print(json.dumps(dict(status='SEALED',manifest_sha256=H(mb),manifest_members=len(files),retained_bytes=sum(r['bytes'] for r in files),seal_sha256=H((P/'seal.json').read_bytes())),indent=2))

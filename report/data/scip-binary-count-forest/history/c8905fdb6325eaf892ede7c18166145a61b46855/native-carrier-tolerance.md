@@ -1,0 +1,5 @@
+# Source value and native carrier value on st_test1
+
+The original NL objective is 50*x0^2+42*x0+50*x1^2-44*x1+50*x2^2-47*x2+50*x3^2-47.5*x3+45*x4, with five coordinates in {0,1} and row 20*x0+12*x1+7*x2+4*x3+11*x4<=40. Boolean reduction gives positive unary coefficients 92,6,3,2.5,45. The all-zero vector is feasible and is the unique exact source minimizer, with value 0.
+
+The native feature fixes that exact binary minimizer and leaves the continuous objective carrier to ordinary SCIP. The final activation log st_test1-candidate-on-0.log reports primal and dual -1e-9. At the exact binary point, carrier -1e-9 violates its epigraph by 1e-9, within native feasibility tolerance. The feature does not install a scalar rational bound, so that native reported number must not be described as the exact value proved by the feature. Discopt directly reports the exact source optimum 0 through its outward result interface. This numerical difference supplies no timing claim or new wrong-optimum attribution.

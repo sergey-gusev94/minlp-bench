@@ -1,0 +1,2293 @@
+diff --git a/src/blockmemshell/memory.c b/src/blockmemshell/memory.c
+index be57d967f6..5f61663dfe 100644
+--- a/src/blockmemshell/memory.c
++++ b/src/blockmemshell/memory.c
+@@ -205,6 +205,32 @@ void addMemlistEntry(
+    checkMemlist();
+ }
+ 
++/** Find the tracking record before realloc can invalidate its old pointer. */
++static MEMLIST* findMemlistEntry(const void* ptr)
++{
++   MEMLIST* entry = memlist;
++   while( entry != NULL && entry->ptr != ptr )
++      entry = entry->next;
++   assert(ptr == NULL || entry != NULL);
++   return entry;
++}
++
++/** Update an existing record without allocating bookkeeping on a refusal path. */
++static void updateMemlistEntry(MEMLIST* entry, void* ptr, size_t size, const char* filename, int line)
++{
++   if( entry == NULL )
++      addMemlistEntry(ptr, size, filename, line);
++   else
++   {
++      memused -= entry->size;
++      entry->ptr = ptr;
++      entry->size = size;
++      /* Retain the original allocation location with the reused tracking record. */
++      memused += size;
++      checkMemlist();
++   }
++}
++
+ /** removes entry from the list of allocated memory */
+ static
+ void removeMemlistEntry(
+@@ -305,6 +331,8 @@ long long BMSgetMemoryUsed_call(
+ 
+ #else
+ 
++#define findMemlistEntry(ptr) NULL
++#define updateMemlistEntry(entry, ptr, size, filename, line) addMemlistEntry(ptr, size, filename, line)
+ #define addMemlistEntry(ptr, size, filename, line) do { (void) (ptr); (void) (size); (void) (filename); (void) (line); } while(0)
+ #define removeMemlistEntry(ptr, filename, line) do { (void) (ptr); (void) (filename); (void) (line); } while(0)
+ 
+@@ -467,17 +495,16 @@ void* BMSreallocMemory_call(
+ {
+    void* newptr;
+ 
+-   if( ptr != NULL )
+-      removeMemlistEntry(ptr, filename, line);
++#if !defined(NDEBUG) && defined(ENABLE_MEMLIST_CHECKS)
++   MEMLIST* entry = findMemlistEntry(ptr);
++#endif
+ 
+-#ifndef NDEBUG
+    if ( size > MAXMEMSIZE )
+    {
+       printErrorHeader(filename, line);
+       printError("Tried to allocate standard memory of size exceeding %lu.\n", MAXMEMSIZE);
+       return NULL;
+    }
+-#endif
+ 
+    size = MAX(size, 1);
+    newptr = realloc(ptr, size);
+@@ -488,7 +515,7 @@ void* BMSreallocMemory_call(
+       printError("Insufficient memory for reallocation of %llu bytes.\n", (unsigned long long)size);
+    }
+    else
+-      addMemlistEntry(newptr, size, filename, line);
++      updateMemlistEntry(entry, newptr, size, filename, line);
+ 
+    return newptr;
+ }
+@@ -505,17 +532,16 @@ void* BMSreallocMemoryArray_call(
+    void* newptr;
+    size_t size;
+ 
+-   if( ptr != NULL )
+-      removeMemlistEntry(ptr, filename, line);
++#if !defined(NDEBUG) && defined(ENABLE_MEMLIST_CHECKS)
++   MEMLIST* entry = findMemlistEntry(ptr);
++#endif
+ 
+-#ifndef NDEBUG
+-   if ( num > (MAXMEMSIZE / typesize) )
++   if ( typesize == 0 || num > (MAXMEMSIZE / typesize) )
+    {
+       printErrorHeader(filename, line);
+       printError("Tried to allocate standard memory of size exceeding %lu.\n", MAXMEMSIZE);
+       return NULL;
+    }
+-#endif
+ 
+    size = num * typesize;
+    size = MAX(size, 1);
+@@ -527,7 +553,7 @@ void* BMSreallocMemoryArray_call(
+       printError("Insufficient memory for reallocation of %llu bytes.\n", (unsigned long long)size);
+    }
+    else
+-      addMemlistEntry(newptr, size, filename, line);
++      updateMemlistEntry(entry, newptr, size, filename, line);
+ 
+    return newptr;
+ }
+@@ -2722,22 +2748,19 @@ void* BMSallocBufferMemory_work(
+ 
+       /* create additional buffers */
+       newsize = calcMemoryGrowSize((size_t)buffer->arraygrowinit, buffer->arraygrowfac, buffer->firstfree + 1);
+-      BMSreallocMemoryArray(&buffer->data, newsize);
+-      if ( buffer->data == NULL )
++      if ( BMSreallocMemoryArray(&buffer->data, newsize) == NULL )
+       {
+          printErrorHeader(filename, line);
+          printError("Insufficient memory for reallocating buffer data storage.\n");
+          return NULL;
+       }
+-      BMSreallocMemoryArray(&buffer->size, newsize);
+-      if ( buffer->size == NULL )
++      if ( BMSreallocMemoryArray(&buffer->size, newsize) == NULL )
+       {
+          printErrorHeader(filename, line);
+          printError("Insufficient memory for reallocating buffer size storage.\n");
+          return NULL;
+       }
+-      BMSreallocMemoryArray(&buffer->used, newsize);
+-      if ( buffer->used == NULL )
++      if ( BMSreallocMemoryArray(&buffer->used, newsize) == NULL )
+       {
+          printErrorHeader(filename, line);
+          printError("Insufficient memory for reallocating buffer used storage.\n");
+@@ -2764,7 +2787,12 @@ void* BMSallocBufferMemory_work(
+ 
+       /* enlarge buffer */
+       newsize = calcMemoryGrowSize((size_t)buffer->arraygrowinit, buffer->arraygrowfac, size);
+-      BMSreallocMemorySize(&buffer->data[bufnum], newsize);
++      if( BMSreallocMemorySize(&buffer->data[bufnum], newsize) == NULL )
++      {
++         printErrorHeader(filename, line);
++         printError("Insufficient memory for reallocating buffer storage.\n");
++         return NULL;
++      }
+ 
+       /* clear new memory */
+       if( buffer->clean )
+@@ -2779,12 +2807,6 @@ void* BMSallocBufferMemory_work(
+       buffer->totalmem += newsize - buffer->size[bufnum];
+       buffer->size[bufnum] = newsize;
+ 
+-      if ( buffer->data[bufnum] == NULL )
+-      {
+-         printErrorHeader(filename, line);
+-         printError("Insufficient memory for reallocating buffer storage.\n");
+-         return NULL;
+-      }
+    }
+    assert( buffer->size[bufnum] >= size );
+ 
+@@ -2924,16 +2946,15 @@ void* BMSreallocBufferMemory_work(
+ 
+       /* enlarge buffer */
+       newsize = calcMemoryGrowSize((size_t)buffer->arraygrowinit, buffer->arraygrowfac, size);
+-      BMSreallocMemorySize(&buffer->data[bufnum], newsize);
+-      assert( newsize > buffer->size[bufnum] );
+-      buffer->totalmem += newsize - buffer->size[bufnum];
+-      buffer->size[bufnum] = newsize;
+-      if ( buffer->data[bufnum] == NULL )
++      if( BMSreallocMemorySize(&buffer->data[bufnum], newsize) == NULL )
+       {
+          printErrorHeader(filename, line);
+          printError("Insufficient memory for reallocating buffer storage.\n");
+          return NULL;
+       }
++      assert( newsize > buffer->size[bufnum] );
++      buffer->totalmem += newsize - buffer->size[bufnum];
++      buffer->size[bufnum] = newsize;
+       newptr = buffer->data[bufnum];
+    }
+    assert( buffer->size[bufnum] >= size );
+@@ -2945,7 +2966,8 @@ void* BMSreallocBufferMemory_work(
+ 
+ #else
+    newptr = ptr;
+-   BMSreallocMemorySize(&newptr, size);
++   if( BMSreallocMemorySize(&newptr, size) == NULL )
++      return NULL;
+ #endif
+ 
+    return newptr;
+diff --git a/src/blockmemshell/memory.h b/src/blockmemshell/memory.h
+index 48a7af8716..1e11e9c36e 100644
+--- a/src/blockmemshell/memory.h
++++ b/src/blockmemshell/memory.h
+@@ -37,6 +37,7 @@
+ #include <limits.h>
+ #include <stdlib.h>
+ #include <stddef.h>
++#include <string.h>
+ 
+ /*
+  * include build configuration flags
+@@ -70,6 +71,14 @@ template<typename T1, typename T2> T1* docastcheck(T1* v1, void* v, T2* v2) { re
+ #endif
+ 
+ 
++/** Assign a successful replacement and return NULL on refusal. */
++template<typename T> T* BMSassignReallocatedMemory(T** target, void* replacement)
++{
++   if( replacement != NULL )
++      *target = static_cast<T*>(replacement);
++   return static_cast<T*>(replacement);
++}
++
+ extern "C" {
+ 
+ #define ASSIGN(pointerstarstar, voidstarfunction) (*(pointerstarstar) = docast(*(pointerstarstar), (voidstarfunction)))
+@@ -77,6 +86,16 @@ extern "C" {
+ 
+ #else
+ 
++/* Object pointers have the same representation on the supported C targets. memcpy avoids
++ * accessing a typed pointer object through an incompatible void** lvalue.
++ */
++static inline void* BMSassignReallocatedMemory(void* target, void* replacement)
++{
++   if( replacement != NULL )
++      memcpy(target, &replacement, sizeof(replacement));
++   return replacement;
++}
++
+ #define ASSIGN(pointerstarstar, voidstarfunction) (*(pointerstarstar) = (voidstarfunction))
+ #define ASSIGNCHECK(pointerstarstar, voidstarfunction, origpointer) (*(pointerstarstar) = (voidstarfunction))
+ 
+@@ -123,8 +142,8 @@ extern "C" {
+ #define BMSallocMemoryArray(ptr,num)          ASSIGN((ptr), BMSallocMemoryArray_call((size_t)(ptrdiff_t)(num), sizeof(**(ptr)), __FILE__, __LINE__ ))
+ #define BMSallocMemoryArrayCPP(num,size)      BMSallocMemoryArray_call( (size_t)(ptrdiff_t)(num), (size_t)(ptrdiff_t)(size), __FILE__, __LINE__ )
+ #define BMSallocClearMemoryArray(ptr,num)     ASSIGN((ptr), BMSallocClearMemory_call((size_t)(ptrdiff_t)(num), sizeof(**(ptr)), __FILE__, __LINE__ ))
+-#define BMSreallocMemorySize(ptr,size)        ASSIGN((ptr), BMSreallocMemory_call((void*)(*(ptr)), (size_t)(ptrdiff_t)(size), __FILE__, __LINE__ ))
+-#define BMSreallocMemoryArray(ptr,num)        ASSIGN((ptr), BMSreallocMemoryArray_call( *(ptr), (size_t)(ptrdiff_t)(num), sizeof(**(ptr)), __FILE__, __LINE__ ))
++#define BMSreallocMemorySize(ptr,size)        BMSassignReallocatedMemory((ptr), BMSreallocMemory_call((void*)(*(ptr)), (size_t)(ptrdiff_t)(size), __FILE__, __LINE__ ))
++#define BMSreallocMemoryArray(ptr,num)        BMSassignReallocatedMemory((ptr), BMSreallocMemoryArray_call( *(ptr), (size_t)(ptrdiff_t)(num), sizeof(**(ptr)), __FILE__, __LINE__ ))
+ 
+ #define BMSclearMemory(ptr)                   BMSclearMemory_call( (void*)(ptr), sizeof(*(ptr)) )
+ #define BMSclearMemoryArray(ptr, num)         BMSclearMemory_call( (void*)(ptr), (size_t)(ptrdiff_t)(num)*sizeof(*(ptr)) )
+@@ -727,10 +746,10 @@ typedef struct BMS_BufMem BMS_BUFMEM;        /**< buffer memory for temporary ob
+ #define BMSallocBufferMemory(mem,ptr)        ASSIGN((ptr), BMSallocBufferMemory_call((mem), sizeof(**(ptr)), __FILE__, __LINE__))
+ #define BMSallocBufferMemorySize(mem,ptr,size) ASSIGN((ptr), BMSallocBufferMemory_call((mem), (size_t)(ptrdiff_t)(size), __FILE__, __LINE__))
+ #define BMSreallocBufferMemorySize(mem,ptr,size) \
+-                                             ASSIGN((ptr), BMSreallocBufferMemory_call((mem), (void*)(*(ptr)), (size_t)(ptrdiff_t)(size), __FILE__, __LINE__))
++                                             BMSassignReallocatedMemory((ptr), BMSreallocBufferMemory_call((mem), (void*)(*(ptr)), (size_t)(ptrdiff_t)(size), __FILE__, __LINE__))
+ #define BMSallocBufferMemoryArray(mem,ptr,num) ASSIGN((ptr), BMSallocBufferMemoryArray_call((mem), (size_t)(ptrdiff_t)(num), sizeof(**(ptr)), __FILE__, __LINE__))
+ #define BMSallocClearBufferMemoryArray(mem,ptr,num) ASSIGN((ptr), BMSallocClearBufferMemoryArray_call((mem), (size_t)(ptrdiff_t)(num), sizeof(**(ptr)), __FILE__, __LINE__))
+-#define BMSreallocBufferMemoryArray(mem,ptr,num) ASSIGN((ptr), BMSreallocBufferMemoryArray_call((mem), (void*)(*(ptr)), (size_t)(ptrdiff_t)(num), \
++#define BMSreallocBufferMemoryArray(mem,ptr,num) BMSassignReallocatedMemory((ptr), BMSreallocBufferMemoryArray_call((mem), (void*)(*(ptr)), (size_t)(ptrdiff_t)(num), \
+                                                  sizeof(**(ptr)), __FILE__, __LINE__))
+ #define BMSduplicateBufferMemory(mem,ptr,source,size) \
+                                              ASSIGN((ptr), BMSduplicateBufferMemory_call((mem), (const void*)(source), (size_t)(ptrdiff_t)(size), __FILE__, __LINE__))
+diff --git a/src/scip/benders.c b/src/scip/benders.c
+index 0b90ec636d..983d2b84a0 100644
+--- a/src/scip/benders.c
++++ b/src/scip/benders.c
+@@ -7083,8 +7083,9 @@ SCIP_RETCODE SCIPbendersIncludeBenderscut(
+ 
+    if( benders->nbenderscuts >= benders->benderscutssize )
+    {
+-      benders->benderscutssize = SCIPsetCalcMemGrowSize(set, benders->nbenderscuts+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&benders->benderscuts, benders->benderscutssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, benders->nbenderscuts+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&benders->benderscuts, newsize) );
++      benders->benderscutssize = newsize;
+    }
+    assert(benders->nbenderscuts < benders->benderscutssize);
+ 
+diff --git a/src/scip/conflict_graphanalysis.c b/src/scip/conflict_graphanalysis.c
+index 87a136f7b6..94065bd56a 100644
+--- a/src/scip/conflict_graphanalysis.c
++++ b/src/scip/conflict_graphanalysis.c
+@@ -3376,7 +3376,7 @@ void conflictClear(
+ 
+ /** clears the resolution conflict analysis queues and the bounds leading to conflict */
+ static
+-void conflictClearResolution(
++SCIP_RETCODE conflictClearResolution(
+    SCIP_CONFLICT*        conflict,           /**< conflict analysis data */
+    SCIP_SET*             set,                /**< global SCIP settings */
+    SCIP_PROB*            prob                /**< problem data */
+@@ -3390,7 +3390,7 @@ void conflictClearResolution(
+    assert(prob != NULL);
+ 
+    if( !set->conf_usegenres )
+-      return;
++      return SCIP_OKAY;
+ 
+    /* clear the resolution conflict analysis queues */
+    SCIPpqueueClear(conflict->resbdchgqueue);
+@@ -3401,9 +3401,9 @@ void conflictClearResolution(
+    /* allocate memory for the lower and upper bounds of variables used in the resolution conflict analysis */
+    if(conflict->conflictprobnvars < nvars)
+    {
++      SCIP_ALLOC( BMSreallocMemoryArray(&conflict->conflictvarslbs, nvars) );
++      SCIP_ALLOC( BMSreallocMemoryArray(&conflict->conflictvarsubs, nvars) );
+       conflict->conflictprobnvars = nvars;
+-      BMSreallocMemoryArray(&conflict->conflictvarslbs, nvars);
+-      BMSreallocMemoryArray(&conflict->conflictvarsubs, nvars);
+    }
+ 
+    for( i = 0; i < nvars; ++i )
+@@ -3411,6 +3411,7 @@ void conflictClearResolution(
+       conflict->conflictvarslbs[i] = SCIP_REAL_MIN;
+       conflict->conflictvarsubs[i] = SCIP_REAL_MAX;
+    }
++   return SCIP_OKAY;
+ }
+ 
+ /** initializes propagation and resolution conflict analysis by clearing the conflict candidate queues */
+@@ -3434,7 +3435,7 @@ SCIP_RETCODE SCIPconflictInit(
+    conflictClear(conflict);
+ 
+    /* clear the resolution conflict analysis queues and the bounds leading to conflict */
+-   conflictClearResolution(conflict, set, prob);
++   SCIP_CALL( conflictClearResolution(conflict, set, prob) );
+ 
+    /* set conflict type */
+    assert(conftype == SCIP_CONFTYPE_BNDEXCEEDING || conftype == SCIP_CONFTYPE_INFEASLP
+diff --git a/src/scip/event.c b/src/scip/event.c
+index 943fef920d..ae428556b6 100644
+--- a/src/scip/event.c
++++ b/src/scip/event.c
+@@ -2532,14 +2532,17 @@ SCIP_RETCODE SCIPeventqueueFree(
+    return SCIP_OKAY;
+ }
+ 
+-/** appends event to the event queue; sets event to NULL afterwards */
++/** appends event to the event queue; consumes the input also on storage refusal */
+ static
+ SCIP_RETCODE eventqueueAppend(
+    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
++   BMS_BLKMEM*           blkmem,             /**< block memory */
+    SCIP_SET*             set,                /**< global SCIP settings */
+    SCIP_EVENT**          event               /**< pointer to event to append to the queue */
+    )
+ {
++   SCIP_RETCODE retcode;
++
+    assert(eventqueue != NULL);
+    assert(eventqueue->delayevents);
+    assert(event != NULL);
+@@ -2548,7 +2551,12 @@ SCIP_RETCODE eventqueueAppend(
+    SCIPsetDebugMsg(set, "appending event %p of type 0x%" SCIP_EVENTTYPE_FORMAT " to event queue %p at position %d\n",
+       (void*)*event, (*event)->eventtype, (void*)eventqueue, eventqueue->nevents);
+ 
+-   SCIP_CALL( eventqueueEnsureEventsMem(eventqueue, set, eventqueue->nevents+1) );
++   retcode = eventqueueEnsureEventsMem(eventqueue, set, eventqueue->nevents+1);
++   if( retcode != SCIP_OKAY )
++   {
++      SCIP_CALL( SCIPeventFree(event, blkmem) );
++      return retcode;
++   }
+    eventqueue->events[eventqueue->nevents] = *event;
+    eventqueue->nevents++;
+ 
+@@ -2631,7 +2639,7 @@ SCIP_RETCODE SCIPeventqueueAdd(
+       case SCIP_EVENTTYPE_ROWSIDECHANGED: /* @todo merge with previous sidechanged event */ /*lint !e30 !e142*/
+       case SCIP_EVENTTYPE_SYNC: /*lint !e30 !e142*/
+          /* these events cannot (or need not) be merged; just add them to the queue */
+-         SCIP_CALL( eventqueueAppend(eventqueue, set, event) );
++         SCIP_CALL( eventqueueAppend(eventqueue, blkmem, set, event) );
+          break;
+ 
+       case SCIP_EVENTTYPE_OBJCHANGED:
+@@ -2671,8 +2679,8 @@ SCIP_RETCODE SCIPeventqueueAdd(
+          else
+          {
+             /* the objective value change event doesn't exist -> add it to the queue, and remember the array index */
+-            var->eventqueueindexobj = eventqueue->nevents;
+-            SCIP_CALL( eventqueueAppend(eventqueue, set, event) );
++            SCIP_CALL( eventqueueAppend(eventqueue, blkmem, set, event) );
++            var->eventqueueindexobj = eventqueue->nevents - 1;
+          }
+          break;
+ 
+@@ -2741,8 +2749,8 @@ SCIP_RETCODE SCIPeventqueueAdd(
+          else
+          {
+             /* the lower bound change event doesn't exist -> add it to the queue, and remember the array index */
+-            var->eventqueueindexlb = eventqueue->nevents;
+-            SCIP_CALL( eventqueueAppend(eventqueue, set, event) );
++            SCIP_CALL( eventqueueAppend(eventqueue, blkmem, set, event) );
++            var->eventqueueindexlb = eventqueue->nevents - 1;
+          }
+          break;
+ 
+@@ -2811,8 +2819,8 @@ SCIP_RETCODE SCIPeventqueueAdd(
+          else
+          {
+             /* the upper bound change event doesn't exist -> add it to the queue, and remember the array index */
+-            var->eventqueueindexub = eventqueue->nevents;
+-            SCIP_CALL( eventqueueAppend(eventqueue, set, event) );
++            SCIP_CALL( eventqueueAppend(eventqueue, blkmem, set, event) );
++            var->eventqueueindexub = eventqueue->nevents - 1;
+          }
+          break;
+ 
+@@ -2826,8 +2834,8 @@ SCIP_RETCODE SCIPeventqueueAdd(
+          }
+          else
+          {
++            SCIP_CALL( eventqueueAppend(eventqueue, blkmem, set, event) );
+             var->eventqueueimpl = TRUE;
+-            SCIP_CALL( eventqueueAppend(eventqueue, set, event) );
+          }
+          break;
+ 
+diff --git a/src/scip/event.h b/src/scip/event.h
+index 81754e0cbf..ba56c3ae76 100644
+--- a/src/scip/event.h
++++ b/src/scip/event.h
+@@ -493,7 +493,10 @@ SCIP_RETCODE SCIPeventqueueFree(
+    SCIP_EVENTQUEUE**     eventqueue          /**< pointer to the event queue */
+    );
+ 
+-/** processes event or adds event to the event queue */
++/** processes event or adds event to the event queue
++ *  Delayed append consumes the input also on queue-storage allocation failure.
++ *  Errors from immediate processing or exact-event merging retain their existing ownership contract.
++ */
+ SCIP_RETCODE SCIPeventqueueAdd(
+    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+    BMS_BLKMEM*           blkmem,             /**< block memory buffer */
+diff --git a/src/scip/lp.c b/src/scip/lp.c
+index 1a9e1f5f1d..817d98afb8 100644
+--- a/src/scip/lp.c
++++ b/src/scip/lp.c
+@@ -363,12 +363,30 @@ SCIP_RETCODE colEnsureSize(
+ 
+    if( num > col->size )
+    {
++      SCIP_ROW** rows = NULL;
++      SCIP_Real* vals = NULL;
++      int* linkpos = NULL;
+       int newsize;
+ 
+       newsize = SCIPsetCalcMemGrowSize(set, num);
+-      SCIP_ALLOC( BMSreallocBlockMemoryArray(blkmem, &col->rows, col->size, newsize) );
+-      SCIP_ALLOC( BMSreallocBlockMemoryArray(blkmem, &col->vals, col->size, newsize) );
+-      SCIP_ALLOC( BMSreallocBlockMemoryArray(blkmem, &col->linkpos, col->size, newsize) );
++      if( BMSallocBlockMemoryArray(blkmem, &rows, newsize) == NULL
++         || BMSallocBlockMemoryArray(blkmem, &vals, newsize) == NULL
++         || BMSallocBlockMemoryArray(blkmem, &linkpos, newsize) == NULL )
++      {
++         BMSfreeBlockMemoryArrayNull(blkmem, &linkpos, newsize);
++         BMSfreeBlockMemoryArrayNull(blkmem, &vals, newsize);
++         BMSfreeBlockMemoryArrayNull(blkmem, &rows, newsize);
++         return SCIP_NOMEMORY;
++      }
++      BMScopyMemoryArray(rows, col->rows, col->len);
++      BMScopyMemoryArray(vals, col->vals, col->len);
++      BMScopyMemoryArray(linkpos, col->linkpos, col->len);
++      BMSfreeBlockMemoryArrayNull(blkmem, &col->rows, col->size);
++      BMSfreeBlockMemoryArrayNull(blkmem, &col->vals, col->size);
++      BMSfreeBlockMemoryArrayNull(blkmem, &col->linkpos, col->size);
++      col->rows = rows;
++      col->vals = vals;
++      col->linkpos = linkpos;
+       col->size = newsize;
+    }
+    assert(num <= col->size);
+@@ -1864,6 +1882,7 @@ SCIP_RETCODE colAddCoef(
+    int                   linkpos             /**< position of column in the row's col array, or -1 */
+    )
+ {
++   SCIP_RETCODE retcode = SCIP_OKAY;
+    int pos;
+ 
+    assert(blkmem != NULL);
+@@ -1874,7 +1893,16 @@ SCIP_RETCODE colAddCoef(
+    assert(!SCIPsetIsZero(set, val));
+    /*assert(colSearchCoef(col, row) == -1);*/ /* this assert would lead to slight differences in the solution process */
+ 
++   if( linkpos == -1 && col->lppos >= 0 && row->nlocks > 0 )
++   {
++      SCIPerrorMessage("cannot add a coefficient to the locked unmodifiable row <%s>\n", row->name);
++      return SCIP_INVALIDDATA;
++   }
+    SCIP_CALL( colEnsureSize(col, blkmem, set, col->len+1) );
++   if( linkpos == -1 && col->lppos >= 0 )
++   {
++      SCIP_CALL( SCIProwEnsureSize(row, blkmem, set, row->len+1) );
++   }
+    assert(col->rows != NULL);
+    assert(col->vals != NULL);
+    assert(col->linkpos != NULL);
+@@ -1916,7 +1944,7 @@ SCIP_RETCODE colAddCoef(
+          /* this call might swap the current row with the first non-LP/not linked row, s.t. insertion position
+           * has to be updated
+           */
+-         SCIP_CALL( rowAddCoef(row, blkmem, set, eventqueue, lp, col, val, pos) );
++         retcode = rowAddCoef(row, blkmem, set, eventqueue, lp, col, val, pos);
+          if( row->lppos >= 0 )
+             pos = col->nlprows-1;
+          linkpos = col->linkpos[pos];
+@@ -1970,7 +1998,7 @@ SCIP_RETCODE colAddCoef(
+    SCIPsetDebugMsg(set, "added coefficient %g * <%s> at position %d (%d/%d) to column <%s> (nunlinked=%d)\n",
+       val, row->name, pos, col->nlprows, col->len, SCIPvarGetName(col->var), col->nunlinked);
+ 
+-   return SCIP_OKAY;
++   return retcode;
+ }
+ 
+ /** deletes coefficient at given position from column */
+@@ -2229,6 +2257,10 @@ SCIP_RETCODE rowAddCoef(
+    }
+ 
+    SCIP_CALL( SCIProwEnsureSize(row, blkmem, set, row->len+1) );
++   if( linkpos == -1 && row->lppos >= 0 )
++   {
++      SCIP_CALL( colEnsureSize(col, blkmem, set, col->len+1) );
++   }
+    assert(row->cols != NULL);
+    assert(row->vals != NULL);
+ 
+@@ -2565,6 +2597,8 @@ SCIP_RETCODE colUnlink(
+    SCIP_LP*              lp                  /**< current LP data */
+    )
+ {
++   SCIP_RETCODE retcode = SCIP_OKAY;
++   int oldnlprows = col->nlprows;
+    int i;
+ 
+    assert(col != NULL);
+@@ -2581,17 +2615,42 @@ SCIP_RETCODE colUnlink(
+          if( col->linkpos[i] >= 0 )
+          {
+             assert(col->rows[i]->cols[col->linkpos[i]] == col);
+-            SCIP_CALL( rowDelCoefPos(col->rows[i], blkmem, set, eventqueue, lp, col->linkpos[i]) );
++            if( col->rows[i]->nlocks > 0 )
++            {
++               retcode = rowDelCoefPos(col->rows[i], blkmem, set, eventqueue, lp, col->linkpos[i]);
++               break;
++            }
++            retcode = rowDelCoefPos(col->rows[i], blkmem, set, eventqueue, lp, col->linkpos[i]);
+             col->linkpos[i] = -1;
+             col->nunlinked++;
++            if( retcode != SCIP_OKAY )
++               break;
++         }
++      }
++   }
++   /* Completed removals remain detached even if their notification refused.
++    * Rebuild the linked LP prefix only for a partial unlink; healthy free keeps
++    * its original notification order and needs no swaps.
++    */
++   col->nlprows = 0;
++   if( retcode != SCIP_OKAY )
++   {
++      for( i = 0; i < col->len; ++i )
++      {
++         if( col->linkpos[i] >= 0 && col->rows[i]->lppos >= 0 )
++         {
++            colSwapCoefs(col, i, col->nlprows);
++            col->nlprows++;
+          }
+       }
+    }
+-   assert(col->nunlinked == col->len);
++   if( oldnlprows > 0 )
++      col->nonlprowssorted = FALSE;
++   assert(retcode != SCIP_OKAY || col->nunlinked == col->len);
+ 
+    checkLinks(lp);
+ 
+-   return SCIP_OKAY;
++   return retcode;
+ }
+ 
+ /** insert row coefficients in corresponding columns */
+@@ -3523,11 +3582,21 @@ SCIP_RETCODE SCIPcolCreate(
+ 
+    SCIP_ALLOC( BMSallocBlockMemory(blkmem, col) );
+ 
++   (*col)->rows = NULL;
++   (*col)->vals = NULL;
++   (*col)->linkpos = NULL;
+    if( len > 0 )
+    {
+-      SCIP_ALLOC( BMSduplicateBlockMemoryArray(blkmem, &(*col)->rows, rows, len) );
+-      SCIP_ALLOC( BMSduplicateBlockMemoryArray(blkmem, &(*col)->vals, vals, len) );
+-      SCIP_ALLOC( BMSallocBlockMemoryArray(blkmem, &(*col)->linkpos, len) );
++      if( BMSduplicateBlockMemoryArray(blkmem, &(*col)->rows, rows, len) == NULL
++         || BMSduplicateBlockMemoryArray(blkmem, &(*col)->vals, vals, len) == NULL
++         || BMSallocBlockMemoryArray(blkmem, &(*col)->linkpos, len) == NULL )
++      {
++         BMSfreeBlockMemoryArrayNull(blkmem, &(*col)->linkpos, len);
++         BMSfreeBlockMemoryArrayNull(blkmem, &(*col)->vals, len);
++         BMSfreeBlockMemoryArrayNull(blkmem, &(*col)->rows, len);
++         BMSfreeBlockMemory(blkmem, col);
++         return SCIP_NOMEMORY;
++      }
+ 
+       for( i = 0; i < len; ++i )
+       {
+@@ -3536,12 +3605,6 @@ SCIP_RETCODE SCIPcolCreate(
+          (*col)->linkpos[i] = -1;
+       }
+    }
+-   else
+-   {
+-      (*col)->rows = NULL;
+-      (*col)->vals = NULL;
+-      (*col)->linkpos = NULL;
+-   }
+ 
+    (*col)->var = var;
+    (*col)->obj = SCIPvarGetObj(var);
+@@ -3716,17 +3779,22 @@ SCIP_RETCODE SCIPcolDelCoef(
+    assert(0 <= pos && pos < col->len);
+    assert(col->rows[pos] == row);
+ 
+-   /* if row knows of the column, remove the column from the row's col vector */
++   /* Check the row before changing either vector. */
+    if( col->linkpos[pos] >= 0 )
+    {
+-      assert(row->cols[col->linkpos[pos]] == col);
+-      assert(row->cols_index[col->linkpos[pos]] == col->index);
+-      assert(SCIPsetIsEQ(set, row->vals[col->linkpos[pos]], col->vals[pos]));
+-      SCIP_CALL( rowDelCoefPos(row, blkmem, set, eventqueue, lp, col->linkpos[pos]) );
++      int rowpos = col->linkpos[pos];
++      assert(row->cols[rowpos] == col);
++      assert(row->cols_index[rowpos] == col->index);
++      assert(SCIPsetIsEQ(set, row->vals[rowpos], col->vals[pos]));
++      if( row->nlocks > 0 )
++         return rowDelCoefPos(row, blkmem, set, eventqueue, lp, rowpos);
++      SCIP_CALL( colDelCoefPos(col, set, lp, pos) );
++      SCIP_CALL( rowDelCoefPos(row, blkmem, set, eventqueue, lp, rowpos) );
++   }
++   else
++   {
++      SCIP_CALL( colDelCoefPos(col, set, lp, pos) );
+    }
+-
+-   /* delete the row from the column's row vector */
+-   SCIP_CALL( colDelCoefPos(col, set, lp, pos) );
+ 
+    checkLinks(lp);
+ 
+@@ -3766,17 +3834,22 @@ SCIP_RETCODE SCIPcolChgCoef(
+       assert(0 <= pos && pos < col->len);
+       assert(col->rows[pos] == row);
+ 
+-      /* if row knows of the column, change the corresponding coefficient in the row */
+       if( col->linkpos[pos] >= 0 )
+       {
+-         assert(row->cols[col->linkpos[pos]] == col);
+-         assert(row->cols_index[col->linkpos[pos]] == col->index);
+-         assert(SCIPsetIsEQ(set, row->vals[col->linkpos[pos]], col->vals[pos]));
+-         SCIP_CALL( rowChgCoefPos(row, blkmem, set, eventqueue, lp, col->linkpos[pos], val) );
++         int rowpos = col->linkpos[pos];
++         SCIP_Real newval = val;
++         assert(row->cols[rowpos] == col);
++         assert(row->cols_index[rowpos] == col->index);
++         assert(SCIPsetIsEQ(set, row->vals[rowpos], col->vals[pos]));
++         if( row->nlocks > 0 )
++            return rowChgCoefPos(row, blkmem, set, eventqueue, lp, rowpos, newval);
++         SCIP_CALL( colChgCoefPos(col, set, lp, pos, newval) );
++         SCIP_CALL( rowChgCoefPos(row, blkmem, set, eventqueue, lp, rowpos, newval) );
++      }
++      else
++      {
++         SCIP_CALL( colChgCoefPos(col, set, lp, pos, val) );
+       }
+-
+-      /* change the coefficient in the column */
+-      SCIP_CALL( colChgCoefPos(col, set, lp, pos, val) );
+    }
+ 
+    checkLinks(lp);
+@@ -3820,17 +3893,22 @@ SCIP_RETCODE SCIPcolIncCoef(
+       assert(0 <= pos && pos < col->len);
+       assert(col->rows[pos] == row);
+ 
+-      /* if row knows of the column, change the corresponding coefficient in the row */
+       if( col->linkpos[pos] >= 0 )
+       {
+-         assert(row->cols[col->linkpos[pos]] == col);
+-         assert(row->cols_index[col->linkpos[pos]] == col->index);
+-         assert(SCIPsetIsEQ(set, row->vals[col->linkpos[pos]], col->vals[pos]));
+-         SCIP_CALL( rowChgCoefPos(row, blkmem, set, eventqueue, lp, col->linkpos[pos], col->vals[pos] + incval) );
++         int rowpos = col->linkpos[pos];
++         SCIP_Real newval = col->vals[pos] + incval;
++         assert(row->cols[rowpos] == col);
++         assert(row->cols_index[rowpos] == col->index);
++         assert(SCIPsetIsEQ(set, row->vals[rowpos], col->vals[pos]));
++         if( row->nlocks > 0 )
++            return rowChgCoefPos(row, blkmem, set, eventqueue, lp, rowpos, newval);
++         SCIP_CALL( colChgCoefPos(col, set, lp, pos, newval) );
++         SCIP_CALL( rowChgCoefPos(row, blkmem, set, eventqueue, lp, rowpos, newval) );
++      }
++      else
++      {
++         SCIP_CALL( colChgCoefPos(col, set, lp, pos, col->vals[pos] + incval) );
+       }
+-
+-      /* change the coefficient in the column */
+-      SCIP_CALL( colChgCoefPos(col, set, lp, pos, col->vals[pos] + incval) );
+    }
+ 
+    checkLinks(lp);
+@@ -5719,6 +5797,9 @@ SCIP_RETCODE SCIProwDelCoef(
+    assert(row->cols[pos] == col);
+    assert(row->cols_index[pos] == col->index);
+ 
++   if( row->nlocks > 0 )
++      return rowDelCoefPos(row, blkmem, set, eventqueue, lp, pos);
++
+    /* if column knows of the row, remove the row from the column's row vector */
+    if( row->linkpos[pos] >= 0 )
+    {
+@@ -5770,6 +5851,9 @@ SCIP_RETCODE SCIProwChgCoef(
+       assert(row->cols[pos] == col);
+       assert(row->cols_index[pos] == col->index);
+ 
++      if( row->nlocks > 0 )
++         return rowChgCoefPos(row, blkmem, set, eventqueue, lp, pos, val);
++
+       /* if column knows of the row, change the corresponding coefficient in the column */
+       if( row->linkpos[pos] >= 0 )
+       {
+@@ -5824,6 +5908,9 @@ SCIP_RETCODE SCIProwIncCoef(
+       assert(row->cols[pos] == col);
+       assert(row->cols_index[pos] == col->index);
+ 
++      if( row->nlocks > 0 )
++         return rowChgCoefPos(row, blkmem, set, eventqueue, lp, pos, row->vals[pos] + incval);
++
+       /* if column knows of the row, change the corresponding coefficient in the column */
+       if( row->linkpos[pos] >= 0 )
+       {
+@@ -9314,10 +9401,16 @@ SCIP_RETCODE allocDiveChgSideArrays(
+    assert(lp->divechgsidessize == 0);
+    assert(initsize > 0);
+ 
++   if( BMSallocMemoryArray(&lp->divechgsides, initsize) == NULL
++      || BMSallocMemoryArray(&lp->divechgsidetypes, initsize) == NULL
++      || BMSallocMemoryArray(&lp->divechgrows, initsize) == NULL )
++   {
++      BMSfreeMemoryArrayNull(&lp->divechgrows);
++      BMSfreeMemoryArrayNull(&lp->divechgsidetypes);
++      BMSfreeMemoryArrayNull(&lp->divechgsides);
++      return SCIP_NOMEMORY;
++   }
+    lp->divechgsidessize = initsize;
+-   SCIP_ALLOC( BMSallocMemoryArray(&lp->divechgsides, lp->divechgsidessize) );
+-   SCIP_ALLOC( BMSallocMemoryArray(&lp->divechgsidetypes, lp->divechgsidessize) );
+-   SCIP_ALLOC( BMSallocMemoryArray(&lp->divechgrows, lp->divechgsidessize) );
+ 
+    return SCIP_OKAY;
+ }
+@@ -9340,10 +9433,13 @@ SCIP_RETCODE reallocDiveChgSideArrays(
+    if( minsize <= lp->divechgsidessize )
+       return SCIP_OKAY;
+ 
+-   lp->divechgsidessize = MAX(minsize, (int)(lp->divechgsidessize * growfact));
+-   SCIP_ALLOC( BMSreallocMemoryArray(&lp->divechgsides, lp->divechgsidessize) );
+-   SCIP_ALLOC( BMSreallocMemoryArray(&lp->divechgsidetypes, lp->divechgsidessize) );
+-   SCIP_ALLOC( BMSreallocMemoryArray(&lp->divechgrows, lp->divechgsidessize) );
++   {
++      int newsize = MAX(minsize, (int)(lp->divechgsidessize * growfact));
++      SCIP_ALLOC( BMSreallocMemoryArray(&lp->divechgsides, newsize) );
++      SCIP_ALLOC( BMSreallocMemoryArray(&lp->divechgsidetypes, newsize) );
++      SCIP_ALLOC( BMSreallocMemoryArray(&lp->divechgrows, newsize) );
++      lp->divechgsidessize = newsize;
++   }
+ 
+    return SCIP_OKAY;
+ }
+diff --git a/src/scip/misc.c b/src/scip/misc.c
+index 5c02d16e06..8a6efef60f 100644
+--- a/src/scip/misc.c
++++ b/src/scip/misc.c
+@@ -978,14 +978,18 @@ SCIP_RETCODE queueResize(
+    int                   minsize             /**< minimal number of storable elements */
+    )
+ {
++   int newsize;
++
+    assert(queue != NULL);
+    assert(minsize > 0);
+ 
+    if( minsize <= queue->size )
+       return SCIP_OKAY;
+ 
+-   queue->size = MAX(minsize, (int)(queue->size * queue->sizefac));
+-   SCIP_ALLOC( BMSreallocMemoryArray(&queue->slots, queue->size) );
++   newsize = MAX(minsize, (int)(queue->size * queue->sizefac));
++   SCIP_ALLOC( BMSreallocMemoryArray(&queue->slots, newsize) );
++
++   queue->size = newsize;
+ 
+    return SCIP_OKAY;
+ }
+@@ -1282,13 +1286,17 @@ SCIP_RETCODE pqueueResize(
+    int                   minsize             /**< minimal number of storable elements */
+    )
+ {
++   int newsize;
++
+    assert(pqueue != NULL);
+ 
+    if( minsize <= pqueue->size )
+       return SCIP_OKAY;
+ 
+-   pqueue->size = MAX(minsize, (int)(pqueue->size * pqueue->sizefac));
+-   SCIP_ALLOC( BMSreallocMemoryArray(&pqueue->slots, pqueue->size) );
++   newsize = MAX(minsize, (int)(pqueue->size * pqueue->sizefac));
++   SCIP_ALLOC( BMSreallocMemoryArray(&pqueue->slots, newsize) );
++
++   pqueue->size = newsize;
+ 
+    return SCIP_OKAY;
+ }
+@@ -6975,16 +6983,20 @@ SCIP_RETCODE ensureProfileSize(
+    int                   neededsize          /**< needed size */
+    )
+ {
++   int newsize;
++
+    assert(profile->arraysize > 0);
+ 
+    /* check whether the arrays are big enough */
+    if( neededsize <= profile->arraysize )
+       return SCIP_OKAY;
+ 
+-   profile->arraysize *= 2;
++   newsize = 2 * profile->arraysize;
++
++   SCIP_ALLOC( BMSreallocMemoryArray(&profile->timepoints, newsize) );
++   SCIP_ALLOC( BMSreallocMemoryArray(&profile->loads, newsize) );
+ 
+-   SCIP_ALLOC( BMSreallocMemoryArray(&profile->timepoints, profile->arraysize) );
+-   SCIP_ALLOC( BMSreallocMemoryArray(&profile->loads, profile->arraysize) );
++   profile->arraysize = newsize;
+ 
+    return SCIP_OKAY;
+ }
+diff --git a/src/scip/nodesel.c b/src/scip/nodesel.c
+index 3eea0fb6cf..91691a73d3 100644
+--- a/src/scip/nodesel.c
++++ b/src/scip/nodesel.c
+@@ -91,15 +91,18 @@ SCIP_RETCODE nodepqResize(
+    int                   minsize             /**< minimal number of storable nodes */
+    )
+ {
++   int newsize;
++
+    assert(nodepq != NULL);
+ 
+    if( minsize <= nodepq->size )
+       return SCIP_OKAY;
+ 
+-   nodepq->size = SCIPsetCalcTreeGrowSize(set, minsize);
+-   SCIP_ALLOC( BMSreallocMemoryArray(&nodepq->slots, nodepq->size) );
+-   SCIP_ALLOC( BMSreallocMemoryArray(&nodepq->bfsposs, nodepq->size) );
+-   SCIP_ALLOC( BMSreallocMemoryArray(&nodepq->bfsqueue, nodepq->size) );
++   newsize = SCIPsetCalcTreeGrowSize(set, minsize);
++   SCIP_ALLOC( BMSreallocMemoryArray(&nodepq->slots, newsize) );
++   SCIP_ALLOC( BMSreallocMemoryArray(&nodepq->bfsposs, newsize) );
++   SCIP_ALLOC( BMSreallocMemoryArray(&nodepq->bfsqueue, newsize) );
++   nodepq->size = newsize;
+ 
+    return SCIP_OKAY;
+ }
+diff --git a/src/scip/paramset.c b/src/scip/paramset.c
+index a3fbfdeabe..cd5c68d4a2 100644
+--- a/src/scip/paramset.c
++++ b/src/scip/paramset.c
+@@ -1463,28 +1463,40 @@ void SCIPparamsetFree(
+    BMSfreeMemory(paramset);
+ }
+ 
+-/** adds parameter to the parameter set */
++/** adds a fully constructed parameter; consumes it also on reservation/insertion failure */
+ static
+ SCIP_RETCODE paramsetAdd(
+    SCIP_PARAMSET*        paramset,           /**< parameter set */
+-   SCIP_PARAM*           param               /**< parameter to add */
++   SCIP_PARAM*           param,              /**< parameter to add */
++   BMS_BLKMEM*           blkmem              /**< block memory owning the parameter */
+    )
+ {
++   SCIP_RETCODE retcode;
++
+    assert(paramset != NULL);
+    assert(param != NULL);
+ 
+-   /* insert the parameter name to the hash table */
+-   SCIP_CALL( SCIPhashtableSafeInsert(paramset->hashtable, (void*)param) );
+-
+    /* ensure, that there is enough space in the params array */
+    if( paramset->nparams >= paramset->paramssize )
+    {
+-      paramset->paramssize *= 2;
+-      paramset->paramssize = MAX(paramset->paramssize, paramset->nparams+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&paramset->params, paramset->paramssize) );
++      int newsize = MAX(2 * paramset->paramssize, paramset->nparams+1);
++      if( BMSreallocMemoryArray(&paramset->params, newsize) == NULL )
++      {
++         paramFree(&param, blkmem);
++         return SCIP_NOMEMORY;
++      }
++      paramset->paramssize = newsize;
+    }
+    assert(paramset->nparams < paramset->paramssize);
+ 
++   /* insert the parameter name to the hash table */
++   retcode = SCIPhashtableSafeInsert(paramset->hashtable, (void*)param);
++   if( retcode != SCIP_OKAY )
++   {
++      paramFree(&param, blkmem);
++      return retcode;
++   }
++
+    /* insert parameter in the params array */
+    paramset->params[paramset->nparams] = param;
+    paramset->nparams++;
+@@ -1514,7 +1526,7 @@ SCIP_RETCODE SCIPparamsetAddBool(
+    SCIP_CALL( paramCreateBool(&param, messagehdlr, blkmem, name, desc, valueptr, isadvanced, defaultvalue, paramchgd, paramdata) );
+ 
+    /* add parameter to the parameter set */
+-   SCIP_CALL( paramsetAdd(paramset, param) );
++   SCIP_CALL( paramsetAdd(paramset, param, blkmem) );
+ 
+    return SCIP_OKAY;
+ }
+@@ -1544,7 +1556,7 @@ SCIP_RETCODE SCIPparamsetAddInt(
+          paramchgd, paramdata) );
+ 
+    /* add parameter to the parameter set */
+-   SCIP_CALL( paramsetAdd(paramset, param) );
++   SCIP_CALL( paramsetAdd(paramset, param, blkmem) );
+ 
+    return SCIP_OKAY;
+ }
+@@ -1574,7 +1586,7 @@ SCIP_RETCODE SCIPparamsetAddLongint(
+          paramchgd, paramdata) );
+ 
+    /* add parameter to the parameter set */
+-   SCIP_CALL( paramsetAdd(paramset, param) );
++   SCIP_CALL( paramsetAdd(paramset, param, blkmem) );
+ 
+    return SCIP_OKAY;
+ }
+@@ -1604,7 +1616,7 @@ SCIP_RETCODE SCIPparamsetAddReal(
+          paramchgd, paramdata) );
+ 
+    /* add parameter to the parameter set */
+-   SCIP_CALL( paramsetAdd(paramset, param) );
++   SCIP_CALL( paramsetAdd(paramset, param, blkmem) );
+ 
+    return SCIP_OKAY;
+ }
+@@ -1633,7 +1645,7 @@ SCIP_RETCODE SCIPparamsetAddChar(
+          paramchgd, paramdata) );
+ 
+    /* add parameter to the parameter set */
+-   SCIP_CALL( paramsetAdd(paramset, param) );
++   SCIP_CALL( paramsetAdd(paramset, param, blkmem) );
+ 
+    return SCIP_OKAY;
+ }
+@@ -1660,7 +1672,7 @@ SCIP_RETCODE SCIPparamsetAddString(
+    SCIP_CALL( paramCreateString(&param, messagehdlr, blkmem, name, desc, valueptr, isadvanced, defaultvalue, paramchgd, paramdata) );
+ 
+    /* add parameter to the parameter set */
+-   SCIP_CALL( paramsetAdd(paramset, param) );
++   SCIP_CALL( paramsetAdd(paramset, param, blkmem) );
+ 
+    return SCIP_OKAY;
+ }
+diff --git a/src/scip/set.c b/src/scip/set.c
+index c01ebdf6ad..451905dd16 100644
+--- a/src/scip/set.c
++++ b/src/scip/set.c
+@@ -3933,8 +3933,9 @@ SCIP_RETCODE SCIPsetIncludeReader(
+ 
+    if( set->nreaders >= set->readerssize )
+    {
+-      set->readerssize = SCIPsetCalcMemGrowSize(set, set->nreaders+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->readers, set->readerssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nreaders+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->readers, newsize) );
++      set->readerssize = newsize;
+    }
+    assert(set->nreaders < set->readerssize);
+ 
+@@ -3975,8 +3976,9 @@ SCIP_RETCODE SCIPsetIncludePricer(
+ 
+    if( set->npricers >= set->pricerssize )
+    {
+-      set->pricerssize = SCIPsetCalcMemGrowSize(set, set->npricers+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->pricers, set->pricerssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->npricers+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->pricers, newsize) );
++      set->pricerssize = newsize;
+    }
+    assert(set->npricers < set->pricerssize);
+ 
+@@ -4048,8 +4050,9 @@ SCIP_RETCODE SCIPsetIncludeBenders(
+ 
+    if( set->nbenders >= set->benderssize )
+    {
+-      set->benderssize = SCIPsetCalcMemGrowSize(set, set->nbenders+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->benders, set->benderssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nbenders+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->benders, newsize) );
++      set->benderssize = newsize;
+    }
+    assert(set->nbenders < set->benderssize);
+ 
+@@ -4126,11 +4129,12 @@ SCIP_RETCODE SCIPsetIncludeConshdlr(
+    /* allocate memory */
+    if( set->nconshdlrs >= set->conshdlrssize )
+    {
+-      set->conshdlrssize = SCIPsetCalcMemGrowSize(set, set->nconshdlrs+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->conshdlrs, set->conshdlrssize) );
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->conshdlrs_sepa, set->conshdlrssize) );
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->conshdlrs_enfo, set->conshdlrssize) );
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->conshdlrs_include, set->conshdlrssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nconshdlrs+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->conshdlrs, newsize) );
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->conshdlrs_sepa, newsize) );
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->conshdlrs_enfo, newsize) );
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->conshdlrs_include, newsize) );
++      set->conshdlrssize = newsize;
+    }
+    assert(set->nconshdlrs < set->conshdlrssize);
+ 
+@@ -4281,8 +4285,9 @@ SCIP_RETCODE SCIPsetIncludeConflicthdlr(
+ 
+    if( set->nconflicthdlrs >= set->conflicthdlrssize )
+    {
+-      set->conflicthdlrssize = SCIPsetCalcMemGrowSize(set, set->nconflicthdlrs+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->conflicthdlrs, set->conflicthdlrssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nconflicthdlrs+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->conflicthdlrs, newsize) );
++      set->conflicthdlrssize = newsize;
+    }
+    assert(set->nconflicthdlrs < set->conflicthdlrssize);
+ 
+@@ -4354,8 +4359,9 @@ SCIP_RETCODE SCIPsetIncludePresol(
+ 
+    if( set->npresols >= set->presolssize )
+    {
+-      set->presolssize = SCIPsetCalcMemGrowSize(set, set->npresols+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->presols, set->presolssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->npresols+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->presols, newsize) );
++      set->presolssize = newsize;
+    }
+    assert(set->npresols < set->presolssize);
+ 
+@@ -4428,8 +4434,9 @@ SCIP_RETCODE SCIPsetIncludeRelax(
+ 
+    if( set->nrelaxs >= set->relaxssize )
+    {
+-      set->relaxssize = SCIPsetCalcMemGrowSize(set, set->nrelaxs+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->relaxs, set->relaxssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nrelaxs+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->relaxs, newsize) );
++      set->relaxssize = newsize;
+    }
+    assert(set->nrelaxs < set->relaxssize);
+ 
+@@ -4502,8 +4509,9 @@ SCIP_RETCODE SCIPsetIncludeSepa(
+ 
+    if( set->nsepas >= set->sepassize )
+    {
+-      set->sepassize = SCIPsetCalcMemGrowSize(set, set->nsepas+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->sepas, set->sepassize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nsepas+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->sepas, newsize) );
++      set->sepassize = newsize;
+    }
+    assert(set->nsepas < set->sepassize);
+ 
+@@ -4576,8 +4584,9 @@ SCIP_RETCODE SCIPsetIncludeCutsel(
+ 
+    if( set->ncutsels >= set->cutselssize )
+    {
+-      set->cutselssize = SCIPsetCalcMemGrowSize(set, set->ncutsels + 1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->cutsels, set->cutselssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->ncutsels + 1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->cutsels, newsize) );
++      set->cutselssize = newsize;
+    }
+    assert(set->ncutsels < set->cutselssize);
+ 
+@@ -4634,9 +4643,10 @@ SCIP_RETCODE SCIPsetIncludeProp(
+ 
+    if( set->nprops >= set->propssize )
+    {
+-      set->propssize = SCIPsetCalcMemGrowSize(set, set->nprops+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->props, set->propssize) );
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->props_presol, set->propssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nprops+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->props, newsize) );
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->props_presol, newsize) );
++      set->propssize = newsize;
+    }
+    assert(set->nprops < set->propssize);
+ 
+@@ -4768,8 +4778,9 @@ SCIP_RETCODE SCIPsetIncludeConcsolverType(
+ 
+    if( set->nconcsolvertypes >= set->concsolvertypessize )
+    {
+-      set->concsolvertypessize = SCIPsetCalcMemGrowSize(set, set->nconcsolvertypes + 1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->concsolvertypes, set->concsolvertypessize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nconcsolvertypes + 1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->concsolvertypes, newsize) );
++      set->concsolvertypessize = newsize;
+    }
+    assert(set->nconcsolvertypes < set->concsolvertypessize);
+ 
+@@ -4810,8 +4821,9 @@ SCIP_RETCODE SCIPsetIncludeConcsolver(
+ 
+    if( set->nconcsolvers >= set->concsolverssize )
+    {
+-      set->concsolverssize = SCIPsetCalcMemGrowSize(set, set->nconcsolvers + 1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->concsolvers, set->concsolverssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nconcsolvers + 1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->concsolvers, newsize) );
++      set->concsolverssize = newsize;
+    }
+    assert(set->nconcsolvers < set->concsolverssize);
+ 
+@@ -4857,8 +4869,9 @@ SCIP_RETCODE SCIPsetIncludeHeur(
+ 
+    if( set->nheurs >= set->heurssize )
+    {
+-      set->heurssize = SCIPsetCalcMemGrowSize(set, set->nheurs+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->heurs, set->heurssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nheurs+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->heurs, newsize) );
++      set->heurssize = newsize;
+    }
+    assert(set->nheurs < set->heurssize);
+ 
+@@ -4931,8 +4944,9 @@ SCIP_RETCODE SCIPsetIncludeCompr(
+ 
+    if( set->ncomprs >= set->comprssize )
+    {
+-      set->comprssize = SCIPsetCalcMemGrowSize(set, set->ncomprs+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->comprs, set->comprssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->ncomprs+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->comprs, newsize) );
++      set->comprssize = newsize;
+    }
+    assert(set->ncomprs < set->comprssize);
+ 
+@@ -5005,8 +5019,9 @@ SCIP_RETCODE SCIPsetIncludeEventhdlr(
+ 
+    if( set->neventhdlrs >= set->eventhdlrssize )
+    {
+-      set->eventhdlrssize = SCIPsetCalcMemGrowSize(set, set->neventhdlrs+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->eventhdlrs, set->eventhdlrssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->neventhdlrs+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->eventhdlrs, newsize) );
++      set->eventhdlrssize = newsize;
+    }
+    assert(set->neventhdlrs < set->eventhdlrssize);
+ 
+@@ -5051,8 +5066,9 @@ SCIP_RETCODE SCIPsetIncludeNodesel(
+ 
+    if( set->nnodesels >= set->nodeselssize )
+    {
+-      set->nodeselssize = SCIPsetCalcMemGrowSize(set, set->nnodesels+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->nodesels, set->nodeselssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nnodesels+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->nodesels, newsize) );
++      set->nodeselssize = newsize;
+    }
+    assert(set->nnodesels < set->nodeselssize);
+ 
+@@ -5137,8 +5153,9 @@ SCIP_RETCODE SCIPsetIncludeBranchrule(
+ 
+    if( set->nbranchrules >= set->branchrulessize )
+    {
+-      set->branchrulessize = SCIPsetCalcMemGrowSize(set, set->nbranchrules+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->branchrules, set->branchrulessize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nbranchrules+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->branchrules, newsize) );
++      set->branchrulessize = newsize;
+    }
+    assert(set->nbranchrules < set->branchrulessize);
+ 
+@@ -5210,8 +5227,9 @@ SCIP_RETCODE SCIPsetIncludeIISfinder(
+ 
+    if( set->niisfinders >= set->iisfinderssize )
+    {
+-      set->iisfinderssize = SCIPsetCalcMemGrowSize(set, set->niisfinders + 1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->iisfinders, set->iisfinderssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->niisfinders + 1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->iisfinders, newsize) );
++      set->iisfinderssize = newsize;
+    }
+    assert(set->niisfinders < set->iisfinderssize);
+ 
+@@ -5271,8 +5289,9 @@ SCIP_RETCODE SCIPsetIncludeDisp(
+ 
+    if( set->ndisps >= set->dispssize )
+    {
+-      set->dispssize = SCIPsetCalcMemGrowSize(set, set->ndisps+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->disps, set->dispssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->ndisps+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->disps, newsize) );
++      set->dispssize = newsize;
+    }
+    assert(set->ndisps < set->dispssize);
+ 
+@@ -5320,8 +5339,9 @@ SCIP_RETCODE SCIPsetIncludeTable(
+ 
+    if( set->ntables >= set->tablessize )
+    {
+-      set->tablessize = SCIPsetCalcMemGrowSize(set, set->ntables+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->tables, set->tablessize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->ntables+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->tables, newsize) );
++      set->tablessize = newsize;
+    }
+    assert(set->ntables < set->tablessize);
+ 
+@@ -5364,8 +5384,9 @@ SCIP_RETCODE SCIPsetIncludeDialog(
+ 
+    if( set->ndialogs >= set->dialogssize )
+    {
+-      set->dialogssize = SCIPsetCalcMemGrowSize(set, set->ndialogs+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->dialogs, set->dialogssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->ndialogs+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->dialogs, newsize) );
++      set->dialogssize = newsize;
+    }
+    assert(set->ndialogs < set->dialogssize);
+ 
+@@ -5408,8 +5429,9 @@ SCIP_RETCODE SCIPsetIncludeExprhdlr(
+ 
+    if( set->nexprhdlrs >= set->exprhdlrssize )
+    {
+-      set->exprhdlrssize = SCIPsetCalcMemGrowSize(set, set->nexprhdlrs+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->exprhdlrs, set->exprhdlrssize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nexprhdlrs+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->exprhdlrs, newsize) );
++      set->exprhdlrssize = newsize;
+    }
+    assert(set->nexprhdlrs < set->exprhdlrssize);
+ 
+@@ -5474,8 +5496,9 @@ SCIP_RETCODE SCIPsetIncludeNlpi(
+ 
+    if( set->nnlpis >= set->nlpissize )
+    {
+-      set->nlpissize = SCIPsetCalcMemGrowSize(set, set->nnlpis+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->nlpis, set->nlpissize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nnlpis+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->nlpis, newsize) );
++      set->nlpissize = newsize;
+    }
+    assert(set->nnlpis < set->nlpissize);
+ 
+@@ -5546,9 +5569,10 @@ SCIP_RETCODE SCIPsetIncludeExternalCode(
+ 
+    if( set->nextcodes >= set->extcodessize )
+    {
+-      set->extcodessize = SCIPsetCalcMemGrowSize(set, set->nextcodes+1);
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->extcodenames, set->extcodessize) );
+-      SCIP_ALLOC( BMSreallocMemoryArray(&set->extcodedescs, set->extcodessize) );
++      int newsize = SCIPsetCalcMemGrowSize(set, set->nextcodes+1);
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->extcodenames, newsize) );
++      SCIP_ALLOC( BMSreallocMemoryArray(&set->extcodedescs, newsize) );
++      set->extcodessize = newsize;
+    }
+    assert(set->nextcodes < set->extcodessize);
+ 
+diff --git a/src/scip/var.c b/src/scip/var.c
+index 9535d7fb86..63a07c493c 100644
+--- a/src/scip/var.c
++++ b/src/scip/var.c
+@@ -4612,18 +4612,19 @@ SCIP_RETCODE SCIPvarColumn(
+    SCIP_LP*              lp                  /**< current LP data */
+    )
+ {
++   SCIP_COL* col;
++
+    assert(var != NULL);
+    assert(SCIPvarGetStatus(var) == SCIP_VARSTATUS_LOOSE);
+    assert(var->scip == set->scip);
+ 
+    SCIPsetDebugMsg(set, "creating column for variable <%s>\n", var->name);
+ 
+-   /* switch variable status */
++   /* Publish the column only after construction succeeds, preserving loose data on refusal. */
++   SCIP_CALL( SCIPcolCreate(&col, blkmem, set, stat, var, 0, NULL, NULL, var->removable) );
++   var->data.col = col;
+    var->varstatus = SCIP_VARSTATUS_COLUMN; /*lint !e641*/
+ 
+-   /* create column of variable */
+-   SCIP_CALL( SCIPcolCreate(&var->data.col, blkmem, set, stat, var, 0, NULL, NULL, var->removable) );
+-
+    if( var->probindex != -1 )
+    {
+       /* inform problem about the variable's status change */
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 971ae1ab54..d41fee83aa 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -99,7 +99,48 @@ if( CRITERION_FOUND )
+         #
+         # link the executable against both criterion and the SCIP library target
+         #
+-        target_link_libraries(${testName} ${CRITERION_LIBRARIES} libscip m)
++        # Included native owners need private SCIP symbols and an allocator in the
++        # executable. A shared libscip hides those symbols and bypasses --wrap.
++        if(testName MATCHES "^unittest-(lp-(rowallocation|lpallocation)|memory-(reallocation|callercapacity))$")
++            if(SHARED AND NOT TARGET scip_allocation_test_core)
++                get_target_property(allocation_sources libscip SOURCES)
++                get_target_property(allocation_source_dir libscip SOURCE_DIR)
++                set(allocation_absolute_sources)
++                foreach(allocation_source IN LISTS allocation_sources)
++                    get_filename_component(allocation_source "${allocation_source}" ABSOLUTE BASE_DIR "${allocation_source_dir}")
++                    list(APPEND allocation_absolute_sources "${allocation_source}")
++                endforeach()
++                add_library(scip_allocation_test_core STATIC EXCLUDE_FROM_ALL ${allocation_absolute_sources})
++                foreach(allocation_property INCLUDE_DIRECTORIES COMPILE_OPTIONS COMPILE_DEFINITIONS)
++                    get_target_property(allocation_values libscip ${allocation_property})
++                    if(allocation_values)
++                        set_property(TARGET scip_allocation_test_core PROPERTY ${allocation_property} "${allocation_values}")
++                    endif()
++                endforeach()
++                get_target_property(allocation_links libscip LINK_LIBRARIES)
++                target_link_libraries(scip_allocation_test_core PUBLIC ${allocation_links})
++                target_include_directories(scip_allocation_test_core PUBLIC ${PROJECT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../src)
++                target_compile_definitions(scip_allocation_test_core PUBLIC SCIP_STATIC_DEFINE)
++                add_dependencies(scip_allocation_test_core scip_update_githash)
++            endif()
++            if(SHARED)
++                target_link_libraries(${testName} ${CRITERION_LIBRARIES} scip_allocation_test_core m)
++            else()
++                target_link_libraries(${testName} ${CRITERION_LIBRARIES} libscip m)
++            endif()
++        else()
++            target_link_libraries(${testName} ${CRITERION_LIBRARIES} libscip m)
++        endif()
++
++        # These tests intercept real libc realloc refusals at the ELF linker boundary.
++        if(testName STREQUAL "unittest-lp-lpallocation" OR testName STREQUAL "unittest-memory-callercapacity")
++            if(NOT UNIX OR APPLE)
++                set_target_properties(${testName} PROPERTIES EXCLUDE_FROM_ALL TRUE)
++                continue()
++            endif()
++            set_property(TARGET ${testName} APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--wrap=realloc")
++        endif()
++
+ 
+         if(SANITIZE)
+             add_sanitizers(${testName})
+diff --git a/tests/src/lp/lpallocation.c b/tests/src/lp/lpallocation.c
+new file mode 100644
+index 0000000000..6d5330b6b2
+--- /dev/null
++++ b/tests/src/lp/lpallocation.c
+@@ -0,0 +1,560 @@
++/* Licensed under the Apache License, Version 2.0. */
++/** Native row allocation ownership regression. No production fault hooks. */
++#include "scip/scip.h"
++#include "scip/scipdefplugins.h"
++#include "scip/cons_linear.h"
++#include "scip/struct_scip.h"
++#include "scip/struct_mem.h"
++#include "scip/struct_cons.h"
++#include "scip/struct_var.h"
++#include "scip/event.h"
++#include "blockmemshell/memory.h"
++#include <stdlib.h>
++#include <string.h>
++
++static int boundary;
++static int allocations;
++static int failAllocation(void)
++{
++   return boundary > 0 && ++allocations == boundary;
++}
++static SCIP_RETCODE filterCreate(SCIP_EVENTFILTER** filter, BMS_BLKMEM* mem)
++{
++   if( failAllocation() )
++   {
++      *filter = NULL;
++      return SCIP_NOMEMORY;
++   }
++   return SCIPeventfilterCreate(filter, mem);
++}
++/* Intercept only actual allocation boundaries in this copy of the native owner.
++ * eventfilterCreate has one allocation and no later fallible operations.
++ */
++#undef BMSallocBlockMemory
++#undef BMSallocBlockMemoryArray
++#undef BMSduplicateBlockMemoryArray
++#define BMSallocBlockMemory(b,p) (*(p) = failAllocation() ? NULL : BMSallocBlockMemory_call(b,sizeof(**(p)),__FILE__,__LINE__))
++#define BMSallocBlockMemoryArray(b,p,n) (*(p) = failAllocation() ? NULL : BMSallocBlockMemoryArray_call(b,n,sizeof(**(p)),__FILE__,__LINE__))
++#define BMSduplicateBlockMemoryArray(b,p,s,n) (*(p) = failAllocation() ? NULL : BMSduplicateBlockMemoryArray_call(b,s,n,sizeof(**(p)),__FILE__,__LINE__))
++#define SCIPeventfilterCreate filterCreate
++#undef BMSallocMemoryArray
++#define BMSallocMemoryArray(p,n) (*(p) = failAllocation() ? NULL : BMSallocMemoryArray_call(n,sizeof(**(p)),__FILE__,__LINE__))
++#include "scip/lp.c"
++#undef SCIPeventfilterCreate
++
++#define CHECK(x) do { if( !(x) ) { fprintf(stderr,"rowallocation:%d: %s\n",__LINE__,#x); abort(); } } while(0)
++#define CALL(x) CHECK((x) == SCIP_OKAY)
++
++#include "scip/struct_event.h"
++#include "scip/struct_prob.h"
++#include "scip/struct_lp.h"
++#include "scip/struct_conflict.h"
++#include "scip/conflict_graphanalysis.h"
++static int reallocfail;
++static int realloccalls;
++extern void* __real_realloc(void*, size_t);
++void* __wrap_realloc(void* ptr, size_t size)
++{
++   if( reallocfail > 0 && ++realloccalls == reallocfail ) return NULL;
++   return __real_realloc(ptr,size);
++}
++static SCIP_VAR* newVar(SCIP* scip)
++{
++   SCIP_VAR* var;
++   CALL(SCIPcreateVarBasic(scip,&var,"allocation-owner",0.0,1.0,0.0,SCIP_VARTYPE_CONTINUOUS));
++   CHECK(SCIPvarGetStatus(var) == SCIP_VARSTATUS_LOOSE);
++   return var;
++}
++static void columnContracts(SCIP* scip)
++{
++   BMS_BLKMEM* mem = scip->mem->probmem;
++   SCIP_ROW* live = SCIPgetLPRows(scip)[0];
++   SCIP_Real val = 1.25;
++   SCIP_VAR* var = newVar(scip);
++   SCIP_ROW before = *live;
++   int n,k;
++   /* This is the real ordinary conversion, including the problem/LP bookkeeping boundary. */
++   CALL(SCIPaddVar(scip,var));
++   {
++      SCIP_VAR oldvar = *var;
++      SCIP_PROB oldprob = *scip->transprob;
++      SCIP_LP oldlp = *scip->lp;
++      SCIP_Longint used = SCIPgetMemUsed(scip);
++      boundary = 1; allocations = 0;
++      CHECK(SCIPvarColumn(var,mem,scip->set,scip->stat,scip->transprob,scip->lp) == SCIP_NOMEMORY);
++      boundary = 0;
++      CHECK(memcmp(var,&oldvar,sizeof(oldvar)) == 0 && SCIPgetMemUsed(scip) == used);
++      CHECK(memcmp(scip->transprob,&oldprob,sizeof(oldprob)) == 0 && memcmp(scip->lp,&oldlp,sizeof(oldlp)) == 0);
++   }
++   CALL(SCIPvarColumn(var,mem,scip->set,scip->stat,scip->transprob,scip->lp));
++   /* Factory refusals include all nonempty-array boundaries; no default nonempty caller is inferred. */
++   for( n = 0; n <= 1; ++n ) for( k = 1; k <= (n ? 4 : 1); ++k )
++   {
++      SCIP_COL* col = NULL;
++      SCIP_Longint used = SCIPgetMemUsed(scip);
++      boundary = k; allocations = 0;
++      CHECK(SCIPcolCreate(&col,mem,scip->set,scip->stat,var,n,&live,&val,FALSE) == SCIP_NOMEMORY);
++      boundary = 0;
++      CHECK(col == NULL && allocations == k && SCIPgetMemUsed(scip) == used);
++      CHECK(memcmp(live,&before,sizeof(before)) == 0);
++   }
++   /* Empty, nonempty-unlinked, and an authentic live linked column. */
++   for( n = 0; n < 3; ++n )
++   {
++      SCIP_COL* col;
++      SCIP_COL saved;
++      SCIP_ROW** rows;
++      SCIP_Real* vals;
++      int* links;
++      int i,want;
++      if( n == 1 )
++      {
++         CALL(SCIPcolFree(&var->data.col,mem,scip->set,scip->eventqueue,scip->lp));
++         CALL(SCIPcolCreate(&var->data.col,mem,scip->set,scip->stat,var,1,&live,&val,FALSE));
++      }
++      col = n == 2 ? SCIPgetLPCols(scip)[0] : var->data.col;
++      saved = *col; want = col->size+1;
++      rows = (SCIP_ROW**)malloc((size_t)col->len*sizeof(*rows));
++      vals = (SCIP_Real*)malloc((size_t)col->len*sizeof(*vals));
++      links = (int*)malloc((size_t)col->len*sizeof(*links));
++      if( col->len > 0 )
++      {
++         memcpy(rows,col->rows,(size_t)col->len*sizeof(*rows));
++         memcpy(vals,col->vals,(size_t)col->len*sizeof(*vals));
++         memcpy(links,col->linkpos,(size_t)col->len*sizeof(*links));
++      }
++      for( k = 1; k <= 3; ++k )
++      {
++         SCIP_Longint used = SCIPgetMemUsed(scip);
++         boundary = k; allocations = 0;
++         CHECK(colEnsureSize(col,mem,scip->set,want) == SCIP_NOMEMORY);
++         boundary = 0;
++         CHECK(allocations == k && SCIPgetMemUsed(scip) == used && memcmp(col,&saved,sizeof(saved)) == 0);
++         for( i = 0; i < col->len; ++i ) CHECK(col->rows[i] == rows[i] && col->vals[i] == vals[i] && col->linkpos[i] == links[i]);
++      }
++      CALL(colEnsureSize(col,mem,scip->set,want));
++      for( i = 0; i < col->len; ++i ) CHECK(col->rows[i] == rows[i] && col->vals[i] == vals[i] && col->linkpos[i] == links[i]);
++      { saved.rows = col->rows; saved.vals = col->vals; saved.linkpos = col->linkpos; saved.size = col->size;
++         CHECK(memcmp(col,&saved,sizeof(saved)) == 0); }
++      boundary = 1; allocations = 0;
++      CALL(colEnsureSize(col,mem,scip->set,want));
++      CHECK(allocations == 0); boundary = 0;
++      free(rows); free(vals); free(links);
++   }
++   CALL(SCIPreleaseVar(scip,&var));
++   puts("PASS column factory, all growth refusals, real loose-to-column conversion, retry and retained metadata");
++}
++static void reserveContracts(SCIP* scip)
++{
++   SCIP_LP* lp = scip->lp;
++   SCIP_LP scratch;
++   int k;
++#define RESERVE(fn,field) do { SCIP_LP saved = *lp; reallocfail = 1; realloccalls = 0; \
++   CHECK(fn(lp,scip->set,lp->field+1) == SCIP_NOMEMORY); reallocfail = 0; \
++   CHECK(realloccalls == 1 && memcmp(lp,&saved,sizeof(saved)) == 0); } while(0)
++   RESERVE(ensureChgcolsSize,chgcolssize);
++   RESERVE(ensureChgrowsSize,chgrowssize);
++   RESERVE(ensureLpicolsSize,lpicolssize);
++   RESERVE(ensureLpirowsSize,lpirowssize);
++   RESERVE(ensureColsSize,colssize);
++   RESERVE(ensureLazycolsSize,lazycolssize);
++   RESERVE(ensureRowsSize,rowssize);
++#undef RESERVE
++   for( k = 1; k <= 3; ++k )
++   {
++      long long used = BMSgetMemoryUsed_call();
++      memset(&scratch,0,sizeof(scratch)); boundary = k; allocations = 0;
++      CHECK(allocDiveChgSideArrays(&scratch,1) == SCIP_NOMEMORY);
++      boundary = 0;
++      CHECK(scratch.divechgsides == NULL && scratch.divechgsidetypes == NULL && scratch.divechgrows == NULL && scratch.divechgsidessize == 0);
++      CHECK(BMSgetMemoryUsed_call() == used);
++   }
++   for( k = 1; k <= 3; ++k )
++   {
++      memset(&scratch,0,sizeof(scratch));
++      reallocfail = 0;
++      CALL(allocDiveChgSideArrays(&scratch,1));
++      scratch.ndivechgsides = 1;
++      scratch.divechgsides[0] = 3.25; scratch.divechgsidetypes[0] = SCIP_SIDETYPE_RIGHT;
++      scratch.divechgrows[0] = SCIPgetLPRows(scip)[0];
++      reallocfail = k; realloccalls = 0;
++      CHECK(reallocDiveChgSideArrays(&scratch,2,1.0) == SCIP_NOMEMORY);
++      reallocfail = 0;
++      CHECK(realloccalls == k && scratch.divechgsidessize == 1 && scratch.ndivechgsides == 1);
++      CHECK(scratch.divechgsides[0] == 3.25 && scratch.divechgsidetypes[0] == SCIP_SIDETYPE_RIGHT && scratch.divechgrows[0] == SCIPgetLPRows(scip)[0]);
++      CALL(reallocDiveChgSideArrays(&scratch,2,1.0));
++      scratch.ndivechgsides = 0; freeDiveChgSideArrays(&scratch);
++   }
++   puts("PASS seven real LP vector reserves and shared dive capacity refusal/retry");
++}
++static SCIP_DECL_EVENTEXEC(ignoreEvent) { return SCIP_OKAY; }
++static void queueContracts(SCIP* scip)
++{
++   BMS_BLKMEM* mem = scip->mem->probmem;
++   SCIP_EVENTHDLR* handler;
++   SCIP_ROW* row;
++   SCIP_VAR* var = SCIPcolGetVar(SCIPgetLPCols(scip)[0]);
++   int k;
++   handler = SCIPfindEventhdlr(scip,"allocation-events");
++   CHECK(handler != NULL);
++   CALL(SCIPcreateEmptyRowUnspec(scip,&row,"tracked",-1.0,1.0,FALSE,TRUE,TRUE));
++   CALL(SCIPcatchRowEvent(scip,row,SCIP_EVENTTYPE_ROWCOEFCHANGED,handler,NULL,NULL));
++   for( k = 0; k < 8; ++k )
++   {
++      SCIP_EVENTQUEUE* queue;
++      SCIP_EVENT* event;
++      SCIP_EVENT** oldevents;
++      SCIP_EVENT* first;
++      SCIP_Longint used;
++      int size;
++      CALL(SCIPeventqueueCreate(&queue)); CALL(SCIPeventqueueDelay(queue));
++      do { CALL(SCIPeventCreateSync(&event,mem)); CALL(SCIPeventqueueAdd(queue,mem,scip->set,NULL,NULL,NULL,scip->eventfilter,&event)); }
++      while( queue->nevents < queue->eventssize );
++      size = queue->eventssize; oldevents = queue->events; first = queue->events[0];
++      if( k == 7 )
++      {
++         CALL(SCIProwEnsureSize(row,mem,scip->set,1));
++         CALL(colEnsureSize(SCIPgetLPCols(scip)[0],mem,scip->set,SCIPgetLPCols(scip)[0]->len+1));
++      }
++      used = SCIPgetMemUsed(scip);
++      if( k == 0 ) CALL(SCIPeventCreateObjChanged(&event,mem,var,SCIPvarGetObj(var),SCIPvarGetObj(var)));
++      if( k == 1 ) CALL(SCIPeventCreateLbChanged(&event,mem,var,SCIPvarGetLbLocal(var),SCIPvarGetLbLocal(var)));
++      if( k == 2 ) CALL(SCIPeventCreateUbChanged(&event,mem,var,SCIPvarGetUbLocal(var),SCIPvarGetUbLocal(var)));
++      if( k == 3 ) CALL(SCIPeventCreateImplAdded(&event,mem,var));
++      if( k == 4 ) CALL(SCIPeventCreateRowCoefChanged(&event,mem,row,SCIPgetLPCols(scip)[0],0.0,1.0));
++      if( k == 5 ) CALL(SCIPeventCreateRowConstChanged(&event,mem,row,0.0,1.0));
++      if( k == 6 ) CALL(SCIPeventCreateRowSideChanged(&event,mem,row,SCIP_SIDETYPE_RIGHT,1.0,2.0));
++      reallocfail = 1; realloccalls = 0;
++      if( k < 7 )
++      {
++         CHECK(SCIPeventqueueAdd(queue,mem,scip->set,scip->primal,scip->lp,scip->branchcand,row->eventfilter,&event) == SCIP_NOMEMORY);
++         CHECK(event == NULL);
++      }
++      else CHECK(colAddCoef(SCIPgetLPCols(scip)[0],mem,scip->set,queue,scip->lp,row,1.25,-1) == SCIP_NOMEMORY);
++      reallocfail = 0;
++      CHECK(realloccalls == 1 && queue->events == oldevents && queue->eventssize == size && queue->nevents == size && queue->events[0] == first);
++      CHECK(var->eventqueueindexobj == -1 && var->eventqueueindexlb == -1 && var->eventqueueindexub == -1 && !var->eventqueueimpl);
++      CHECK(SCIPgetMemUsed(scip) == used);
++      if( k == 7 )
++      {
++         SCIP_COL* col = SCIPgetLPCols(scip)[0];
++         CHECK(row->len == 1 && row->nunlinked == 0 && row->vals[0] == 1.25 && row->sqrnorm == 1.5625);
++         CHECK(col->rows[row->linkpos[0]] == row && col->linkpos[row->linkpos[0]] == 0);
++         CALL(SCIProwDelCoef(row,mem,scip->set,queue,scip->lp,col));
++      }
++      if( k == 0 ) CALL(SCIPeventCreateObjChanged(&event,mem,var,SCIPvarGetObj(var),SCIPvarGetObj(var)));
++      else if( k == 1 ) CALL(SCIPeventCreateLbChanged(&event,mem,var,SCIPvarGetLbLocal(var),SCIPvarGetLbLocal(var)));
++      else if( k == 2 ) CALL(SCIPeventCreateUbChanged(&event,mem,var,SCIPvarGetUbLocal(var),SCIPvarGetUbLocal(var)));
++      else if( k == 3 ) CALL(SCIPeventCreateImplAdded(&event,mem,var));
++      else CALL(SCIPeventCreateSync(&event,mem));
++      CALL(SCIPeventqueueAdd(queue,mem,scip->set,scip->primal,scip->lp,scip->branchcand,scip->eventfilter,&event));
++      if( k == 0 ) CHECK(var->eventqueueindexobj == size);
++      if( k == 1 ) CHECK(var->eventqueueindexlb == size);
++      if( k == 2 ) CHECK(var->eventqueueindexub == size);
++      if( k == 3 ) CHECK(var->eventqueueimpl);
++      CALL(SCIPeventqueueProcess(queue,mem,scip->set,scip->primal,scip->lp,scip->branchcand,scip->eventfilter));
++      CHECK(var->eventqueueindexobj == -1 && var->eventqueueindexlb == -1 && var->eventqueueindexub == -1 && !var->eventqueueimpl);
++      CALL(SCIPeventqueueFree(&queue));
++   }
++   CALL(SCIPdropRowEvent(scip,row,SCIP_EVENTTYPE_ROWCOEFCHANGED,handler,NULL,-1));
++   CALL(SCIPreleaseRow(scip,&row));
++   puts("PASS delayed queue storage, all variable markers, row events, pending-event disposal and teardown");
++}
++static void insertionContracts(SCIP* scip)
++{
++   BMS_BLKMEM* mem = scip->mem->probmem;
++   SCIP_VAR* var = newVar(scip);
++   SCIP_ROW* row;
++   SCIP_COL* col;
++   SCIP_Real val = 1.25;
++   int oldrows = scip->lp->nrows;
++   int k;
++   CALL(SCIPvarColumn(var,mem,scip->set,scip->stat,scip->transprob,scip->lp)); col = var->data.col;
++   CALL(SCIPcreateEmptyRowUnspec(scip,&row,"paired",-1.0,1.0,FALSE,TRUE,TRUE));
++   CALL(SCIPlpAddRow(scip->lp,mem,scip->set,scip->eventqueue,scip->eventfilter,row,0));
++   CHECK(row->lppos >= 0 && row->nlocks == 0);
++   /* Four successful row preparations followed by a refused column preparation. */
++   for( k = 1; k <= 3; ++k )
++   {
++      SCIP_ROW saved = *row;
++      SCIP_COL savedcol = *col;
++      SCIP_LP savedlp = *scip->lp;
++      int offset = row->len == row->size ? 4 : 0;
++      boundary = offset+k; allocations = 0;
++      CHECK(rowAddCoef(row,mem,scip->set,scip->eventqueue,scip->lp,col,val,-1) == SCIP_NOMEMORY);
++      boundary = 0;
++      saved.cols = row->cols; saved.cols_index = row->cols_index; saved.vals = row->vals; saved.linkpos = row->linkpos; saved.size = row->size;
++      CHECK(memcmp(row,&saved,sizeof(saved)) == 0 && memcmp(col,&savedcol,sizeof(savedcol)) == 0 && memcmp(scip->lp,&savedlp,sizeof(savedlp)) == 0);
++   }
++   CALL(rowAddCoef(row,mem,scip->set,scip->eventqueue,scip->lp,col,val,-1));
++   CHECK(row->len == 1 && col->len == 1 && row->nunlinked == 0 && col->nunlinked == 0);
++   CALL(SCIProwDelCoef(row,mem,scip->set,scip->eventqueue,scip->lp,col));
++   CALL(SCIPlpShrinkRows(scip->lp,mem,scip->set,scip->eventqueue,scip->eventfilter,oldrows));
++   CALL(SCIPreleaseRow(scip,&row));
++   /* Reverse direction uses an authentic column in the current LP. */
++   col = SCIPgetLPCols(scip)[0];
++   CALL(SCIPcreateEmptyRowUnspec(scip,&row,"reverse",-1.0,1.0,FALSE,TRUE,TRUE));
++   for( k = 1; k <= 4; ++k )
++   {
++      SCIP_COL saved = *col;
++      SCIP_ROW savedrow = *row;
++      SCIP_LP savedlp = *scip->lp;
++      int offset = col->len == col->size ? 3 : 0;
++      boundary = offset+k; allocations = 0;
++      CHECK(colAddCoef(col,mem,scip->set,scip->eventqueue,scip->lp,row,val,-1) == SCIP_NOMEMORY);
++      boundary = 0;
++      saved.rows = col->rows; saved.vals = col->vals; saved.linkpos = col->linkpos; saved.size = col->size;
++      CHECK(memcmp(col,&saved,sizeof(saved)) == 0 && memcmp(row,&savedrow,sizeof(savedrow)) == 0 && memcmp(scip->lp,&savedlp,sizeof(savedlp)) == 0);
++   }
++   /* Lock the real row through its native API; invalid input must precede even a reserve. */
++   row->modifiable = FALSE; SCIProwLock(row);
++   boundary = 1; allocations = 0;
++   CHECK(colAddCoef(col,mem,scip->set,scip->eventqueue,scip->lp,row,val,-1) == SCIP_INVALIDDATA && allocations == 0);
++   boundary = 0; SCIProwUnlock(row); row->modifiable = TRUE;
++   CALL(colAddCoef(col,mem,scip->set,scip->eventqueue,scip->lp,row,val,-1));
++   CHECK(row->len == 1 && row->nunlinked == 0);
++   CALL(SCIProwDelCoef(row,mem,scip->set,scip->eventqueue,scip->lp,col));
++   CALL(SCIPreleaseRow(scip,&row)); CALL(SCIPreleaseVar(scip,&var));
++   puts("PASS paired row/column reserve refusal, coherent norms/links/LP state, locked-row rejection, retry and normal release");
++}
++static void linkContracts(SCIP* scip)
++{
++   BMS_BLKMEM* mem = scip->mem->probmem;
++   SCIP_VAR* vars[2];
++   SCIP_COL* cols[2];
++   SCIP_ROW* rows[2];
++   SCIP_ROW* row;
++   SCIP_Real vals[2] = {1.25,2.5};
++   int i;
++   for( i = 0; i < 2; ++i )
++   {
++      vars[i] = newVar(scip);
++      CALL(SCIPvarColumn(vars[i],mem,scip->set,scip->stat,scip->transprob,scip->lp));
++      cols[i] = vars[i]->data.col;
++   }
++   CALL(SCIProwCreate(&row,mem,scip->set,scip->stat,"partial-row",2,cols,vals,-1.0,1.0,SCIP_ROWORIGINTYPE_UNSPEC,NULL,FALSE,TRUE,TRUE));
++   boundary = 4; allocations = 0;
++   CHECK(rowLink(row,mem,scip->set,scip->eventqueue,scip->lp) == SCIP_NOMEMORY);
++   boundary = 0;
++   CHECK(row->nunlinked == 1 && row->linkpos[0] >= 0 && row->linkpos[1] == -1 && cols[0]->len == 1 && cols[1]->len == 0);
++   CALL(rowLink(row,mem,scip->set,scip->eventqueue,scip->lp));
++   CHECK(row->nunlinked == 0 && cols[0]->len == 1 && cols[1]->len == 1);
++   CALL(SCIPreleaseRow(scip,&row));
++   CHECK(cols[0]->len == 0 && cols[1]->len == 0);
++   for( i = 0; i < 2; ++i ) CALL(SCIPcreateEmptyRowUnspec(scip,&rows[i],"partial-col",-1.0,1.0,FALSE,TRUE,TRUE));
++   CALL(SCIPcolFree(&vars[0]->data.col,mem,scip->set,scip->eventqueue,scip->lp));
++   CALL(SCIPcolCreate(&vars[0]->data.col,mem,scip->set,scip->stat,vars[0],2,rows,vals,FALSE));
++   cols[0] = vars[0]->data.col;
++   boundary = 5; allocations = 0;
++   CHECK(colLink(cols[0],mem,scip->set,scip->eventqueue,scip->lp) == SCIP_NOMEMORY);
++   boundary = 0;
++   CHECK(cols[0]->nunlinked == 1 && cols[0]->linkpos[0] >= 0 && cols[0]->linkpos[1] == -1 && rows[0]->len == 1 && rows[1]->len == 0);
++   CALL(colLink(cols[0],mem,scip->set,scip->eventqueue,scip->lp));
++   CHECK(cols[0]->nunlinked == 0 && rows[0]->len == 1 && rows[1]->len == 1);
++   for( i = 0; i < 2; ++i ) CALL(SCIPreleaseVar(scip,&vars[i]));
++   CHECK(rows[0]->len == 0 && rows[1]->len == 0);
++   for( i = 0; i < 2; ++i ) CALL(SCIPreleaseRow(scip,&rows[i]));
++   puts("PASS rowLink/colLink valid partial progress, retry without duplicates and ordinary unlink/free");
++}
++static void conflictContracts(SCIP* scip)
++{
++   SCIP_Bool oldgenres;
++   SCIP_CONFLICT* conflict = scip->conflict;
++   int k;
++   CALL(SCIPgetBoolParam(scip,"conflict/usegenres",&oldgenres));
++   CALL(SCIPsetBoolParam(scip,"conflict/usegenres",TRUE));
++   for( k = 1; k <= 2; ++k )
++   {
++      SCIP_VAR* var;
++      int oldcap;
++      CALL(SCIPconflictInit(conflict,scip->set,scip->stat,scip->transprob,SCIP_CONFTYPE_PROPAGATION,FALSE));
++      oldcap = conflict->conflictprobnvars;
++      CHECK(oldcap > 0);
++      conflict->conflictvarslbs[0] = -7.0; conflict->conflictvarsubs[0] = 9.0;
++      var = newVar(scip); CALL(SCIPaddVar(scip,var)); CALL(SCIPreleaseVar(scip,&var));
++      reallocfail = k; realloccalls = 0;
++      CHECK(SCIPconflictInit(conflict,scip->set,scip->stat,scip->transprob,SCIP_CONFTYPE_PROPAGATION,FALSE) == SCIP_NOMEMORY);
++      reallocfail = 0;
++      CHECK(realloccalls == k && conflict->conflictprobnvars == oldcap && conflict->conflictvarslbs[0] == -7.0 && conflict->conflictvarsubs[0] == 9.0);
++      CALL(SCIPconflictInit(conflict,scip->set,scip->stat,scip->transprob,SCIP_CONFTYPE_PROPAGATION,FALSE));
++      CHECK(conflict->conflictprobnvars > oldcap);
++   }
++   CALL(SCIPsetBoolParam(scip,"conflict/usegenres",oldgenres));
++   puts("PASS both enabled conflict capacity refusals through real SCIPconflictInit, retained values, propagated error and retry");
++}
++static void lateMutationContracts(SCIP* scip)
++{
++   BMS_BLKMEM* mem = scip->mem->probmem;
++   SCIP_EVENTHDLR* handler = SCIPfindEventhdlr(scip,"allocation-events");
++   int mode;
++   for( mode = 0; mode < 6; ++mode )
++   {
++      SCIP_VAR* var = newVar(scip);
++      SCIP_COL* col;
++      SCIP_ROW* row;
++      SCIP_EVENTQUEUE* queue;
++      SCIP_EVENT* event;
++      SCIP_RETCODE retcode;
++      CALL(SCIPvarColumn(var,mem,scip->set,scip->stat,scip->transprob,scip->lp)); col = var->data.col;
++      CALL(SCIPcreateEmptyRowUnspec(scip,&row,"late-mutation",-1.0,1.0,FALSE,TRUE,TRUE));
++      CALL(colAddCoef(col,mem,scip->set,scip->eventqueue,scip->lp,row,1.25,-1));
++      CALL(colLink(col,mem,scip->set,scip->eventqueue,scip->lp));
++      CALL(SCIPcatchRowEvent(scip,row,SCIP_EVENTTYPE_ROWCOEFCHANGED,handler,NULL,NULL));
++      CHECK(row->len == 1 && col->len == 1 && row->nunlinked == 0 && col->nunlinked == 0);
++      CALL(SCIPeventqueueCreate(&queue)); CALL(SCIPeventqueueDelay(queue));
++      do { CALL(SCIPeventCreateSync(&event,mem)); CALL(SCIPeventqueueAdd(queue,mem,scip->set,NULL,NULL,NULL,scip->eventfilter,&event)); }
++      while( queue->nevents < queue->eventssize );
++      reallocfail = 1; realloccalls = 0;
++      if( mode == 0 ) retcode = colUnlink(col,mem,scip->set,queue,scip->lp);
++      else if( mode == 1 ) retcode = SCIPcolFree(&var->data.col,mem,scip->set,queue,scip->lp);
++      else if( mode == 2 ) retcode = SCIPcolDelCoef(col,mem,scip->set,queue,scip->lp,row);
++      else if( mode == 3 ) retcode = SCIPcolChgCoef(col,mem,scip->set,queue,scip->lp,row,2.5);
++      else if( mode == 4 ) retcode = SCIPcolIncCoef(col,mem,scip->set,queue,scip->lp,row,1.25);
++      else retcode = SCIPcolChgCoef(col,mem,scip->set,queue,scip->lp,row,0.0);
++      reallocfail = 0;
++      CHECK(retcode == SCIP_NOMEMORY && realloccalls == 1 && var->data.col == col);
++      if( mode <= 1 )
++      {
++         CHECK(row->len == 0 && col->nunlinked == col->len && col->nlprows == 0 && col->linkpos[0] == -1);
++         CALL(SCIPcolFree(&var->data.col,mem,scip->set,queue,scip->lp));
++         CHECK(var->data.col == NULL);
++         /* Direct native column-free coverage; restore a column for normal variable release. */
++         CALL(SCIPcolCreate(&var->data.col,mem,scip->set,scip->stat,var,0,NULL,NULL,FALSE));
++      }
++      else if( mode == 2 || mode == 5 )
++         CHECK(row->len == 0 && col->len == 0 && row->nunlinked == 0 && col->nunlinked == 0 && row->sqrnorm == 0.0);
++      else
++      {
++         CHECK(row->len == 1 && col->len == 1 && row->vals[0] == 2.5 && col->vals[0] == 2.5);
++         CHECK(row->linkpos[0] == 0 && col->linkpos[0] == 0 && row->nunlinked == 0 && col->nunlinked == 0);
++      }
++      CALL(SCIPeventqueueProcess(queue,mem,scip->set,scip->primal,scip->lp,scip->branchcand,scip->eventfilter));
++      CALL(SCIPeventqueueFree(&queue));
++      CALL(SCIPdropRowEvent(scip,row,SCIP_EVENTTYPE_ROWCOEFCHANGED,handler,NULL,-1));
++      CALL(SCIPreleaseVar(scip,&var)); CALL(SCIPreleaseRow(scip,&row));
++   }
++   /* A refused unlink of an actual LP row must also repair the surviving LP prefix. */
++   {
++      SCIP_VAR* var = newVar(scip);
++      SCIP_COL* col;
++      SCIP_ROW* rows[2];
++      SCIP_EVENTQUEUE* queue;
++      SCIP_EVENT* event;
++      int oldnrows = scip->lp->nrows;
++      int i;
++      CALL(SCIPvarColumn(var,mem,scip->set,scip->stat,scip->transprob,scip->lp)); col = var->data.col;
++      for( i = 0; i < 2; ++i )
++      {
++         CALL(SCIPcreateEmptyRowUnspec(scip,&rows[i],"unlink-prefix",-2.0,2.0,FALSE,TRUE,TRUE));
++         CALL(SCIPlpAddRow(scip->lp,mem,scip->set,scip->eventqueue,scip->eventfilter,rows[i],0));
++         CALL(colAddCoef(col,mem,scip->set,scip->eventqueue,scip->lp,rows[i],1.25,-1));
++      }
++      CALL(colLink(col,mem,scip->set,scip->eventqueue,scip->lp));
++      for( i = 0; i < 2; ++i ) CALL(SCIPcatchRowEvent(scip,rows[i],SCIP_EVENTTYPE_ROWCOEFCHANGED,handler,NULL,NULL));
++      CHECK(col->nlprows == 2 && col->nunlinked == 0);
++      CALL(SCIPeventqueueCreate(&queue)); CALL(SCIPeventqueueDelay(queue));
++      do { CALL(SCIPeventCreateSync(&event,mem)); CALL(SCIPeventqueueAdd(queue,mem,scip->set,NULL,NULL,NULL,scip->eventfilter,&event)); }
++      while( queue->nevents < queue->eventssize );
++      reallocfail = 1; realloccalls = 0;
++      CHECK(colUnlink(col,mem,scip->set,queue,scip->lp) == SCIP_NOMEMORY); reallocfail = 0;
++      CHECK(rows[0]->len == 0 && rows[1]->len == 1 && col->nlprows == 1 && col->nunlinked == 1);
++      CHECK(col->rows[0] == rows[1] && col->linkpos[0] == 0 && rows[1]->linkpos[0] == 0 && col->linkpos[1] == -1);
++      CALL(colUnlink(col,mem,scip->set,queue,scip->lp));
++      CHECK(col->nlprows == 0 && col->nunlinked == col->len && rows[1]->len == 0);
++      CALL(SCIPeventqueueProcess(queue,mem,scip->set,scip->primal,scip->lp,scip->branchcand,scip->eventfilter)); CALL(SCIPeventqueueFree(&queue));
++      for( i = 0; i < 2; ++i ) CALL(SCIPdropRowEvent(scip,rows[i],SCIP_EVENTTYPE_ROWCOEFCHANGED,handler,NULL,-1));
++      CALL(SCIPlpShrinkRows(scip->lp,mem,scip->set,scip->eventqueue,scip->eventfilter,oldnrows));
++      CALL(SCIPreleaseVar(scip,&var));
++      for( i = 0; i < 2; ++i ) CALL(SCIPreleaseRow(scip,&rows[i]));
++   }
++   /* All paired existing-coefficient APIs preserve both owners on locked-row refusal. */
++   {
++      SCIP_VAR* var = newVar(scip);
++      SCIP_ROW* row;
++      SCIP_COL* col;
++      SCIP_ROW oldrow;
++      SCIP_COL oldcol;
++      CALL(SCIPvarColumn(var,mem,scip->set,scip->stat,scip->transprob,scip->lp)); col = var->data.col;
++      CALL(SCIPcreateEmptyRowUnspec(scip,&row,"locked-mutation",-1.0,1.0,FALSE,TRUE,TRUE));
++      CALL(colAddCoef(col,mem,scip->set,scip->eventqueue,scip->lp,row,1.25,-1)); CALL(colLink(col,mem,scip->set,scip->eventqueue,scip->lp));
++      row->modifiable = FALSE; SCIProwLock(row); oldrow = *row; oldcol = *col;
++      CHECK(SCIPcolDelCoef(col,mem,scip->set,scip->eventqueue,scip->lp,row) == SCIP_INVALIDDATA);
++      CHECK(SCIPcolChgCoef(col,mem,scip->set,scip->eventqueue,scip->lp,row,2.5) == SCIP_INVALIDDATA);
++      CHECK(SCIPcolIncCoef(col,mem,scip->set,scip->eventqueue,scip->lp,row,1.25) == SCIP_INVALIDDATA);
++      CHECK(SCIProwDelCoef(row,mem,scip->set,scip->eventqueue,scip->lp,col) == SCIP_INVALIDDATA);
++      CHECK(SCIProwChgCoef(row,mem,scip->set,scip->eventqueue,scip->lp,col,2.5) == SCIP_INVALIDDATA);
++      CHECK(SCIProwIncCoef(row,mem,scip->set,scip->eventqueue,scip->lp,col,1.25) == SCIP_INVALIDDATA);
++      CHECK(memcmp(row,&oldrow,sizeof(oldrow)) == 0 && memcmp(col,&oldcol,sizeof(oldcol)) == 0 && row->vals[0] == 1.25 && col->vals[0] == 1.25);
++      SCIProwUnlock(row); row->modifiable = TRUE;
++      CALL(SCIPreleaseVar(scip,&var)); CALL(SCIPreleaseRow(scip,&row));
++   }
++   puts("PASS delayed refusal on column unlink/free/delete/change/increment/zero, retained ownership, coherent pairs, retry and locked-row preflight");
++}
++static int tested;
++static SCIP_DECL_EVENTEXEC(checkRows)
++{
++   int oldinit; SCIP_Real oldgrow;
++   if( tested ) return SCIP_OKAY;
++   tested = 1;
++   CALL(SCIPgetIntParam(scip,"memory/arraygrowinit",&oldinit));
++   CALL(SCIPgetRealParam(scip,"memory/arraygrowfac",&oldgrow));
++   CALL(SCIPsetIntParam(scip,"memory/arraygrowinit",1));
++   CALL(SCIPsetRealParam(scip,"memory/arraygrowfac",1.0));
++   columnContracts(scip); conflictContracts(scip); reserveContracts(scip); insertionContracts(scip); linkContracts(scip); queueContracts(scip); lateMutationContracts(scip);
++   CALL(SCIPsetIntParam(scip,"memory/arraygrowinit",oldinit));
++   CALL(SCIPsetRealParam(scip,"memory/arraygrowfac",oldgrow));
++   return SCIP_OKAY;
++}
++static SCIP_DECL_EVENTINIT(initEvent)
++{
++   SCIP_CALL( SCIPcatchEvent(scip,SCIP_EVENTTYPE_FIRSTLPSOLVED,eventhdlr,NULL,NULL) );
++   return SCIP_OKAY;
++}
++static SCIP_DECL_EVENTEXIT(exitEvent)
++{
++   SCIP_CALL( SCIPdropEvent(scip,SCIP_EVENTTYPE_FIRSTLPSOLVED,eventhdlr,NULL,-1) );
++   return SCIP_OKAY;
++}
++static void runTest(void)
++{
++   SCIP* scip;
++   SCIP_EVENTHDLR* handler;
++   SCIP_VAR* vars[3];
++   SCIP_CONS* cons;
++   SCIP_Real vals[3] = {2.0,3.0,4.0};
++   int i;
++   CALL(SCIPcreate(&scip));
++   CALL(SCIPincludeDefaultPlugins(scip));
++   CALL(SCIPcreateProbBasic(scip,"rowallocation"));
++   CALL(SCIPincludeEventhdlrBasic(scip,&handler,"allocation-events","queue ownership",ignoreEvent,NULL));
++   CALL(SCIPincludeEventhdlrBasic(scip,&handler,"rowcheck","native ownership",checkRows,NULL));
++   CALL(SCIPsetEventhdlrInit(scip,handler,initEvent));
++   CALL(SCIPsetEventhdlrExit(scip,handler,exitEvent));
++   CALL(SCIPsetPresolving(scip,SCIP_PARAMSETTING_OFF,TRUE));
++   CALL(SCIPsetHeuristics(scip,SCIP_PARAMSETTING_OFF,TRUE));
++   CALL(SCIPsetIntParam(scip,"lp/threads",1));
++   CALL(SCIPsetIntParam(scip,"parallel/maxnthreads",1));
++   for( i = 0; i < 3; ++i )
++   {
++      char name[16];
++      (void) SCIPsnprintf(name,sizeof(name),"x%d",i);
++      CALL(SCIPcreateVarBasic(scip,&vars[i],name,0.0,1.0,-1.0,SCIP_VARTYPE_CONTINUOUS));
++      CALL(SCIPaddVar(scip,vars[i]));
++   }
++   CALL(SCIPcreateConsBasicLinear(scip,&cons,"capacity",3,vars,vals,-SCIPinfinity(scip),4.5));
++   CALL(SCIPaddCons(scip,cons));
++   CALL(SCIPreleaseCons(scip,&cons));
++   for( i = 0; i < 3; ++i )
++      CALL(SCIPreleaseVar(scip,&vars[i]));
++   CALL(SCIPsolve(scip));
++   CHECK(tested && SCIPgetStatus(scip) == SCIP_STATUS_OPTIMAL);
++   CALL(SCIPfree(&scip));
++   CHECK(BMSgetMemoryUsed_call() == 0);
++   puts("PASS ordinary LP continuation and complete zero-memory teardown");
++}
++#ifdef LPALLOCATION_STANDALONE
++int main(void) { runTest(); return 0; }
++#else
++#include "include/scip_test.h"
++Test(lpallocation, ownership) { runTest(); }
++#endif
+diff --git a/tests/src/lp/rowallocation.c b/tests/src/lp/rowallocation.c
+index d841ddb6ac..52856dc758 100644
+--- a/tests/src/lp/rowallocation.c
++++ b/tests/src/lp/rowallocation.c
+@@ -173,11 +173,11 @@ static SCIP_DECL_EVENTEXEC(checkRows)
+             && row->cols_index[i] == savedindex[i] && row->linkpos[i] == savedlink[i]);
+       {
+          SCIP_ROW after = *row;
+-         after.cols = before.cols;
+-         after.cols_index = before.cols_index;
+-         after.vals = before.vals;
+-         after.linkpos = before.linkpos;
+-         after.size = before.size;
++         before.cols = after.cols;
++         before.cols_index = after.cols_index;
++         before.vals = after.vals;
++         before.linkpos = after.linkpos;
++         before.size = after.size;
+          CHECK(memcmp(&after,&before,sizeof(before)) == 0);
+       }
+       boundary = 1;
+@@ -241,7 +241,7 @@ static void runTest(void)
+    CALL(SCIPsolve(scip));
+    CHECK(tested && SCIPgetStatus(scip) == SCIP_STATUS_OPTIMAL);
+    CALL(SCIPfree(&scip));
+-   CHECK(BMSgetMemoryUsed() == 0);
++   CHECK(BMSgetMemoryUsed_call() == 0);
+    puts("PASS ordinary LP continuation and complete zero-memory teardown");
+ }
+ #ifdef ROWALLOCATION_STANDALONE
+diff --git a/tests/src/memory/callercapacity.c b/tests/src/memory/callercapacity.c
+new file mode 100644
+index 0000000000..64e07423d8
+--- /dev/null
++++ b/tests/src/memory/callercapacity.c
+@@ -0,0 +1,121 @@
++/* Licensed under the Apache License, Version 2.0. */
++/** Conservative capacity publication in directly affected regular-memory callers. */
++#include "scip/scip.h"
++#include "scip/scipdefplugins.h"
++#include "scip/struct_scip.h"
++#include "scip/struct_mem.h"
++#include "scip/struct_set.h"
++#include "scip/struct_paramset.h"
++#include "scip/paramset.h"
++#include "scip/set.h"
++#include "scip/misc.c"
++#include "scip/nodesel.c"
++#include <stdlib.h>
++#include <stdio.h>
++static int boundary;
++static int calls;
++extern void* __real_realloc(void*, size_t);
++void* __wrap_realloc(void* ptr, size_t size)
++{
++   if( boundary > 0 && ++calls == boundary ) return NULL;
++   return __real_realloc(ptr,size);
++}
++#define CHECK(x) do { if( !(x) ) { fprintf(stderr,"callercapacity:%d: %s\n",__LINE__,#x); abort(); } } while(0)
++#define CALL(x) CHECK((x) == SCIP_OKAY)
++static SCIP_DECL_SORTPTRCOMP(compareInts) { return *(int*)elem1 - *(int*)elem2; }
++static void queues(SCIP* scip)
++{
++   SCIP_QUEUE* q;
++   SCIP_PQUEUE* pq;
++   int values[2] = {1,2};
++   int k;
++   CALL(SCIPqueueCreate(&q,1,1.0)); CALL(SCIPqueueInsert(q,&values[0]));
++   { SCIP_QUEUE saved = *q; boundary = 1; calls = 0;
++      CHECK(SCIPqueueInsert(q,&values[1]) == SCIP_NOMEMORY); boundary = 0;
++      CHECK(memcmp(q,&saved,sizeof(saved)) == 0 && SCIPqueueFirst(q) == &values[0]); }
++   CALL(SCIPqueueInsert(q,&values[1])); CHECK(SCIPqueueRemove(q) == &values[0] && SCIPqueueRemove(q) == &values[1]); SCIPqueueFree(&q);
++   CALL(SCIPpqueueCreate(&pq,1,1.0,compareInts,NULL)); CALL(SCIPpqueueInsert(pq,&values[0]));
++   { SCIP_PQUEUE saved = *pq; boundary = 1; calls = 0;
++      CHECK(SCIPpqueueInsert(pq,&values[1]) == SCIP_NOMEMORY); boundary = 0;
++      CHECK(memcmp(pq,&saved,sizeof(saved)) == 0 && SCIPpqueueFirst(pq) == &values[0]); }
++   CALL(SCIPpqueueInsert(pq,&values[1])); CHECK(SCIPpqueueRemove(pq) == &values[0]); SCIPpqueueFree(&pq);
++   for( k = 1; k <= 3; ++k )
++   {
++      SCIP_NODEPQ* npq;
++      CALL(SCIPnodepqCreate(&npq,scip->set,NULL)); CALL(nodepqResize(npq,scip->set,1));
++      { int oldsize = npq->size; boundary = k; calls = 0;
++         CHECK(nodepqResize(npq,scip->set,oldsize+1) == SCIP_NOMEMORY); boundary = 0;
++         CHECK(calls == k && npq->size == oldsize && npq->len == 0); }
++      CALL(nodepqResize(npq,scip->set,npq->size+1)); SCIPnodepqDestroy(&npq);
++   }
++   for( k = 1; k <= 2; ++k )
++   {
++      SCIP_PROFILE* profile;
++      CALL(SCIPprofileCreate(&profile,10));
++      { int oldsize = profile->arraysize; int oldlen = profile->ntimepoints; int first = profile->timepoints[0]; int load = profile->loads[0];
++         boundary = k; calls = 0; CHECK(ensureProfileSize(profile,oldsize+1) == SCIP_NOMEMORY); boundary = 0;
++         CHECK(calls == k && profile->arraysize == oldsize && profile->ntimepoints == oldlen && profile->timepoints[0] == first && profile->loads[0] == load); }
++      CALL(ensureProfileSize(profile,profile->arraysize+1)); SCIPprofileFree(&profile);
++   }
++}
++static SCIP_RETCODE addParam(SCIP_PARAMSET* ps, SCIP* scip, int type, const char* name)
++{
++   BMS_BLKMEM* mem = scip->mem->probmem;
++   switch( type )
++   {
++   case 0: return SCIPparamsetAddBool(ps,scip->messagehdlr,mem,name,"test",NULL,FALSE,FALSE,NULL,NULL);
++   case 1: return SCIPparamsetAddInt(ps,scip->messagehdlr,mem,name,"test",NULL,FALSE,0,0,1,NULL,NULL);
++   case 2: return SCIPparamsetAddLongint(ps,scip->messagehdlr,mem,name,"test",NULL,FALSE,0,0,1,NULL,NULL);
++   case 3: return SCIPparamsetAddReal(ps,scip->messagehdlr,mem,name,"test",NULL,FALSE,0.0,0.0,1.0,NULL,NULL);
++   case 4: return SCIPparamsetAddChar(ps,scip->messagehdlr,mem,name,"test",NULL,FALSE,'a',"ab",NULL,NULL);
++   default: return SCIPparamsetAddString(ps,scip->messagehdlr,mem,name,"test",NULL,FALSE,"a",NULL,NULL);
++   }
++}
++static void parameters(SCIP* scip)
++{
++   int type;
++   for( type = 0; type < 6; ++type )
++   {
++      SCIP_PARAMSET* ps;
++      SCIP_PARAM* old;
++      SCIP_Longint used;
++      CALL(SCIPparamsetCreate(&ps,scip->mem->probmem)); used = SCIPgetMemUsed(scip);
++      boundary = 1; calls = 0; CHECK(addParam(ps,scip,type,"fault") == SCIP_NOMEMORY); boundary = 0;
++      CHECK(calls == 1 && ps->paramssize == 0 && ps->nparams == 0 && ps->params == NULL && SCIPgetMemUsed(scip) == used);
++      CHECK(SCIPparamsetGetParam(ps,"fault") == NULL);
++      CALL(addParam(ps,scip,type,"fault")); old = ps->params[0]; used = SCIPgetMemUsed(scip);
++      boundary = 1; calls = 0; CHECK(addParam(ps,scip,type,"growth") == SCIP_NOMEMORY); boundary = 0;
++      CHECK(ps->paramssize == 1 && ps->nparams == 1 && ps->params[0] == old && SCIPparamsetGetParam(ps,"growth") == NULL && SCIPgetMemUsed(scip) == used);
++      CALL(addParam(ps,scip,type,"growth")); SCIPparamsetFree(&ps,scip->mem->probmem);
++   }
++}
++static void registry(SCIP* scip)
++{
++   int k;
++   for( k = 1; k <= 4; ++k )
++   {
++      /* Isolated native registry storage, borrowing one uninitialized real plugin. */
++      SCIP_SET scratch = *scip->set;
++      SCIP_CONSHDLR* handler = SCIPfindConshdlr(scip,"linear");
++      scratch.nconshdlrs = 0; scratch.conshdlrssize = 0;
++      scratch.conshdlrs = NULL; scratch.conshdlrs_sepa = NULL; scratch.conshdlrs_enfo = NULL; scratch.conshdlrs_include = NULL;
++      boundary = k; calls = 0; CHECK(SCIPsetIncludeConshdlr(&scratch,handler) == SCIP_NOMEMORY); boundary = 0;
++      CHECK(calls == k && scratch.nconshdlrs == 0 && scratch.conshdlrssize == 0);
++      CALL(SCIPsetIncludeConshdlr(&scratch,handler)); CHECK(scratch.nconshdlrs == 1 && scratch.conshdlrs[0] == handler);
++      BMSfreeMemoryArray(&scratch.conshdlrs); BMSfreeMemoryArray(&scratch.conshdlrs_sepa); BMSfreeMemoryArray(&scratch.conshdlrs_enfo); BMSfreeMemoryArray(&scratch.conshdlrs_include);
++   }
++}
++static void runTest(void)
++{
++   SCIP* scip;
++   CALL(SCIPcreate(&scip)); CALL(SCIPincludeDefaultPlugins(scip));
++   queues(scip); parameters(scip); registry(scip);
++   CALL(SCIPfree(&scip)); CHECK(BMSgetMemoryUsed_call() == 0);
++   puts("PASS queue/profile/node queue, six parameter kinds and registry reserve refusal, conservative capacities, cleanup and retry");
++}
++#ifdef CALLERCAPACITY_STANDALONE
++int main(void) { runTest(); return 0; }
++#else
++#include "include/scip_test.h"
++Test(callercapacity, ownership) { runTest(); }
++#endif
+diff --git a/tests/src/memory/reallocation.c b/tests/src/memory/reallocation.c
+new file mode 100644
+index 0000000000..4c7c8bec6a
+--- /dev/null
++++ b/tests/src/memory/reallocation.c
+@@ -0,0 +1,160 @@
++/* Licensed under the Apache License, Version 2.0. */
++/** Real realloc refusal and buffer ownership, with an explicitly tracked BMS diagnostic. */
++#include "scip/config.h"
++#undef SCIP_THREADSAFE
++#undef NDEBUG
++#define ENABLE_MEMLIST_CHECKS
++#include <stdlib.h>
++#include <stdio.h>
++#include <string.h>
++#include <stdint.h>
++static int failat;
++static int calls;
++static int failmalloc;
++static void* refusingRealloc(void* ptr, size_t size)
++{
++   ++calls;
++   if( failat > 0 && calls == failat )
++      return NULL;
++   return realloc(ptr, size);
++}
++static void* refusingMalloc(size_t size)
++{
++   if( failmalloc ) { failmalloc = 0; return NULL; }
++   return malloc(size);
++}
++#define realloc refusingRealloc
++#define malloc refusingMalloc
++#include "blockmemshell/memory.c"
++#undef realloc
++#undef malloc
++#define CHECK(x) do { if( !(x) ) { fprintf(stderr,"reallocation:%d: %s\n",__LINE__,#x); abort(); } } while(0)
++static void regular(void)
++{
++   int* ptr = NULL;
++   int* old;
++   long long used;
++   int n = 4;
++   failmalloc = 1;
++   CHECK(BMSallocMemoryArray(&ptr,4) == NULL && ptr == NULL);
++   failat = 1; calls = 0;
++   CHECK(BMSreallocMemoryArray(&ptr,4) == NULL && ptr == NULL);
++   failat = 0;
++   calls = 0;
++   CHECK(BMSreallocMemoryArray(&ptr,n++) != NULL && n == 5 && calls == 1);
++   ptr[0] = 1234; ptr[3] = -91; old = ptr;
++   used = BMSgetMemoryUsed();
++   failat = 1; calls = 0;
++   CHECK(BMSreallocMemoryArray(&ptr,128) == NULL);
++   CHECK(ptr == old && ptr[0] == 1234 && ptr[3] == -91);
++   CHECK(BMSgetMemoryUsed() == used && BMSgetPointerSize(ptr) == 4*sizeof(*ptr));
++   calls = 0;
++   CHECK(BMSreallocMemorySize(&ptr,1024) == NULL && ptr == old);
++   failat = 0;
++   CHECK(BMSreallocMemoryArray(&ptr,SIZE_MAX) == NULL && ptr == old);
++   CHECK(BMSgetMemoryUsed() == used);
++   CHECK(BMSreallocMemorySize(&ptr,SIZE_MAX) == NULL && ptr == old && BMSgetMemoryUsed() == used);
++   CHECK(BMSreallocMemoryArray(&ptr,128) != NULL && ptr[0] == 1234 && ptr[3] == -91);
++   CHECK(BMSgetPointerSize(ptr) == 128*sizeof(*ptr));
++   { uintptr_t address = (uintptr_t)ptr;
++      CHECK(BMSreallocMemoryArray(&ptr,64) != NULL && (uintptr_t)ptr == address && ptr[0] == 1234);
++      address = (uintptr_t)ptr;
++      CHECK(BMSreallocMemoryArray(&ptr,1048576) != NULL && (uintptr_t)ptr != address && ptr[0] == 1234);
++   }
++   CHECK(BMSreallocMemorySize(&ptr,0) != NULL && BMSgetPointerSize(ptr) == 1);
++   CHECK(BMSreallocMemoryArray(&ptr,0) != NULL && BMSgetPointerSize(ptr) == 1);
++   BMSfreeMemoryArray(&ptr);
++   CHECK(BMSgetMemoryUsed() == 0);
++}
++static void buffers(void)
++{
++   int k;
++#ifndef SCIP_NOBUFFERMEM
++   for( k = 1; k <= 3; ++k )
++   {
++      BMS_BUFMEM* buf = BMScreateBufferMemory(1.0,1,0);
++      int* first = NULL;
++      int* second = NULL;
++      size_t cap;
++      long long mem;
++      CHECK(buf != NULL && BMSallocBufferMemoryArray(buf,&first,1) != NULL);
++      *first = 42; cap = buf->ndata; mem = buf->totalmem;
++      failat = k; calls = 0;
++      CHECK(BMSallocBufferMemoryArray(buf,&second,1) == NULL && second == NULL);
++      failat = 0;
++      CHECK(calls == k && buf->ndata == cap && buf->firstfree == 1 && buf->totalmem == mem);
++      CHECK(buf->used[0] && buf->data[0] == first && *first == 42);
++      CHECK(BMSallocBufferMemoryArray(buf,&second,1) != NULL);
++      BMSfreeBufferMemoryArray(buf,&second); BMSfreeBufferMemoryArray(buf,&first);
++      BMSdestroyBufferMemory(&buf);
++      CHECK(BMSgetMemoryUsed() == 0);
++   }
++   for( k = 0; k <= 1; ++k )
++   {
++      BMS_BUFMEM* buf = BMScreateBufferMemory(1.0,1,k);
++      char* ptr = NULL;
++      void* old;
++      long long mem;
++      size_t size;
++      CHECK(BMSallocBufferMemoryArray(buf,&ptr,4) != NULL);
++      old = ptr; size = buf->size[0]; mem = buf->totalmem;
++      BMSfreeBufferMemoryArray(buf,&ptr);
++      failat = 1; calls = 0;
++      CHECK(BMSallocBufferMemoryArray(buf,&ptr,32) == NULL && ptr == NULL);
++      failat = 0;
++      CHECK(buf->data[0] == old && buf->size[0] == size && buf->totalmem == mem);
++      CHECK(!buf->used[0] && buf->firstfree == 0);
++      CHECK(BMSallocBufferMemoryArray(buf,&ptr,32) != NULL);
++      if( k ) { size_t i; for( i = 0; i < 32; ++i ) CHECK(ptr[i] == 0); }
++      BMSfreeBufferMemoryArray(buf,&ptr); BMSdestroyBufferMemory(&buf);
++      CHECK(BMSgetMemoryUsed() == 0);
++   }
++#endif
++   {
++      BMS_BUFMEM* buf = BMScreateBufferMemory(1.0,1,0);
++      int* ptr = NULL;
++      int* old;
++      CHECK(BMSreallocBufferMemoryArray(buf,&ptr,4) != NULL);
++      ptr[0] = 99; old = ptr;
++      failat = 1; calls = 0;
++      CHECK(BMSreallocBufferMemoryArray(buf,&ptr,128) == NULL && ptr == old && *ptr == 99);
++      calls = 0;
++      CHECK(BMSreallocBufferMemorySize(buf,&ptr,2048) == NULL && ptr == old && *ptr == 99);
++      failat = 0;
++      CHECK(BMSreallocBufferMemoryArray(buf,&ptr,128) != NULL && *ptr == 99);
++      BMSfreeBufferMemoryArray(buf,&ptr); BMSdestroyBufferMemory(&buf);
++      CHECK(BMSgetMemoryUsed() == 0);
++   }
++}
++static void blockContract(void)
++{
++   BMS_BLKMEM* mem = BMScreateBlockMemory(1,1);
++   int* ptr = NULL;
++   CHECK(mem != NULL && BMSallocBlockMemoryArray(mem,&ptr,4) != NULL);
++   ptr[0] = 77;
++#ifndef BMS_NOBLOCKMEM
++   failmalloc = 1;
++   CHECK(BMSreallocBlockMemoryArray(mem,&ptr,4,8192) == NULL && ptr == NULL);
++   CHECK(BMSgetBlockMemoryUsed(mem) == 0);
++#else
++   { int* old = ptr;
++      failat = 1; calls = 0;
++      CHECK(BMSreallocBlockMemoryArray(mem,&ptr,4,8192) == NULL && ptr == old && ptr[0] == 77);
++      failat = 0;
++      BMSfreeBlockMemoryArray(mem,&ptr,4);
++   }
++#endif
++   BMSdestroyBlockMemory(&mem);
++   CHECK(BMSgetMemoryUsed() == 0);
++}
++static void runTest(void)
++{
++   regular(); buffers(); blockContract();
++   puts("PASS regular/buffer real realloc refusal, retry, contents, logical state and genuine memlist teardown");
++}
++#ifdef REALLOCATION_STANDALONE
++int main(void) { runTest(); return 0; }
++#else
++#include "include/scip_test.h"
++Test(reallocation, ownership) { runTest(); }
++#endif
+diff --git a/tests/src/memory/reallocation.cpp b/tests/src/memory/reallocation.cpp
+new file mode 100644
+index 0000000000..8a0d3bef3c
+--- /dev/null
++++ b/tests/src/memory/reallocation.cpp
+@@ -0,0 +1,34 @@
++/* Licensed under the Apache License, Version 2.0. */
++/** Typed C++ public-macro contract, linked to the native C allocator with --wrap=realloc. */
++#include "blockmemshell/memory.h"
++#include <cstdio>
++#include <cstdlib>
++static bool refuse;
++extern "C" void* __real_realloc(void*, size_t);
++extern "C" void* __wrap_realloc(void* ptr, size_t size)
++{
++   return refuse ? NULL : __real_realloc(ptr,size);
++}
++#define CHECK(x) do { if( !(x) ) std::abort(); } while(0)
++int main()
++{
++   struct Value { int x; };
++   Value* ptr = NULL;
++   int count = 3;
++   CHECK(BMSreallocMemoryArray(&ptr,count++) != NULL && count == 4);
++   ptr[0].x = 17;
++   Value* old = ptr;
++   refuse = true;
++   CHECK(BMSreallocMemoryArray(&ptr,32) == NULL && ptr == old && ptr[0].x == 17);
++   CHECK(BMSreallocMemorySize(&ptr,1024) == NULL && ptr == old);
++   refuse = false;
++   CHECK(BMSreallocMemoryArray(&ptr,32) != NULL && ptr[0].x == 17);
++   BMSfreeMemoryArray(&ptr);
++   BMS_BUFMEM* buf = BMScreateBufferMemory(1.0,1,0);
++   CHECK(BMSreallocBufferMemoryArray(buf,&ptr,4) != NULL);
++   old = ptr; ptr[0].x = 81; refuse = true;
++   CHECK(BMSreallocBufferMemoryArray(buf,&ptr,128) == NULL && ptr == old && ptr[0].x == 81);
++   refuse = false;
++   BMSfreeBufferMemoryArray(buf,&ptr); BMSdestroyBufferMemory(&buf);
++   std::puts("PASS typed C++ regular/buffer failure and expression return");
++}

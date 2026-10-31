@@ -1,0 +1,110 @@
+\begin{tabular}{@{}lp{0.72\linewidth}@{}}
+\toprule
+Solver & discopt \\
+Branch & \path{feat/integer-aggregate-row} \\
+Baseline & \path{8740242d1688072bd9b444cc106a5b2370ccad86} \\
+Candidate & \path{32625d85c40617f7976871ee53bfb7a08f90db8b} \\
+Switch & \path{DISCOPT_INTEGER_AGGREGATE_ROW=1}; default off \\
+Pull request & \url{https://github.com/sergey-gusev94/discopt-dev/pull/20}; unmerged \\
+\bottomrule
+\end{tabular}
+
+
+\subsection{Implementation and authority}
+
+\path{python/discopt/_integer_aggregate_row.py} expands the candidate row
+using exact \texttt{Fraction} arithmetic on binary64 source constants.
+Supported scalar syntax includes finite constants, model-owned explicitly
+declared integer or binary references, scalar array indices, unary
+\texttt{neg}, sums, products and powers 0, 1 or 2. A whole variable array
+may occur under an unambiguous full sum. Both children are inspected before
+zero multiplication or a zero power can erase an unsupported domain.
+Parameters, division, functions, vector bodies and other unsupported
+forms refuse. Negative indices use the owning flat-index resolver.
+Coordinate order follows model declaration order.
+
+Only the candidate row has these restrictions. Arbitrary other rows,
+continuous coordinates and objectives remain with the ordinary solver.
+Extra constraints and implicit domain restrictions can only narrow the
+feasible set, so they do not invalidate a proved necessary row. The
+full-cube ownership restrictions needed for objective fixing are therefore
+not required here.
+
+The feature appends two affine inequalities for a nonempty aggregate
+interval, or an implied contradictory constant row for an empty interval.
+Primitive weights and endpoints must be integers within $[-2^{53},2^{53}]$,
+so exported coefficients and sides are exact binary64 values. The original
+nonlinear row remains. Subsequent solving retains native numerical
+feasibility tolerances and bound authority; an exact implication is not an
+independent rational certificate of the reported global result.
+
+A shared lazy decorator covers both \texttt{Model.solve} and direct
+\path{solve_model}, including the early native convex route. With the
+switch off it reads only the switch. Enabled preprocessing is deducted
+from the solve budget and included in reported wall/Python time at both
+entrypoints. A nested same-model entry skips duplicate derivation and
+charging. Existing ownership restores source state on success and
+exceptions. Explicit \texttt{presolve=False}, warm-start duals and explicit
+sensitivity requests retain the ordinary path. Named backend, route,
+initial-point, decomposition and callback arguments are forwarded.
+
+When cuts are applied, augmented-row duals, bound duals, terminal KKT,
+infeasibility certificates, POUNCE reports and POUNCE QP iterates are
+withheld because there is no original-row mapping. Ordinary primal values,
+status and native global bounds remain valid solver outputs. Recognition
+is bounded by 128 row coordinates, 10,000 monomials, depth 64, 2,048 bits
+per accepted numerator/denominator and one million charged operations.
+The solve deadline backs these caps and is checked before publication.
+
+\subsection{Local tests}
+
+\begingroup\small
+\begin{verbatim}
+PY=/home/sgusev/build-scip/minlp-campaign-20261027
+EVIDENCE=/home/sgusev/work/minlp-campaign
+PYTHONPATH=python OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+ "$PY/discopt-baseline/venv/bin/python" -m pytest -q \
+ python/tests/test_integer_aggregate_row.py
+python3 "$EVIDENCE/integer-aggregate-row/discopt/run_local.py"
+\end{verbatim}
+\endgroup
+
+All 27 targeted tests pass. They include 120 generated exact rows evaluated
+at all 121 points of $[-5,5]^2$, signed dyadic weights, root and equality
+boundaries, rank-two and alignment refusals, continuous factors, eager
+domains under zero, negative indices, arithmetic/work/export caps,
+public/direct integration, ownership restoration, option forwarding,
+presolve opt-out and controlled-clock once-only accounting. Targeted Ruff
+checks and \texttt{git diff --check} pass. Pytest emits one configuration
+warning because pytest-timeout is absent; no test is skipped or timed out.
+
+The exact candidate switch emits one interval on each of three
+constructed NL targets. Each retains an additional nonlinear row, a
+linear row and a continuous objective coordinate. Complete solves reach
+objectives approximately 8, 17 and $-18$, matching an independently written
+integer dynamic program, in 1, 1 and 3 nodes. These are correctness and
+activation checks, with no local timing claim.
+
+Baseline and feature-off are each repeated twice on \path{nvs04},
+\path{gear}, \path{autocorr_bern20-03} and \path{nvs09}, with deterministic
+mode, one thread, \path{DISCOPT_MILP_CONCURRENT_CROSS=0}, requested node
+limit 1 and nonbinding time limit 1,000. All four arms agree exactly on
+status, objective, bound and nodes. Some baseline routes report three
+nodes despite this setting; feature-off reproduces the same behavior.
+Raw commands and outcomes are in \path{local-results.json}.
+
+The feature respects \texttt{presolve=False} and merges the complete bound
+request, including public \texttt{**kwargs}. Both solve entrypoints charge
+preprocessing to reported wall/Python time. Separate regressions cover
+these integration requirements.
+
+\subsection{Limitations}
+
+The recognizer deliberately omits higher-rank quadratics, nonlinear
+parameters, vector grammar and noninteger row coordinates. Native
+nonlinear simplification may already expose equally useful constraints.
+Exact implications can exclude points accepted only within nonlinear
+feasibility tolerance. Constructed activation does not establish a speed
+benefit on MINLPLib; the source census found no admissions. The enabled
+recognition overhead, final default decision and interactions with other
+feature branches require their stated protocol evidence.

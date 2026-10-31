@@ -18,7 +18,12 @@ solver repository, unless another base is given.
 | Repository | Baseline (`baseline` tag) |
 | --- | --- |
 | [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | Official `jkitchin/discopt` `main` at `8740242d1688072bd9b444cc106a5b2370ccad86` (2026-10-26, the merge of [#1998](https://github.com/jkitchin/discopt/pull/1998)), whose full CI passed; includes the fixes for [#1952](https://github.com/jkitchin/discopt/issues/1952)–[#1956](https://github.com/jkitchin/discopt/issues/1956) and [#1958](https://github.com/jkitchin/discopt/issues/1958) ([#1967](https://github.com/jkitchin/discopt/pull/1967)) and for [#1964](https://github.com/jkitchin/discopt/issues/1964)–[#1966](https://github.com/jkitchin/discopt/issues/1966) ([#1971](https://github.com/jkitchin/discopt/pull/1971)). The `official` tag stays at `c974c4ac0511ef088040b65756f99c33996f1aa6` (2026-10-23), the commit the work started from |
-| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Official SCIP `v10.1.0` (`c8e5737a847219d2811f7dfbd7cc6aa5b96df684`), committed as one snapshot commit with an identical source tree (`8e21ec6c8aba0fbaad6469140cf486dc58b15584`, tag `official`), plus fixes for [scipopt/scip#242](https://github.com/scipopt/scip/issues/242), [#243](https://github.com/scipopt/scip/issues/243), [#244](https://github.com/scipopt/scip/issues/244) and [#245](https://github.com/scipopt/scip/issues/245) (`a767087e2e1cc3908eb4fbb9581b2336a9a4529b`) |
+| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Corrected source `b4a481d944097755c652877421d4d40ba043f3fa`, through annotated tag `94246651ae80fcfcb631fc4b68049caf3f1d30c7` and new holding branch `baseline/corrected-20261031`. The tag moved after reviewed source correction and full comparison `41167673425`. **Not frozen:** mandatory fresh [self-comparison `41243606306`](https://github.com/sergey-gusev94/minlp-bench/actions/runs/41243606306) must be reviewed before feature experiments. Old AB5, its annotated object, holding branch and self `40779254550` remain preserved for historical measurements. Solver `main` remains at historical `a767087e2e1cc3908eb4fbb9581b2336a9a4529b`; all PRs remain unmerged. The [baseline chapter](report/chapters/baselines.tex) retains the exact fixes, source history, qualification and limitations. |
+
+Discopt's existing tag remains a historical measurement reference, not a renewed
+correctness endorsement. Its known affine-source defect and practical recovery
+work keep future feature comparisons held; the tested PR30 correction was not
+promoted after its loss of solving coverage.
 
 In both repositories, the `official` tag marks the official commit the work starts
 from and never moves. The `baseline` tag moves only for the reasons and by
@@ -66,8 +71,9 @@ and nodes),
 keeps every solver's full output under
 `~/minlp-bench-data/runs/<run>/work/<instance>.<base|cand>/`.
 
-The server has one runner, so benchmarks run one at a time in submission
-order; later requests wait as queued runs. GitHub cancels a run that has
+The server has one runner, so benchmarks run one at a time. Submission
+order does not guarantee execution order; recorded workflow observations
+establish which run is queued or running. GitHub cancels a run that has
 waited more than 24 hours for the runner. Within a run, the solves of both
 arms share a pool of at most 24 workers by default. Leave `cpus` blank to let
 Linux choose where the solver processes run, within the runner's allowed
@@ -162,13 +168,18 @@ MINLPLib reference data (from the September 2026 bound audit in
   its constraints by only 1.6e-8, while other solvers prove bounds of about
   482.50. A solver that accepts that point is classified wrong. It is in
   `dev` and `full`.
-- The SCIP baseline is classified wrong on four more instances in `full`,
-  where the reference or the tolerance is at fault, not SCIP: emfl050_5_5,
-  whose listed feasible value lies below the proven exact optimum, and
-  ex7_3_5, hybriddynamic_fixedcc and hybriddynamic_varcc, where SCIP returns
-  points that violate the constraints by up to about 1e-6, within its
-  feasibility tolerance, with values beyond the reference. With these and
-  sepasequ_convent, the SCIP baseline has five wrong results in `full`.
+- The current frozen AB5 SCIP baseline's accepted self-comparison
+  `40779254550` retains four wrong-class flags in each arm:
+  emfl050_5_5, ex7_3_5, hybriddynamic_fixedcc and hybriddynamic_varcc.
+  These remain flagged; the source freeze neither waives them nor establishes
+  global solver correctness. The
+  [accepted AB5 self evidence](report/data/scip-baseline-transition/frozen-ab5-self/results.tex)
+  retains the individual flags, inherited limitations, errors and costs.
+  The earlier reference audit attributed emfl050_5_5 to a listed feasible
+  value below the exact optimum and the other three to points accepted within
+  SCIP's feasibility tolerance. The historical a767 epoch had five wrong
+  results including sepasequ_convent; its source-specific results remain in
+  the [baseline history](report/baselines/frozen-references.tex).
 - The audit found invalid bounds reported by individual solvers on 15
   instances, but the best known bounds used here are valid within the check
   tolerance.
@@ -284,3 +295,63 @@ python3 bench.py report ~/minlp-bench-data/runs/<run>
 
 The result classification, the gaps and the reading of killed SCIP solves are
 tested with `python3 -m unittest discover -s tests`.
+
+## Numerical restoration theory checkpoint (31 October 2026)
+
+The [engineering document](report/engineering.pdf) now includes the complete
+reviewed Discopt numerical-restoration derivation and completion refinement.
+The plan distinguishes numerical primals from exact-witness interval
+certificates and includes directed objective and projection exports.
+[Integration evidence](report/data/discopt-numerical-restoration-plan-20261031/root-integration.json)
+records the reused mathematical reviews and affected-report check. Native
+implementation, source coverage and speed benefit remain unqualified; both
+feature-comparison holds remain. No baseline, default or benchmark finishing
+rule changes.
+
+The [source-reach audit](report/data/discopt-affine-source-reach-20261031/root-integration.json)
+records complete decoding of twelve official models and a full identity/header
+screen. None of those twelve original models is wholly affine; the other
+1,597 bodies remain semantically unexamined. A binary-square reduction is
+a narrow research seed, with useful native reach and payoff still unqualified.
+
+The [bounded binary-square extension](report/data/discopt-binary-square-reach-20261031/root-integration.json)
+records 64 additional selected sources: 35 complete decodes and 29 partial
+refusals. Four additional source-only qualifiers broaden fixtures, but do not
+establish consequential speed potential. Production and further broad scanning
+are deferred; native activation and payoff remain unqualified.
+
+The [minimal-correction assessment](report/data/discopt-minimal-correction-assessment-20261031/root-integration.json)
+explains why correcting final coefficient summation alone does not close the
+consumer, fallback, lifetime and result contracts. Production restoration remains
+deferred. One bounded convex-MIQP route trace and a complementary independent
+separable-certificate study are the next research steps; neither is a code release.
+
+The engineering report also preserves the complete reviewed `st_miqp3` ownership
+trace and exact separable quadratic certificate study. The trace identifies
+conditional primal/dual role errors and enclosing-deadline obligations; it does
+not establish a new final false-optimal solve. Separate upstream repairs should
+keep the Model MIQP route suspended. The certificate proposal stays deferred:
+known examples offer weak or already available bounds, and native payoff remains
+unestablished. Accepted scientific reviews are reused; report review covers the
+changed sections and affected contracts. No new speed result, measured decision,
+main-report/count change, baseline/default transition or merge follows.
+
+The engineering report records the qualified MIQP result-authority repair in
+Discopt PR31 (`f0fc221337af632b80a356d902f724e136b92527`), stacked on the
+unchanged PR30 source. Checked primal values and valid dual floors are separate;
+lazy veto/failure transitions withdraw stale primal evidence. Thirty focused
+Python tests, 342 Rust B&B tests and both independent complete source reviews
+pass. Broader failures, local-only binary custody and a missing compiler-failure
+source preimage remain explicit. Model MIQP is still suspended; no combined
+deadline, restored finish, DATA or speed qualification follows. Report review
+covers changed and affected sections, with unchanged scientific coverage reused.
+
+The engineering report also records the separately qualified enclosing-deadline
+repair in Discopt PR32 (`b8c685459b693ee67a720fa1a120145a91cde758`). The final
+focused suite passes 145 tests with two skips, including 27 new deadline cases;
+both independent complete SOURCE reviews pass. Six legacy Model-route failures
+reproduce at base. Soft-deadline/nonpreemption limits, explicit no-limit policy,
+private-environment custody and incomplete transient-history retention remain
+visible. Model MIQP stays suspended. PR31/PR32 composition, activation, DATA and
+speed remain unqualified; no baseline/default/count/decision change or merge
+follows. Report review covers only changed and affected content.

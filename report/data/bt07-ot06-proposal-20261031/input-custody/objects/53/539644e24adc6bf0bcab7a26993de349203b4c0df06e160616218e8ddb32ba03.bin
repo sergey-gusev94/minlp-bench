@@ -1,0 +1,722 @@
+
+SOURCE discopt/python/discopt/_relax/obbt.py SHA256 8a17aceef95d3a7844f80e7a442a08ba284e4172a69c84c0d672921435be82eb
+1 """
+2 Optimality-Based Bound Tightening (OBBT).
+3 
+4 For each variable x_i, solves two LPs to find the tightest possible bounds:
+5   min x_i  subject to linear constraints  -> tightened lower bound
+6   max x_i  subject to linear constraints  -> tightened upper bound
+7 
+8 Uses the HiGHS LP solver with warm-starting for efficiency.
+9 """
+10 
+11 from __future__ import annotations
+12 
+13 import logging
+14 import time
+15 from dataclasses import dataclass
+16 from typing import Optional
+17 
+18 import numpy as np
+19 
+20 from discopt._flat_index import resolve_scalar_slot
+21 from discopt._relax.scalarize import scalar_leaf_value, sum_is_full_reduction
+22 from discopt.modeling.core import Model
+23 from discopt.solvers import SolveStatus
+24 from discopt.solvers.lp_backend import (
+25     get_exact_dual_lp_solver,
+26     get_exact_lp_solver,
+27     get_lp_solver,
+28 )
+29 
+30 logger = logging.getLogger(__name__)
+31 
+32 # Beyond this magnitude the McCormick relaxation's LP is too ill-conditioned for
+33 # an OBBT tightening to be rigorous. OBBT shrinks a variable's domain to an LP
+34 # optimum, and a feasibility tolerance ``ftol`` against a constraint coefficient
+35 # of size ``M`` lets the LP vertex sit ~``M*ftol`` past the true feasible point
+36 # in that variable. Once that absolute slack approaches the integrality /
+37 # feasibility tolerances the tightening can cut off a feasible (even optimal)
+38 # point — e.g. the fractional power ``x**-3.5`` near 0 builds envelope slopes
+39 # ~1e14 and OBBT then prunes the true optimum (the nvs08/fp soundness model).
+40 # When the relaxation's largest magnitude exceeds this limit OBBT returns the
+41 # box untightened: skipping is always sound, only weaker. Well-conditioned
+42 # stiff models (e.g. the 1e6-coefficient #145 ratio) stay well under it and are
+43 # still tightened by the exact (Rust simplex / HiGHS) oracle.
+44 _OBBT_COND_LIMIT = 1e10
+45 
+46 # OBBT tightens to the LP vertex objective, which is accurate on a well-conditioned
+47 # basis but can drift a few ``ulp * cond`` *above* the true optimum when the
+48 # McCormick coefficient spread makes the basis ill-conditioned (the nvs22
+49 # false-certificate: a 1.000996 vertex for a true min of 1.0, rounded inward to
+50 # prune the optimum). The Neumaier-Shcherbina safe dual bound is a rigorous lower
+51 # bound on that LP min; when the vertex sits this far *above* it (relative), the
+52 # vertex is untrustworthy and OBBT falls back to the safe bound instead of
+53 # over-tightening. The threshold is far above honest vertex noise (~1e-9 on
+54 # well-conditioned LPs) so trustworthy tightenings are preserved bit-for-bit —
+55 # avoiding spurious box perturbations on knife-edge instances (st_e11) — while the
+56 # gross ill-conditioned drift that prunes a feasible optimum is caught.
+57 _OBBT_NS_GUARD = 1e-6
+58 
+59 
+60 def _ns_safe_lp_lower_bound(c, dual_values, A_ub, b_ub, lo, hi, *, rc_snap_tol=0.0, n_eq=0):
+61     """Neumaier-Shcherbina rigorous lower bound on ``min c^T x`` over the box LP.
+62 
+63     The LP is ``min c^T x  s.t.  A_ub x <= b_ub,  lo <= x <= hi``. For *any*
+64     ``y >= 0`` (multipliers on the ``<=`` rows), weak duality gives
+65 
+66         g(y) = -b^T y + sum_j  min_{x_j in [lo_j, hi_j]} (c + A^T y)_j x_j
+67 
+68     and ``g(y) <= true min c^T x``. We take ``y = max(-row_dual, 0)`` from the
+69     LP's reported duals: HiGHS returns ``row_dual <= 0`` on an active ``<=`` row,
+70     so ``-row_dual`` is the non-negative multiplier and ``g(y)`` reproduces the
+71     LP optimum *exactly* on a well-conditioned solve. The crucial property is
+72     that ``g(y) <= true min`` holds for the clamped ``y`` regardless of how the
+73     duals were obtained, so when the simplex basis is ill-conditioned (a wide
+74     McCormick coefficient spread) and the reported vertex objective drifts a few
+75     ``ulp * cond`` *above* the true minimum, ``g(y)`` stays a sound under-estimate
+76     rather than an over-tightening that could prune the global optimum (the
+77     nvs22 false-certificate). Tightening OBBT bounds to ``g(y)`` instead of the
+78     raw vertex objective is therefore sound at any conditioning, and loses no
+79     tightness where the LP is well-behaved.
+80 
+81     The float64 value minus a magnitude-scaled margin is capped by the enclosed
+82     ``milp_simplex.rigorous_ns_bound_std`` on the slack-augmented system
+83     ``[A_ub | I] (x, s) = b_ub`` (``s >= 0`` on inequality rows, ``s = 0`` on
+84     equality rows): a margin cannot cover a reduced cost that cancels to ``0`` in
+85     float64 and drops its ``rc·bound`` term (#1956 sweep, ``-1e-10`` reported for an
+811 def run_obbt(
+812     model: Model,
+813     lb: Optional[np.ndarray] = None,
+814     ub: Optional[np.ndarray] = None,
+815     min_width: float = 1e-6,
+816     time_limit_per_lp: Optional[float] = None,
+817     total_time_limit: Optional[float] = None,
+818     incumbent_cutoff: Optional[float] = None,
+819     prefer_pounce: bool = False,
+820 ) -> ObbtResult:
+821     """Run OBBT to tighten variable bounds.
+822 
+823     For each variable with sufficiently wide bounds, solves two LPs
+824     (min and max) subject to the model's linear constraints to find
+825     the tightest possible bounds.
+826 
+827     When ``incumbent_cutoff`` is provided, the constraint ``f_int(x) <= z*`` is
+828     added (using the objective's linear coefficients), which can dramatically
+829     tighten bounds by excluding regions that cannot improve on the incumbent.
+830     ``z*`` is in the **internal minimization space** — ``-f(x_inc)`` for a
+831     MAXIMIZE model, the space ``tree.incumbent()`` and AMP's ``UB`` carry (see
+832     :func:`_internal_cutoff_row`; #1373).
+833 
+834     Args:
+835         model: The optimization model.
+836         lb: Initial lower bounds. If None, uses model variable bounds.
+837         ub: Initial upper bounds. If None, uses model variable bounds.
+838         min_width: Skip variables whose bound width is below this threshold.
+839         time_limit_per_lp: Time limit per LP solve in seconds.
+840         total_time_limit: Wall-clock limit for the whole OBBT pass in seconds.
+841         incumbent_cutoff: If provided, adds the internal-space cutoff row
+842             ``sign * c'x <= incumbent_cutoff`` as an additional inequality
+843             constraint (using linear objective coefficients), where ``sign`` is
+844             ``objective_sense_sign(model)``. The value is in the internal
+845             minimization space, NOT the user's sense (#1373). Only effective
+846             when the objective is linear.
+847 
+848     Returns:
+849         ObbtResult with tightened bounds and statistics.
+850     """
+851     if total_time_limit is not None and total_time_limit < 0.0:
+852         raise ValueError("total_time_limit must be non-negative")
+853 
+854     # OBBT requires an EXACT LP oracle for sound tightening — see
+855     # ``run_obbt_on_relaxation`` / ``get_exact_lp_solver`` (issue #145). The IPM
+856     # is never used here; if no exact (Rust simplex / HiGHS) oracle is available
+857     # the pass is a sound no-op. ``prefer_pounce`` is kept for compatibility.
+858     # Prefer the dual-exposing exact oracle: its vertex duals let every
+859     # tightening be clamped to the rigorous Neumaier-Shcherbina safe bound
+860     # (C-15), so an ill-conditioned LP whose reported vertex drifts *above* the
+861     # true projection can no longer over-tighten and cut feasible points.
+862     _dual_lp = get_exact_dual_lp_solver()
+863     _lp = _dual_lp or get_exact_lp_solver()
+864     _use_ns = _dual_lp is not None
+865     if _lp is None:
+866         eff_lb = lb if lb is not None else _get_var_bounds(model)[0].copy()
+867         eff_ub = ub if ub is not None else _get_var_bounds(model)[1].copy()
+868         return ObbtResult(
+869             tightened_lb=np.asarray(eff_lb, dtype=np.float64),
+870             tightened_ub=np.asarray(eff_ub, dtype=np.float64),
+871             n_lp_solves=0,
+872             n_tightened=0,
+1071 def run_obbt_on_relaxation(
+1072     relaxation,
+1073     n_orig: int,
+1074     candidate_idxs: Optional[list[int]] = None,
+1075     time_limit_per_lp: Optional[float] = 1.0,
+1076     incumbent_cutoff: Optional[float] = None,
+1077     min_width: float = 1e-6,
+1078     eps: float = 1e-7,
+1079     deadline: Optional[float] = None,
+1080     prefer_pounce: bool = False,
+1081     full_result: bool = False,
+1082     top_k: Optional[int] = None,
+1083 ) -> ObbtResult:
+1084     """OBBT over the LP relaxation of a MILP relaxation envelope.
+1085 
+1086     For each candidate variable solves min/max x_i subject to the MILP
+1087     relaxation's linear constraints (with integrality dropped), and tightens
+1088     the variable's bound when the LP optimum is strictly inside the prior box.
+1089     The LP feasible region contains the MILP feasible region, which contains
+1090     the original MINLP feasible region, so any tightened bound is valid.
+1091 
+1092     When ``incumbent_cutoff`` is provided, the constraint
+1093     ``c_obj^T x <= incumbent_cutoff - obj_offset`` is added (using the
+1094     relaxation's objective row), excluding regions that cannot beat the best
+1095     known feasible objective and often delivering a bigger tightening than
+1096     the structural envelopes alone.  ``relaxation._c`` / ``_obj_offset`` are
+1097     built in the **minimize convention** (a maximize objective is negated —
+1098     ``uniform_relax.build_uniform_relaxation``), so the cutoff must be in that
+1099     same internal space, not the user's sense (#1373).
+1100 
+1101     Parameters
+1102     ----------
+1103     relaxation : MilpRelaxationModel
+1104         Built by ``build_milp_relaxation``.
+1105     n_orig : int
+1106         Number of original (non-aux) columns; only these are returned.
+1107     candidate_idxs : list[int], optional
+1108         Subset of column indices to tighten.  Defaults to all original columns.
+1109     time_limit_per_lp : float, optional
+1110         Per-LP time limit in seconds.  ``None`` for no limit.
+1111     incumbent_cutoff : float, optional
+1112         Cutoff on ``c_obj^T x + obj_offset`` — the relaxation objective, which
+1113         is in the **internal minimization space** (``-f`` for a maximize model),
+1114         NOT the user's sense (#1373).
+1115     min_width : float
+1116         Skip variables whose box width is below this.
+1117     deadline : float, optional
+1118         Absolute ``time.perf_counter()`` deadline; pass to abort early.
+1119     full_result : bool, optional
+1120         When ``True`` the returned ``tightened_lb`` / ``tightened_ub`` span all
+1121         ``n_total`` columns (original + auxiliary), not just the first ``n_orig``.
+1122         Used by the OBBT-on-aux diagnostic (#208) to *capture* the tightening of
+1123         the lifted (product/ratio) aux columns that the default path discards.
+1124         Does not change the default (``False``) behavior for solve-path callers.
+1125     top_k : int, optional
+1126         When set, run OBBT only on the ``top_k`` most promising candidate
+1127         columns instead of every candidate in index order (T2.5). Candidates are
+1128         ranked by the standard ``bound-width × |reduced cost|`` heuristic: a wide
+1129         variable with a large marginal is where a min/max probe pays. Reduced
+1130         costs come from a single extra objective LP over the same relaxation
+1131         polytope (the DBBT LP); if no dual-exposing oracle is available the score
+1132         degrades to width alone. Selecting *which* variables to tighten never
+1133         changes the soundness of each tightening (every probe is still NS-safe),
+1134         only the number of probes — so this is a pure affordability lever that
+1135         lets per-node OBBT engage on large (n > 100) spatial models that the
+1136         all-columns sweep made too expensive to run. ``None`` (default) keeps the
+1137         legacy all-candidates-in-index-order behavior byte-for-byte.
+1138     """
+1139     import time as _time
+1140 
+1141     import scipy.sparse as sp
+1142 
+1143     # OBBT must solve its min/max subproblems with an EXACT LP oracle: the
+1144     # tightened bound is taken from the LP optimum, so an inexact optimum (the
+
+SOURCE discopt/python/discopt/_relax/nonlinear_bound_tightening.py SHA256 0a18ff6d9340a4e91195f59ee1ba94bc689b10a571b9774ed4348e4e99294a43
+1 """Pattern-based nonlinear bound tightening shared across solver frontends.
+2 
+3 These rules complement the existing linear FBBT and LP-based OBBT paths.
+4 Each rule must be sound with respect to the current variable box and may only
+5 tighten bounds. The runner clips every rule's output against the current box so
+6 future rules can be added without changing solver-side plumbing.
+7 """
+8 
+9 from __future__ import annotations
+10 
+11 import inspect
+12 import logging
+13 import math
+14 import os
+15 import time
+16 from dataclasses import dataclass
+17 from types import MappingProxyType
+18 from typing import Callable, NoReturn, Optional, Sequence, TypeVar
+19 
+20 import numpy as np
+21 
+22 from discopt._flat_index import flat_index_in_shape
+23 from discopt._relax._directed import (
+24     add_down,
+25     add_up,
+26     affine_preimage,
+27     div_down,
+28     div_up,
+29     lib_down,
+30     lib_up,
+31     mul_down,
+32     mul_up,
+33     sqrt_down,
+34     sqrt_up,
+35     sub_down,
+36     sub_up,
+37 )
+38 from discopt._relax._numeric import (
+39     ROUNDOFF_OPS,
+40     roundoff_slack,
+41     roundoff_slack_arr,
+42 )
+43 from discopt._relax._numeric import (
+44     is_effectively_finite as _is_effectively_finite,
+45 )
+46 from discopt._relax.quadratic_form import (
+47     extract_quadratic_support,
+48     polynomial_degree_bound,
+49 )
+50 from discopt.modeling.core import (
+51     BinaryOp,
+52     Constant,
+53     CustomCall,
+54     FunctionCall,
+55     IndexExpression,
+56     MatMulExpression,
+57     Model,
+58     Parameter,
+59     SumExpression,
+60     SumOverExpression,
+61     UnaryOp,
+62     Variable,
+63     VarType,
+64 )
+65 
+66 logger = logging.getLogger(__name__)
+67 
+68 is_effectively_finite = _is_effectively_finite
+69 
+70 _ScaledMatch = TypeVar("_ScaledMatch")
+71 
+72 # Feasibility tolerance for declaring a tightened variable box empty. Bound
+73 # tightening must never certify infeasibility from a crossover smaller than the
+74 # solver's absolute feasibility tolerance: such a box is feasible *within
+75 # tolerance*, and pruning it can discard a genuine optimum. This matters for
+76 # approximate reformulations such as the GDP hull perspective, whose eps-clamped
+77 # form leaves an O(eps) residual that would otherwise read as a hard
+78 # infeasibility (issue #27a). A box that is empty by less than this tolerance is
+79 # snapped to a degenerate (lb == ub) box and left for the node NLP to validate;
+80 # a crossover larger than the tolerance is a genuine infeasibility and is pruned.
+3588     if isinstance(expr, Variable):
+3589         off = metadata.base_offsets.get(id(expr))
+3590         if off is not None:
+3591             out.update(range(off, off + expr.size))
+3592         return
+3593     if isinstance(expr, (Constant, Parameter)):
+3594         return
+3595     for attr in _EXPR_CHILD_ATTRS:
+3596         child = getattr(expr, attr, None)
+3597         if isinstance(child, _EXPR_TYPES):
+3598             _collect_expr_flat_indices(child, metadata, out)
+3599     for attr in _EXPR_CHILD_SEQS:
+3600         seq = getattr(expr, attr, None)
+3601         if seq:
+3602             for child in seq:
+3603                 if isinstance(child, _EXPR_TYPES):
+3604                     _collect_expr_flat_indices(child, metadata, out)
+3605 
+3606 
+3607 class DefinedVariableForwardRule(NonlinearBoundTighteningRule):
+3608     """Forward-substitution FBBT for variables *defined* by an equality.
+3609 
+3610     When a scalar variable appears linearly and in isolation in an equality —
+3611     ``c·x_def + g(others) == rhs`` with ``x_def`` absent from ``g`` — it is fully
+3612     determined: ``x_def = (rhs - g)/c``. Bounding ``x_def`` by the interval
+3613     enclosure of ``(rhs - g)/c`` over the current box turns an *unbounded* auxiliary
+3614     (e.g. a division/sqrt slack ``x4 = 4243.28/(x0·x1)``, gear4/nvs05-class) into a
+3615     finite range. That is what lets the McCormick relaxation over the variable's
+3616     subtree stay bounded, so the spatial dual bound becomes *certifiable* instead of
+3617     being dropped as un-rigorous on an unbounded node (issue: nvs/gear unbounded
+3618     auxiliaries). Sound: an interval enclosure of the defining expression is a valid
+3619     enclosure of the variable; bounds are only ever intersected, never loosened --
+3620     the one exception being a sub-tolerance crossing, which is snapped *outward* to
+3621     the enclosure's own endpoint (see ``tighten``) so eps-scale rounding cannot
+3622     manufacture an empty box. The fixpoint loop in :func:`tighten_nonlinear_bounds`
+3623     resolves chained definitions (``x7`` defined via ``x6`` resolves once ``x6`` is
+3624     bounded).
+3625     """
+3626 
+3627     name = "defined_variable_forward"
+3628     # Each row's inference stands alone (bounds derived from THIS constraint,
+3629     # intersected into the box), so a prefix of the rows is a looser-but-valid
+3630     # tightening -- safe to stop at a deadline mid-scan (#875).
+3631     row_scan_is_anytime = True
+3632 
+3633     def tighten(self, model, flat_lb, flat_ub, metadata, deadline=None):
+3634         from discopt._relax.convexity.interval import Interval
+3635         from discopt._relax.convexity.interval_eval import evaluate_interval
+3636 
+3637         out_lb = flat_lb.copy()
+3638         out_ub = flat_ub.copy()
+3639 
+3640         # Reverse map: flat scalar index -> Variable (for in-call box updates).
+3641         idx_to_var: dict[int, Variable] = {}
+3642         box: dict = {}
+3643         for var in model._variables:
+3644             off = metadata.base_offsets[id(var)]
+3645             sz = var.size
+
+SOURCE scip/src/scip/cons_nonlinear.c SHA256 89b595e0af527c78c64413efd679f19a9998954370f92f2ce17f8a322b30bac9
+14970  * both `violover` and `violunder` are set to TRUE.
+14971  */
+14972 SCIP_RETCODE SCIPgetExprRelAuxViolationNonlinear(
+14973    SCIP*                 scip,               /**< SCIP data structure */
+14974    SCIP_EXPR*            expr,               /**< expression */
+14975    SCIP_Real             auxvalue,           /**< the value of f(w) */
+14976    SCIP_SOL*             sol,                /**< solution that has been evaluated */
+14977    SCIP_Real*            viol,               /**< buffer to store computed violation */
+14978    SCIP_Bool*            violunder,          /**< buffer to store whether z >= f(w) is violated, or NULL */
+14979    SCIP_Bool*            violover            /**< buffer to store whether z <= f(w) is violated, or NULL */
+14980    )
+14981 {
+14982    assert(scip != NULL);
+14983    assert(expr != NULL);
+14984    assert(viol != NULL);
+14985 
+14986    /* get violation from internal method */
+14987    *viol = getExprAbsAuxViolation(scip, expr, auxvalue, sol, violunder, violover);
+14988 
+14989    if( !SCIPisInfinity(scip, *viol) )
+14990    {
+14991       assert(auxvalue != SCIP_INVALID);
+14992       /* TODO maybe we should rather use max(eps,|auxvalue|)? */
+14993       *viol /= MAX(1.0, REALABS(auxvalue));
+14994    }
+14995 
+14996    return SCIP_OKAY;
+14997 }
+14998 
+14999 /** returns bounds on the expression
+15000  *
+15001  * This gives an intersection of bounds from
+15002  * - activity calculation (SCIPexprGetActivity()), if valid,
+15003  * - auxiliary variable, if present,
+15004  * - stored by SCIPtightenExprIntervalNonlinear() during domain propagation
+15005  *
+15006  * @note The returned interval can be empty!
+15007  */
+15008 SCIP_INTERVAL SCIPgetExprBoundsNonlinear(
+15009    SCIP*                 scip,               /**< SCIP data structure */
+15010    SCIP_EXPR*            expr                /**< expression */
+15011    )
+15012 {
+15013    SCIP_EXPR_OWNERDATA* ownerdata;
+15014    SCIP_CONSHDLRDATA* conshdlrdata;
+15015    SCIP_INTERVAL bounds;
+15016 
+15017    assert(scip != NULL);
+15018    assert(expr != NULL);
+15019 
+15020    ownerdata = SCIPexprGetOwnerData(expr);
+15021    assert(ownerdata != NULL);
+15022 
+15023    conshdlrdata = SCIPconshdlrGetData(ownerdata->conshdlr);
+15024    assert(conshdlrdata != NULL);
+15025 
+15026    /* SCIPdebugMsg(scip, "get bounds expr %p:", expr); */
+15027 
+15028    /* start with propbounds if they belong to current propagation */
+15029    if( ownerdata->propboundstag == conshdlrdata->curpropboundstag )
+15030    {
+15031       bounds = ownerdata->propbounds;
+15032       /* SCIPdebugMsgPrint(scip, " propbounds [%.15g,%.15g]", ownerdata->propbounds.inf, ownerdata->propbounds.sup); */
+15033    }
+15034    else
+15035       SCIPintervalSetEntire(SCIP_INTERVAL_INFINITY, &bounds);
+15036 
+15037    if( SCIPexprGetActivityTag(expr) >= conshdlrdata->lastboundrelax )
+15038    {
+15039       /* apply propbounds to expr activity, but ensure it's not-empty if very close disjoint intervals */
+15040       /* SCIPdebugMsgPrint(scip, " activity [%.15g,%.15g]", expr->activity.inf, expr->activity.sup); */
+15041       SCIPintervalIntersectEps(&bounds, SCIPepsilon(scip), SCIPexprGetActivity(expr), bounds);
+15042    }
+15052    }
+15053 
+15054    /* SCIPdebugMsgPrint(scip, " -> [%.15g,%.15g]\n", bounds.inf, bounds.sup); */
+15055 
+15056    return bounds;
+15057 }
+15058 
+15059 /** informs the expression about new bounds that can be used for reverse-propagation and to tighten bounds of
+15060  * corresponding (auxiliary) variable (if any)
+15061  *
+15062  * @attention this function should only be called during domain propagation in cons_nonlinear
+15063  */
+15064 SCIP_RETCODE SCIPtightenExprIntervalNonlinear(
+15065    SCIP*                 scip,               /**< SCIP data structure */
+15066    SCIP_EXPR*            expr,               /**< expression to be tightened */
+15067    SCIP_INTERVAL         newbounds,          /**< new bounds for the expression */
+15068    SCIP_Bool*            cutoff,             /**< buffer to store whether a cutoff was detected */
+15069    int*                  ntightenings        /**< buffer to add the total number of tightenings, or NULL */
+15070    )
+15071 {
+15072    SCIP_EXPR_OWNERDATA* ownerdata;
+15073    SCIP_CONSHDLRDATA* conshdlrdata;
+15074 
+15075    assert(scip != NULL);
+15076    assert(expr != NULL);
+15077    assert(cutoff != NULL);
+15078 
+15079    ownerdata = SCIPexprGetOwnerData(expr);
+15080    assert(ownerdata != NULL);
+15081    assert(ownerdata->conshdlr != NULL);
+15082 
+15200 }
+15201 
+15202 /** mark constraints that include this expression to be propagated again
+15203  *
+15204  * This can be used by, e.g., nlhdlrs, to trigger a new propagation of constraints without
+15205  * a change of variable bounds, e.g., because new information on the expression is available
+15206  * that could potentially lead to tighter expression activity values.
+15207  *
+15208  * Note, that this call marks also constraints for propagation which only share some variable
+15209  * with this expression.
+15210  */
+15211 SCIP_RETCODE SCIPmarkExprPropagateNonlinear(
+15212    SCIP*                 scip,               /**< SCIP data structure */
+15213    SCIP_EXPR*            expr                /**< expression to propagate again */
+15214    )
+15215 {
+15216    SCIP_EXPRITER* it;
+15217    SCIP_CONSDATA* consdata;
+15218    SCIP_EXPR_OWNERDATA* ownerdata;
+15219    int c;
+15220 
+15221    assert(scip != NULL);
+15222    assert(expr != NULL);
+15223 
+15224    ownerdata = SCIPexprGetOwnerData(expr);
+15225    assert(ownerdata != NULL);
+15226 
+15227    SCIPincrementCurBoundsTagNonlinear(ownerdata->conshdlr, FALSE);
+15228 
+15229    SCIP_CALL( SCIPcreateExpriter(scip, &it) );
+15230    SCIP_CALL( SCIPexpriterInit(it, expr, SCIP_EXPRITER_DFS, FALSE) );
+15231 
+15232    for( ; !SCIPexpriterIsEnd(it); expr = SCIPexpriterGetNext(it) )
+15233    {
+15234       if( !SCIPisExprVar(scip, expr) )
+15235          continue;
+15236 
+15237       ownerdata = SCIPexprGetOwnerData(expr);
+15238       assert(ownerdata != NULL);
+15239 
+15240       for( c = 0; c < ownerdata->nconss; ++c )
+15241       {
+15242          consdata = SCIPconsGetData(ownerdata->conss[c]);
+15243          assert(consdata != NULL);
+15244          consdata->ispropagated = FALSE;
+15245       }
+15246    }
+15247 
+15248    SCIPfreeExpriter(&it);
+15249 
+15250    return SCIP_OKAY;
+
+SOURCE scip/src/scip/prop_obbt.c SHA256 cb5b8f25f13da89934de6e67171d31a0d6b2fe6b7cf054d748c51e1d9913acb9
+25 /**@file    prop_obbt.c
+26  * @ingroup DEFPLUGINS_PROP
+27  * @brief   optimization-based bound tightening propagator
+28  * @author  Stefan Weltge
+29  * @author  Benjamin Mueller
+30  */
+31 
+32 /**@todo if bound tightenings of other propagators are the reason for lpsolstat != SCIP_LPSOLSTAT_OPTIMAL, resolve LP */
+33 /**@todo only run more than once in root node if primal bound improved or many cuts were added to the LP */
+34 /**@todo filter bounds of a variable already if SCIPisLbBetter()/SCIPisUbBetter() would return FALSE */
+35 /**@todo improve warmstarting of LP solving */
+36 /**@todo include bound value (finite/infinite) into getScore() function */
+37 /**@todo use unbounded ray in filtering */
+38 /**@todo do we want to run if the LP is unbounded, maybe for infinite variable bounds? */
+39 /**@todo add first filter round in direction of objective function */
+40 /**@todo implement conflict resolving callback by calling public method of genvbounds propagator, since the reason are
+41  *       exactly the variable bounds with nonnegative reduced costs stored in the right-hand side of the generated
+42  *       generalized variable bound (however, this only makes sense if we run locally)
+43  */
+44 
+45 /*---+----1----+----2----+----3----+----4----+----5----+----6----+----7----+----8----+----9----+----0----+----1----+----2*/
+46 
+47 #include "scip/cons_indicator.h"
+48 #include "scip/cons_linear.h"
+49 #include "scip/cons_nonlinear.h"
+50 #include "scip/nlhdlr_bilinear.h"
+51 #include "scip/prop_genvbounds.h"
+52 #include "scip/prop_obbt.h"
+53 #include "scip/pub_cons.h"
+54 #include "scip/pub_lp.h"
+55 #include "scip/pub_message.h"
+56 #include "scip/pub_misc.h"
+57 #include "scip/pub_misc_sort.h"
+58 #include "scip/pub_nlp.h"
+59 #include "scip/pub_prop.h"
+60 #include "scip/pub_tree.h"
+61 #include "scip/pub_var.h"
+62 #include "scip/scip_cons.h"
+63 #include "scip/scip_copy.h"
+64 #include "scip/scip_cut.h"
+65 #include "scip/scip_general.h"
+66 #include "scip/scip_lp.h"
+67 #include "scip/scip_mem.h"
+68 #include "scip/scip_message.h"
+69 #include "scip/scip_nlp.h"
+70 #include "scip/scip_numerics.h"
+71 #include "scip/scip_param.h"
+72 #include "scip/scip_prob.h"
+73 #include "scip/scip_probing.h"
+74 #include "scip/scip_prop.h"
+75 #include "scip/scip_randnumgen.h"
+76 #include "scip/scip_solvingstats.h"
+77 #include "scip/scip_tree.h"
+78 #include "scip/scip_var.h"
+79 
+80 #define PROP_NAME                       "obbt"
+81 #define PROP_DESC                       "optimization-based bound tightening propagator"
+82 #define PROP_TIMING                     SCIP_PROPTIMING_AFTERLPLOOP
+83 #define PROP_PRIORITY               -1000000 /**< propagator priority */
+84 #define PROP_FREQ                          0 /**< propagator frequency */
+85 #define PROP_DELAY                      TRUE /**< should propagation method be delayed, if other propagators
+86                                               *   found reductions? */
+87 
+88 #define DEFAULT_CREATE_GENVBOUNDS       TRUE /**< should obbt try to provide genvbounds if possible? */
+89 #define DEFAULT_FILTERING_NORM          TRUE /**< should coefficients in filtering be normalized w.r.t. the
+90                                               *   domains sizes? */
+1000        * is infinity, then also the bound is tight */
+1001       if( (bound->boundtype == SCIP_BOUNDTYPE_UPPER &&
+1002                (SCIPisInfinity(scip, solval) || SCIPisFeasGE(scip, solval, boundval)))
+1003             || (bound->boundtype == SCIP_BOUNDTYPE_LOWER &&
+1004                (SCIPisInfinity(scip, -solval) || SCIPisFeasLE(scip, solval, boundval))) )
+1005       {
+1006          SCIP_BASESTAT basestat;
+1007 
+1008          /* mark bound as filtered */
+1009          bound->filtered = TRUE;
+1010          SCIPdebugMsg(scip, "trivial filtered var: %s boundval=%e solval=%e\n", SCIPvarGetName(bound->var), boundval, solval);
+1011 
+1012          /* get the basis status of the variable */
+1013          basestat = SCIPcolGetBasisStatus(SCIPvarGetCol(bound->var));
+1014 
+1015          /* solve corresponding OBBT LP and try to generate a nontrivial genvbound */
+1016          if( propdata->genvbdsduringfilter && currbound != NULL && basestat == SCIP_BASESTAT_BASIC )
+1017          {
+1018 #ifndef NDEBUG
+1019             int j;
+1020 #endif
+1021             SCIP_Bool optimal;
+1022             SCIP_Bool error;
+1023 
+1024             /* set objective coefficient of the bound */
+1025             SCIP_CALL( SCIPchgVarObjProbing(scip, currbound->var, 0.0) );
+1026             SCIP_CALL( setObjProbing(scip, propdata, bound, 1.0) );
+1027 
+1028 #ifndef NDEBUG
+1029             for( j = 0; j < SCIPgetNVars(scip); ++j )
+1030             {
+1031                SCIP_VAR* var;
+1032 
+1033                var = SCIPgetVars(scip)[j];
+1034                assert(var != NULL);
+1035                assert(SCIPisZero(scip, SCIPgetVarObjProbing(scip, var)) || var == bound->var);
+1036             }
+1037 #endif
+1038 
+1039             /* solve the OBBT LP */
+1040             propdata->nprobingiterations -= SCIPgetNLPIterations(scip);
+1041             SCIP_CALL( solveLP(scip, -1, &error, &optimal) );
+1042             propdata->nprobingiterations += SCIPgetNLPIterations(scip);
+1043             assert(propdata->nprobingiterations >= 0);
+1044 
+1045             /* try to generate a genvbound if we have solved the OBBT LP */
+1046             if( optimal && propdata->genvboundprop != NULL
+1047                   && (SCIPgetDepth(scip) == 0 || (SCIPinProbing(scip) && SCIPgetDepth(scip) == 1)) )
+1048             {
+1049                SCIP_Bool found;
+1050 
+1051                assert(!error);
+1052                SCIP_CALL( createGenVBound(scip, propdata, bound, &found) );
+1053 
+1054                if( found )
+1055                {
+
+SOURCE scip/src/scip/nlhdlr_convex.c SHA256 845a74681005c06ef19a5d867a82ed3ba8a460efa7259c4325b782ea2fd6f913
+25 /**@file   nlhdlr_convex.c
+26  * @ingroup DEFPLUGINS_NLHDLR
+27  * @brief  nonlinear handlers for convex and concave expressions
+28  * @author Benjamin Mueller
+29  * @author Stefan Vigerske
+30  */
+31 
+32 #include "scip/nlhdlr_convex.h"
+33 #include "scip/pub_nlhdlr.h"
+34 #include "scip/scip_expr.h"
+35 #include "scip/cons_nonlinear.h"
+36 #include "scip/expr_var.h"
+37 #include "scip/expr_abs.h"
+38 #include "scip/pub_misc_rowprep.h"
+39 #include "scip/dbldblarith.h"
+40 
+41 /* fundamental nonlinear handler properties */
+42 #define CONVEX_NLHDLR_NAME             "convex"
+43 #define CONVEX_NLHDLR_DESC             "handler that identifies and estimates convex expressions"
+44 #define CONVEX_NLHDLR_DETECTPRIORITY   50
+45 #define CONVEX_NLHDLR_ENFOPRIORITY     50
+46 
+47 #define CONCAVE_NLHDLR_NAME            "concave"
+48 #define CONCAVE_NLHDLR_DESC            "handler that identifies and estimates concave expressions"
+49 #define CONCAVE_NLHDLR_DETECTPRIORITY  40
+50 #define CONCAVE_NLHDLR_ENFOPRIORITY    40
+51 
+52 #define DEFAULT_DETECTSUM             FALSE
+53 #define DEFAULT_EXTENDEDFORM          TRUE
+54 #define DEFAULT_CVXQUADRATIC_CONVEX   TRUE
+55 #define DEFAULT_CVXQUADRATIC_CONCAVE  FALSE
+56 #define DEFAULT_CVXSIGNOMIAL          TRUE
+57 #define DEFAULT_CVXPRODCOMP           TRUE
+58 #define DEFAULT_HANDLETRIVIAL         FALSE
+59 #define DEFAULT_MAXPERTURB            0.01
+60 
+61 #define INITLPMAXVARVAL          1000.0 /**< maximal absolute value of variable for still generating a linearization cut at that point in initlp */
+62 #define RANDNUMINITSEED          220802 /**< initial seed for random number generator for point perturbation */
+63 
+64 /*lint -e440*/
+65 /*lint -e441*/
+66 /*lint -e666*/
+67 /*lint -e777*/
+68 
+69 /*
+70  * Data structures
+71  */
+72 
+73 /** nonlinear handler expression data */
+74 struct SCIP_NlhdlrExprData
+75 {
+76    SCIP_EXPR*            nlexpr;             /**< expression (copy) for which this nlhdlr estimates */
+77    SCIP_HASHMAP*         nlexpr2origexpr;    /**< mapping of our copied expression to original expression */
+78 
+79    int                   nleafs;             /**< number of distinct leafs of nlexpr, i.e., number of distinct (auxiliary) variables handled */
+80    SCIP_EXPR**           leafexprs;          /**< distinct leaf expressions (excluding value-expressions), thus variables */
+81 };
+82 
+83 /** nonlinear handler data */
+84 struct SCIP_NlhdlrData
+85 {
+86    SCIP_Bool             isnlhdlrconvex;     /**< whether this data is used for the convex nlhdlr (TRUE) or the concave one (FALSE) */
+87    SCIP_SOL*             evalsol;            /**< solution used for evaluating expression in a different point,
+88                                                   e.g., for facet computation of vertex-polyhedral function */
+89    SCIP_RANDNUMGEN*      randnumgen;         /**< random number generator used to perturb reference point in estimateGradient() */
+90 
+91    /* parameters */
+92    SCIP_Bool             detectsum;          /**< whether to run detection when the root of an expression is a non-quadratic sum */
+93    SCIP_Bool             extendedform;       /**< whether to create extended formulations instead of looking for maximal possible subexpression */
+94    SCIP_Real             maxperturb;         /**< maximal perturbation of non-differentiable reference point */
+95 
+96    /* advanced parameters (maybe remove some day) */
+97    SCIP_Bool             cvxquadratic;       /**< whether to use convexity check on quadratics */
+98    SCIP_Bool             cvxsignomial;       /**< whether to use convexity check on signomials */
+99    SCIP_Bool             cvxprodcomp;        /**< whether to use convexity check on product composition f(h)*h */
+100    SCIP_Bool             handletrivial;      /**< whether to handle trivial expressions, i.e., those where all children are variables */

@@ -1,0 +1,2 @@
+Initial broad parallel read exceeded model output context and was truncated. No scientific result was obtained from that read. Subsequent bounded immutable reads are recorded in the final report.
+A second broad ready/review print and an unfiltered published-tree listing were tool-output truncated. Bounded complete C/D review reads, ready summaries and explicit proof-leaf reads subsequently supplied the actual evidence. No native command, captured checker, scientific import, source edit or external mutation was performed.

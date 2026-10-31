@@ -1,0 +1,73 @@
+from pathlib import Path
+import json,hashlib,re,subprocess,stat,ast
+P=Path('/home/sgusev/work/minlp-theory-speed-20261030/theory/fixed-charge-flow-approximation-compiler');O=Path(__file__).parent;B=P.parents[1];R=Path('/home/sgusev/worktrees/minlp-campaign-report')
+def h(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def obj(kind,data):return hashlib.sha1(kind+b' '+str(len(data)).encode()+b'\0'+data).hexdigest()
+def dump(n,z):(O/n).write_text(json.dumps(z,indent=2)+'\n')
+checks=0
+def check(v,msg):
+ global checks
+ checks+=1
+ assert v,msg
+check(h(O/'TASK.md')=='8f487122570c952131c8ada66e6010a8f7bda9613917f0effa2ce393113cbce6','task')
+seal=json.loads((P/'seal.json').read_text());man=json.loads((P/'manifest.json').read_text());candidate=json.loads((P/'candidate-manifest.json').read_text());check(h(P/'manifest.json')==seal['manifest_sha256'],'outer manifest');check(h(P/'candidate-manifest.json')==seal['candidate_manifest_sha256'],'candidate manifest')
+physical={str(p.relative_to(P)) for p in P.rglob('*') if p.is_file()};check(not any(p.is_symlink() for p in P.rglob('*')),'no hidden packet symlink');check(set(man['exclusions'])=={'manifest.json','seal.json'},'acyclic controls');check({x['path'] for x in man['files']}==physical-set(man['exclusions']),'outer closure');check(len(man['files'])==seal['manifest_members']==144,'outer count')
+for x in [*man['files'],*candidate['files']]:
+ p=P/x['path'];check(p.stat().st_size==x['bytes'],'bytes '+x['path']);check(h(p)==x['sha256'],'hash '+x['path'])
+check(len(candidate['files'])==117,'candidate count')
+review_bindings=[]
+for x in seal['independent_scoped_reviews']:
+ check(h(P/x['json'])==x['json_sha256'],'review json');check(h(P/x['markdown'])==x['markdown_sha256'],'review prose');q=json.loads((P/x['json']).read_text());check(q['candidate_manifest_sha256']==h(P/'candidate-manifest.json'),'same final review target');check(q['verdict']==x['verdict'] and q['verdict'].startswith('ACCEPT'),'review accept');check(not q['blocking_findings'],'no blockers')
+ subjects=q.get('bindings')
+ if subjects:
+  for f,digest in subjects.items():check(h(P/f)==digest,'review binding '+f)
+ else:
+  for y in q['subjects']:check(h(P/y['path'])==y['sha256'] and (P/y['path']).stat().st_size==y['bytes'],'review binding '+y['path'])
+ review_bindings.append({'identity':q['reviewer'],'verdict':q['verdict'],'candidate_manifest_sha256':q['candidate_manifest_sha256'],'review_sha256':h(P/x['markdown']),'json_sha256':h(P/x['json'])})
+check(len(review_bindings)==2,'two distinct scoped accepts');check(not seal['ready_for_code'] and seal['report_integration_pending'] and not seal['native_speed_established'],'closed native gates')
+for x in json.loads((P/'inputs/origins.json').read_text()):check(h(P/x['retained'])==x['sha256'] and (P/x['retained']).stat().st_size==x['bytes'],'origin '+x['retained'])
+used=json.loads((P/'inputs/source/used-files.json').read_text());trees={};tree_stats={}
+for solver,revision in [('discopt','8740242d1688072bd9b444cc106a5b2370ccad86'),('scip','ab5d7f0d7f94588f9112b5a2800e53da1a855bcf')]:
+ root=P/'inputs/source'/solver;raw=(root/'commit.txt').read_bytes();check(obj(b'commit',raw)==revision,'exact commit '+solver);expected=raw.splitlines()[0].split()[1].decode();trie={};mapping={}
+ for line in (root/'tree.txt').read_bytes().splitlines():
+  header,path=line.split(b'\t',1);mode,typ,oid=header.split();path=ast.literal_eval('b'+path.decode('ascii')) if path.startswith(b'"') else path
+  check(path not in mapping,'unique tree leaf');mapping[path]=(mode,typ,oid);node=trie
+  for parent in path.split(b'/')[:-1]:node=node.setdefault(parent,{})
+  leaf=path.split(b'/')[-1];check(leaf not in node,'no duplicate tree member');node[leaf]=(mode,typ,oid)
+ def tree_hash(node):
+  entries=[]
+  for name,value in node.items():
+   if isinstance(value,dict):entries.append((name,b'40000',bytes.fromhex(tree_hash(value)),True))
+   else:
+    mode,typ,oid=value;check(typ in [b'blob',b'commit'],'tree leaf type');entries.append((name,mode,bytes.fromhex(oid.decode()),False))
+  entries.sort(key=lambda x:x[0]+(b'/' if x[3] else b''));payload=b''.join(mode+b' '+name+b'\0'+oid for name,mode,oid,isdir in entries);return obj(b'tree',payload)
+ actual=tree_hash(trie);check(actual==expected,'complete recursive tree '+solver);trees[solver]=mapping;tree_stats[solver]={'revision':revision,'commit_sha1_verified':True,'root_tree_sha1':actual,'complete_tree_leaves':len(mapping)}
+for x in used:
+ p=P/x['retained'];data=p.read_bytes();check(len(data)==x['bytes'] and h(p)==x['sha256'],'captured source bytes');check(obj(b'blob',data)==x['git_blob'],'source blob');entry=trees[x['solver']][x['path'].encode()];check(entry[2].decode()==x['git_blob'],'source tree membership')
+source=json.loads((P/'results/source-evidence.json').read_text());scopes=0
+for x in source['scopes']:
+ f=next(y for y in used if y['solver']==x['solver'] and y['path']==x['path']);lines=(P/f['retained']).read_text().splitlines();check(h(P/f['retained'])==x['sha256'],'scope identity')
+ for interval,excerpt in zip(x['inspected_line_ranges'],x['excerpts']):
+  lo,hi=interval;expected='\n'.join(str(i)+': '+lines[i-1] for i in range(lo,hi+1));check(excerpt.rstrip('\n')==expected,'source excerpt');scopes+=1
+tex=(P/'report-ready.tex').read_bytes();token=b'\\maketitle';start=tex.index(token)+len(token);end=tex.index(b'\\end{document}',start);body=tex[start:end];check(tex.count(token)==1 and tex.count(b'\\end{document}')==1,'unique article boundaries');check(body.startswith(b'\nPrivate theory handoff'),'exact post-maketitle extraction');check(not re.search(rb'\\(?:newcommand|renewcommand|providecommand|def)\b',body),'no body helpers');labels=re.findall(rb'\\label\{([^}]+)\}',body);anchors=re.findall(rb'\\hypertarget\{([^}]+)\}',body);tags=re.findall(rb'\\tag\*?\{([^}]+)\}',body);check(not labels and not anchors and not tags,'no labels aliases or manual tags');check(body.count(b'\\section*{')==13,'13 unnumbered sections');check(body.count(b'\n\[\n')==18,'18 display equations')
+(O/'body.tex').write_bytes(body);(O/'article-prefix.tex').write_bytes(tex[:start]);(O/'article-suffix.tex').write_bytes(tex[end:]);check((O/'article-prefix.tex').read_bytes()+body+(O/'article-suffix.tex').read_bytes()==tex,'lossless body split')
+body_metadata={'original_article':{'path':'report-ready.tex','bytes':len(tex),'sha256':h(P/'report-ready.tex')},'exact_body':{'path':'body.tex','bytes':len(body),'sha256':h(O/'body.tex'),'byte_start_inclusive':start,'byte_end_exclusive':end,'begins':'newline immediately after unique maketitle token; retain that newline','ends':'immediately before unique end-document token'},'prefix':{'bytes':start,'sha256':h(O/'article-prefix.tex')},'suffix':{'bytes':len(tex)-end,'sha256':h(O/'article-suffix.tex')},'labels':[],'hypertargets':[],'manual_equation_tags':[],'body_helpers':[],'section_headings':13,'display_blocks':18,'counter_and_dependency_guidance':'Article preamble is not input. Use report chapter wrapper, group-local typography/paragraph settings as needed; dependencies are amsmath/amssymb and URL wrapping via existing xurl/hyperref. Bodies use nolinkurl. Group any wrapper settings. No body labels need namespacing, no numeric equation counter change from untagged display math. Actual integrated build/readback remains required.'};dump('body-metadata.json',body_metadata)
+ex=json.loads((P/'results/exact-results.json').read_text());check(ex['status']=='PASS','saved exact evidence');check(ex['counts']['brute_models']==14 and ex['counts']['witnessed_label_memberships']==11726,'saved bounded counts');rb=json.loads((P/'results/readback.json').read_text());check(rb['pages']==11 and rb['final_overfull_boxes']==0,'author PDF receipt');check(len(list((P/'results').glob('page-*.png')))==11,'all final page images retained')
+with (O/'pdfinfo.txt').open('wb') as out, (O/'pdfinfo.stderr').open('wb') as err:subprocess.run(['pdfinfo',str(P/'report-ready.pdf')],stdout=out,stderr=err,check=True)
+check(re.search(r'Pages:\s+11\b',(O/'pdfinfo.txt').read_text()) is not None,'actual PDF page count')
+protected=json.loads((B/'preserved-worktree.json').read_text())['files'];check(len(protected)==476,'protected count')
+for f,digest in protected.items():check(h(R/f)==digest,'protected bytes '+f)
+def git(*a):return subprocess.check_output(['git','-C',str(R),*a])
+index={}
+for item in git('ls-files','--stage','-z').split(b'\0'):
+ if item:
+  header,name=item.split(b'\t',1);mode,oid,stage=header.split()
+  if name.decode() in protected:check(stage==b'0','protected unmerged stage');index[name.decode()]=(mode.decode(),oid.decode())
+head={}
+for item in git('ls-tree','-r','-z','HEAD','--',*protected).split(b'\0'):
+ if item:
+  header,name=item.split(b'\t',1);mode,typ,oid=header.split();head[name.decode()]=(mode.decode(),oid.decode())
+check(index==head,'all protected exact UNSTAGED')
+physical_inventory={str(p.relative_to(P)):{'bytes':p.stat().st_size,'sha256':h(p),'mode':stat.S_IMODE(p.stat().st_mode),'mtime_ns':p.stat().st_mtime_ns} for p in sorted(P.rglob('*')) if p.is_file()};dump('packet-input-inventory.json',physical_inventory)
+dump('authentication.json',{'status':'PASS','checks':checks,'packet_physical_regular_files':len(physical_inventory),'outer_manifest_members':len(man['files']),'candidate_members':len(candidate['files']),'manifest_sha256':h(P/'manifest.json'),'seal_sha256':h(P/'seal.json'),'candidate_manifest_sha256':h(P/'candidate-manifest.json'),'reviews':review_bindings,'source_trees':tree_stats,'source_blobs':len(used),'authenticated_source_excerpts':scopes,'origins':5,'notes':3,'saved_exact_counts':ex['counts'],'PDF_sha256':h(P/'report-ready.pdf'),'PDF_pages':11,'protected_exact_UNSTAGED':476,'new_proof_SOURCE_DATA_native_speed_visual_or_release_vote':False,'saved_program_execution_or_import':False})
+print('PASS',checks,'metadata/static checks')

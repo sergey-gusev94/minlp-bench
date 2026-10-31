@@ -1,0 +1,61 @@
+# Independent whole-packet review one: PASS
+
+I reviewed the final JC05 packet as an independent reviewer, not as an author or an investigator responsible for its theory, source census, improvement analysis or report. I used no subagent and made no change to reviewed content. Model: gpt-6.1-sol.
+
+This PASS applies to the **current source/cost/efficacy deferral**, with `ready_for_code=false` and implementation/measurement NOT STARTED. It does not release production implementation, certify binary-loaded native source implications, establish native activation or performance, or replace root report integration/build/readback.
+
+The exact reviewed `CONTENT-MANIFEST.json` SHA-256 is:
+
+`3bf22925b4003f9c5385b93a879c0101cc2cf947016c9bb495354984498c4237`
+
+It binds 149 files, including the final explanatory development, report-ready LaTeX, mathematical/source/improvement checkers and fixtures, full source maps, mandatory source addendum, captured antecedents/acceptances and full frozen native source files. All manifest hashes matched before and after my checks. Review and seal exclusions avoid a circular dependency; they do not exclude any final authored theory/report/checker content.
+
+## Mathematics and authority
+
+I reconstructed the physical implication for both station-D pumps and all six periods from the complete source mapping and the original graph constraints. The on-state head equality, total-flow nonnegativity and level bounds imply `aw²+bqw−(d0+5)q²>=10`. The off-state follows from `q=0`, `w>=0.7`; it does not require fixed shared speed when the other pump runs. The initial head 12.9 and later lower bound 10 are used consistently. No count-specific equation or fixed-head assumption has been extended to the entire source.
+
+The positivity argument is correct: monotonicity of phi and the product constraint reduce the cubic to `(x−1)^6/x^3`. I independently verified the displayed classical matrix-localizer identity symbolically with SymPy. The off-state derivative calculation and beta lifting allow either sign of beta and make no maximality assertion. The c=0 case is treated separately, while delta>0 and c>0 remain explicit requirements.
+
+For the rational arrow matrix N, I checked the positive lower block and Schur complement `(C/a−delta)/s`. Tensoring with the affine monomial vector gives exactly degree at most three and the stated ten coordinates. Graph authority and ungated versus gated speed cubes are essential. The epigraph/hypograph sign convention for a `>=0` row is correct; no negative coefficient is silently applied to a freely upward graph replacement. This is necessary localizer validity, not hull exactness or a whole-network result.
+
+I checked the singular-safe rational PSD procedure independently against the all-principal-minor characterization on all 729 symmetric 3-by-3 matrices with entries in {-1,0,1}. Every result agreed, and each returned direction was negative. The zero-diagonal/nonzero-off-diagonal direction has value -1 exactly. Positive-pivot lifting and empty/zero/rank-loss cases are mathematically complete. The fixed-dimension polynomial bit-work claim is appropriate and is not misrepresented as bounded floating work.
+
+The block Schur improvement is correct without a commutativity assumption: elimination of the `RA` and `delta A` blocks produces `A−RBA^-1B−delta HA^-1H`, and the displayed lifted vector cancels both lower blocks. Positive definiteness is required for that inverse. Singular or indefinite cases use the complete oracle rather than a floating pseudoinverse. This is a real full-strength arithmetic reduction; sparse-six restriction is correctly described only as a sufficient separation screen.
+
+## Strict witness, baselines and efficacy
+
+I independently reconstructed the rational six-atom moment matrix with SymPy from the reported atoms and exact probabilities. The positive weights sum to one, satisfy all three affine head multiplier equalities, and give the stated first moments. I checked the probability-law argument for the entire sharp-box cubic/power hull and the separate bare-input-hull proof using convexity, endpoint brackets and the secant lower bound. Distinct realizing laws are permitted by this declared baseline; the report does not claim they form a physical joint law.
+
+I independently recomputed all 511 principal determinants with SymPy. Negative counts for orders one through nine are `0,0,0,0,0,5,26,0,0`, agreeing with the independent improvement checker. The full matrix determinant alone therefore would miss indefiniteness. The displayed six-coordinate block and rational full direction give valid strict local cuts. The original direction has value approximately -0.973191854186628, and my independently compiled cubic gives Euclidean-normalized gap `7.96475461850908e-8`.
+
+The baseline distinctions are sound. A positive box law passes all box-valid retained scalar interval constraints. Zero affine head moments imply the declared degree-three scalar head RLT rows. The ordinary matrix localizer for a quadratic physical head residual times an affine-vector outer product needs degree-four moments, outside the existing-carrier contract. Conversely, nothing here proves strictness against the entire native network relaxation, all generated product variables, all nonlinear handlers or every cheaper quadratic constraint. The packet states this unresolved boundary repeatedly and does not manufacture a native gain from source presence.
+
+The source-specific contact/order dominance is correctly kept separate from the station-D head localizer. I checked the tangent residual identity, fixed endpoint off law, transferred lower localizer and additional 2-by-2 ordered-gap localizer logic in the captured order note. They support rejecting the selectable-contact family as a fresh speed lane; they do not prove station-D head-localizer redundancy.
+
+The improvement table considers meaningful simpler and stronger choices: scalar head rows, constant N, bounded principal screens, six-coordinate restrictions, full rational separation, Schur reduction, algebraic six-order representation, fixed contacts, global contact pricing, gate lifting, count branches, initial-head lifts, higher moments, exact ordered states, support and ray alternatives. No important identified improvement is ignored to freeze an otherwise premature implementation. The smaller sparse-six row is not falsely presented as a numerical improvement.
+
+For the expensive band alternatives, I checked the captured domain/ray-moment and interpolation arguments, the 86 generic-candidate degree count with separate degenerate critical sets, and the finite-fiber limitation. The packet preserves their scope: support is not automatically a cheap separator, node/ray hulls are inner until explicitly enlarged, algebraic knots require certification, and the conservative 534/13500 bounds can demand substantial cone counts. The known strict witness is already cut by the cheaper localizer, so deferring these alternatives is justified. The packet claims neither impossibility of future improvements nor an improvement over a stronger untested native baseline.
+
+## Source census and frozen native routes
+
+I inspected the source census itself, including its fail-closed operator handling, exact decimal polynomial expansion, variable ordering checked against every constraint, all bounds/integrality checks, objective elimination and full twelve-block definitions. It is appropriately a checker for this hash-bound source, not a general NL/GAMS parser. The captured mapping includes every one of the 996 variables and 1,234 constraints, literal bounds and all graph-defining rows. The earlier 146 literal source checks independently establish each role's monomial meaning; the census authenticates those same full source bytes against the official NL.
+
+I independently verified all 32 captured frozen solver source files against `git show` at the stated Discopt and SCIP commits. I also independently hashed the pinned local official archive and its waterno2_06 member and checked that the GMS minimizing objective sense agrees with `O0 0` in NL. Thus source admission is supported by actual full sources, not untracked HEAD context, a filename, an excerpt or an invented carrier.
+
+I inspected the relevant frozen ownership interfaces and numerical guards. Discopt retains the original-column route and sparse builder insertion; nonfinite/huge row refusal, fixed-row producer handling, probe-versus-real distinction and the explicit non-envelope requirement match the source. Python separation does not imply a native Rust node callback. SCIP has concrete original/transformed/active-variable and exact linear-sum interfaces, plus sparse rowprep insertion. The rowprep cleanup warning about missing finite bounds is real. Neither interface is itself an implemented certified JC05 export path.
+
+The frozen SCIP defaults are correctly cited: Euclidean efficacy, root and nonroot minimum 1e-4, primal feasibility tolerance 1e-6. The packet treats them as source defaults and original-coordinate diagnostics, not observed parameterized rejection. It correctly distinguishes Discopt's 1e-7 eigenvalue proposal threshold from row efficacy and limits its 1e-4 MILP selector statement to that owning route. Rescaling cannot fix normalized efficacy; aggregation and different native points may change it. The report does not claim all possible rows would be rejected.
+
+The mandatory Huang addendum is included in full and used correctly. Different printed polynomial/box/cut values are not transplanted; only correctly instantiated box underestimators are included in the stated comparison. Physics-restricted underestimators and external priority remain outside the claim. Historical whole reviews and accepted antecedents are identified as antecedents, not as these final reviews.
+
+## Numerical/export contract, report and packet checks
+
+The numerical contract correctly refuses to infer a loaded-binary-model implication merely from exact decimal GMS/NL equivalence. Every source coefficient/row/bound perturbation and graph substitution must be enclosed or the physical implication rederived from loaded exact rational coefficients. The proposed positive threshold `10−E_src` is explicitly conditional; it is not reported as an already implemented native proof. Output coefficient compensation has the right sign, covers negative declared bounds, and requires outward final constant conversion. Literal mixed-cubic bounds of [-1000,1000] are not silently replaced by their positive physical ranges. Budget exhaustion, absent graph carriers, nonfinite values, weak violation or missing authority yield refusal, never a cutoff or unsupported update.
+
+The LaTeX leaf and development are consistent on the theorem, twelve maps, norms, alternatives, separate solver plans and joint pending decision. They are self-contained enough to reproduce the local construction and exact witness; their external fixtures retain full rational coefficients and source detail. No report build or rendered layout verification was performed or claimed, because that is explicitly root's later integration/build/readback responsibility.
+
+I ran `python3 -B check_packet.py`; all four targeted mathematical/source/antecedent check commands passed and the 149 content hashes remained unchanged. This includes the retained author replays but does not count those replays as independent review. I inspected the checker/seal design, source manifests, source provenance, status, command record and revision policy. A final seal still requires a second independent PASS bound to the same exact manifest. Any material content change renews the whole review requirement.
+
+## Verdict
+
+**PASS, no material findings.** The current deferral is precise and supported: authentic original input reach passes, the mathematics and local increment are valid, substantial improvements were assessed, and consequential native efficacy/work savings remain unestablished. A bounded supplied-row root library is recorded as the simplest possible reopening case, not as a dormant implementation to be written now. Both solver implementations and measurements remain NOT STARTED; `ready_for_code=false` and root report integration/build/readback remain pending.

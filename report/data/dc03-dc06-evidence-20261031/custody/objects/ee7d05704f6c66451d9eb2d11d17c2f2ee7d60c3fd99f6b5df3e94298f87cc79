@@ -1,0 +1,76 @@
+from pathlib import Path
+import ast,collections,hashlib,json,os,re,stat,subprocess
+B=Path('/home/sgusev/work/minlp-theory-speed-20261030');P=B/'theory/recourse-catalogs-guarded-masters';O=B/'dc06-root-intake-20261031/independent';R=Path('/home/sgusev/worktrees/minlp-campaign-report')
+def h(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def dump(p,z):p.write_text(json.dumps(z,indent=2)+'\n')
+checks=[]
+def ck(name,value):checks.append({'check':name,'pass':bool(value)});assert value,name
+def objsha(kind,data):return hashlib.sha1(kind+b' '+str(len(data)).encode()+b'\0'+data).hexdigest()
+def snapshot():return {str(p.relative_to(P)):{'bytes':p.stat().st_size,'sha256':h(p),'mode':stat.S_IMODE(p.stat().st_mode),'mtime_ns':p.stat().st_mtime_ns} for p in sorted(P.rglob('*')) if p.is_file()}
+entry=snapshot();dump(O/'packet-entry.json',entry)
+prot=json.loads((B/'preserved-worktree.json').read_text())['files'];ck('476 protected manifest',len(prot)==476)
+def protect(label):
+ staged={s.decode() for s in subprocess.check_output(['git','-C',str(R),'diff','--cached','--name-only','-z']).split(b'\0') if s}
+ for f,x in prot.items():ck(label+' protected '+f,h(R/f)==x and f not in staged)
+ dump(O/(label+'-protected.json'),{'count':len(prot),'exact':True,'UNSTAGED':True,'manifest_sha256':h(B/'preserved-worktree.json')})
+protect('entry')
+seal=json.loads((P/'SEAL.json').read_text());outer=json.loads((P/'MANIFEST.json').read_text());core=json.loads((P/'candidate-manifest.json').read_text())
+ck('outer seal binding',h(P/'MANIFEST.json')==seal['manifest_sha256']=='63d55732977a23e808ffd0f4715693943f9f33748d096dc530739ee4024e60e5')
+ck('core seal binding',h(P/'candidate-manifest.json')==seal['candidate_manifest_sha256']=='d8fd3c4a585a64f04d4489a755bf33a606a89d4ddc24071f274e00a512728b2a')
+for label,rows in [('outer',outer['files']),('core',core['files'])]:
+ for x in rows:ck(label+' '+x['path'],(P/x['path']).stat().st_size==x['bytes'] and h(P/x['path'])==x['sha256'])
+ck('exact physical closure',set(entry)=={x['path'] for x in outer['files']}|{'MANIFEST.json','SEAL.json'})
+for r in seal['independent_reviews']:
+ ck('final review '+r['path'],h(P/r['path'])==r['sha256'] and r['core_disposition']=='ACCEPT' and r['retention_disposition']=='NONCONFORMING')
+ ck('final review mentions exact core '+r['path'],seal['candidate_manifest_sha256'] in (P/r['path']).read_text())
+math=json.loads((P/'reviews/math/candidate-verified-final.json').read_text());ck('math final exact62 core bindings',math['manifest_sha256']==seal['candidate_manifest_sha256'] and {x['path']:(x['bytes'],x['sha256']) for x in math['files']}=={x['path']:(x['bytes'],x['sha256']) for x in core['files']})
+contract=json.loads((P/'reviews/contracts/final-packaging-verification.json').read_text());ck('contract final packaging exact62',contract['candidate_sha256']==seal['candidate_manifest_sha256'] and contract['all_files_exact']==62 and contract['core_body_unchanged'] and contract['retention_verdict']=='NONCONFORMING')
+incident=json.loads((P/'retention-incident.json').read_text());ck('retention incident exact',h(P/'retention-incident.json')==seal['retention_incident_sha256']);ck('retention not complete or adopted',not seal['retention_complete'] and not seal['report_adoption_approved'] and not seal['task_fully_compliant'] and incident['contemporaneous_missing_file_sha256'] is None)
+source={};trees={}
+for solver,commit in [('discopt','8740242d1688072bd9b444cc106a5b2370ccad86'),('scip','ab5d7f0d7f94588f9112b5a2800e53da1a855bcf')]:
+ raw=(P/f'inputs/{solver}-commit.txt').read_bytes();ck('commit object '+solver,objsha(b'commit',raw)==commit);root=raw.splitlines()[0].split()[1].decode();trie={};leaves={}
+ for line in (P/f'inputs/{solver}-tree.txt').read_bytes().splitlines():
+  meta,path=line.split(b'\t',1);mode,kind,sha=meta.split()
+  if path.startswith(b'"'):path=ast.literal_eval(b'b'+path)
+  leaves[path]=(mode,kind,sha);node=trie
+  for part in path.split(b'/')[:-1]:node=node.setdefault(part,{})
+  ck('unique tree leaf '+solver+' '+path.decode('utf8'),path.split(b'/')[-1] not in node);node[path.split(b'/')[-1]]=(mode,kind,sha)
+ def treehash(node):
+  out=[]
+  for name,value in node.items():
+   if isinstance(value,dict):mode=b'40000';sha=treehash(value);key=name+b'/'
+   else:mode,kind,sha=value;sha=sha.decode();key=name
+   out.append((key,mode+b' '+name+b'\0'+bytes.fromhex(sha)))
+  return objsha(b'tree',b''.join(v for k,v in sorted(out)))
+ ck('reconstructed complete root tree '+solver,treehash(trie)==root);trees[solver]=leaves;source[solver]={'commit':commit,'root_tree':root,'leaves':len(leaves)}
+originals=[]
+for root,index in [(P,'inputs/origins.json'),(P/'reviews/contracts','prep/origins.json')]:
+ for x in json.loads((root/index).read_text()):
+  q=root/x['frozen'];ck('physical frozen origin '+str(q.relative_to(P)),h(q)==x['sha256'])
+  if 'bytes' in x:ck('physical frozen origin size '+str(q.relative_to(P)),q.stat().st_size==x['bytes'])
+  z=dict(x,retained_path=str(q.relative_to(P)),frozen_exact=True)
+  if 'git_blob' in x:
+   solver='discopt' if '/source/discopt/' in str(q) else 'scip';blob=objsha(b'blob',q.read_bytes());ck('full Git source blob '+x['path'],blob==x['git_blob']==trees[solver][x['path'].encode()][2].decode());z['tree_and_blob_exact']=True
+  else:
+   orig=Path(x['original']);ck('current non-solver original still exact '+x['original'],orig.is_file() and h(orig)==x['sha256']);z['current_non_solver_original_exact']=True
+  originals.append(z)
+dump(O/'source-authentication.json',{'scope':'Complete captured commit/tree identities and selected source blobs; no mutable solver reads or global semantic audit. Complete paper-defined TR-IP map, not native implementation; chiller numerical map refused.','commits':source,'original_records':originals,'selected_solver_blobs':sum('git_blob' in x for x in originals)})
+# Saved diagnostic bytes are data. No checker or source program is loaded or run.
+results=json.loads((P/'results.json').read_text());ck('saved PASS',results['status']=='PASS');ck('saved40 TV cases',len(results['tv_two_sweep'])==40);ck('saved48 tree cases',len(results['tree_cases'])==48);ck('saved24 scalar catalogs',len(results['scalar_catalog_cases'])==24)
+ck('contract saved rerun identical', (P/'results.json').read_bytes()==(P/'reviews/contracts/checker-stdout.json').read_bytes());ck('math saved rerun identical',(P/'results.json').read_bytes()==(P/'reviews/math/check-exact.stdout').read_bytes());ck('independent60 cases',json.loads((P/'reviews/math/independent-state-check.stdout').read_text())['cases']==60)
+ck('resource witness not primal',results['resource']=={'dual':'1','primal':'3','price_minimizer_feasible':False});ck('saved key invalidation',results['model_digest_invalidation'])
+text=(P/'report-ready.tex').read_bytes();marker=b'\\maketitle';ck('one maketitle',text.count(marker)==1);ck('one enddocument',text.count(b'\\end{document}')==1)
+start=text.index(marker)+len(marker);end=text.index(b'\\end{document}');prefix=text[:start];body=text[start:end];suffix=text[end:]
+(O/'article-prefix.tex').write_bytes(prefix);(O/'exact-article-body.tex').write_bytes(body);(O/'article-suffix.tex').write_bytes(suffix);ck('invertible TeX bytes',prefix+body+suffix==text)
+labels=re.findall(rb'\\label\{([^}]+)\}',body);targets=re.findall(rb'\\hypertarget\{([^}]+)\}',body);refs=re.findall(rb'\\(?:ref|eqref|autoref|cref|Cref|pageref|hyperref)\b',body)
+ck('11 label/anchor pairs',labels==targets and len(labels)==11);ck('no body refs',not refs)
+metadata={'source_sha256':h(P/'report-ready.tex'),'source_bytes':len(text),'prefix_sha256':h(O/'article-prefix.tex'),'prefix_bytes':len(prefix),'body_sha256':h(O/'exact-article-body.tex'),'body_bytes':len(body),'suffix_sha256':h(O/'article-suffix.tex'),'suffix_bytes':len(suffix),'prefix_ends_at':'After exact \\maketitle token; leading body whitespace is retained.','labels':[v.decode() for v in labels],'targets':[v.decode() for v in targets],'body_references':0,'required_namespace':'dc06:','article_preamble_not_imported':True,'local_helper':'Only standard Pandoc tightlist; amsmath/amssymb and ordinary hyperref support. Explicit equation tags1–13 need actual-book destination checks. Keep group-local section-number depth restoration.','outside_wrapper_retention_disclosure_required':True,'science_body_retention_exception_explicit':b'overwritten' in body or b'NONCONFORMING' in body}
+dump(O/'body-metadata.json',metadata)
+subprocess.run(['pdftotext','-layout',str(P/'report-ready.pdf'),str(O/'fresh-PDF-text.txt')],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+ck('fresh final PDF text exact',(O/'fresh-PDF-text.txt').read_bytes()==(P/'render-final/readback.txt').read_bytes());ck('ten PDF pages',len((O/'fresh-PDF-text.txt').read_text().split('\f'))-1==10)
+for f in ['logs/pdf-readback.json','reviews/math/pdf-readback.json','reviews/contracts/pdf-review.json']:
+ z=json.loads((P/f).read_text());ck('saved final PDF identity '+f,z['pdf_sha256']==h(P/'report-ready.pdf'))
+ck('no source changes',entry==snapshot());protect('exit')
+dump(O/'checks.json',{'status':'PASS_BOUNDED_FINAL_EVIDENCE_INTAKE','checks':checks,'count':len(checks),'no_saved_program_execution_or_import':True,'no_new_visual_review':True})
+dump(O/'summary.json',{'checks':len(checks),'packet_physical_files':len(entry),'outer_members':len(outer['files']),'core_members':len(core['files']),'source_blobs':12,'original_records_with_overlap':len(originals),'body':metadata,'retention_complete':False,'ready_for_code':False})
+print(json.dumps({'status':'PASS','checks':len(checks),'physical_files':len(entry),'outer_members':len(outer['files']),'core_members':len(core['files']),'body_bytes':len(body),'body_sha256':h(O/'exact-article-body.tex'),'source_blobs':12}))

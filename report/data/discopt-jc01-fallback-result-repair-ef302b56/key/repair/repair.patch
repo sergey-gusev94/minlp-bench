@@ -1,0 +1,330 @@
+diff --git a/python/discopt/_relax/reciprocal_resource.py b/python/discopt/_relax/reciprocal_resource.py
+index 2b7fd9cb..89b10c87 100644
+--- a/python/discopt/_relax/reciprocal_resource.py
++++ b/python/discopt/_relax/reciprocal_resource.py
+@@ -34,6 +34,14 @@ _MAX_BITS = 256
+ _PRICE = 455
+ 
+ 
++class _CertificateResult(SolveResult):
++    """Private provenance for a result produced by this checked proof path.
++
++    Ordinary fallback returns SolveResult. Keep provenance independent of its
++    public route/status metadata, including when a nested solve returns early.
++    """
++
++
+ class _Refuse(Exception):
+     pass
+ 
+@@ -534,7 +542,7 @@ def _solve(model, budget, started, gap_tolerance, abs_gap_tolerance):
+         raise _Refuse
+     from discopt._evaluator_cache import solution_state_fingerprint
+ 
+-    result = SolveResult(
++    result = _CertificateResult(
+         status="optimal",
+         objective=upper,
+         bound=lower,
+diff --git a/python/discopt/modeling/core.py b/python/discopt/modeling/core.py
+index 75264148..bebbbaa8 100644
+--- a/python/discopt/modeling/core.py
++++ b/python/discopt/modeling/core.py
+@@ -6175,11 +6175,16 @@ def _solve_leaves_model_unchanged(fn):
+             and _os.environ.get("DISCOPT_RECIPROCAL_RESOURCE_CERTIFICATE") == "1"
+         ):
+             # Start before the existing owner copies the caller's model.
+-            source_context = {"started": _time.perf_counter(), "attempted": False}
+-            token = _RECIPROCAL_SOURCE_CONTEXT.set(source_context)
++            source_context = {
++                "started": _time.perf_counter(),
++                "attempted": False,
++                "model": model,
++                "parent": _RECIPROCAL_SOURCE_CONTEXT.get(),
++            }
+             from discopt import _timing
+ 
+             timing_before = _timing.snapshot()
++            token = _RECIPROCAL_SOURCE_CONTEXT.set(source_context)
+         try:
+             with _solve_owns_model(model) as owner:
+                 result = fn(model, *args, **kwargs)
+@@ -6191,7 +6196,7 @@ def _solve_leaves_model_unchanged(fn):
+                 _attach_block_duals(model, result)
+             if source_context is not None and source_context["attempted"]:
+                 from discopt._relax.deadline import deadline_exceeded
+-                from discopt._relax.reciprocal_resource import _stamp_timing
++                from discopt._relax.reciprocal_resource import _CertificateResult, _stamp_timing
+                 from discopt.solver import _role1_remaining
+ 
+                 # Include attempted/refused work, fallback and final owner work.
+@@ -6199,19 +6204,39 @@ def _solve_leaves_model_unchanged(fn):
+                 grant = float(kwargs.get("time_limit", args[0] if args else 3600))
+                 elapsed = _time.perf_counter() - started
+                 inherited_left = _role1_remaining()
+-                if (
+-                    elapsed >= grant or deadline_exceeded()
++                # Only a feature-produced proof depends on this final expiry
++                # guard. Ordinary fallback owns its result policy, including
++                # valid information returned after an indivisible overrun.
++                # A private result type carries provenance across nested solves
++                # and copies; public route/status strings confer no authority.
++                if type(result) is _CertificateResult and (
++                    elapsed >= grant
++                    or deadline_exceeded()
+                     or (inherited_left is not None and inherited_left <= 0)
+                 ):
+                     result = SolveResult(
+-                        status="time_limit", wall_time=elapsed,
+-                        python_time=elapsed, termination="time_limit",
++                        status="time_limit",
++                        wall_time=elapsed,
++                        python_time=elapsed,
++                        termination="time_limit",
+                     )
+                     model._last_solve_result = None
+                 _stamp_timing(result, timing_before, started)
+             return result
++        except BaseException:
++            if source_context is not None and source_context["attempted"]:
++                from discopt._relax.reciprocal_resource import _CertificateResult
++
++                if type(model._last_solve_result) is _CertificateResult:
++                    model._last_solve_result = None
++            raise
+         finally:
+             if token is not None:
++                # Nested work is paid by its enclosing call, even when the
++                # enclosing route returns before its own feature attempt.
++                parent = source_context["parent"]
++                if parent is not None and source_context["attempted"]:
++                    parent["attempted"] = True
+                 _RECIPROCAL_SOURCE_CONTEXT.reset(token)
+ 
+     return wrapper
+@@ -9956,8 +9981,10 @@ class Model:
+         # ``time_limit`` measured from HERE, not from the primary's start.
+         _t_solve0 = _time.perf_counter()
+         _rc_context = _RECIPROCAL_SOURCE_CONTEXT.get()
+-        if _rc_context is not None:
++        if _rc_context is not None and _rc_context["model"] is self:
+             _t_solve0 = _rc_context["started"]
++        else:
++            _rc_context = None
+         # #1873: refuse the retired McCormick-"nlp" route's options before any
+         # route (native kernel, convex kernel, HiGHS, ...) can take the model and
+         # silently ignore them.
+@@ -10604,12 +10631,19 @@ class Model:
+         # OFF reads only the switch; its module and all discovery stay lazy.
+         if (
+             _os.environ.get("DISCOPT_RECIPROCAL_RESOURCE_CERTIFICATE") == "1"
+-            and solver is None and not kwargs.keys() - {"max_nodes"}
++            and solver is None
++            and not kwargs.keys() - {"max_nodes"}
+             and kwargs.get("max_nodes", 100_000) > 0
+-            and lazy_constraints is None and incumbent_callback is None
+-            and node_callback is None and cut_callback is None
+-            and tuning is None and debug is None and not llm
+-            and not sensitivity and not validate and nlp_bb is None
++            and lazy_constraints is None
++            and incumbent_callback is None
++            and node_callback is None
++            and cut_callback is None
++            and tuning is None
++            and debug is None
++            and not llm
++            and not sensitivity
++            and not validate
++            and nlp_bb is None
+         ):
+             from discopt._relax.deadline import deadline_exceeded
+             from discopt._relax.reciprocal_resource import try_solve
+@@ -10618,8 +10652,11 @@ class Model:
+             if _rc_context is not None:
+                 _rc_context["attempted"] = True
+             _rc_result = try_solve(
+-                self, started=_t_solve0, deadline=_t_solve0 + float(time_limit),
+-                gap_tolerance=gap_tolerance, abs_gap_tolerance=abs_gap_tolerance,
++                self,
++                started=_t_solve0,
++                deadline=_t_solve0 + float(time_limit),
++                gap_tolerance=gap_tolerance,
++                abs_gap_tolerance=abs_gap_tolerance,
+             )
+             _rc_left = _role1_remaining()
+             if (
+@@ -10629,7 +10666,8 @@ class Model:
+             ):
+                 self._last_solve_result = None
+                 return SolveResult(
+-                    status="time_limit", termination="time_limit",
++                    status="time_limit",
++                    termination="time_limit",
+                     algorithm_route="reciprocal-resource-source-certificate",
+                 )
+             if _rc_result is None:
+diff --git a/python/tests/test_reciprocal_resource.py b/python/tests/test_reciprocal_resource.py
+index 761cc8e6..1df31ced 100644
+--- a/python/tests/test_reciprocal_resource.py
++++ b/python/tests/test_reciprocal_resource.py
+@@ -748,3 +748,160 @@ def test_refused_attempt_cost_survives_fallback(monkeypatch, refusal):
+     if refusal == "native":
+         assert result.rust_time > 0
+     assert result.x is None and result.bound is None and not result.gap_certified
++
++
++@pytest.mark.parametrize("refusal", ["unsupported", "nonattainment", "native_error"])
++@pytest.mark.parametrize("status", ["feasible", "time_limit"])
++def test_expired_fallback_keeps_result_and_owner_metadata(monkeypatch, refusal, status):
++    from discopt import solver
++    from discopt._evaluator_cache import solution_state_fingerprint
++    from discopt.modeling import core
++    from discopt.validation import feasibility
++
++    m, xs, zs = small(budget=10.0)
++    if refusal == "unsupported":
++        m.minimize(xs[0] + xs[1])
++    elif refusal == "native_error":
++        m, xs, zs = small()
++        monkeypatch.setattr(
++            feasibility,
++            "verify_point",
++            lambda *a, **kw: (_ for _ in ()).throw(ValueError("native gate failed")),
++        )
++    point = {v.name: np.asarray(0.0) for v in m._variables}
++    for x, group, choice in zip(xs, zs, (0, 1)):
++        point[x.name] = np.asarray((3.0, 6.0)[choice])
++        point[group[choice].name] = np.asarray(1.0)
++    fallback = dm.SolveResult(
++        status=status,
++        x=point,
++        objective=9.0 if refusal == "unsupported" else 4000.0,
++        bound=0.0,
++        node_count=7,
++        root_bound=0.0,
++        bound_valid=True,
++        bound_source="root_relaxation",
++        termination="time_limit",
++        gap=1.0,
++        algorithm_route="reciprocal-resource-source-certificate",
++        solver_stats={"ordinary": 3.0},
++        constraint_duals={"ordinary": np.asarray(2.0)},
++    )
++    fallback._model = m
++    original_objective = m._objective
++    clock = [time.perf_counter()]
++    entry = clock[0]
++    monkeypatch.setattr(core._time, "perf_counter", lambda: clock[0])
++    real_attempt = rc.try_solve
++    attempts = []
++
++    def refuse(*a, **kw):
++        result = real_attempt(*a, **kw)
++        assert result is None
++        attempts.append(True)
++        clock[0] += 2.0
++        return result
++
++    monkeypatch.setattr(rc, "try_solve", refuse)
++    budgets = []
++
++    def ordinary(model, **kw):
++        budgets.append(kw["time_limit"])
++        clock[0] = entry + 31.0
++        return fallback
++
++    monkeypatch.setattr(solver, "solve_model", functools.wraps(solver.solve_model)(ordinary))
++    # Isolate final-owner/result policy from independent ordinary primal repair.
++    result = m.solve(time_limit=30, verify_incumbent=False)
++    assert attempts and budgets and 0 < budgets[0] <= 28.0
++    assert result is fallback and m._last_solve_result is fallback
++    assert m._objective is original_objective
++    assert result._problem_fingerprint == solution_state_fingerprint(m)
++    assert result.x is point and result.node_count == 7 and result.bound == 0.0
++    assert result.status == status and result.termination == "time_limit"
++    assert result.solver_stats["ordinary"] == 3.0 and result.constraint_duals["ordinary"] == 2
++    assert result.wall_time == 31.0 and result.rust_time + result.python_time == 31.0
++    assert core._RECIPROCAL_SOURCE_CONTEXT.get() is None
++
++
++@pytest.mark.parametrize("exit_kind", ["deadline", "role1", "global", "exception"])
++def test_final_proof_guard_after_fingerprint_and_duals(monkeypatch, exit_kind):
++    from discopt import solver
++    from discopt.modeling import core
++
++    m, _, _ = small()
++    clock = [time.perf_counter()]
++    entry = clock[0]
++    monkeypatch.setattr(core._time, "perf_counter", lambda: clock[0])
++    real = core._attach_block_duals
++    seen = []
++
++    def final(model, result):
++        real(model, result)
++        seen.append(result)
++        assert type(result) is rc._CertificateResult and model._last_solve_result is result
++        if exit_kind == "exception":
++            raise RuntimeError("final owner failure")
++        if exit_kind == "deadline":
++            clock[0] = entry + 31
++        elif exit_kind == "role1":
++            monkeypatch.setattr(solver, "_role1_remaining", lambda: 0)
++        else:
++            monkeypatch.setattr("discopt._relax.deadline.deadline_exceeded", lambda: True)
++
++    monkeypatch.setattr(core, "_attach_block_duals", final)
++    if exit_kind == "exception":
++        with pytest.raises(RuntimeError, match="final owner failure"):
++            m.solve(time_limit=30)
++    else:
++        result = m.solve(time_limit=30)
++        assert result.status == "time_limit" and not result.gap_certified
++        assert result.x is None and result.objective is None and result.bound is None
++    assert seen and m._last_solve_result is None
++    assert core._RECIPROCAL_SOURCE_CONTEXT.get() is None
++
++
++@pytest.mark.parametrize("same_model", [True, False])
++def test_nested_early_return_proof_uses_outer_deadline(monkeypatch, same_model):
++    from discopt.modeling import core
++
++    outer, _, _ = small()
++    inner = outer if same_model else copy.deepcopy(outer)
++    clock = [time.perf_counter()]
++    entry = clock[0]
++    monkeypatch.setattr(core._time, "perf_counter", lambda: clock[0])
++
++    # Exercise the same owner wrapper as Model.solve, with a real nested proof.
++    # The outer route returns early without making its own attempt.
++    @core._solve_leaves_model_unchanged
++    def solve(model, time_limit):
++        clock[0] += 2
++        result = inner.solve(time_limit=time_limit - 2)
++        assert type(result) is rc._CertificateResult
++        result.algorithm_route = "ordinary-looking-label"
++        result = copy.copy(result)
++        clock[0] = entry + 31
++        model._last_solve_result = result
++        return result
++
++    result = solve(outer, 30)
++    assert result.status == "time_limit" and result.x is None and result.bound is None
++    assert outer._last_solve_result is None and result.wall_time == 31
++    assert core._RECIPROCAL_SOURCE_CONTEXT.get() is None
++
++
++
++def test_timing_setup_exception_does_not_leak_context(monkeypatch):
++    from discopt import _timing
++    from discopt.modeling import core
++
++    m, _, _ = small()
++
++    def fail():
++        raise RuntimeError("timing setup failed")
++
++    monkeypatch.setattr(_timing, "snapshot", fail)
++    with pytest.raises(RuntimeError, match="timing setup failed"):
++        m.solve(time_limit=30)
++    assert core._RECIPROCAL_SOURCE_CONTEXT.get() is None
++    assert id(m) not in core._SOLVE_OWNED_MODELS.get()

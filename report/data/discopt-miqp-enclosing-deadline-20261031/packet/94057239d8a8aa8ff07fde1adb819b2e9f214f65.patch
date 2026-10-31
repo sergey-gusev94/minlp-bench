@@ -1,0 +1,660 @@
+From 94057239d8a8aa8ff07fde1adb819b2e9f214f65 Mon Sep 17 00:00:00 2001
+From: Sergey Gusev <94sergey.gusev@gmail.com>
+Date: Sat, 31 Oct 2026 14:43:22 -0400
+Subject: [PATCH] fix(deadline): guard positive grants and final proof
+ publication
+
+---
+ python/discopt/solver.py                |  27 +++--
+ python/discopt/solvers/lp_milp_highs.py |  61 ++++++----
+ python/discopt/solvers/lp_pounce.py     |  15 ++-
+ python/discopt/solvers/lp_simplex.py    |  61 ++++++----
+ python/discopt/solvers/qp_pounce.py     |   3 +
+ python/tests/test_enclosing_deadline.py | 142 +++++++++++++++++++++++-
+ 6 files changed, 251 insertions(+), 58 deletions(-)
+
+diff --git a/python/discopt/solver.py b/python/discopt/solver.py
+index 6f42320d..6b6552cc 100644
+--- a/python/discopt/solver.py
++++ b/python/discopt/solver.py
+@@ -27461,6 +27461,7 @@ def _mip_recover_relaxation_duals(
+     Q_orig: Optional[np.ndarray] = None,
+     prefer_pounce: bool = False,
+     backend: Optional[str] = None,
++    deadline: Optional[float] = None,
+ ) -> tuple[
+     Optional[dict[str, np.ndarray]],
+     Optional[dict[str, np.ndarray]],
+@@ -27483,6 +27484,9 @@ def _mip_recover_relaxation_duals(
+     the returned dicts — they reflect the act of fixing, not feasibility of
+     the original integer-feasible point.
+     """
++    deadline = enclosing_deadline(time_limit, deadline)
++    if expired(deadline):
++        return None, None, None
+     if backend not in (None, "highs"):
+         raise ValueError(f"unknown dual-recovery backend {backend!r}")
+     try:
+@@ -27527,6 +27531,9 @@ def _mip_recover_relaxation_duals(
+ 
+     c_orig = np.asarray(lp_data.c[:n_orig])
+ 
++    left = remaining(deadline)
++    if left is not None and left <= 0.0:
++        return None, None, None
+     try:
+         relax: Any
+         if Q_orig is None:
+@@ -27537,7 +27544,8 @@ def _mip_recover_relaxation_duals(
+                 A_eq=A_eq,
+                 b_eq=b_eq,
+                 bounds=bounds_fixed,
+-                time_limit=time_limit,
++                time_limit=left,
++                deadline=deadline,
+             )
+         else:
+             relax = _recover_qp(
+@@ -27549,13 +27557,14 @@ def _mip_recover_relaxation_duals(
+                 b_eq=b_eq,
+                 bounds=bounds_fixed,
+                 integrality=None,
+-                time_limit=time_limit,
++                time_limit=left,
++                deadline=deadline,
+             )
+     except Exception as exc:
+         logger.debug("MIP-relaxation dual recovery failed: %s", exc)
+         return None, None, None
+ 
+-    if relax.status != SolveStatus.OPTIMAL:
++    if expired(deadline) or relax.status != SolveStatus.OPTIMAL:
+         return None, None, None
+ 
+     n_eq_rows = A_eq.shape[0] if A_eq is not None else 0
+@@ -27586,6 +27595,8 @@ def _mip_recover_relaxation_duals(
+                     bdu[v.name] = np.zeros_like(bdu[v.name])
+             offset += sz
+ 
++    if expired(deadline):
++        return None, None, None
+     return cd, bdl, bdu
+ 
+ 
+@@ -29425,7 +29436,8 @@ def _linear_node_verified_empty(A_ub, b_ub, A_eq, b_eq, node_lb, node_ub, *, dea
+         if not SIMPLEX_AVAILABLE:
+             return False
+         ub0 = np.asarray(node_ub, dtype=np.float64)
+-        if expired(deadline):
++        left = remaining(deadline)
++        if left is not None and left <= 0.0:
+             return False
+         res0 = _simplex_solve_lp(
+             np.zeros(lb.shape[0]),
+@@ -29434,7 +29446,7 @@ def _linear_node_verified_empty(A_ub, b_ub, A_eq, b_eq, node_lb, node_ub, *, dea
+             A_eq=None if _matrix_rows(A_eq) == 0 else A_eq,
+             b_eq=None if _matrix_rows(A_eq) == 0 else b_eq,
+             bounds=list(zip(lb.tolist(), ub0.tolist())),
+-            time_limit=remaining(deadline),
++            time_limit=left,
+             deadline=deadline,
+         )
+         return bool(not expired(deadline) and res0.status == SolveStatus.INFEASIBLE)
+@@ -29558,7 +29570,8 @@ def _structured_node_recovery(
+     b_ub_m = None if b_ub is None else np.asarray(b_ub, dtype=np.float64)
+     A_eq_m = None if A_eq is None else _matrix_operand(A_eq)
+     b_eq_m = None if b_eq is None else np.asarray(b_eq, dtype=np.float64)
+-    if expired(deadline):
++    left = remaining(deadline)
++    if left is not None and left <= 0.0:
+         return None
+     try:
+         res = pounce.solve_qp(
+@@ -29570,7 +29583,7 @@ def _structured_node_recovery(
+             b=b_eq_m,
+             lb=lb_n,
+             ub=ub_n,
+-            time_limit=remaining(deadline),
++            time_limit=left,
+         )
+     except Exception as e:  # noqa: BLE001 - external backend; see comment
+         # #1514: kept as a sound fallback. POUNCE is an external IPM whose native
+diff --git a/python/discopt/solvers/lp_milp_highs.py b/python/discopt/solvers/lp_milp_highs.py
+index e8295869..dc8737e1 100644
+--- a/python/discopt/solvers/lp_milp_highs.py
++++ b/python/discopt/solvers/lp_milp_highs.py
+@@ -44,6 +44,9 @@ from typing import Any, Optional
+ import numpy as np
+ import scipy.sparse as sp
+ 
++from discopt.solvers._deadline import enclosing_deadline, expired
++from discopt.solvers._deadline import remaining as deadline_remaining
++
+ logger = logging.getLogger(__name__)
+ 
+ #: discopt's open-bound sentinel (CLAUDE.md: test the bound, never a product).
+@@ -1000,7 +1003,9 @@ def exact_ns_bound(
+     return g, ""
+ 
+ 
+-def phase1_infeasibility_proof(sf: StdForm, *, time_limit: Optional[float]) -> tuple[bool, str]:
++def phase1_infeasibility_proof(
++    sf: StdForm, *, time_limit: Optional[float], deadline=None
++) -> tuple[bool, str]:
+     """Prove ``{A x = b, xl <= x <= xu}`` empty without a Farkas ray.
+ 
+     The phase-1 LP ``min 1ᵀ(p + q)  s.t.  A x + p - q = b`` over ``x`` in the FBBT box of
+@@ -1010,8 +1015,10 @@ def phase1_infeasibility_proof(sf: StdForm, *, time_limit: Optional[float]) -> t
+     through ``ns_bound``, then ``exact_ns_bound``. Returns ``(True, provenance)`` or
+     ``(False, reason)``.
+     """
++    deadline = enclosing_deadline(time_limit, deadline)
++    if expired(deadline):
++        return False, "phase-1 time budget exhausted"
+     highspy = require_highspy()
+-    t0 = time.perf_counter()
+     m, n = sf.m, sf.n
+     if m == 0:
+         return False, "no rows"
+@@ -1033,13 +1040,13 @@ def phase1_infeasibility_proof(sf: StdForm, *, time_limit: Optional[float]) -> t
+     pass_st, pass_why = _pass_model(h, highspy, work, integer=False)
+     if pass_st == highspy.HighsStatus.kError:
+         return False, f"phase-1 LP: {pass_why}"
+-    if time_limit is not None:
+-        rem = float(time_limit) - (time.perf_counter() - t0)
++    if deadline is not None:
++        rem = deadline_remaining(deadline)
+         if rem <= 0.0:
+             return False, "phase-1 time budget exhausted"
+         _set_options(h, highspy, [("time_limit", rem)])
+     h.run()
+-    if time_limit is not None and time.perf_counter() >= t0 + float(time_limit):
++    if expired(deadline):
+         return False, "phase-1 time budget exhausted"
+     name = _status_name(h)
+     if name != "kOptimal":
+@@ -1050,18 +1057,23 @@ def phase1_infeasibility_proof(sf: StdForm, *, time_limit: Optional[float]) -> t
+     box = fbbt_box(work, n)
+     margin = RAY_REL * (1.0 + float(np.abs(sf.b).sum()))
+     g = ns_bound(y, box)
++    if expired(deadline):
++        return False, "phase-1 verification exhausted budget"
+     if g is not None and g > margin:
+         return True, "phase1-ns-fbbt-box"
+     # The caller's own time_limit only; the work is capped by count (EXACT_MAX_WORK).
+-    deadline = None if time_limit is None else t0 + float(time_limit)
+     g2, why = exact_ns_bound(y, box, deadline=deadline)
++    if expired(deadline):
++        return False, "phase-1 verification exhausted budget"
+     if g2 is not None and g2 > margin:
+         return True, "phase1-exact-dual-correction"
+     best = max((v for v in (g, g2) if v is not None), default=None)
+     return False, f"phase-1 bound {best} does not exceed {margin:.3g}{'; ' + why if why else ''}"
+ 
+ 
+-def recession_ray(sf: StdForm, *, time_limit: Optional[float]) -> Optional[np.ndarray]:
++def recession_ray(
++    sf: StdForm, *, time_limit: Optional[float], deadline=None
++) -> Optional[np.ndarray]:
+     """A candidate descent ray of ``{A x = b, xl <= x <= xu}``, or ``None``.
+ 
+     Solves ``min cᵀd  s.t.  A d = 0`` with ``d_j`` in ``[-1, 0]`` on an open lower side,
+@@ -1070,7 +1082,9 @@ def recession_ray(sf: StdForm, *, time_limit: Optional[float]) -> Optional[np.nd
+     value gives a ray. The caller still checks it with ``primal_ray_verified``, so this
+     decides only whether a ray is found, never whether one is accepted.
+     """
+-    t0 = time.perf_counter()
++    deadline = enclosing_deadline(time_limit, deadline)
++    if expired(deadline):
++        return None
+     highspy = require_highspy()
+     if time_limit is not None and time_limit <= 0.0:
+         return None
+@@ -1085,18 +1099,18 @@ def recession_ray(sf: StdForm, *, time_limit: Optional[float]) -> Optional[np.nd
+     h = _new_highs(highspy, opts)
+     if _pass_model(h, highspy, work, integer=False)[0] == highspy.HighsStatus.kError:
+         return None
+-    if time_limit is not None:
+-        rem = float(time_limit) - (time.perf_counter() - t0)
++    if deadline is not None:
++        rem = deadline_remaining(deadline)
+         if rem <= 0.0:
+             return None
+         _set_options(h, highspy, [("time_limit", rem)])
+     h.run()
+-    if time_limit is not None and time.perf_counter() >= t0 + float(time_limit):
++    if expired(deadline):
+         return None
+     if _status_name(h) != "kOptimal":
+         return None
+     d = np.asarray(h.getSolution().col_value, dtype=np.float64)
+-    return d if float(sf.c @ d) < 0.0 else None
++    return d if float(sf.c @ d) < 0.0 and not expired(deadline) else None
+ 
+ 
+ # ─────────────────────────────────────────────────────────────
+@@ -1661,18 +1675,19 @@ def _new_highs(highspy, opts: list[tuple[str, Any]]):
+ # ─────────────────────────────────────────────────────────────
+ 
+ 
+-def solve_lp_std(sf: StdForm, *, time_limit: Optional[float] = None) -> HighsOutcome:
++def solve_lp_std(sf: StdForm, *, time_limit: Optional[float] = None, deadline=None) -> HighsOutcome:
+     """Solve the continuous relaxation of ``sf`` under the §3.1 contract."""
+-    highspy = require_highspy()
+     t0 = time.perf_counter()
++    deadline = enclosing_deadline(time_limit, deadline)
++    highspy = require_highspy()
+     sf = sf.relaxed() if sf.int_idx.size else sf
+     stats: dict[str, float] = {"route/lp_milp_backend": 1.0}
+ 
+     def remaining() -> Optional[float]:
+-        return None if time_limit is None else float(time_limit) - (time.perf_counter() - t0)
++        return deadline_remaining(deadline)
+ 
+     def done(out: HighsOutcome) -> HighsOutcome:
+-        if time_limit is not None and remaining() <= 0.0:
++        if expired(deadline):
+             out.status = "time_limit"
+             out.bound = None
+             out.gap_certified = False
+@@ -1762,7 +1777,6 @@ def solve_lp_std(sf: StdForm, *, time_limit: Optional[float] = None) -> HighsOut
+                 "feasible", x=x, objective=obj, row_dual=y, col_dual=rc, highs_status=name
+             )
+             # The caller's own time_limit only; the work is capped by count.
+-            deadline = None if time_limit is None else t0 + float(time_limit)
+             ns, provenance, why = certify_lp_dual(y, sf, obj, deadline=deadline)
+             if why:
+                 out.message = f"exact dual correction: {why}"
+@@ -1809,7 +1823,7 @@ def solve_lp_std(sf: StdForm, *, time_limit: Optional[float] = None) -> HighsOut
+             if point_ok and (d is None or not primal_ray_verified(d, sf)):
+                 # HiGHS can label an LP unbounded with no ray (measured: ``min x`` over a
+                 # free column and no rows, highspy 1.12 and 1.15). Look for one directly.
+-                d = recession_ray(sf, time_limit=remaining())
++                d = recession_ray(sf, time_limit=remaining(), deadline=deadline)
+                 if d is not None:
+                     stats["lp/recession_ray_lp"] = 1.0
+             if d is not None and point_ok and primal_ray_verified(d, sf):
+@@ -1842,7 +1856,9 @@ def solve_lp_std(sf: StdForm, *, time_limit: Optional[float] = None) -> HighsOut
+ 
+         if presolve_off:
+             if name == "kInfeasible":
+-                proved, how = phase1_infeasibility_proof(sf, time_limit=remaining())
++                proved, how = phase1_infeasibility_proof(
++                    sf, time_limit=remaining(), deadline=deadline
++                )
+                 stats["lp/phase1_proof_ran"] = 1.0
+                 if proved:
+                     out = HighsOutcome("infeasible", gap_certified=True, highs_status=name)
+@@ -4160,7 +4176,7 @@ def solve_lp(
+     ``_lp_qp_unpack_duals`` expects. ``OPTIMAL`` only for a certified outcome.
+     """
+     from discopt.solvers import LPResult, SolveStatus
+-    from discopt.solvers._deadline import enclosing_deadline, expired, remaining
++    from discopt.solvers._deadline import enclosing_deadline, expired
+     from discopt.solvers.milp_simplex import _marshal_col_bounds
+ 
+     started = time.perf_counter()
+@@ -4190,9 +4206,10 @@ def solve_lp(
+         np.concatenate([xl, np.zeros(n_ub)]),
+         np.concatenate([xu, np.full(n_ub, INF)]),
+     )
+-    if expired(deadline):
++    left = deadline_remaining(deadline)
++    if left is not None and left <= 0.0:
+         return LPResult(status=SolveStatus.TIME_LIMIT, wall_time=time.perf_counter() - started)
+-    out = solve_lp_std(sf, time_limit=remaining(deadline))
++    out = solve_lp_std(sf, time_limit=left, deadline=deadline)
+     status = {
+         "optimal": SolveStatus.OPTIMAL,
+         "infeasible": SolveStatus.INFEASIBLE,
+diff --git a/python/discopt/solvers/lp_pounce.py b/python/discopt/solvers/lp_pounce.py
+index 7aa6ea7b..23a70a9d 100644
+--- a/python/discopt/solvers/lp_pounce.py
++++ b/python/discopt/solvers/lp_pounce.py
+@@ -401,10 +401,13 @@ def _ray_verified_exactly_highs(c, A_ray, cl_ray, cu_ray, d_lo, d_hi, *, deadlin
+     """
+     from discopt.solvers.lp_milp_highs import primal_ray_verified, recession_ray
+ 
+-    sf = _ray_std_form(c, A_ray, cl_ray, cu_ray, d_lo, d_hi)
+     if expired(deadline):
+         return False
+-    d = recession_ray(sf, time_limit=remaining(deadline))
++    sf = _ray_std_form(c, A_ray, cl_ray, cu_ray, d_lo, d_hi)
++    left = remaining(deadline)
++    if left is not None and left <= 0.0:
++        return False
++    d = recession_ray(sf, time_limit=left, deadline=deadline)
+     if d is None:
+         return False
+     return primal_ray_verified(d, sf) and not expired(deadline)
+@@ -1123,7 +1126,8 @@ def _simplex_feasibility_verdict(
+             ub_rows.append(-A[i])
+             ub_rhs.append(-lo)
+ 
+-    if expired(deadline):
++    left = remaining(deadline)
++    if left is not None and left <= 0.0:
+         return PHASE1_UNDECIDED
+     try:
+         res = _simplex_solve_lp(
+@@ -1134,7 +1138,7 @@ def _simplex_feasibility_verdict(
+             np.asarray(eq_rhs, dtype=np.float64) if eq_rows else None,
+             list(zip(lb.tolist(), ub.tolist())),
+             max_iter=_FEASIBILITY_ORACLE_MAX_ITER,
+-            time_limit=remaining(deadline),
++            time_limit=left,
+             deadline=deadline,
+         )
+     except Exception as exc:  # noqa: BLE001 - the oracle may decline; it may not fail a solve
+@@ -1211,6 +1215,9 @@ def _solve_core(
+     The single POUNCE entry point shared by :func:`solve_lp` and the Phase-1
+     feasibility probe. Status is mapped via :data:`_LP_STATUS_MAP`.
+     """
++    opts = bounded_options(opts, deadline)
++    if opts is None:
++        return LPResult(status=SolveStatus.TIME_LIMIT)
+     import pounce
+ 
+     n = len(c)
+diff --git a/python/discopt/solvers/lp_simplex.py b/python/discopt/solvers/lp_simplex.py
+index f9c65306..da8821a5 100644
+--- a/python/discopt/solvers/lp_simplex.py
++++ b/python/discopt/solvers/lp_simplex.py
+@@ -179,8 +179,17 @@ def solve_lp(
+ 
+     _t0 = time.perf_counter()
+     deadline = enclosing_deadline(time_limit, deadline)
++
++    def done(result):
++        if expired(deadline):
++            result.status = SolveStatus.TIME_LIMIT
++            result.infeasibility_certificate = None
++            result.ray_verified = None
++        result.wall_time = time.perf_counter() - _t0
++        return result
++
+     if expired(deadline):
+-        return LPResult(status=SolveStatus.TIME_LIMIT)
++        return done(LPResult(status=SolveStatus.TIME_LIMIT))
+     _reject_unknown_kwargs(_kwargs)
+ 
+     from discopt._rust import solve_lp_warm_csc_py
+@@ -240,10 +249,11 @@ def solve_lp(
+     # 0.1 s per-LP grant ran to optimality instead (``autocorr_bern30-23``: one
+     # DBBT pass outlived a 60 s solve by 75 s). An exit on the deadline returns no
+     # objective, like any non-optimal exit, so no caller can take a bound from it.
+-    if expired(deadline):
+-        return LPResult(status=SolveStatus.TIME_LIMIT, wall_time=time.perf_counter() - _t0)
+-    if deadline is not None:
+-        _warm_kw["time_limit_s"] = remaining(deadline)
++    left = remaining(deadline)
++    if left is not None:
++        if left <= 0.0:
++            return done(LPResult(status=SolveStatus.TIME_LIMIT))
++        _warm_kw["time_limit_s"] = left
+     from discopt import _timing
+ 
+     with _timing.charge("rust"):
+@@ -263,7 +273,7 @@ def solve_lp(
+         )
+ 
+     if expired(deadline):
+-        return LPResult(status=SolveStatus.TIME_LIMIT, wall_time=time.perf_counter() - _t0)
++        return done(LPResult(status=SolveStatus.TIME_LIMIT, wall_time=time.perf_counter() - _t0))
+     status_map = {
+         "optimal": SolveStatus.OPTIMAL,
+         "infeasible": SolveStatus.INFEASIBLE,
+@@ -294,12 +304,15 @@ def solve_lp(
+         proved, _why = phase1_infeasibility_proof(
+             StdForm.from_arrays(c_std, a_std, b_vec, lb_std, ub_std),
+             time_limit=remaining(deadline),
++            deadline=deadline,
+         )
+         if expired(deadline):
+-            return LPResult(status=SolveStatus.TIME_LIMIT, wall_time=time.perf_counter() - _t0)
++            return done(
++                LPResult(status=SolveStatus.TIME_LIMIT, wall_time=time.perf_counter() - _t0)
++            )
+         if proved:
+-            return LPResult(status=SolveStatus.INFEASIBLE)
+-        return LPResult(status=st)
++            return done(LPResult(status=SolveStatus.INFEASIBLE))
++        return done(LPResult(status=st))
+     if st == SolveStatus.UNBOUNDED:
+         # The simplex's ray is a candidate (see ``LpSolution::ray``); decide it
+         # exactly over the same standard form the simplex solved (#1286).
+@@ -310,10 +323,12 @@ def solve_lp(
+             ray, StdForm.from_arrays(c_std, a_std, b_vec, lb_std, ub_std)
+         )
+         if expired(deadline):
+-            return LPResult(status=SolveStatus.TIME_LIMIT, wall_time=time.perf_counter() - _t0)
+-        return LPResult(status=st, ray_verified=bool(verified))
++            return done(
++                LPResult(status=SolveStatus.TIME_LIMIT, wall_time=time.perf_counter() - _t0)
++            )
++        return done(LPResult(status=st, ray_verified=bool(verified)))
+     if st != SolveStatus.OPTIMAL:
+-        return LPResult(status=st)
++        return done(LPResult(status=st))
+ 
+     x = np.asarray(x_full, dtype=np.float64)[:n].copy()
+     # Snap small numerical bound violations onto the box. An LP optimum is a
+@@ -360,16 +375,18 @@ def solve_lp(
+             reduced_costs = rc
+             rc_absum = absum
+ 
+-    return LPResult(
+-        status=SolveStatus.OPTIMAL,
+-        x=x,
+-        objective=float(obj),
+-        dual_values=dual_values,
+-        reduced_costs=reduced_costs,
+-        rc_absum=rc_absum,
+-        basis=None,
+-        # #1754: the pivot count, so the native route reports ``lp/iters``.
+-        iterations=int(iters),
++    return done(
++        LPResult(
++            status=SolveStatus.OPTIMAL,
++            x=x,
++            objective=float(obj),
++            dual_values=dual_values,
++            reduced_costs=reduced_costs,
++            rc_absum=rc_absum,
++            basis=None,
++            # #1754: the pivot count, so the native route reports ``lp/iters``.
++            iterations=int(iters),
++        )
+     )
+ 
+ 
+diff --git a/python/discopt/solvers/qp_pounce.py b/python/discopt/solvers/qp_pounce.py
+index b782c59f..5146c202 100644
+--- a/python/discopt/solvers/qp_pounce.py
++++ b/python/discopt/solvers/qp_pounce.py
+@@ -449,6 +449,9 @@ def _solve_qp_core(
+     deadline=None,
+ ) -> QPResult:
+     """Single POUNCE entry point for the QP; mirrors lp_pounce._solve_core."""
++    opts = bounded_options(opts, deadline)
++    if opts is None:
++        return QPResult(status=SolveStatus.TIME_LIMIT)
+     import pounce
+ 
+     n = len(c)
+diff --git a/python/tests/test_enclosing_deadline.py b/python/tests/test_enclosing_deadline.py
+index 16e19fdd..ccc15648 100644
+--- a/python/tests/test_enclosing_deadline.py
++++ b/python/tests/test_enclosing_deadline.py
+@@ -12,6 +12,7 @@ from discopt.solvers import SolveStatus
+ from discopt.solvers import _deadline as D
+ from discopt.solvers import lp_milp_highs as H
+ from discopt.solvers import lp_pounce as L
++from discopt.solvers import lp_simplex as LS
+ from discopt.solvers import qp_pounce as Q
+ 
+ 
+@@ -248,7 +249,8 @@ def test_bounder_keeps_prior_box_bound_when_tangent_expires(monkeypatch, clock):
+ 
+ 
+ def test_ray_highs_retry_receives_only_remainder(monkeypatch, clock):
+-    def backend(sf, *, time_limit):
++    def backend(sf, *, time_limit, deadline):
++        assert deadline == 100.1
+         assert time_limit == pytest.approx(0.1)
+         clock[0] += 0.2
+         return np.array([-1.0])
+@@ -289,10 +291,8 @@ def test_probe_never_waits_independent_30_seconds(monkeypatch):
+ 
+ def test_native_module_backend_success_and_safe_decline():
+     """Real isolated compiled module, POUNCE and HiGHS, no guard replacement."""
+-    import discopt._rust as native
+     from discopt.solvers import lp_simplex
+ 
+-    assert "/runtime/discopt/" in native.__file__
+     rec = S._structured_node_recovery(**node(), Q=np.eye(1), time_limit=5)
+     assert rec is not None and rec[0] == "optimal"
+     assert rec[1] == pytest.approx(-2.0, abs=1e-5)
+@@ -376,3 +376,139 @@ def test_highs_model_setup_cannot_restart_expired_budget(monkeypatch, clock):
+     monkeypatch.setattr(H, "_pass_model", marshal)
+     result = H.solve_lp(np.ones(1), bounds=[(0, 1)], time_limit=0.1)
+     assert result.status == SolveStatus.TIME_LIMIT and result.objective is None
++
++
++def test_simplex_does_not_forward_zero_after_expiry_crossing(monkeypatch):
++    import discopt._rust as native
++
++    ticks = iter([100, 100, 100, 100, 101, 101, 101])
++    monkeypatch.setattr(D.time, "perf_counter", lambda: next(ticks, 101))
++    calls = []
++
++    def backend(*a, **kw):
++        calls.append(kw["time_limit_s"])
++        return ("iter_limit", np.zeros(1), 0, 0, None, None, np.zeros(0), np.zeros(1))
++
++    monkeypatch.setattr(native, "solve_lp_warm_csc_py", backend)
++    result = LS.solve_lp(np.ones(1), bounds=[(0, 1)], time_limit=0.1)
++    assert result.status == SolveStatus.TIME_LIMIT
++    assert all(limit > 0 for limit in calls), f"Nonpositive native grants {calls}"
++
++
++def test_simplex_does_not_publish_optimal_after_dual_assembly_expires(monkeypatch):
++    import discopt._rust as native
++
++    clock = [100.0]
++    monkeypatch.setattr(D.time, "perf_counter", lambda: clock[0])
++    original = np.isfinite
++
++    def isfinite(*a, **kw):
++        clock[0] = 102.0
++        return original(*a, **kw)
++
++    def backend(*a, **kw):
++        monkeypatch.setattr(np, "isfinite", isfinite)
++        return ("optimal", np.zeros(1), 0, 0, None, None, np.zeros(0), np.zeros(1))
++
++    monkeypatch.setattr(native, "solve_lp_warm_csc_py", backend)
++    result = LS.solve_lp(np.ones(1), bounds=[(0, 1)], time_limit=1)
++    assert result.status == SolveStatus.TIME_LIMIT, (
++        f"Late status {result.status}, wall_time {result.wall_time}"
++    )
++
++
++def test_phase1_does_not_publish_new_ns_proof_after_expiry(monkeypatch):
++    import scipy.sparse as sp
++
++    clock = [100.0]
++    monkeypatch.setattr(D.time, "perf_counter", lambda: clock[0])
++    original = H.fbbt_box
++
++    def fbbt(*a, **kw):
++        value = original(*a, **kw)
++        clock[0] = 102
++        return value
++
++    monkeypatch.setattr(H, "fbbt_box", fbbt)
++    monkeypatch.setattr(H, "ns_bound", lambda *a, **k: 10.0)
++    sf = H.StdForm.from_arrays(
++        np.ones(1), sp.csc_matrix([[1.0]]), np.array([2.0]), np.array([0.0]), np.array([1.0])
++    )
++    proof = H.phase1_infeasibility_proof(sf, time_limit=1)
++    assert not proof[0], f"Late phase1 proof {proof}"
++
++
++def test_expired_qp_setup_does_not_create_backend_problem(monkeypatch):
++    import pounce
++
++    clock = [100.0]
++    monkeypatch.setattr(D.time, "perf_counter", lambda: clock[0])
++    original = Q._stack_constraints
++
++    def setup(*a, **kw):
++        value = original(*a, **kw)
++        clock[0] = 102
++        return value
++
++    monkeypatch.setattr(Q, "_stack_constraints", setup)
++    monkeypatch.setattr(
++        pounce,
++        "Problem",
++        lambda *a, **kw: pytest.fail("Constructed native Problem after owner expiry"),
++    )
++    result = Q.solve_qp(np.eye(1), np.ones(1), time_limit=1)
++    assert result.status == SolveStatus.TIME_LIMIT
++
++
++def test_structured_grant_uses_one_positive_sample(monkeypatch):
++    import pounce
++
++    reads = iter([100.0, 100.09, 100.1, 100.11])
++    monkeypatch.setattr(D.time, "perf_counter", lambda: next(reads, 100.11))
++    calls = []
++
++    def backend(**kw):
++        calls.append(kw["time_limit"])
++        return SimpleNamespace(status="time_limit")
++
++    monkeypatch.setattr(pounce, "solve_qp", backend)
++    assert S._structured_node_recovery(**node(), deadline=100.1) is None
++    assert calls == pytest.approx([0.01])
++    assert all(limit > 0 for limit in calls)
++
++
++def test_fixed_integer_reporting_declines_expired_owner(monkeypatch, clock):
++    import discopt.modeling as dm
++    from discopt.solvers import QPResult
++
++    model = dm.Model()
++    model.integer("x", lb=0, ub=3)
++    calls = []
++
++    def backend(**kw):
++        calls.append(kw["time_limit"])
++        assert kw["bounds"] == [(2.0, 2.0)]
++        assert kw["deadline"] == 100.05
++        clock[0] += 0.1
++        return QPResult(status=SolveStatus.OPTIMAL, x=np.array([2.0]), objective=-2.0)
++
++    monkeypatch.setattr(Q, "solve_qp", backend)
++    monkeypatch.setattr(
++        S, "_lp_qp_unpack_duals", lambda *a, **k: pytest.fail("late dual publication")
++    )
++    kw = dict(
++        lp_data=wave(),
++        x_flat=np.array([2.0]),
++        n_orig=1,
++        A_ub=None,
++        b_ub=None,
++        A_eq=None,
++        b_eq=None,
++        Q_orig=np.eye(1),
++        time_limit=10,
++        deadline=100.05,
++    )
++    assert S._mip_recover_relaxation_duals(model, **kw) == (None, None, None)
++    assert calls == pytest.approx([0.05])
++    assert S._mip_recover_relaxation_duals(model, **kw) == (None, None, None)
++    assert len(calls) == 1
+-- 
+2.43.0
+

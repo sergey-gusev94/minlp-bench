@@ -1,0 +1,211 @@
+\begin{tabular}{@{}p{0.24\linewidth}p{0.72\linewidth}@{}}
+\toprule
+Solver & SCIP \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/3}; open and unmerged \\
+Baseline & \path{ab5d7f0d7f94588f9112b5a2800e53da1a855bcf} \\
+Implementation & \path{848168cec8078789386ca6741e0134217fcef0d0} \\
+Option & \path{presolving/integerquadratic/enabled=TRUE}; default \texttt{FALSE} \\
+Decision run & \texttt{40823027721}; accepted ON advice, explicit numerical OFF override \\
+\bottomrule
+\end{tabular}
+
+\subsection{Original-source model and normalization}
+
+The method supplies a complete optimization proof for a small bounded
+integer quadratic model. It admits one to ten explicitly declared integer
+or binary coordinates, finite boxes inside $[-10^6,10^6]$, supported scalar
+degree-at-most-two rows and one free continuous objective carrier. The
+binary64 coefficients denote exact dyadic rationals. Unsupported children
+refuse even under zero multipliers or powers.
+
+Normalize the objective sense by $s=1$ for minimization and $s=-1$ for
+maximization. For objective $s(c_e e+\sum_i c_i x_i+c_0)$ and unique
+carrier row $ae+p(x)\le r$, require $k=-sc_e/a>0$. The carrier is free and
+appears nowhere else. Its binding value is $e=(r-p(x))/a$, yielding
+\[
+ q(x)=k(p(x)-r)+s\sum_i c_ix_i+sc_0.
+\]
+Every other finite row side becomes an exact polynomial inequality.
+
+The native kernel also checks the exact rational completed-square energy
+identity at enumerated leaves.
+
+
+\subsection{Live authority and raw numerical qualification}
+
+An original proof alone cannot fix a point excluded by the current model.
+Every original coordinate must map to a supported active or fixed
+transformed variable. Unknown active/fixed variables, widened boxes,
+relaxed types or unsupported live rows refuse. Integer coordinates remain
+integer; the free carrier stays continuous without implied integrality.
+Global/local holes, native clique/implication/variable-bound restrictions,
+unknown rowless feasibility handlers, active counting, pricing, Benders,
+local/modifiable rows and exact-solving mode are excluded.
+
+The full rational winner, including the completed carrier, must satisfy
+all current rows and current/global/local boxes exactly. Current owning
+rows are active, enabled, checked, enforced and nondeleted. Every finite
+original inequality must still occur identically among current canonical
+inequalities. This conservatively detects deletion, weakening or
+in-place mathematical changes. The live objective must be a common
+positive scaling of the signed original coefficients on unfixed
+coordinates. These conditions prove current feasibility is contained in
+the source region and that the retained point attains a valid lower bound
+with the same objective ordering.
+
+Fixing also requires SCIP's strong-dual permission. The supported model
+is static and uses the pinned stock-handler semantics; arbitrary source
+mutation during fixing is outside this contract.
+
+The qualified candidate adds a distinct numerical condition before any
+fixing. A callback-free traversal replays all original and current raw
+linear/nonlinear row expressions at the converted point. It visits every
+operand, including zero-erased children. Literals, coefficients,
+coordinates and arithmetic intermediates must be finite with absolute
+value strictly below \texttt{SCIP\_INVALID}. Supported operations are
+explicit sums, products and powers zero through two; every node, edge,
+coordinate lookup and linear term is charged before further work. No
+pending-child buffer is expanded ahead of that charge.
+
+The converted point must satisfy original/global/local boxes and raw
+row sides under ordinary scalar feasibility comparisons. Integer
+coordinates are exactly representable. The rational carrier can be
+rounded for this additional numerical qualification; that rounded value
+does not replace the exact rational proof or become an independently
+certified optimal solution. Explicit sequential replay is conservative,
+rather than a claim of bit-identical native handler evaluation. It invokes
+neither expression-evaluation callbacks, arbitrary constraint checking nor
+solution callbacks. The ordinary solver retains the carrier and all rows.
+
+The concrete motivation is a zero-scaled SUM chain with 30 multipliers
+$2^{40}$, whose exact value $2^{1200}$ fits the rational cap. In initial
+source b670, canonical source capture, exact search and live validation
+accepted the correct point $x=2,e=0$, while the raw chain and both owning
+row trees evaluated to \texttt{SCIP\_INVALID}. A legal early callback
+observation recorded an integer fixing. A finite $2^{300}$ control passed.
+All complete ON/OFF/control solves still returned the correct optimum
+within native tolerance. This establishes a raw numerical witness-scope
+gap, not a false exact-polynomial theorem or demonstrated wrong final
+optimum/status. The qualification refuses the overflow examples while
+retaining the finite control.
+
+\subsection{Deployment and resource bounds}
+
+The enabled callback now refuses proof work when its private per-plugin
+copied marker is set or public sub-SCIP depth is positive, before source
+capture/search. The copy callback marks the target; the free callback
+releases its data. Provenance persists across transformations, including
+a copied plugin used in a fresh depth-zero problem.
+
+This restricts ordinary copied-plugin/problem paths. It is not a universal
+detector for arbitrary fresh auxiliary factories. The known default-plugin
+LP-row neighborhood factory can create depth zero, but its affine source
+independently fails the positive-definite quadratic test before sphere
+enumeration. Registration, dispatch and refused-source work are not
+claimed absent. The narrower deployment may discard unmeasured child
+benefits; it is not a measured repair for the initial losses.
+
+The unchanged exact LDL/sphere kernel is byte-identical to b670.
+Limits remain 78 polynomial terms, recursion depth 64, 4,096-bit rational
+components, 200,000 shared charged operations for proof and replay,
+16,384 sphere nodes and at most 24 original/current rows. Stop checks occur every 256
+charges, with a final stop check before fixing. Any incomplete or
+unsupported proof declines before publication. No partial bound or
+rounded rational objective is installed in SCIP. With the feature off,
+the callback returns before deployment/source inspection. The optional
+Boost availability behavior is unchanged.
+
+\subsection{Original a767 local checks and review}
+
+The commands and 29-contract qualification below belong to the original
+a767 composition, with qualified candidate
+\path{e7656bcdfcac49d6eeed20e714bc23d7b609976e} following initial
+\path{b67082bb0c61ccc71269f28c00b6e3eb228eb4c1}. Its measurement
+\texttt{40558754978}, earlier runs and ON advice remain historical.
+They are not promoted into the current AB5 measurement or judgment.
+
+
+\begingroup\small
+\begin{verbatim}
+PREFIX=/home/sgusev/build-scip/minlp-campaign-20261027
+BUILD=$PREFIX/scip-integer-quadratic/build
+EVIDENCE=/home/sgusev/work/minlp-campaign/integer-quadratic/scip
+cmake --build "$BUILD" --target scip unittest-presol-integerquadratic -j4
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+ BLIS_NUM_THREADS=1 "$BUILD/tests/presol/unittest-presol-integerquadratic" --verbose
+python3 "$EVIDENCE/run_local.py"
+\end{verbatim}
+\endgroup
+
+All 29 contracts pass. The five added contracts cover original-and-live
+raw overflow, distinct live-only overflow from an existing SUM constant
+edit, finite control, copied-plugin provenance at depth zero across
+repeated transformations and separate public-depth exclusion. Against the
+immutable b670 producer, both overflow-refusal assertions fail because it
+fixes one coordinate, while the finite control passes, with no fixture
+crashes. The existing exact/source/native-owner tests remain included.
+
+The exact planned option activates on \path{nvs18}, \path{nvs23} and
+\path{nvs24}, returning $-778.4$, $-1125.2$ and $-1033.2$ with zero search
+nodes. Checks use one LP/search thread, 1,000 nodes and nonbinding 600
+seconds. The off-check repeats baseline and candidate-off twice each on
+\path{nvs03}, \path{nvs15}, \path{nvs18}, \path{nvs23} and \path{nvs24},
+with five nodes, nonbinding 600 seconds and single-thread BLAS/OpenMP.
+All 20 records match status, objective, bound, nodes and every LP
+count/iteration category. Local runs support no timing claim.
+
+Two fresh whole-code/mathematical reviews approve the exact qualified head:
+GPT gpt-6.1-sol and a separate independent reviewer. The unchanged
+15-name structural/Schur declaration is retained; it includes
+seed/resource and stricter publication refusals rather than filtering
+after performance results.
+
+
+\subsection{Renewed AB5 qualification and measurement}
+
+Current candidate \path{848168cec8078789386ca6741e0134217fcef0d0}
+has separate renewed whole-feature approvals on AB5, including GPT
+gpt-6.1-sol. Receipts \texttt{e56bd2ca} and \texttt{3467d2a8} bind
+the exact current composition; its production feature patch is unchanged
+from the approved original implementation. Debug and Release each pass
+30 unit groups, with three exact-option activations and five four-arm OFF
+groups per mode, giving 46 main native records. Separate core diagnostics
+retain three inherited LP errors and one normal limit, and the documented
+checked-flag/lifecycle API limitations remain. These bounded checks do not
+establish global correctness, all server activation routes or timing cause.
+
+The current authority remains the exact LDL proof plus the separate
+callback-free, every-operand original/current AST and linear numerical
+witness replay. Only exactly representable integer coordinates are fixed;
+SCIP retains the continuous carrier, objective bounds and result publication.
+Neither native evaluation bit identity nor a rounded-carrier optimum is
+claimed. Own copied-plugin provenance and public-depth guards precede
+capture/search. Fresh independently registered depth-zero factories are not
+universally detected, and registration, capture and refusal cost can remain.
+The work limits are cooperative per-attempt controls, not a total parent
+wall-time bound; larger arithmetic temporaries can precede stored-result
+bit checks.
+
+Run \texttt{40823027721} supports accepted ON advice for this exact head,
+explicitly overriding strict numerical OFF. The full ratio
+$1.0101338957715873$ exceeds the unchanged $1.01$ guard by
+$0.0001338957715873$; it is not rounded into a pass. The original FIFTEEN
+save 22.48 rounded seconds, with nine positive node counts reduced to zero,
+while every full-set deficit remains. This is not a full-library net time
+win. The bounded source assessment \texttt{1f311bb5} found no demonstrated
+new bug or supported substantial revision and proposed no extra experiment.
+PR 3 remains open and unmerged, and the branch default remains
+\texttt{FALSE}; advice does not change deployment.
+
+\subsection{Limitations}
+
+Small dimension, SPD structure, an adjacent-cell feasible seed and fixed
+resource limits constrain coverage. Canonical source retention rejects
+some equivalent changed representations. Raw replay adds conservative
+floating-point range/feasibility refusals and is not a substitute for the
+exact mathematical proof. Copied deployment scope is deliberately
+narrower and fresh auxiliary provenance is not universally discoverable.
+The current AB5 measurement and override are reported separately from
+the historical a767 measurements and advice. Feature interactions remain
+unmeasured. The corpus has been seen, each arm is measured once per run
+and the reused stored BASE predates the current candidate execution.

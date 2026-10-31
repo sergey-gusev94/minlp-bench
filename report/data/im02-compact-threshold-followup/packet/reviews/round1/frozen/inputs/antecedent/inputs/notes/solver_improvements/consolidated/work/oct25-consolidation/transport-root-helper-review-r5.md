@@ -1,0 +1,5 @@
+Root accepts the private method-selector rename. It closes the confirmed argument-binding collision before SCIP addCons: forwarded native name= no longer conflicts with the helper selector. The observed zero-row failure remains separate from the statically inferred TypeError message, which the failed fixture did not record.
+
+The only production delta renames the selector and its lookup. Native kwargs, work checks, readback, source authority and public defaults remain unchanged. Strict refusal reasons keep an unrelated early exception from passing deadline tests; the four new positive build controls require owning construction and readback stand-ins, including exact SCIP row/epigraph names and cleanup. Their native readback remains mocked and no ABI qualification follows.
+
+Root read the exact delta and relevant owning source, checked the listed SHA-256 identities and parsed syntax with the standard library. No project code, tests, native API, solver, build, resource job or CI check ran. The companion records exact inputs and limits. This grants no native, timing or default qualification. Prior failed receipts remain failed.

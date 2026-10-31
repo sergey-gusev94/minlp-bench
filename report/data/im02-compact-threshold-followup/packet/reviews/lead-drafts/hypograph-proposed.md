@@ -1,0 +1,11 @@
+## Existing Monge hypograph: full control formulation
+
+The cheaper same-strength control needs its own explicit objective and slack contract. For each positive w[e,k]=q[e]Δ[k], introduce a fresh h[e,k] with0≤h≤1 and rows h≤s[i,k], h≤s[j,k]. Keep all original decisions and rows and use
+
+    M(x,h)=c' + Σ u'[i,a] x[i,a] + Σ_e,k w[e,k](s[i,k]+s[j,k]−2h[e,k]).
+
+For any fixed fractional marginals, minimization chooses h*=min(s_i,s_j) independently because its objective coefficient is−2w<0 and it has no other uses. The identity a+b−2min(a,b)=|a−b| proves its minimal objective equals the threshold formulation and full pair transport. Any feasible h≤min gives M≥the minimum; at a binary onehot point that minimum is F(x). Every original feasible integer x has a lift attaining equality. Hence the same bidirectional feasible projection, optimal mapping and epigraph-carrier proof apply. An arbitrary slack h need not evaluate to F(x); graph-equality carriers still require the separate ownership proof above. Zero weights are omitted, and negative original distance weights cannot use this argument.
+
+This is the diagonal-curvature specialization of the existing Monge identity, not a new method. Double telescoping gives curvature D[k,k]=−2w[e,k] and off-diagonal curvature0; its boundary contribution is c'+u'x+Σ w(s_i+s_j). Thus the general existing term D min(s_i,s_j) becomes the two-row hypograph just written. All affine contributions must be aggregated exactly into the original-coordinate linear objective; they are not discarded.
+
+For crossdock_15x7, w=f and c'=12992. The native linear objective is12992+Σ_e,k f(s_i,k+s_j,k)−2Σ_e,k f h[e,k]. In original coordinates its unary coefficient at node i,label a is a times the sum of incident f, so all such coefficients are bounded by6×1624=9744 even without using tighter node degrees, exactly representable integers. Each negative auxiliary coefficient is−2f with magnitude≤100. The rows have only one tail and h, rather than both tails and z, explaining3078 vs5472 inline added nonzeros at the same342 columns/684 rows. No half-weight or approximate numerical identity is used. The compiled objective and every aggregated coefficient still need final stored native readback before a code release.

@@ -1,0 +1,131 @@
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Solver & SCIP \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/7}; unmerged \\
+Branch & \path{feat/diagonal-attainment}, from \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
+Implementation commit & \path{8386e51a6c3f745a66ec283ad7ab838642eb0eb7} \\
+Switch & \path{presolving/diagonal/enabled=TRUE}; default \texttt{FALSE} \\
+\bottomrule
+\end{tabular}
+
+Binary64 exponents
+retain their exact real values; no substitution of $1/5$ for a stored
+\texttt{0.2} is used.
+
+The native feature proves strict separation using directed interval
+arithmetic without assuming correctly rounded libm transcendental functions.
+For a positive binary64 endpoint, exact binary scaling writes
+$x=2^km$ with $1\leq m<2$. With $q=(m-1)/(m+1)$,
+\[
+ \log m=2\sum_{j=0}^{63}\frac{q^{2j+1}}{2j+1}+R,
+ \qquad 0\leq R\leq\frac{2q^{129}}{129(1-q^2)}.
+\]
+The positive tail is bounded by replacing every omitted denominator by
+129 and summing a geometric series. The same formula with $q=1/3$
+encloses $\log2$; adding $k\log2$ supplies the scale correction.
+Monotonicity combines endpoint enclosures into an interval logarithm.
+
+For an exponential endpoint $|z|\leq200$, binary scaling gives
+$|z|=2^st$ with $0\leq t\leq1/2$. Then
+\[
+ e^t=\sum_{j=0}^{32}\frac{t^j}{j!}+R,
+ \qquad 0\leq R\leq\frac{t^{33}/33!}{1-t/34}.
+\]
+Each successive omitted term is at most $t/34$ times its predecessor,
+proving this geometric upper bound. Repeated interval squaring reverses
+the scaling; reciprocals handle negative inputs. Small nonnegative integer
+powers use interval multiplication directly; other admitted powers use
+$\exp(p\log x)$ for a strictly positive base. Basic operations are directed
+through SCIP's interval arithmetic. Unavailable hardware rounding control,
+saturation or uncertain comparisons cause refusal.
+
+Every diagonal is evaluated. A winner is accepted only if its upper
+objective endpoint is strictly below all other candidates' lower endpoints.
+The presolver fixes the proven unique integer coordinates; it publishes no
+objective or global bound. SCIP's ordinary nonlinear machinery evaluates
+the remaining objective epigraph and publishes the final result.
+
+\subsection{Implementation}
+
+The first-round presolver inspects the complete \emph{current} problem,
+including current variables, global bounds, objective coefficients and
+nonlinear expressions. It requires 2--64 explicitly binary or integer
+coordinates; implied-integrality types refuse. They must have identical
+positive integer domains with at most 64 values and upper endpoint at most
+$10^9$, and one additional free continuous objective carrier of coefficient
+one. Integer objective coefficients vanish. The sole global checked and
+enforced row is $F(x)-z\leq0$; all other constraints refuse.
+
+Univariate term multisets must match exactly under coordinate renaming.
+At most 16 aggregate terms can have negative coefficients and powers of
+complete positive products, each containing every integer coordinate once.
+Every source child is checked even under a zero coefficient. Unknown
+handlers, nonfinite data, inexact coefficient multiplication during
+flattening, missing/repeated product factors and mismatched templates refuse.
+
+Native variable bounds, implications, cliques and global or local domain
+holes are refused because they can restrict the independent box beyond
+endpoint bounds. Unknown rowless feasibility handlers and active solution
+counting also refuse. Removed aggregated or multiaggregated owners refuse;
+only fully checked finite constant-fixed extras are allowed. Original/global/
+local bounds, holes, declared integrality and residual variable-bound
+metadata are checked, and the carrier cannot have implied integrality. The
+winner must satisfy the current local bounds.
+Active pricing and Benders decompositions also refuse. Strong-dual-reduction
+permission is required, excluding reoptimization. Bounds and statuses are
+rechecked before installing any fixing. Limits are depth 128, 256 additive
+univariate terms and 200,000 source/evaluation visits. Stop checks run every
+64 visits. The contract is a static mathematical problem; ordinary
+semantics-preserving presolve is supported within these guards, while
+callbacks changing the mathematical problem during publication are outside
+that contract. Refusal leaves the
+ordinary solver unchanged; with the feature off, its callback reads the
+switch and returns.
+
+\subsection{Local tests}
+
+The targeted native commands were
+\begin{quote}\small
+\path{/home/sgusev/minlp-bench-data/conda/scip-deps/bin/cmake --build /home/sgusev/build-scip/minlp-campaign-20261027/scip-diagonal --target scip unittest-presol-diagonal -j 4}
+
+\path{/home/sgusev/build-scip/minlp-campaign-20261027/scip-diagonal/tests/presol/unittest-presol-diagonal --verbose}
+
+\path{python3 /home/sgusev/work/minlp-campaign/diagonal/scip/check_local.py}.
+\end{quote}
+All 23 committed Criterion tests passed in fresh Release and Debug SCIP
+libraries, with assertions and API stage checks enabled in Debug. They cover true fixing, domain
+and template refusals, aggregate signs, repeated factors, hidden undefined
+children, ties, scaling and negative exponents, extra rows, maximization,
+current-source mutations, pricing and strong-dual permissions, and arithmetic
+boundaries. The implementation-stage mathematical review checked the
+analytic interval tails and compared 4517 logarithm, exponential and power
+enclosures with 120-digit mpmath values, finding no enclosure failures.
+This finite numerical check corroborates the proof and is not its basis.
+
+The off-check solved \path{nvs03}, \path{nvs04}, \path{nvs06} and
+\path{nvs09} twice with each build, for 16 solves. Settings were
+\path{lp/threads=1}, \path{parallel/maxnthreads=1},
+\path{limits/nodes=100}, \path{limits/time=600}, with dependency thread
+variables set to one. All four records of each instance had identical
+status, objective, bound, nodes and every recorded LP-iteration category.
+The time and node limits did not bind.
+
+With exactly \path{presolving/diagonal/enabled=TRUE}, \path{nvs09} reported
+the certified unique optimum and fixed all ten integer coordinates to nine.
+It solved at zero nodes and zero LP iterations, with objective and bound
+$-43.1343369180353$. Baseline and candidate-off both returned the identical
+tolerance-based value $-43.1343377116860$ at 37 nodes. This small objective
+difference is retained; it does not establish a different exact integer
+optimizer. No local timing claim is made.
+
+% External native-diagonal measurement/decision draft only; preserve source proof/guards.
+% Saved calculator/audit transcription, with final OFF bound separately from raw audit.
+
+\subsection{Limitations}
+
+The implementation accepts only its complete native source contract. Added
+constraints, heterogeneous domains, unequal coordinate weights, opaque
+functions and continuous resource couplings are unsupported. Interval
+overlap can cause refusal even when a unique diagonal exists. The theorem
+is a direct Jensen consequence and carries no novelty claim. Standard
+campaign and feature-interaction limitations apply.

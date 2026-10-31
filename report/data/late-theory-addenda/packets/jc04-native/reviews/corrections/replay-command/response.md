@@ -1,0 +1,1 @@
+Lead final readback found that the suggested direct checker replay would overwrite sealed timing fields. README now uses read-only runpy.run_path(...)[run]() with bytecode disabled. Checker, data, report and decision are unchanged. Prior README/manifest preserved.

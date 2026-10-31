@@ -1,0 +1,2 @@
+Task SHA256 verified: 2083672d7b0cbe95f94517590b9822cb03f012a32fc03c14bcd7c1459ee3af4a.
+Ancestor AGENTS discovery: no applicable filesystem AGENTS on write-directory ancestors or minlp-bench ancestors; notes AGENTS.md found and read. Initial broad rg --files -g AGENTS.md was overbroad and output truncated (1825 lines reported); it supplied no mathematical/source evidence and is not used for an absence conclusion. Subsequent ancestor checks were explicit and bounded. Directory absent immediately before exclusive mkdir; no conflict found.

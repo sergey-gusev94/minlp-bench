@@ -1,0 +1,1 @@
+The first newly authored metadata audit looked for the tranche pin in check_topic_report.py. The integration updates measured_extension.py. This was an audit path-selection error, not a report defect. The original failed audit and program remain here. No scientific/native program ran.

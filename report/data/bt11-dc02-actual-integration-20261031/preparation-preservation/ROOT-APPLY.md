@@ -1,0 +1,11 @@
+This is preparation preservation only, not mathematical, SOURCE, DATA, whole-report or release approval.
+
+Verify ready.json, SEAL.json, MANIFEST.json, APPLICATION-MANIFEST.json and all listed bytes with fresh data-only hashing. Do not run preserve.py or any stored program to apply this handoff. ROOT owns actual application and publication.
+
+The application manifest copies exact candidate files into absent report targets. The four acyclic controls are copied separately to the stated preparation-preservation prefix after their bindings verify. Existing immutable application files are required referenced bytes, not new copies. Verify every reused target hash and size before claiming this transport complete. Never borrow the live main, chapter, wrapper or README.
+
+inventory.json records every logical original in the complete proposal and independent preflight, including recovery/recovery-v2 physical outputs, both custody generations, failed candidates, tasks, checks and controls. storage-map.json maps every regular original file to exact Git-relative bytes. Unmatched content is stored once under preparation-originals; repeated content retains separate original metadata in the inventory. Known aliases, paths, types, modes and nanosecond mtimes are retained. There is no uid/gid, atime/ctime, ACL/xattr, sparse-extent, inode-identity or unknown-external-alias promise.
+
+A fresh complete data-only reconstruction verified every original path, byte, stated metadata field and known alias, then reverified both source trees unchanged. The private reconstruction tree is derived evidence and is excluded from application/publication. Its complete content is bound by the inventory and reconstruction receipt and can be independently recreated from published immutable targets and copied candidate bytes. No absolute local source path is required for recovery after publication.
+
+Apply only after all target absences/bytes and referenced immutable application files authenticate. Preserve all 476 protected originals exact and UNSTAGED. ROOT may legitimately change other report or index state; this handoff supplies no global immobility requirement, staging action, solver experiment, baseline/tag/default move or merge.

@@ -1,0 +1,9 @@
+# Preserved research incidents and limits
+
+- Initial read-only file discovery for AGENTS.md searched nested historical packet paths too broadly and produced truncated filenames. It did not inspect those bodies or confer review coverage. Subsequent discovery and reads used the named source packets and known corpus paths. Large search projections were treated as navigation, not evidence of complete source coverage.
+- The first PROTOCOL.md output and a large cohort-selection display were truncated by output limits. Applicable protocol sections were subsequently read in bounded chunks; the cohort is consulted as data through exact JSON and bound raw lines. No truncated display is used as a semantic pass.
+- The initial target directory did not exist; it was created as authorized. No other directory was written.
+- Initial decoder/opcode evidence is preserved in history/author-r1; zero-exponent-domain and arithmetic-fixture corrections preserve the preceding checker/results/component in history/author-r2. See review-dispositions.md. These are actual prior author versions, not reconstructed originals.
+- The initial selection description overclaimed that outcomes had not been consulted. Previously exposed diagnostic/BASE data had been read. Corrected source-selection.json states that exposure, the structural criteria and the absence of a new solve cohort; preceding selection and subject are preserved in history/review-subject-r1. No body, list or result changed.
+- The archive byte count in the first component draft was a transcription error. The current exact size is198,689,830 bytes and its pinned SHA256 matched throughout.
+- No failed native run, solver test, PDF attempt or remote operation exists: none was authorized or performed. No synthetic fixture is an official source or a performance observation.

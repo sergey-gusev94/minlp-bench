@@ -1,0 +1,83 @@
+"""New reviewer-owned exact bounded checks; no payload/native/archive imports."""
+from pathlib import Path
+from fractions import Fraction as F
+from itertools import product
+import json,hashlib
+HERE=Path(__file__).resolve().parent
+P=HERE.parents[1]
+def clean(rows):
+ d={}
+ for a,b in rows:
+  a=tuple(map(F,a));b=F(b);v=next((abs(v) for v in a if v),None)
+  if v is None:
+   if b<0:return None
+   continue
+  a=tuple(vv/v for vv in a);b/=v
+  if a not in d or b<d[a]:d[a]=b
+ return list(d.items())
+def fm_project(arcs,internal,bounds):
+ n=len(arcs);rows=[]
+ for i,(lo,hi) in enumerate(bounds):
+  a=[F(0)]*(n+1);a[i]=1;rows.append((a,hi));a=a.copy();a[i]=-1;rows.append((a,-lo))
+ for v,h in internal.items():
+  a=[F(int(u==v)-int(w==v)) for u,w in arcs]+[F(0)];rows.append((a,F(h)));rows.append(([-x for x in a],-F(h)))
+ a=[F(-int(u=='S')) for u,w in arcs]+[F(1)];rows.extend([(a,F(0)),([-x for x in a],F(0))]);rows=clean(rows)
+ for i in range(n):
+  if rows is None:return None
+  pos=[(a,b) for a,b in rows if a[0]>0];neg=[(a,b) for a,b in rows if a[0]<0];zero=[(a[1:],b) for a,b in rows if not a[0]]
+  new=zero[:]
+  for a,b in pos:
+   for c,d in neg:new.append(([x/a[0]+y/(-c[0]) for x,y in zip(a[1:],c[1:])],b/a[0]+d/(-c[0])))
+  rows=clean(new)
+ if rows is None:return None
+ lo=max((b/a[0] for a,b in rows if a[0]<0),default=None);hi=min((b/a[0] for a,b in rows if a[0]>0),default=None)
+ assert lo is not None and hi is not None
+ return None if lo>hi else (lo,hi)
+def recur(t,iv,h):
+ if t[0]=='e':return iv[t[1]],F(0)
+ left,B1=recur(t[1],iv,h);right,B2=recur(t[2],iv,h)
+ B=B1+B2+(h[t[3]] if t[0]=='s' else 0)
+ if left is None or right is None:return None,B
+ if t[0]=='p':r=(left[0]+right[0],left[1]+right[1])
+ else:
+  sh=B1+h[t[3]];r=max(left[0],right[0]-sh),min(left[1],right[1]-sh)
+ return (None if r[0]>r[1] else r),B
+checks=0;records=[]
+variants=[([('S','a'),('a','T'),('S','b'),('b','T')],('p',('s',('e',0),('e',1),'a'),('s',('e',2),('e',3),'b')),['a','b']),([('S','a'),('S','a'),('a','b'),('b','T')],('s',('s',('p',('e',0),('e',1)),('e',2),'a'),('e',3),'b'),['a','b'])]
+for vi,(arcs,tree,verts) in enumerate(variants):
+ for hs in product([F(-1,3),F(0),F(1,2)],repeat=2):
+  h=dict(zip(verts,hs))
+  for zs in product((0,1),repeat=4):
+   bounds=[(F(z*(i%2)),F(z)*([F(3,2),F(2),F(1),F(5,2)][i])) for i,z in enumerate(zs)]
+   expect=fm_project(arcs,h,bounds);actual,B=recur(tree,bounds,h)
+   assert actual==expect,(arcs,h,zs,bounds,expect,actual)
+   checks+=1
+  records.append({'variant':vi,'h':{k:str(v) for k,v in h.items()},'supports':16})
+m=json.loads((P/'results/exact-results.json').read_text())['motif'];arcs=[tuple(a) for a in m['arcs']];bounds=[tuple(map(F,b)) for b in m['bounds']];h={v:F(b) for v,b in m['h'].items()}
+assert fm_project(arcs,h,bounds)==(F(m['lower']),F(m['upper']))
+for q,x in m['recoveries']:
+ x=list(map(F,x));q=F(q)
+ assert all(l<=v<=u for v,(l,u) in zip(x,bounds))
+ assert sum(x[i] for i,(u,v) in enumerate(arcs) if u=='S')==q
+ for v,rhs in h.items():assert sum(x[i]*(int(u==v)-int(w==v)) for i,(u,w) in enumerate(arcs))==rhs
+# Verify rational reserve independently over a small nonnegative coefficient grid.
+reserve=0
+for lo,cap,a,c,fee,sigma in product([F(0),F(1)],[F(1),F(2)],[F(0),F(1,3)],[F(0),F(2)],[F(0),F(1)],[F(1,7),F(1)]):
+ for x in [lo,(lo+cap)/2,cap]:
+  cost=lambda y:fee+a*y*y+c*y
+  w=cost(x)+sigma
+  if cost(cap)<=w:v=cap
+  else:
+   low,hi=lo,cap;H=1+2*a*cap+c
+   assert cost(low)<=w
+   while hi-low>sigma/(2*H):
+    mid=(low+hi)/2
+    if cost(mid)<=w:low=mid
+    else:hi=mid
+   v=low
+  assert v>=x and cost(v)<=w
+  reserve+=1
+for eps in [F(1),F(1,2),F(1,100)]:
+ tau=eps/8;assert 1+4*tau/(1-4*tau)<=1+eps
+out={'status':'PASS','independent_algorithm':'Fourier-Motzkin projection of original incidence inequalities, no message recurrence reused in projection','ttsp_fixed_support_projections':checks,'motif_projection':'4/3 to 5, all stored recoveries independently checked','reserve_cases':reserve,'ratio_epsilons':['1','1/2','1/100'],'cases':records}
+(HERE/'independent-results.json').write_text(json.dumps(out,indent=2)+'\n');print(json.dumps(out,indent=2))

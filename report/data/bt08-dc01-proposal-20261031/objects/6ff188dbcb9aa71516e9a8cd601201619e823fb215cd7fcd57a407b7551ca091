@@ -1,0 +1,37 @@
+"""New stdlib static integrity and manifest/seal tool; no archive execution."""
+from pathlib import Path
+import hashlib,json,sys
+P=Path(__file__).resolve().parent
+def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def write(p,x):p.write_text(json.dumps(x,indent=2,sort_keys=True)+'\n')
+def entries(exclude):
+ return [dict(path=str(p.relative_to(P)),bytes=p.stat().st_size,sha256=sha(p)) for p in sorted(P.rglob('*')) if p.is_file() and not exclude(p.relative_to(P))]
+def validate():
+ idx=json.loads((P/'inputs/source-index.json').read_text());count=0
+ for x in idx:
+  if x.get('missing'):continue
+  p=P/x['copy'];b=p.read_bytes();assert sha(p)==x['sha256'];assert hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()==x['blob'];assert x['blob']+'\t'+x['path'] in (P/'inputs/source'/('discopt' if 'discopt' in x['repo'] else 'scip')/'tree.txt').read_text();count+=1
+ for x in json.loads((P/'provenance.json').read_text()):
+  if x.get('copy'):assert sha(P/x['copy'])==x['sha256']
+ r=json.loads((P/'checker/results.json').read_text());assert r['status']=='PASS';assert sha(P/'checker/check_exact.py')==r['program_sha256'];assert sha(P/'checker/models.json')==r['models_sha256'];assert r['qp_witnesses']==63;assert sum(b['inequalities'] for c in r['cases'] for b in c['branches'])==233;assert all(b['attains'] for c in r['cases'] for b in c['branches'])
+ assert len(list((P/'render').glob('page-*.png')))==7
+ assert not any(x in (P/'render/standalone.log').read_text() for x in ['Overfull','LaTeX Warning','! LaTeX Error'])
+ txt=(P/'render/standalone.txt').read_text();assert txt.count('\f')==7;assert all(f'({i})' in txt for i in range(1,20))
+ assert sha(P/'inputs/DC01-TASK.md')=='4186d83022535611d45517c9a18ab23cb627ea62f79c6d569c1f9c496348fae2'
+ return dict(status='PASS',selected_source_blobs=count,original_fixed_mask_QPs=63,mask_inequalities=233,pdf_pages=7,all_final_render_warnings_absent=True,ready_for_code=False,report_integration_pending=True,native_speed_established=False)
+if sys.argv[1]=='content':
+ write(P/'content-validation.json',validate());write(P/'content-manifest.json',dict(schema=1,files=entries(lambda r:r.parts[0]=='reviews' or str(r) in ['content-manifest.json','packet-manifest.json','seal.json','HANDOFF.md'])))
+ print(sha(P/'content-manifest.json'))
+elif sys.argv[1]=='seal':
+ validate();cm=sha(P/'content-manifest.json');reviews=[]
+ for label in ['A','B']:
+  p=P/'reviews'/label/'final-review.json';r=json.loads(p.read_text());assert r['content_manifest_sha256']==cm;assert r['status']=='PASS';reviews.append(dict(path=str(p.relative_to(P)),sha256=sha(p)))
+ write(P/'packet-manifest.json',dict(schema=1,files=entries(lambda r:str(r) in ['packet-manifest.json','seal.json'])))
+ write(P/'seal.json',dict(status='SEALED',content_manifest_sha256=cm,packet_manifest_sha256=sha(P/'packet-manifest.json'),reviews=reviews,validation=validate(),no_native_speed_claim=True))
+ print(json.dumps(json.loads((P/'seal.json').read_text()),indent=2))
+elif sys.argv[1]=='verify':
+ for name in ['content-manifest.json','packet-manifest.json']:
+  for x in json.loads((P/name).read_text())['files']:assert sha(P/x['path'])==x['sha256'];assert (P/x['path']).stat().st_size==x['bytes']
+ s=json.loads((P/'seal.json').read_text());assert sha(P/'content-manifest.json')==s['content_manifest_sha256'];assert sha(P/'packet-manifest.json')==s['packet_manifest_sha256'];assert {x['path'] for x in json.loads((P/'packet-manifest.json').read_text())['files']}=={str(p.relative_to(P)) for p in P.rglob('*') if p.is_file() and p.name not in ['packet-manifest.json','seal.json']}
+ for x in s['reviews']:assert sha(P/x['path'])==x['sha256']
+ print('PASS: all files accounted for; content, outer manifest, both reviews and seal exact')

@@ -1,0 +1,940 @@
+SOURCE discopt/python/discopt/gdp/propagate.py
+104:         for v in work._variables:
+105:             if int(v.size) == 1:
+106:                 self._col_of_var[id(v)] = offset
+107:             offset += int(v.size)
+108:         self.logic = [lc.expression for lc in space.tree.logic]
+109:         rows = []
+110:         for c in work._constraints:
+111:             if not isinstance(c, Constraint):
+112:                 continue
+113:             coeffs = _extract_body_coeffs(c.body, work, n)
+114:             if coeffs is None:
+115:                 continue
+116:             a, const = coeffs
+117:             a = np.asarray(a, dtype=np.float64)
+118:             support = np.flatnonzero(np.abs(a) > 0.0)
+119:             if support.size == 0 or not set(support.tolist()) <= self.indicator_cols:
+120:                 continue
+121:             # ``body sense 0`` with body = a @ y + const.
+122:             rows.append((support, a[support], c.sense, float(const)))
+123:         self.rows = rows
+124:         self.checks = 0
+125:         self.refuted = 0
+126: 
+127:     def _value_of(self, assign: Assignment) -> Any:
+128:         def value_of(bv: Any) -> Optional[bool]:
+129:             col = self._col_of_var.get(id(bv.variable))
+130:             if col is None or col not in assign:
+131:                 return None
+132:             return bool(assign[col])
+133: 
+134:         return value_of
+135: 
+136:     def refutes(self, assign: Assignment, tol: float = 1e-9) -> bool:
+137:         """Whether no completion of ``assign`` satisfies the logic and the rows."""
+138:         self.checks += 1
+139:         value_of = self._value_of(assign)
+140:         for e in self.logic:
+141:             if _kleene(e, value_of) is False:
+142:                 self.refuted += 1
+143:                 return True
+144:         for support, coef, sense, const in self.rows:
+145:             lo = hi = const
+146:             for j, a in zip(support.tolist(), coef.tolist()):
+147:                 if j in assign:
+148:                     lo += a * assign[j]
+149:                     hi += a * assign[j]
+150:                 elif a > 0:
+151:                     hi += a
+152:                 else:
+153:                     lo += a
+154:             if (
+155:                 (sense == "<=" and lo > tol)
+156:                 or (sense == ">=" and hi < -tol)
+157:                 or (sense == "==" and (lo > tol or hi < -tol))
+158:             ):
+159:                 self.refuted += 1
+160:                 return True
+161:         return False
+162: 
+163: 
+164: def _subtree_assignments(
+165:     node: DisjunctionNode, options: Any
+166: ) -> Iterator[tuple[list[DisjunctNode], Assignment]]:
+167:     """For each configuration of ``node``: the selection and every indicator it fixes."""
+168:     columns = options.columns
+169: 
+170:     def off(d: DisjunctNode, a: Assignment) -> None:
+171:         a[columns[d]] = 1 - d.active_value
+172:         for child in d.children:
+173:             if child.kind != "implication":
+174:                 for dd in child.disjuncts:
+175:                     off(dd, a)
+202:     depth-first walk over the roots that abandons a refuted prefix."""
+203:     checker = checker if checker is not None else LogicChecker(space)
+204:     per_root = [list(_subtree_assignments(r, space)) for r in space.tree.disjunctions]
+205: 
+206:     def walk(i: int, chosen: list[DisjunctNode], assign: Assignment) -> Iterator[list]:
+207:         if i == len(per_root):
+208:             yield list(chosen)
+209:             return
+210:         for selection, a in per_root[i]:
+211:             merged = {**assign, **a}
+212:             if checker.refutes(merged):
+213:                 continue
+214:             yield from walk(i + 1, chosen + selection, merged)
+215: 
+216:     yield from walk(0, [], {})
+217: 
+218: 
+219: def count_pruned(space: Any, cap: int, checker: Optional[LogicChecker] = None) -> Optional[int]:
+220:     """The number of unrefuted configurations, or ``None`` once it exceeds ``cap``."""
+221:     n = 0
+
+SOURCE discopt/crates/discopt-core/src/presolve/implied_bounds.rs
+1: //! Implied-bound propagation across linear constraints (B1 of the
+2: //! presolve roadmap).
+3: //!
+4: //! ## What this pass does
+5: //!
+6: //! For every constraint whose body is a degree-≤1 polynomial, derive an
+7: //! implied bound on each of its variables from the row activity under the
+8: //! current scalar variable bounds, and tighten the running bound vector.
+9: //!
+10: //! For a row `Σ c_i x_i + c0  ⊙  rhs` with `⊙ ∈ {≤, =, ≥}` and current
+11: //! per-variable intervals `x_i ∈ [lb_i, ub_i]`, define the activity
+12: //! contribution interval of variable `i`
+13: //!
+14: //! ```text
+15: //!     a_i = c_i · [lb_i, ub_i]
+16: //! ```
+17: //!
+18: //! and the activity interval of the rest of the row
+19: //!
+20: //! ```text
+21: //!     R_i = Σ_{k≠i} a_k + c0.
+22: //! ```
+23: //!
+24: //! For a `≤` constraint, isolating `c_i x_i ≤ rhs − R_i` yields an
+25: //! implied bound on `x_i`. For `≥` the bound is dual; for `=` both
+26: //! bounds apply. The pass intersects every such implied bound with
+27: //! the running vector.
+28: //!
+29: //! ## Distinction from `fbbt`
+30: //!
+31: //! [`super::fbbt::fbbt_with_cutoff`] is a general DAG-walking
+32: //! propagator: it is correct for arbitrary expressions but pays
+33: //! proportional cost in tree-traversal overhead. This pass is the
+34: //! linear specialisation: one O(nnz) sweep per constraint, no DAG
+35: //! descent. It often establishes the same fixed point on linear
+36: //! subproblems orders of magnitude faster, and provides cross-row
+37: //! propagation as a single deterministic sweep — the same constraint
+38: //! tightens every variable in its row in one pass.
+39: //!
+40: //! Nonlinear and partially-nonlinear rows are simply skipped; FBBT
+41: //! handles those.
+42: //!
+43: //! ## Scope (intentional, conservative)
+44: //!
+45: //! - Only rows whose body is a degree-≤1 polynomial in scalar
+46: //!   variable leaves.
+47: //! - Each leaf must resolve to a scalar `Variable` block (size == 1).
+48: //!   Indexed accesses into vector variables are skipped to keep the
+49: //!   pass simple; a future revision can add the bound-vector
+50: //!   bookkeeping to handle them.
+51: //! - One sweep over constraints per call. Iterating to a fixed point
+52: //!   is the orchestrator's responsibility.
+53: //!
+54: //! ## Determinism
+55: //!
+56: //! Constraints are scanned in `model.constraints` order; within each
+57: //! constraint, leaves are visited in arena-id order. No `HashMap`
+58: //! iteration on the hot path.
+59: 
+60: use super::fbbt::Interval;
+61: use super::polynomial::try_polynomial;
+62: use crate::expr::{ConstraintSense, ExprArena, ExprId, ExprNode, ModelRepr};
+63: 
+64: /// Per-pass statistics from implied-bound propagation.
+65: #[derive(Debug, Clone, Default)]
+66: pub struct ImpliedBoundsStats {
+67:     /// Number of constraints whose body was a usable linear row.
+68:     pub linear_rows_examined: usize,
+69:     /// Number of variables whose `lb` or `ub` was strictly tightened.
+70:     pub bounds_tightened: usize,
+71:     /// Number of constraints flagged infeasible (empty intersection
+72:     /// against the current box). Detection only — the pass does not
+73:     /// raise.
+74:     pub rows_flagged_infeasible: usize,
+75: }
+76: 
+77: /// Run implied-bound propagation over `model`'s linear rows, tightening
+78: /// `bounds` in place. Pure function on the inputs apart from the
+79: /// `bounds` argument.
+80: pub fn propagate_implied_bounds(model: &ModelRepr, bounds: &mut [Interval]) -> ImpliedBoundsStats {
+81:     let mut stats = ImpliedBoundsStats::default();
+82: 
+83:     for c in &model.constraints {
+84:         let row = match extract_linear_row(model, c.body) {
+85:             Some(r) => r,
+86:             None => continue,
+87:         };
+88:         stats.linear_rows_examined += 1;
+89:         propagate_row(&row, c.sense, c.rhs, bounds, &mut stats);
+90:     }
+91:     stats
+92: }
+93: 
+94: // ─────────────────────────────────────────────────────────────
+95: // Row extraction
+165: fn propagate_row(
+166:     row: &LinearRow,
+167:     sense: ConstraintSense,
+168:     rhs: f64,
+169:     bounds: &mut [Interval],
+170:     stats: &mut ImpliedBoundsStats,
+171: ) {
+172:     // Bail if any term references an out-of-range bound index — happens
+173:     // briefly during fixture construction in tests.
+174:     for (idx, _) in &row.terms {
+175:         if *idx >= bounds.len() {
+176:             return;
+177:         }
+178:     }
+179:     // Compute total activity Σ c_i [lb_i, ub_i] + constant.
+180:     let mut act_lo = row.constant;
+181:     let mut act_hi = row.constant;
+182:     for (idx, c) in &row.terms {
+183:         let b = bounds[*idx];
+184:         let (lo, hi) = scaled_interval(*c, b.lo, b.hi);
+185:         act_lo += lo;
+186:         act_hi += hi;
+187:     }
+188:     // Quick infeasibility check — only flag, don't act on it.
+189:     match sense {
+190:         ConstraintSense::Le if act_lo > rhs + 1e-9 => {
+191:             stats.rows_flagged_infeasible += 1;
+192:         }
+193:         ConstraintSense::Ge if act_hi < rhs - 1e-9 => {
+194:             stats.rows_flagged_infeasible += 1;
+195:         }
+196:         ConstraintSense::Eq if act_lo > rhs + 1e-9 || act_hi < rhs - 1e-9 => {
+197:             stats.rows_flagged_infeasible += 1;
+198:         }
+199:         _ => {}
+200:     }
+201: 
+202:     for &(idx, c) in &row.terms {
+203:         let b = bounds[idx];
+204:         let (own_lo, own_hi) = scaled_interval(c, b.lo, b.hi);
+205:         // Activity of the rest of the row.
+206:         let rest_lo = act_lo - own_lo;
+207:         let rest_hi = act_hi - own_hi;
+208:         // Implied bound on c_i * x_i:
+209:         //   Le:  c_i x_i ≤ rhs − rest_lo
+210:         //   Ge:  c_i x_i ≥ rhs − rest_hi
+211:         //   Eq:  rhs − rest_hi ≤ c_i x_i ≤ rhs − rest_lo
+212:         let (cx_lo, cx_hi) = match sense {
+213:             ConstraintSense::Le => (f64::NEG_INFINITY, rhs - rest_lo),
+214:             ConstraintSense::Ge => (rhs - rest_hi, f64::INFINITY),
+215:             ConstraintSense::Eq => (rhs - rest_hi, rhs - rest_lo),
+216:         };
+217:         // Divide by c to get bound on x_i. interval_div would handle
+218:         // sign-flipping; do it explicitly here for clarity.
+219:         let (x_lo, x_hi) = if c > 0.0 {
+220:             (cx_lo / c, cx_hi / c)
+221:         } else {
+222:             // Negative coeff flips the inequality direction.
+223:             (cx_hi / c, cx_lo / c)
+224:         };
+225:         let implied = Interval::new(x_lo, x_hi);
+226:         let new_b = bounds[idx].intersect(&implied);
+227:         // Floating-point only — only count strict tightenings.
+228:         let tol = 1e-12;
+229:         if new_b.lo > bounds[idx].lo + tol || new_b.hi < bounds[idx].hi - tol {
+230:             bounds[idx] = new_b;
+231:             stats.bounds_tightened += 1;
+232:         }
+
+SOURCE discopt/crates/discopt-core/src/presolve/cliques.rs
+1: //! Implied-clique extraction across binary variables (F2 of the
+2: //! presolve roadmap).
+3: //!
+4: //! ## What this pass does
+5: //!
+6: //! Detects pairs of binary variables `(b_i, b_j)` that cannot
+7: //! simultaneously equal 1 because some linear constraint forbids it.
+8: //! Each such pair is a 2-clique (edge) in the binary conflict graph;
+9: //! the orchestrator records them on the pass delta for downstream
+10: //! consumers (relaxation compiler, branching, primal heuristic).
+11: //!
+12: //! For a `≤` constraint `Σ a_k x_k + c0  ≤  rhs`, where every term
+13: //! involves a binary variable, two binaries `b_i` and `b_j` conflict
+14: //! if assigning both to 1 (and every other variable at its activity-
+15: //! minimising value) already violates the bound:
+16: //!
+17: //! ```text
+18: //!     a_i + a_j + min_activity_of_rest + c0  >  rhs
+19: //! ```
+20: //!
+21: //! For `≥` the same question is asked of the negated row: `b_i` and `b_j`
+22: //! conflict if setting both to 1 (every other binary at its activity-
+23: //! *maximising* value) already falls below the bound. `=` applies both
+24: //! tests. Every edge, whatever the row sense, means exactly one thing:
+25: //! **`b_i = b_j = 1` is infeasible**, so `b_i + b_j <= 1` is valid.
+26: //!
+27: //! #1603: the `≥` arm used to test "both at **0**" instead (a covering
+28: //! row `b0 + b1 + b2 >= 2` produced three edges), and its consumer --
+29: //! the root clique-cut separator -- reads every edge as "not both 1",
+30: //! so it would have emitted `b0 + b1 + b2 <= 1`, a cut that excludes
+31: //! every feasible point of that row.
+32: //!
+33: //! ## Index space
+34: //!
+35: //! Edges are reported in **flat column** indices (`VarInfo::offset`),
+36: //! the index space of the solver's `x` vector. Only scalar (size-1)
+37: //! binary blocks are inspected, so the block's offset IS its column.
+38: //! #1603: they used to be reported as variable-*block* indices, which
+39: //! coincide with flat columns only when every variable declared before
+40: //! the binary is a scalar. One array variable declared first shifted
+41: //! every edge onto the wrong columns, and the clique cut
+42: //! `sum x_C <= 1` landed on two continuous variables, cutting off the
+43: //! true optimum and returning a wrong `optimal`.
+44: //!
+45: //! ## What this pass does *not* do (yet)
+46: //!
+47: //! - It does not enumerate maximal cliques. Only pairwise edges are
+48: //!   produced. Maximal-clique extension over the edge graph is a
+49: //!   future enhancement and is what gives the full reduction in LP
+50: //!   relaxation strength reported by Achterberg et al. (2020).
+51: //! - It does not rewrite or replace the source constraint. The clique
+52: //!   data appears in the delta's `structure.cliques` field; the
+53: //!   model is unchanged.
+54: //! - It only inspects rows whose body is a polynomial of degree ≤ 1
+55: //!   and whose only variable factors are scalar binary variables.
+56: //!   Mixed continuous/binary rows are skipped to keep the activity
+57: //!   computation simple.
+58: //!
+59: //! ## Determinism
+60: //!
+61: //! Constraints are scanned in `model.constraints` order; within each
+62: //! constraint, binary leaves are sorted by variable-block index. Pair
+63: //! detection runs over `(i, j)` with `i < j`, so the resulting clique
+64: //! list is canonical. No `HashMap` iteration on the hot path.
+65: 
+66: use std::collections::BTreeSet;
+67: 
+68: use super::polynomial::try_polynomial;
+69: use crate::expr::{ConstraintSense, ExprNode, ModelRepr, VarType};
+70: 
+71: /// Per-pass diagnostics for clique extraction.
+72: #[derive(Debug, Clone, Default)]
+73: pub struct CliqueStats {
+74:     /// Number of constraints inspected.
+75:     pub linear_rows_scanned: usize,
+76:     /// Number of distinct conflict edges discovered (after dedup).
+77:     pub edges_found: usize,
+78: }
+79: 
+80: /// Result of [`extract_cliques`]: a list of conflict edges between
+81: /// scalar binary variables, in FLAT COLUMN indices. Each edge is
+82: /// `(i, j)` with `i < j`, meaning `x_i + x_j <= 1` is valid.
+83: #[derive(Debug, Clone, Default)]
+84: pub struct CliqueSet {
+85:     /// Edges, sorted lexicographically by `(i, j)`.
+86:     pub edges: Vec<(usize, usize)>,
+87: }
+88: 
+89: /// Run binary clique extraction. Pure function; never modifies the
+90: /// model.
+91: pub fn extract_cliques(model: &ModelRepr) -> (CliqueSet, CliqueStats) {
+92:     let mut stats = CliqueStats::default();
+93:     let mut edge_set: BTreeSet<(usize, usize)> = BTreeSet::new();
+94: 
+95:     // Pre-build a map from variable-block index to "is binary".
+96:     let is_binary: Vec<bool> = model
+97:         .variables
+98:         .iter()
+99:         .map(|v| matches!(v.var_type, VarType::Binary))
+100:         .collect();
+101: 
+102:     for c in &model.constraints {
+103:         let poly = match try_polynomial(&model.arena, c.body) {
+104:             Some(p) => p,
+105:             None => continue,
+106:         };
+107:         if poly.max_total_degree() > 1 {
+108:             continue;
+109:         }
+110:         // Collect (flat_column, coeff) pairs. All factors must resolve
+111:         // to binary scalar variables; otherwise skip the row. The column
+112:         // is the block's `offset` (a scalar block occupies exactly one
+113:         // column), never the block index -- see "Index space" above.
+114:         let mut row: Vec<(usize, f64)> = Vec::with_capacity(poly.monomials.len());
+115:         let mut ok = true;
+116:         for m in &poly.monomials {
+117:             if m.factors.len() != 1 || m.factors[0].1 != 1 {
+118:                 ok = false;
+119:                 break;
+120:             }
+121:             let leaf = m.factors[0].0;
+122:             let block = match model.arena.get(leaf) {
+123:                 ExprNode::Variable { index, size, .. } if *size == 1 => *index,
+124:                 _ => {
+125:                     ok = false;
+126:                     break;
+127:                 }
+128:             };
+129:             if !is_binary.get(block).copied().unwrap_or(false) {
+130:                 ok = false;
+131:                 break;
+132:             }
+133:             if m.coeff.abs() > 1e-15 {
+134:                 row.push((model.variables[block].offset, m.coeff));
+135:             }
+136:         }
+137:         if !ok || row.len() < 2 {
+138:             continue;
+139:         }
+140:         stats.linear_rows_scanned += 1;
+141: 
+142:         // Sort by column so output is canonical.
+143:         row.sort_by_key(|(b, _)| *b);
+144: 
+145:         // Compute the activity-extremum baseline: each binary at the
+146:         // value that *helps* the constraint (minimises LHS for Le,
+147:         // maximises for Ge). We then test pairs by forcing two
+148:         // binaries to 1 and checking whether the constraint can still
+149:         // hold.
+150:         scan_pairs(c.sense, c.rhs, poly.constant, &row, &mut edge_set);
+151:     }
+152: 
+153:     let mut edges: Vec<(usize, usize)> = edge_set.into_iter().collect();
+154:     edges.sort_unstable();
+155:     stats.edges_found = edges.len();
+156:     (CliqueSet { edges }, stats)
+157: }
+158: 
+159: /// Add every pair of `(b_i, b_j)` from `row` that conflicts under
+160: /// constraint `sense / rhs` with constant offset `c0` to `edges`.
+
+SOURCE discopt/python/discopt/_relax/quadratic_form.py
+150:     # Local imports: keep module import cheap and avoid any import cycle
+151:     # with milp_relaxation (which imports broadly from the _relax package).
+152:     from discopt._relax.milp_relaxation import _expr_to_polynomial
+153:     from discopt._relax.term_classifier import distribute_products
+154: 
+155:     # #1520: no except. ``_expr_to_polynomial`` abstains by returning ``None`` on
+156:     # any shape it cannot reduce (checked just below); it has no documented
+157:     # exception, so a raise is a defect and must not read as "not quadratic".
+158:     poly = _expr_to_polynomial(distribute_products(expr), model)
+159: 
+160:     if poly is None:
+161:         return None
+162: 
+163:     const, terms = poly
+164:     d = float(const)
+165: 
+166:     # First pass: collect the support and reject any degree >= 3 monomial,
+167:     # so the reduced matrix is allocated only for a row we can actually use.
+168:     support_set: set[int] = set()
+330:     because a caller passing an absolute one would reintroduce exactly the
+331:     defect.
+332: 
+333:     Returns ``None`` if ``Q`` is not finite (the eigen-decomposition would be
+334:     meaningless), so the caller can abstain to its existing rigorous path.
+335: 
+336:     Args:
+337:         Q: A square, (approximately) symmetric matrix.
+338: 
+339:     Returns:
+340:         ``True`` if ``Q`` is PSD to within the arithmetic's resolution,
+341:         ``False`` if it is measurably indefinite/negative, ``None`` if ``Q``
+342:         is not usable (non-finite entries, non-square).
+343:     """
+344:     # Local import: ``convexity`` pulls in the interval machinery, and this
+345:     # module is imported from inside that package's functions — keep the
+346:     # dependency one-directional at module-import time.
+347:     from discopt._relax.convexity.eigenvalue import psd_decision_slack
+348: 
+349:     Qa = np.asarray(Q, dtype=np.float64)
+350:     if Qa.ndim != 2 or Qa.shape[0] != Qa.shape[1]:
+351:         return None
+352:     if not np.all(np.isfinite(Qa)):
+353:         return None
+354:     if Qa.shape[0] == 0:
+355:         # The zero-dimensional form xᵀ Q x with n == 0 is the constant 0,
+356:         # trivially PSD (convex).
+357:         return True
+358:     sym = 0.5 * (Qa + Qa.T)
+359:     lam_min = float(np.linalg.eigvalsh(sym)[0])
+360:     return lam_min >= -psd_decision_slack(float(np.linalg.norm(sym, "fro")))
+361: 
+362: 
+363: def quadratic_is_nsd(Q: np.ndarray) -> Optional[bool]:
+364:     """Exact NSD (negative semidefinite) test — ``quadratic_is_psd(-Q)``.
+365: 
+366:     ``True`` if ``Q`` is negative semidefinite (the form is concave),
+
+SOURCE discopt/crates/discopt-core/src/presolve/fbbt.rs
+1: //! Feasibility-Based Bound Tightening (FBBT).
+2: //!
+3: //! Implements interval arithmetic and forward/backward propagation
+4: //! through the expression DAG to tighten variable bounds.
+5: 
+6: use crate::expr::{
+7:     xlogx, BinOp, ConstraintSense, ExprArena, ExprId, ExprNode, MathFunc, ModelRepr,
+8:     ObjectiveSense, UnOp, VarType, XLOG_FLOOR,
+9: };
+10: use crate::presolve::directed::{
+11:     abs_down, abs_up, add_down, add_up, div_down, div_up, lib_down, lib_up, mul_down, mul_up,
+12:     next_down, next_up, powi_down, powi_up, root_down, root_up, sqrt_down, sqrt_up, sub_down,
+13:     sub_up, LIB_ULPS,
+14: };
+15: use std::f64::consts::PI;
+16: use std::time::Instant;
+17: 
+18: /// Feasibility tolerance for declaring a constraint infeasible during FBBT.
+19: ///
+20: /// A forward-propagated constraint body that misses its required output bound
+21: /// by less than this is treated as feasible (numerical noise), not as proof of
+22: /// infeasibility. Matches the solver's absolute feasibility tolerance (1e-6)
+23: /// and is deliberately larger than the FBBT convergence tolerance (~1e-8) so
+24: /// that eps-scale residuals from approximate reformulations (e.g. GDP hull
+25: /// perspective forms) cannot fabricate an unsound infeasibility certificate.
+26: pub const FEAS_TOL: f64 = 1e-6;
+27: 
+28: // ─────────────────────────────────────────────────────────────
+29: // Interval type
+30: // ─────────────────────────────────────────────────────────────
+31: 
+32: /// A closed interval `[lo, hi]`.
+33: ///
+34: /// An interval with `lo > hi` is empty, representing infeasibility.
+35: #[derive(Debug, Clone, Copy)]
+36: pub struct Interval {
+37:     /// Lower bound of the interval.
+38:     pub lo: f64,
+39:     /// Upper bound of the interval.
+40:     pub hi: f64,
+41: }
+42: 
+43: impl Interval {
+44:     /// Create a new interval.
+45:     pub fn new(lo: f64, hi: f64) -> Self {
+46:         Self { lo, hi }
+47:     }
+48: 
+49:     /// The entire real line.
+50:     pub fn entire() -> Self {
+51:         Self {
+52:             lo: f64::NEG_INFINITY,
+53:             hi: f64::INFINITY,
+54:         }
+55:     }
+56: 
+57:     /// A point interval `[v, v]`.
+58:     pub fn point(v: f64) -> Self {
+59:         Self { lo: v, hi: v }
+60:     }
+61: 
+62:     /// An empty interval.
+63:     pub fn empty() -> Self {
+64:         Self {
+65:             lo: f64::INFINITY,
+66:             hi: f64::NEG_INFINITY,
+67:         }
+68:     }
+69: 
+70:     /// Width of the interval.
+71:     pub fn width(&self) -> f64 {
+72:         self.hi - self.lo
+73:     }
+74: 
+75:     /// Whether the interval is *formally* inverted (`lo > hi`), with **zero**
+
+SOURCE scip/src/scip/cons_indicator.c
+25: /**@file   cons_indicator.c
+26:  * @ingroup DEFPLUGINS_CONS
+27:  * @brief  constraint handler for indicator constraints
+28:  * @author Marc Pfetsch
+29:  *
+30:  * An indicator constraint is given by a binary variable \f$y\f$ and an inequality \f$ax \leq
+31:  * b\f$. It states that if \f$y = 1\f$ then \f$ax \leq b\f$ holds.
+32:  *
+33:  * This constraint is handled by adding a slack variable \f$s:\; ax - s \leq b\f$ with \f$s \geq
+34:  * 0\f$. The constraint is enforced by fixing \f$s\f$ to 0 if \f$y = 1\f$.
+35:  *
+36:  * @note The constraint only implements an implication not an equivalence, i.e., it does not ensure
+37:  * that \f$y = 1\f$ if \f$ax \leq b\f$ or equivalently if \f$s = 0\f$ holds.
+38:  *
+39:  * This constraint is equivalent to a linear constraint \f$ax - s \leq b\f$ and an SOS1 constraint on
+40:  * \f$y\f$ and \f$s\f$ (at most one should be nonzero). In the indicator context we can, however,
+41:  * separate more inequalities.
+42:  *
+43:  * The name indicator apparently comes from CPLEX.
+44:  *
+45:  *
+3910: 
+3911:       SCIP_CALL( SCIPaddConflictBinvar(scip, consdata->binvar) );
+3912:       SCIP_CALL( SCIPaddConflictLb(scip, consdata->slackvar, NULL) );
+3913:       SCIP_CALL( SCIPanalyzeConflictCons(scip, cons, NULL) );
+3914: 
+3915:       return SCIP_OKAY;
+3916:    }
+3917: 
+3918:    /* if exactly one of the variables is fixed to be nonzero */
+3919:    if ( consdata->nfixednonzero == 1 )
+3920:    {
+3921:       /* if binvar is fixed to be nonzero */
+3922:       if ( SCIPvarGetLbLocal(consdata->binvar) > 0.5 )
+3923:       {
+3924:          assert( SCIPvarGetStatus(consdata->slackvar) != SCIP_VARSTATUS_MULTAGGR );
+3925: 
+3926:          /* if slack variable is not already fixed to 0 */
+3927:          if ( ! SCIPisZero(scip, SCIPvarGetUbLocal(consdata->slackvar)) )
+3928:          {
+3929:             SCIPdebugMsg(scip, "Binary variable <%s> is fixed to be nonzero, fixing slack variable <%s> to 0.\n",
+3930:                SCIPvarGetName(consdata->binvar), SCIPvarGetName(consdata->slackvar));
+3931: 
+3932:             /* fix slack variable to 0 */
+3933:             SCIP_CALL( SCIPinferVarUbCons(scip, consdata->slackvar, 0.0, cons, 0, FALSE, &infeasible, &tightened) );
+3934:             assert( ! infeasible );
+3935:             if ( tightened )
+3936:                ++(*nGen);
+3937:          }
+3938:       }
+3939: 
+3940:       /* if slackvar is fixed to be nonzero */
+3941:       if ( SCIPisFeasPositive(scip, SCIPvarGetLbLocal(consdata->slackvar)) )
+3942:       {
+3943:          /* if binary variable is not yet fixed to 0 */
+3944:          if ( SCIPvarGetUbLocal(consdata->binvar) > 0.5 )
+3945:          {
+3946:             SCIPdebugMsg(scip, "Slack variable <%s> is fixed to be nonzero, fixing binary variable <%s> to 0.\n",
+3947:                SCIPvarGetName(consdata->slackvar), SCIPvarGetName(consdata->binvar));
+3948: 
+3949:             /* fix binary variable to 0 */
+3950:             SCIP_CALL( SCIPinferVarUbCons(scip, consdata->binvar, 0.0, cons, 1, FALSE, &infeasible, &tightened) );
+3951:             assert( ! infeasible );
+3952:             if ( tightened )
+3953:                ++(*nGen);
+3954:          }
+3955:       }
+6258: 
+6259:          SCIP_STRINGEQ( SCIPconshdlrGetName(SCIPconsGetHdlr(consdata->lincons)), "linear", SCIP_INVALIDCALL );
+6260: 
+6261:          /* add implications if not yet done */
+6262:          if ( ! consdata->implicationadded )
+6263:          {
+6264:             int nbnds = 0;
+6265:             SCIP_CALL( SCIPaddVarImplication(scip, consdata->binvar, TRUE, consdata->slackvar, SCIP_BOUNDTYPE_UPPER, 0.0,
+6266:                   &cutoff, &nbnds) );
+6267:             *nchgbds += nbnds;
+6268: 
+6269:             /* cutoff/infeasible might be true if preprocessing was truncated */
+6270:             /* note: nbdchgs == 0 is not necessarily true, because preprocessing might be truncated. */
+
+SOURCE scip/src/scip/cons_linear.c
+6970:       }
+6971:    }
+6972: 
+6973:    return SCIP_OKAY;
+6974: }
+6975: 
+6976: #define MAXTIGHTENROUNDS 10
+6977: 
+6978: /** tightens bounds of variables in constraint due to activity bounds */
+6979: static
+6980: SCIP_RETCODE tightenBounds(
+6981:    SCIP*                 scip,               /**< SCIP data structure */
+6982:    SCIP_CONS*            cons,               /**< linear constraint */
+6983:    SCIP_Real             maxeasyactivitydelta,/**< maximum activity delta to run easy propagation on linear constraint */
+6984:    SCIP_Bool             sortvars,           /**< should variables be used in sorted order? */
+6985:    SCIP_Bool*            cutoff,             /**< pointer to store whether the node can be cut off */
+6986:    int*                  nchgbds             /**< pointer to count the total number of tightened bounds */
+6987:    )
+6988: {
+6989:    SCIP_CONSDATA* consdata;
+6990:    unsigned int tightenmode;
+6991:    int nvars;
+6992:    int nrounds;
+6993:    int lastchange;
+6994:    int oldnchgbds;
+6995: #ifndef SCIP_DEBUG
+6996:    int oldnchgbdstotal;
+6997: #endif
+6998:    int v;
+6999:    SCIP_Bool force;
+7000:    SCIP_Bool easycase;
+7890:  *        and also add the binary to binary implication also for non-successive variables for which the same argument
+7891:  *        holds
+7892:  *
+7893:  *            maxactivity - vals[i] - vals[j] < lhs
+7894:  *
+7895:  *        e.g. you could multiply the above example by -1
+7896:  *
+7897:  *  2. if the linear constraint represents a set-packing or set-partitioning constraint, the whole constraint is added
+7898:  *     as clique, (this part is done at the end of the method)
+7899:  *
+7900:  */
+7901: static
+7902: SCIP_RETCODE extractCliques(
+7903:    SCIP*                 scip,               /**< SCIP data structure */
+7904:    SCIP_CONS*            cons,               /**< linear constraint */
+7905:    SCIP_Real             maxeasyactivitydelta,/**< maximum activity delta to run easy propagation on linear constraint */
+7906:    SCIP_Bool             sortvars,           /**< should variables be used in sorted order? */
+7907:    int*                  nfixedvars,         /**< pointer to count number of fixed variables */
+7908:    int*                  nchgbds,            /**< pointer to count the total number of tightened bounds */
+7909:    SCIP_Bool*            cutoff              /**< pointer to store TRUE, if a cutoff was found */
+7910:    )
+7911: {
+7912:    SCIP_VAR** vars;
+7913:    SCIP_Real* vals;
+7914:    SCIP_CONSDATA* consdata;
+7915:    SCIP_Bool lhsclique;
+7916:    SCIP_Bool rhsclique;
+7917:    SCIP_Bool finitelhs;
+7918:    SCIP_Bool finiterhs;
+7919:    SCIP_Bool finiteminact;
+7920:    SCIP_Bool finitemaxact;
+8060:                   /* binary to binary implications will be collected when extrating cliques */
+8061:                   if( !SCIPvarIsBinary(vars[v]) )
+8062:                   {
+8063:                      if( v != position )
+8064:                      {
+8065:                         if( vals[v] > 0 )
+8066:                         {
+8067:                            /* add implications */
+8068:                            SCIP_CALL( SCIPaddVarImplication(scip, vars[position], posval, vars[v], SCIP_BOUNDTYPE_UPPER, SCIPvarGetLbGlobal(vars[v]), &infeasible, &nbdchgs) );
+8069:                            ++nimpls;
+8070:                            *nchgbds += nbdchgs;
+8071:                         }
+8072:                         else
+8073:                         {
+8074:                            /* add implications */
+8075:                            SCIP_CALL( SCIPaddVarImplication(scip, vars[position], posval, vars[v], SCIP_BOUNDTYPE_LOWER, SCIPvarGetUbGlobal(vars[v]), &infeasible, &nbdchgs) );
+8076:                            ++nimpls;
+8077:                            *nchgbds += nbdchgs;
+8078:                         }
+8079: 
+8080:                         if( infeasible )
+8081:                         {
+8082:                            *cutoff = TRUE;
+8083:                            break;
+8084:                         }
+8085:                      }
+8086:                   }
+8087:                   /* stop when reaching a 'real' binary variable because the variables are sorted after their type */
+8088:                   else if( SCIPvarGetType(vars[v]) == SCIP_VARTYPE_BINARY && !SCIPvarIsImpliedIntegral(vars[v]) )
+8089:                      break;
+8090:                }
+8091:             }
+8092: 
+8093:             /* if the left hand side and the maximal activity are finite and changing the variable with the biggest
+8094:              * influence to their bound forces all other variables to be at their minimal contribution, we can add these
+8095:              * implications
+8096:              */
+8097:             if( finitelhs && finitemaxact && SCIPisEQ(scip, QUAD_TO_DBL(consdata->glbmaxactivity), consdata->lhs - maxabscontrib) )
+8098:             {
+8099:                for( v = nvars - 1; v >= 0; --v )
+8100:                {
+8101:                   /* binary to binary implications will be collected when extrating cliques */
+8102:                   if( !SCIPvarIsBinary(vars[v]) )
+8103:                   {
+8104:                      if( v != position )
+8105:                      {
+8106:                         if( vals[v] > 0 )
+8107:                         {
+8108:                            /* add implications */
+8109:                            SCIP_CALL( SCIPaddVarImplication(scip, vars[position], posval, vars[v], SCIP_BOUNDTYPE_LOWER, SCIPvarGetUbGlobal(vars[v]), &infeasible, &nbdchgs) );
+8110:                            ++nimpls;
+8111:                            *nchgbds += nbdchgs;
+8112:                         }
+8113:                         else
+8114:                         {
+8115:                            /* add implications */
+8116:                            SCIP_CALL( SCIPaddVarImplication(scip, vars[position], posval, vars[v], SCIP_BOUNDTYPE_UPPER, SCIPvarGetLbGlobal(vars[v]), &infeasible, &nbdchgs) );
+8117:                            ++nimpls;
+8118:                            *nchgbds += nbdchgs;
+8119:                         }
+8120: 
+
+SOURCE scip/src/scip/presol_implics.c
+104: 
+105:    /* get active binary problem variables */
+106:    vars = SCIPgetVars(scip);
+107:    nbinvars = SCIPgetNBinVars(scip);
+108: 
+109:    /* look for variable implications in x == 0 and x == 1 with the same implied variable:
+110:     *  x = 0 -> y = lb, and x = 1 -> y = lb: fix y to lb
+111:     *  x = 0 -> y = lb, and x = 1 -> y = ub: aggregate y == lb + (ub-lb)x
+112:     *  x = 0 -> y = ub, and x = 1 -> y = lb: aggregate y == ub - (ub-lb)x
+113:     *  x = 0 -> y = ub, and x = 1 -> y = ub: fix y to ub
+114:     * the fixings and aggregations are stored in a buffer and applied afterwards, because fixing and aggregation
+115:     * would modify the vars array and the implication arrays
+116:     */
+117:    for( v = 0; v < nbinvars; ++v )
+118:    {
+119:       SCIP_VAR** implvars[2];
+120:       SCIP_BOUNDTYPE* impltypes[2];
+121:       SCIP_Real* implbounds[2];
+122:       int nimpls[2];
+123:       int varfixing;
+124:       int i0;
+125:       int i1;
+126: 
+127:       /* don't perform presolving operations on deleted variables */
+128:       if( SCIPvarIsDeleted(vars[v]) )
+129:          continue;
+130: 
+131:       /* get implications for given variable */
+132:       for( varfixing = 0; varfixing < 2; ++varfixing )
+133:       {
+134:          implvars[varfixing] = SCIPvarGetImplVars(vars[v], (SCIP_Bool)varfixing);
+135:          impltypes[varfixing] = SCIPvarGetImplTypes(vars[v], (SCIP_Bool)varfixing);
+136:          implbounds[varfixing] = SCIPvarGetImplBounds(vars[v], (SCIP_Bool)varfixing);
+137:          nimpls[varfixing] = SCIPvarGetNImpls(vars[v], (SCIP_Bool)varfixing);
+138:       }
+139: 
+140:       /* scan implication arrays for equal variables */
+141:       i0 = 0;
+142:       i1 = 0;
+143:       while( i0 < nimpls[0] && i1 < nimpls[1] )
+144:       {
+145:          int index0;
+215: 
+216:                   if( impltypes[0][i0] == SCIP_BOUNDTYPE_UPPER
+217:                      && SCIPisEQ(scip, implbounds[0][i0], implvarlb)
+218:                   && SCIPisEQ(scip, implbounds[1][i1], implvarub) )
+219:                   {
+220:                      /* found implication x = 0 -> y = lb and x = 1 -> y = ub  =>  aggregate y = lb + (ub-lb) * x */
+221:                      SCIP_CALL( SCIPreallocBufferArray(scip, &aggrvars, naggregations+1) );
+222:                      SCIP_CALL( SCIPreallocBufferArray(scip, &aggraggvars, naggregations+1) );
+223:                      SCIP_CALL( SCIPreallocBufferArray(scip, &aggrcoefs, naggregations+1) );
+224:                      SCIP_CALL( SCIPreallocBufferArray(scip, &aggrconsts, naggregations+1) );
+225:                      aggrvars[naggregations] = implvars[0][i0];
+226:                      aggraggvars[naggregations] = vars[v];
+227:                      aggrcoefs[naggregations] = implvarub - implvarlb;
+228:                      aggrconsts[naggregations] = implvarlb;
+229: 
+230:                      SCIPdebugMsg(scip, " -> <%s> = 0 -> <%s> = %g, and <%s> = 1 -> <%s> = %g:  aggregate <%s> = %g %+g<%s>\n",
+231:                         SCIPvarGetName(vars[v]), SCIPvarGetName(implvars[0][i0]), implbounds[0][i0],
+232:                         SCIPvarGetName(vars[v]), SCIPvarGetName(implvars[1][i1]), implbounds[1][i1],
+233:                         SCIPvarGetName(aggrvars[naggregations]), aggrconsts[naggregations], aggrcoefs[naggregations],
+234:                         SCIPvarGetName(aggraggvars[naggregations]));
+235: 
+236:                      naggregations++;
+237:                   }
+238:                   else if( impltypes[0][i0] == SCIP_BOUNDTYPE_LOWER
+239:                      && SCIPisEQ(scip, implbounds[0][i0], implvarub)
+240:                   && SCIPisEQ(scip, implbounds[1][i1], implvarlb) )
+241:                   {
+242:                      /* found implication x = 0 -> y = ub and x = 1 -> y = lb  =>  aggregate y = ub - (ub-lb) * x */
+243:                      SCIP_CALL( SCIPreallocBufferArray(scip, &aggrvars, naggregations+1) );
+244:                      SCIP_CALL( SCIPreallocBufferArray(scip, &aggraggvars, naggregations+1) );
+245:                      SCIP_CALL( SCIPreallocBufferArray(scip, &aggrcoefs, naggregations+1) );
+246:                      SCIP_CALL( SCIPreallocBufferArray(scip, &aggrconsts, naggregations+1) );
+247:                      aggrvars[naggregations] = implvars[0][i0];
+248:                      aggraggvars[naggregations] = vars[v];
+249:                      aggrcoefs[naggregations] = implvarlb - implvarub;
+250:                      aggrconsts[naggregations] = implvarub;
+251: 
+252:                      SCIPdebugMsg(scip, " -> <%s> = 0 -> <%s> = %g, and <%s> = 1 -> <%s> = %g:  aggregate <%s> = %g %+g<%s>\n",
+253:                         SCIPvarGetName(vars[v]), SCIPvarGetName(implvars[0][i0]), implbounds[0][i0],
+254:                         SCIPvarGetName(vars[v]), SCIPvarGetName(implvars[1][i1]), implbounds[1][i1],
+255:                         SCIPvarGetName(aggrvars[naggregations]), aggrconsts[naggregations], aggrcoefs[naggregations],
+256:                         SCIPvarGetName(aggraggvars[naggregations]));
+257: 
+258:                      naggregations++;
+259:                   }
+260:                }
+261:             }
+262: 
+263:             /* process the next implications */
+264:             i0++;
+265:             i1++;
+
+SOURCE scip/src/scip/cons_varbound.c
+25: /**@file   cons_varbound.c
+26:  * @ingroup DEFPLUGINS_CONS
+27:  * @brief  Constraint handler for variable bound constraints \f$lhs \le x + c y \le rhs\f$.
+28:  * @author Tobias Achterberg
+29:  * @author Timo Berthold
+30:  * @author Michael Winkler
+31:  * @author Gerald Gamrath
+32:  * @author Stefan Heinz
+33:  *
+34:  * This constraint handler handles a special type of linear constraints, namely variable bound constraints.
+35:  * A variable bound constraint has the form
+36:  * \f[
+37:  *   lhs \leq x + c y \leq rhs
+38:  * \f]
+39:  * with coefficient \f$c \in Q\f$, \f$lhs\in Q \cup \{-\infty\}\f$, \f$rhs\in Q \cup \{\infty\}\f$,
+40:  * and decision variables \f$x\f$ (non-binary) and \f$y\f$ (binary or integer).
+41:  *
+42:  * @note Although x must be non-binary when the constraint is created, it can happen that x is upgraded to a binary
+43:  *       variable, e.g. due to aggregations or bound changes in presolving.
+44:  */
+45: /*---+----1----+----2----+----3----+----4----+----5----+----6----+----7----+----8----+----9----+----0----+----1----+----2*/
+46: 
+47: #include <ctype.h>
+
+SOURCE scip/src/scip/nlhdlr_quadratic.c
+25: /**@file   nlhdlr_quadratic.c
+26:  * @ingroup DEFPLUGINS_NLHDLR
+27:  * @brief  nonlinear handler to handle quadratic expressions
+28:  * @author Felipe Serrano
+29:  * @author Antonia Chmiela
+30:  *
+31:  * Some definitions:
+32:  * - a `BILINEXPRTERM` is a product of two expressions
+33:  * - a `QUADEXPRTERM` stores an expression `expr` that is known to appear in a nonlinear, quadratic term, that is
+34:  *   `expr^2` or `expr*other_expr`. It stores its `sqrcoef` (that can be 0), its linear coef and all the bilinear expression
+35:  *   terms in which expr appears.
+36:  */
+37: 
+38: /*---+----1----+----2----+----3----+----4----+----5----+----6----+----7----+----8----+----9----+----0----+----1----+----2*/
+39: 
+40: /* #define DEBUG_INTERSECTIONCUT */
+41: /* #define DEBUG_MONOIDAL */
+42: /* #define INTERCUT_MOREDEBUG */
+43: /* #define INTERCUTS_VERBOSE */
+44: 
+45: #ifdef INTERCUTS_VERBOSE
+46: #define INTER_LOG
+47: #endif
+48: 
+49: #ifdef INTER_LOG
+50: #define INTERLOG(x) if( SCIPgetSubscipDepth(scip) == 0 && SCIPgetVerbLevel(scip) >= SCIP_VERBLEVEL_NORMAL ) { x }
+51: #else
+52: #define INTERLOG(x)
+53: #endif
+54: 
+55: #include "scip/cons_nonlinear.h"
+56: #include "scip/pub_nlhdlr.h"
+57: #include "scip/nlhdlr_quadratic.h"
+58: #include "scip/expr_pow.h"
+59: #include "scip/expr_sum.h"
+60: #include "scip/expr_var.h"
+61: #include "scip/expr_product.h"
+62: #include "scip/pub_misc_rowprep.h"
+63: 
+64: /* fundamental nonlinear handler properties */
+65: #define NLHDLR_NAME                    "quadratic"
+66: #define NLHDLR_DESC                    "handler for quadratic expressions"
+67: #define NLHDLR_DETECTPRIORITY          1
+68: #define NLHDLR_ENFOPRIORITY            100
+69: 
+70: /* properties of the quadratic nlhdlr statistics table */
+71: #define TABLE_NAME_QUADRATIC           "nlhdlr_quadratic"
+72: #define TABLE_DESC_QUADRATIC           "quadratic nlhdlr statistics table"
+73: #define TABLE_POSITION_QUADRATIC       14700                  /**< the position of the statistics table */
+74: #define TABLE_EARLIEST_STAGE_QUADRATIC SCIP_STAGE_TRANSFORMED /**< output of the statistics table is only printed from this stage onwards */
+75: 
+76: /* some default values */
+77: #define INTERCUTS_MINVIOL              1e-4
+78: #define DEFAULT_USEINTERCUTS           FALSE
+79: #define DEFAULT_USESTRENGTH            FALSE
+80: #define DEFAULT_USEMONOIDAL            TRUE

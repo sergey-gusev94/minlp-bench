@@ -1,0 +1,30 @@
+from pathlib import Path
+import json,hashlib,subprocess,stat
+O=Path(__file__).parent;P=Path('/home/sgusev/work/minlp-theory-speed-20261030/theory/fixed-charge-flow-approximation-compiler');B=P.parents[1];R=Path('/home/sgusev/worktrees/minlp-campaign-report')
+def h(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def dump(n,z):(O/n).write_text(json.dumps(z,indent=2)+'\n')
+inv=json.loads((O/'packet-input-inventory.json').read_text());assert {str(p.relative_to(P)) for p in P.rglob('*') if p.is_file()}==set(inv)
+for f,x in inv.items():
+ p=P/f;s=p.stat();assert h(p)==x['sha256'] and s.st_size==x['bytes'] and stat.S_IMODE(s.st_mode)==x['mode'] and s.st_mtime_ns==x['mtime_ns'],f
+prot=json.loads((B/'preserved-worktree.json').read_text())['files']
+for f,digest in prot.items():assert h(R/f)==digest,f
+def git(*a):return subprocess.check_output(['git','-C',str(R),*a])
+index={};head={}
+for rec in git('ls-files','--stage','-z').split(b'\0'):
+ if rec:
+  hdr,f=rec.split(b'\t',1);mode,oid,stage=hdr.split()
+  if f.decode() in prot:assert stage==b'0';index[f.decode()]=(mode,oid)
+for rec in git('ls-tree','-r','-z','HEAD','--',*prot).split(b'\0'):
+ if rec:
+  hdr,f=rec.split(b'\t',1);mode,typ,oid=hdr.split();head[f.decode()]=(mode,oid)
+assert index==head
+receipt=json.loads((O/'receipt.json').read_text());assert receipt['status']=='PASS' and receipt['full_scope'] and not receipt['conditions'] and not receipt['findings'];assert not receipt['ready_for_code']
+dump('final-integrity.json',{'status':'PASS','all146frozen_input_files_unchanged':True,'protected_exact_UNSTAGED':476,'packet_manifests_and_review_bindings_authenticated':True,'report_body_lossless_split':True,'missing_historical_transcripts_not_authenticated':True,'new_approval_or_release':False})
+assert not any(p.is_symlink() for p in O.rglob('*'))
+files={str(p.relative_to(O)):{'bytes':p.stat().st_size,'sha256':h(p)} for p in sorted(O.rglob('*')) if p.is_file() and p.name not in ['output-manifest.json','SEAL.json']}
+dump('output-manifest.json',{'schema':1,'scope':'Complete final bounded DC09 ROOT intake output, including task, fresh code, exact outputs and prior receipt; two exact outer controls self-excluded.','exclusions':['output-manifest.json','SEAL.json'],'files':files})
+dump('SEAL.json',{'status':'SEALED_PASS_BOUNDED_FINAL_EVIDENCE_INTAKE','manifest_sha256':h(O/'output-manifest.json'),'receipt_sha256':h(O/'receipt.json'),'review_sha256':h(O/'review.md'),'payload_files':len(files),'input_packet_seal_sha256':h(P/'seal.json'),'scope_limits_retained':True,'new_proof_SOURCE_DATA_visual_native_speed_whole_report_or_release_vote':False})
+assert {str(p.relative_to(O)) for p in O.rglob('*') if p.is_file()}==set(files)|{'output-manifest.json','SEAL.json'}
+for f,x in files.items():assert h(O/f)==x['sha256'] and (O/f).stat().st_size==x['bytes']
+assert json.loads((O/'SEAL.json').read_text())['manifest_sha256']==h(O/'output-manifest.json')
+print(json.dumps({'status':'PASS','checks':receipt['checks'],'manifest_sha256':h(O/'output-manifest.json'),'receipt_sha256':h(O/'receipt.json'),'seal_sha256':h(O/'SEAL.json'),'payload_files':len(files),'input_files':len(inv)}))

@@ -1,0 +1,23 @@
+from pathlib import Path
+import datetime,hashlib,json
+HERE=Path(__file__).resolve().parent
+def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def dump(p,d):p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(d,indent=2)+'\n')
+source=Path('/home/sgusev/work/minlp-theory-speed-20261030/native-pilots/scip-ot02')
+source_ready=json.loads((source/'ready.json').read_text())
+application=json.loads((HERE/'application-manifest.json').read_text())
+verification=json.loads((HERE/'verification.json').read_text())
+final_verification=json.loads((HERE/'final-verification.json').read_text())
+readback=json.loads((HERE/'build-readback.json').read_text())
+assert final_verification['status']=='PASS' and readback['status']=='PASS'
+support_names=['README.md','assemble.py','verify_proposal.py','seal_proposal.py','commands.json','failed-attempts.md','verification.json','final-verification.json','build-readback.json','standalone.tex','standalone.pdf','standalone-readback.txt','standalone-build.log','main-insertion.tex','status-snippet.tex','application-manifest.json','readback-page-1.png','readback-page-3.png']
+support=[]
+for name in support_names:
+    p=HERE/name;support.append({'source':name,'destination':'report/data/scip-ot02-native-deferral/proposal-support/'+name,'sha256':sha(p),'bytes':p.stat().st_size,'preimage_sha256':None})
+dump(HERE/'publication-support-manifest.json',{'schema':1,'scope':'Exact proposal support; original scientific/native packet payloads are listed separately in application-manifest.json. ROOT may also copy ready.json and packet-manifest.json as final administrative controls, which are excluded from their own hashes.','files':support})
+packet_names=[e['source'] for e in application['files']]+support_names+['publication-support-manifest.json']
+packet={name:{'sha256':sha(HERE/name),'bytes':(HERE/name).stat().st_size} for name in sorted(set(packet_names))}
+dump(HERE/'packet-manifest.json',{'schema':1,'scope':'Complete exact new application and proposal-support inputs. Excludes itself, ready.json and reproducible current TeX auxiliary files to avoid circular bindings. No new independent proposal-review vote is claimed; ROOT actual reviews remain separate.','files':packet})
+ready={'schema':1,'recorded_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'status':'SEALED_PROPOSAL_ONLY','ready_for_root_application':True,'actual_report_integration_reviewed':False,'required_parent_commit':'a1b8f83307bad52aaf5e7d38bc55e3d28c5c2548','application_manifest':{'path':'application-manifest.json','sha256':sha(HERE/'application-manifest.json'),'new_files':len(application['files'])},'support_manifest':{'path':'publication-support-manifest.json','sha256':sha(HERE/'publication-support-manifest.json'),'files':len(support)},'packet_manifest':{'path':'packet-manifest.json','sha256':sha(HERE/'packet-manifest.json'),'files':len(packet)},'original_packet_ready':{'path':str(source/'ready.json'),'sha256':sha(source/'ready.json'),'status':source_ready['status'],'frozen_target_manifest_sha256':source_ready['final_manifest_sha256']},'preserved_evidence':verification,'transport_verification':final_verification,'PDF':readback,'native_gates':{'production_implementation':False,'source_recognizer_qualified':False,'consumer_qualified':False,'candidate_option':None,'candidate_OFF_or_activation':False,'dispatch_cohort':None,'PR':None,'official_DATA_or_speed_result':False},'original_two_whole_reviews':verification['final_reviews'],'root_actual_reviews_added':0,'historical_review_scope':'Bounded DEFERRED_NO_PR source/build investigation only, not native or performance qualification.','preserved_main_counts':{'topics':22,'implementations':43,'on':13,'off':30},'inventory_families':45,'registry_matrix_ledger_source_history_changes':0,'native_runs_frozen_checker_reruns_or_children':0,'shared_original_solver_remote_writes':0,'ROOT_next':['Verify and copy58exactnewapplicationfiles; optionally publish18supportfiles and2finaladministrativecontrols.','Splice include into current main without replacing other new topics; metadata/status remain ROOT-owned.','Build/readback actualcombinedreport and obtain twofreshindependentwholeactualreviews before publication.','Retain all separate native/source/cost/DATA/speed gates; no implementation/dispatch/merge/default/baseline/tag release.']}
+dump(HERE/'ready.json',ready)
+print(json.dumps({'status':'SEALED_PROPOSAL_ONLY','application_files':len(application['files']),'support_files':len(support),'packet_files':len(packet),'packet_manifest_sha256':sha(HERE/'packet-manifest.json'),'ready_sha256':sha(HERE/'ready.json')}))

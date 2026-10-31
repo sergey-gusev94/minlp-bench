@@ -1,0 +1,1 @@
+Author self-check clarified that the TeX lower1/infinite-upper description applies to nonfixed variables; both endpoint production bounds remain their original fixed values. report.md and exact source checker were already precise. Old TeX/build and first payload manifest are preserved. Both final reviewers were told to bind only the replacement payload after rebuild.

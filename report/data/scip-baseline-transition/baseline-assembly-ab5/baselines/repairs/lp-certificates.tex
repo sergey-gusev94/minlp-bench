@@ -1,0 +1,142 @@
+% External report derivation; source ab5d7f0d is locally qualified and published.
+% Full comparison 40771432260 is pending; no promotion, tag move, self or freeze.
+% Mathematical body matches reviewed v1; this status rebind awaits narrow review.
+\subsection{LP infeasibility and objective-cutoff validation}
+\label{sec:baseline-lp-certificate-rules}
+
+% LP-M1
+An LP status can justify discarding a search node, so its claimed
+infeasibility or lower bound must be checked against the represented LP.
+Write that LP in minimization form as
+\[
+ \min\; c_0+c^Tx,
+ \qquad L\le Ax+\gamma\le U,
+ \qquad \ell\le x\le u.
+\]
+The following arguments use exact real arithmetic, with finite
+coefficients, constants and multiplier components. A nonzero multiplier may select only a finite row side when a finite
+certificate is required. Infinite variable bounds are allowed, but they
+can make the corresponding support value infinite and the proposed
+certificate uninformative.
+
+% LP-M2
+For row multipliers $y$, define
+\[
+ \beta_i(y_i)=
+ \begin{cases}
+   y_iL_i,&y_i>0,\\
+   y_iU_i,&y_i<0,\\
+   0,&y_i=0,
+ \end{cases}
+ \qquad d=A^Ty.
+\]
+Every feasible point satisfies
+$\beta(y):=\sum_i\beta_i(y_i)\le y^T(Ax+\gamma)$.
+The maximum of the right side over the variable box is
+\begin{equation}
+\label{eq:baseline-lp-farkas-support}
+ M(y)=y^T\gamma+\sum_j
+ \begin{cases}
+  d_ju_j,&d_j>0,\\
+  d_j\ell_j,&d_j<0,\\
+  0,&d_j=0.
+ \end{cases}
+\end{equation}
+Hence the strict inequality $M(y)<\beta(y)$ proves infeasibility:
+a feasible point would give $\beta(y)\le y^T(Ax+\gamma)\le M(y)$,
+a contradiction. This calculation includes every signed column
+contribution, not only coefficients that exceed a feasibility tolerance.
+
+% LP-M3
+Small coefficients do not imply small support contributions. For example,
+$2^{-40}x\ge\tfrac12$ with $0\le x\le2^{40}$ is feasible at
+$x=2^{39}$. Its box maximum is one. Dropping the coefficient because it
+is numerically small changes that maximum to zero and would falsely
+prove infeasibility. This is a mathematical illustration, not a measured
+regression. A nonzero coefficient with an unbounded maximizing direction
+likewise prevents a finite contradiction. Exact zero contributes nothing;
+merely tolerance-small is not the same condition.
+
+% LP-M4
+The same accounting gives an objective lower bound. For any admissible
+$y$, put $r=c-A^Ty$. Every feasible point satisfies
+\begin{equation}
+\label{eq:baseline-lp-dual-box-bound}
+ c_0+c^Tx\;\ge\;
+ B(y):=c_0+\sum_i\bigl(\beta_i(y_i)-y_i\gamma_i\bigr)
+       +\sum_j\min_{\ell_j\le z\le u_j}r_jz.
+\end{equation}
+Indeed, $c^Tx=y^TAx+r^Tx$; the row inequalities bound the first term
+and the box minima bound the second. No optimality or approximate
+stationarity assumption is needed for this real-arithmetic formula.
+If a multiplier is replaced by zero to avoid an infinite row side, the
+residual must change consistently:
+\[
+ \widetilde r=c-A^T\widetilde y
+             =r+A^T(y-\widetilde y).
+\]
+Reduced costs belonging to the old multipliers cannot be combined with
+new row multipliers as though they were that corrected residual. For a
+finite, consistently scaled cutoff $\kappa$, a valid bound
+$B(y)\ge\kappa$ rules out a feasible objective below $\kappa$.
+The backend's objective scalar alone does not establish this inequality.
+
+\paragraph{Finite numerical checks and their scope.}
+
+% LP-N1
+The implemented Farkas check builds its aggregate from the retained row
+multipliers and row constants. It rejects a multiplier with a sufficiently
+wrong sign selecting an infinite side; a tiny such multiplier is treated
+as zero under the existing policy and omitted from both the coefficient
+and side sums. The column loop skips only an exactly zero \emph{computed}
+coefficient. Every nonzero computed coefficient contributes its signed
+box endpoint, and an infinite maximizing endpoint invalidates the proposed
+finite proof. This repairs the tolerance-based omission in the support
+calculation. It does not replace floating accumulation by exact rational
+or directed interval arithmetic. The existing relative comparison remains. Its retained forced-solve
+exception can accept a computed strict contradiction that fails the
+relative-separation check, while issuing an unreliable-proof warning.
+In particular, a native \texttt{valid} result is not claimed here to be
+an independently checked rational certificate for every possible LP.
+
+% LP-N2
+Retrieving cached values and validating them are different operations.
+The LP counter records which solution or ray values were fetched; it does
+not record that a requested primal, dual or Farkas check succeeded.
+\path{SCIPlpGetSol} now returns cached data early only when neither
+primal nor dual validation is requested. The Farkas getter may return
+cached values only when no enabled Farkas validation is requested.
+A requested enabled check therefore runs again even at the same LP
+counter, including after an earlier rejection. Raw retrieval remains
+cached. This prevents an initialized success flag on a cache hit from
+substituting for the requested validation.
+
+% LP-N3
+An objective-limit return is also a bound claim when all columns are
+already in the LP. In the non-exact mode with dual checking enabled,
+the complete-column path temporarily supplies the backend's actual
+objective value to \path{SCIPlpGetSol}, rather than the artificial
+infinity used internally to mark cutoff. It requests the ordinary dual
+validation, restores the stored cutoff marker, and also compares the
+backend value with the LPI objective limit in the same objective
+coordinates. If either check fails, the existing recovery sequence
+turns off FASTMIP when applicable, tightens dual feasibility tolerance,
+then tries a fresh simplex solve when applicable. If recovery is
+exhausted, it marks the LP unsolved with an LP error instead of accepting
+that cutoff result. The separate pricing path retains its additional
+solve and validation logic; exact mode and disabled-check configurations
+retain their own contracts.
+
+% LP-N4
+These changes strengthen particular validation and state transitions;
+they do not implement the general exact bound reconstruction in
+Equation~\ref{eq:baseline-lp-dual-box-bound}. The ordinary solution checker
+uses the backend's reduced costs, feasibility and complementary-slackness
+checks, row and box contributions, and existing tolerances. Its finite
+primal-value checks and objective consistency comparisons are numerical
+checks, not a new rational proof of the LP optimum. Row-side projection,
+rounding, infinite-side conventions and objective offsets must therefore
+remain explicit when interpreting saved certificates. Component tests or
+these derivations alone establish neither whole-source approval nor
+clearance of every original or reduced counterexample. Exact-source
+qualification and the required integrated reviews remain separate gates.

@@ -1,0 +1,501 @@
+400:          else if( i < h.num_nl_vars_in_cons - h.num_nl_integer_vars_in_cons )
+401:             vartype = SCIP_VARTYPE_CONTINUOUS;
+402:          else if( i < h.num_nl_vars_in_cons )
+403:             vartype = SCIP_VARTYPE_INTEGER;
+404:          // Nonlinear variables in objective
+405:          else if( i < h.num_nl_vars_in_objs - h.num_nl_integer_vars_in_objs )
+406:             vartype = SCIP_VARTYPE_CONTINUOUS;
+407:          else if( i < h.num_nl_vars_in_objs )
+408:             vartype = SCIP_VARTYPE_INTEGER;
+409:          // Linear variables
+410:          else if( i < h.num_vars - h.num_linear_binary_vars - h.num_linear_integer_vars )
+411:             vartype = SCIP_VARTYPE_CONTINUOUS;
+412:          else if( i < h.num_vars - h.num_linear_integer_vars )
+413:             vartype = SCIP_VARTYPE_BINARY;
+414:          else
+415:             vartype = SCIP_VARTYPE_INTEGER;
+416: 
+417:          if( !nextName(varnamesbegin, varnamesend, name) )
+418:          {
+419:             // make up name if no names file or could not be read
+420:             switch( vartype )
+421:             {
+422:                case SCIP_VARTYPE_BINARY :
+423:                   (void) SCIPsnprintf(name, SCIP_MAXSTRLEN, "b%d", i);
+424:                   break;
+425:                case SCIP_VARTYPE_INTEGER :
+426:                   (void) SCIPsnprintf(name, SCIP_MAXSTRLEN, "i%d", i);
+427:                   break;
+428:                case SCIP_VARTYPE_CONTINUOUS :
+429:                   (void) SCIPsnprintf(name, SCIP_MAXSTRLEN, "x%d", i);
+430:                   break;
+431:                // coverity[deadcode]
+432:                default:
+433:                   SCIPABORT();
+434:                   break;
+435:             }
+436:          }
+437: 
+438:          SCIP_CALL_THROW( SCIPcreateVarBasic(scip, &probdata->vars[i], name,
+439:             vartype == SCIP_VARTYPE_BINARY ? 0.0 : -SCIPinfinity(scip),
+440:             vartype == SCIP_VARTYPE_BINARY ? 1.0 :  SCIPinfinity(scip),
+441:             0.0, vartype) );
+442:          SCIP_CALL_THROW( SCIPaddVar(scip, probdata->vars[i]) );
+443: 
+444:          if( i < nnlvars )
+445:          {
+446:             SCIP_CALL_THROW( SCIPcreateExprVar(scip, &varexprs[i], probdata->vars[i], NULL, NULL) );
+447:          }
+448:       }
+449: 
+450:       // alloc some space for algebraic constraints
+451:       probdata->nconss = h.num_algebraic_cons;
+452:       SCIP_CALL_THROW( SCIPallocBlockMemoryArray(scip, &probdata->conss, probdata->nconss) );
+453:       nlconslin.resize(h.num_nl_cons);
+454: 
+455:       // create empty nonlinear constraints
+456:       // use expression == 0, because nonlinear constraint don't like to be without an expression
+457:       SCIP_EXPR* dummyexpr;
+458:       SCIP_CALL_THROW( SCIPcreateExprValue(scip, &dummyexpr, 0.0, NULL, NULL) );
+459:       for( int i = 0; i < h.num_nl_cons; ++i )
+460:       {
+461:          // make up name if no names file or could not be read
+462:          if( !nextName(consnamesbegin, consnamesend, name) )
+463:             (void) SCIPsnprintf(name, SCIP_MAXSTRLEN, "nlc%d", i);
+464: 
+465:          SCIP_CALL_THROW( SCIPcreateConsBasicNonlinear(scip, &probdata->conss[i], name, dummyexpr, -SCIPinfinity(scip), SCIPinfinity(scip)) );
+466:       }
+467:       SCIP_CALL_THROW( SCIPreleaseExpr(scip, &dummyexpr) );
+468: 
+469:       // create empty linear constraints
+470:       for( int i = h.num_nl_cons; i < h.num_algebraic_cons; ++i )
+471:       {
+472:          if( !nextName(consnamesbegin, consnamesend, name) )
+473:             (void) SCIPsnprintf(name, SCIP_MAXSTRLEN, "lc%d", i);
+474:          SCIP_CALL_THROW( SCIPcreateConsBasicLinear(scip, &probdata->conss[i], name, 0, NULL, NULL, -SCIPinfinity(scip), SCIPinfinity(scip)) );
+475:       }
+476: 
+477:       if( h.num_nl_cons == 0 && h.num_logical_cons == 0 && h.num_integer_vars() == 0 )
+478:          probdata->islp = true;
+479: 
+480:       // alloc space for common expressions
+481:       commonexprs.resize(h.num_common_exprs());
+482:    }
+483: 
+484:    /// receive notification of a number in a nonlinear expression
+485:    SCIP_EXPR* OnNumber(
+486:       double             value               ///< value
+487:       )
+488:    {
+489:       SCIP_EXPR* expr;
+490: 
+491:       SCIP_CALL_THROW( SCIPcreateExprValue(scip, &expr, value, NULL, NULL) );
+492: 
+493:       // remember that we have to release this expr
+494:       exprstorelease.push_back(expr);
+495: 
+496:       return expr;
+497:    }
+498: 
+499:    /// receive notification of a variable reference in a nonlinear expression
+500:    SCIP_EXPR* OnVariableRef(
+501:       int                variableIndex       ///< AMPL index of variable
+502:       )
+503:    {
+504:       assert(variableIndex >= 0);
+505:       assert(variableIndex < (int)varexprs.size());
+506:       assert(varexprs[variableIndex] != NULL);
+507: 
+508:       return varexprs[variableIndex];
+509:    }
+510: 
+511:    /// receive notification of a unary expression
+512:    SCIP_EXPR* OnUnary(
+513:       mp::expr::Kind     kind,               ///< expression operator
+514:       SCIP_EXPR*         child               ///< argument
+515:       )
+516:    {
+517:       SCIP_EXPR* expr;
+518: 
+519:       assert(child != NULL);
+520: 
+521:       switch( kind )
+522:       {
+523:          case mp::expr::MINUS:
+524:          {
+525:             SCIP_Real minusone = -1.0;
+526:             SCIP_CALL_THROW( SCIPcreateExprSum(scip, &expr, 1, &child, &minusone, 0.0, NULL, NULL) );
+527:             break;
+528:          }
+529: 
+530:          case mp::expr::ABS:
+531:             SCIP_CALL_THROW( SCIPcreateExprAbs(scip, &expr, child, NULL, NULL) );
+532:             break;
+533: 
+534:          case mp::expr::POW2:
+535:             SCIP_CALL_THROW( SCIPcreateExprPow(scip, &expr, child, 2.0, NULL, NULL) );
+536:             break;
+537: 
+538:          case mp::expr::SQRT:
+539:             SCIP_CALL_THROW( SCIPcreateExprPow(scip, &expr, child, 0.5, NULL, NULL) );
+540:             break;
+541: 
+542:          case mp::expr::LOG:
+543:             SCIP_CALL_THROW( SCIPcreateExprLog(scip, &expr, child, NULL, NULL) );
+544:             break;
+545: 
+546:          case mp::expr::LOG10:  // 1/log(10)*log(child)
+547:          {
+548:             SCIP_EXPR* logexpr;
+549:             SCIP_Real factor = 1.0/log(10.0);
+550:             SCIP_CALL_THROW( SCIPcreateExprLog(scip, &logexpr, child, NULL, NULL) );
+551:             SCIP_CALL_THROW( SCIPcreateExprSum(scip, &expr, 1, &logexpr, &factor, 0.0, NULL, NULL) );
+552:             SCIP_CALL_THROW( SCIPreleaseExpr(scip, &logexpr) );
+553:             break;
+554:          }
+555: 
+556:          case mp::expr::EXP:
+557:             SCIP_CALL_THROW( SCIPcreateExprExp(scip, &expr, child, NULL, NULL) );
+558:             break;
+559: 
+560:          case mp::expr::SIN:
+561:             SCIP_CALL_THROW( SCIPcreateExprSin(scip, &expr, child, NULL, NULL) );
+562:             break;
+563: 
+564:          case mp::expr::COS:
+565:             SCIP_CALL_THROW( SCIPcreateExprCos(scip, &expr, child, NULL, NULL) );
+566:             break;
+567: 
+568:          default:
+569:             OnUnhandled(mp::expr::str(kind));
+570:             return NULL;
+571:       }
+572: 
+573:       // remember that we have to release this expr
+574:       exprstorelease.push_back(expr);
+575: 
+576:       return expr;
+577:    }
+578: 
+579:    /// receive notification of a binary expression
+580:    SCIP_EXPR* OnBinary(
+581:       mp::expr::Kind     kind,               ///< expression operand
+582:       SCIP_EXPR*         firstChild,         ///< first argument
+583:       SCIP_EXPR*         secondChild         ///< second argument
+584:       )
+585:    {
+586:       SCIP_EXPR* expr;
+587:       SCIP_EXPR* children[2] = { firstChild, secondChild };
+588: 
+589:       assert(firstChild != NULL);
+590:       assert(secondChild != NULL);
+591: 
+592:       switch( kind )
+593:       {
+594:          case mp::expr::ADD:
+595:             SCIP_CALL_THROW( SCIPcreateExprSum(scip, &expr, 2, children, NULL, 0.0, NULL, NULL) );
+596:             break;
+597: 
+598:          case mp::expr::SUB:
+599:          {
+600:             SCIP_Real coefs[2] = { 1.0, -1.0 };
+601:             SCIP_CALL_THROW( SCIPcreateExprSum(scip, &expr, 2, children, coefs, 0.0, NULL, NULL) );
+602:             break;
+603:          }
+604: 
+605:          case mp::expr::MUL:
+606:             SCIP_CALL_THROW( SCIPcreateExprProduct(scip, &expr, 2, children, 1.0, NULL, NULL) );
+607:             break;
+608: 
+609:          case mp::expr::DIV:
+610:             SCIP_CALL_THROW( SCIPcreateExprPow(scip, &children[1], secondChild, -1.0, NULL, NULL) );
+611:             SCIP_CALL_THROW( SCIPcreateExprProduct(scip, &expr, 2, children, 1.0, NULL, NULL) );
+612:             SCIP_CALL_THROW( SCIPreleaseExpr(scip, &children[1]) );
+613:             break;
+614: 
+615:          case mp::expr::POW_CONST_BASE:
+616:          case mp::expr::POW_CONST_EXP:
+617:          case mp::expr::POW:
+618:             // with some .nl files, we seem to get mp::expr::POW even if base or exponent is constant,
+619:             // so do not rely on kind but better check expr type
+620:             if( SCIPisExprValue(scip, secondChild) )
+621:             {
+622:                SCIP_CALL_THROW( SCIPcreateExprPow(scip, &expr, firstChild, SCIPgetValueExprValue(secondChild), NULL, NULL) );
+623:                break;
+624:             }
+625: 
+626:             if( SCIPisExprValue(scip, firstChild) && SCIPgetValueExprValue(firstChild) > 0.0 )
+627:             {
+628:                // reformulate constant^y as exp(y*log(constant)), if constant > 0.0
+629:                // if constant < 0, we create an expression and let cons_nonlinear figure out infeasibility somehow
+630:                SCIP_EXPR* prod;
+631: 
+632:                SCIP_Real coef = log(SCIPgetValueExprValue(firstChild)); // log(firstChild)
+633:                SCIP_CALL_THROW( SCIPcreateExprSum(scip, &prod, 1, &secondChild, &coef, 0.0, NULL, NULL) );  // log(firstChild)*secondChild
+634:                SCIP_CALL_THROW( SCIPcreateExprExp(scip, &expr, prod, NULL, NULL) );  // expr(log(firstChild)*secondChild)
+635: 
+636:                SCIP_CALL_THROW( SCIPreleaseExpr(scip, &prod) );
+637:                break;
+638:             }
+639: 
+640:             {
+641:                // reformulate x^y as exp(y*log(x))
+642:                SCIP_EXPR* prod;
+643: 
+644:                assert(!SCIPisExprValue(scip, secondChild));
+645: 
+646:                SCIP_CALL_THROW( SCIPcreateExprLog(scip, &children[0], firstChild, NULL, NULL) );  // log(firstChild)
+647:                SCIP_CALL_THROW( SCIPcreateExprProduct(scip, &prod, 2, children, 1.0, NULL, NULL) );  // log(firstChild)*secondChild
+648:                SCIP_CALL_THROW( SCIPcreateExprExp(scip, &expr, prod, NULL, NULL) );  // expr(log(firstChild)*secondChild)
+649: 
+650:                SCIP_CALL_THROW( SCIPreleaseExpr(scip, &prod) );
+651:                SCIP_CALL_THROW( SCIPreleaseExpr(scip, &children[0]) );
+652:                break;
+653:             }
+654: 
+655:          default:
+656:             OnUnhandled(mp::expr::str(kind));
+657:             return NULL;
+658:       }
+659: 
+660:       // remember that we have to release this expr
+661:       exprstorelease.push_back(expr);
+662: 
+663:       return expr;
+664:    }
+665: 
+666:    /// handler to create a list of terms in a sum
+667:    ///
+668:    /// NumericArgHandler is copied around, so it keeps only a pointer (with reference counting) to actual data
+669:    class NumericArgHandler
+670:    {
+671:    public:
+672:       std::shared_ptr<std::vector<SCIP_EXPR*> > v;
+673: 
+674:       /// constructor
+675:       explicit NumericArgHandler(
+676:          int             num_args            ///< number of terms to expect
+677:          )
+678:       : v(new std::vector<SCIP_EXPR*>())
+679:       {
+680:          v->reserve(num_args);
+681:       }
+682: 
+683:       /// adds term to sum
+684:       void AddArg(
+685:          SCIP_EXPR*      term                ///< term to add
+686:          )
+687:       {
+688:          v->push_back(term);
+689:       }
+690:    };
+691: 
+692:    /// receive notification of the beginning of a summation
+693:    NumericArgHandler BeginSum(
+694:       int                num_args            ///< number of terms to expect
+695:       )
+696:    {
+697:       NumericArgHandler h(num_args);
+698:       return h;
+699:    }
+700: 
+701:    /// receive notification of the end of a summation
+702:    SCIP_EXPR* EndSum(
+703:       NumericArgHandler  handler             ///< handler that handled the sum
+704:       )
+705:    {
+706:       SCIP_EXPR* expr;
+707:       SCIP_CALL_THROW( SCIPcreateExprSum(scip, &expr, (int)handler.v->size(), handler.v->data(), NULL, 0.0, NULL, NULL) );
+708:       // remember that we have to release this expr
+709:       exprstorelease.push_back(expr);
+710:       return expr;
+711:    }
+712: 
+713:    /// receive notification of an objective type and the nonlinear part of an objective expression
+714:    void OnObj(
+715:       int                objectiveIndex,     ///< index of objective
+716:       mp::obj::Type      type,               ///< objective sense
+717:       SCIP_EXPR*         nonlinearExpression ///< nonlinear part of objective function
+718:       )
+719:    {
+720:       if( objectiveIndex >= 1 )
+721:          OnUnhandled("multiple objective functions");
+722: 
+723:       SCIP_CALL_THROW( SCIPsetObjsense(scip, type == mp::obj::Type::MAX ? SCIP_OBJSENSE_MAXIMIZE : SCIP_OBJSENSE_MINIMIZE) );
+724: 
+725:       assert(objexpr == NULL);
+726: 
+727:       if( nonlinearExpression != NULL && SCIPisExprValue(scip, nonlinearExpression) )
+728:       {
+729:          // handle objective constant by adding a fixed variable for it
+730:          SCIP_VAR* objconstvar;
+731:          SCIP_Real objconst = SCIPgetValueExprValue(nonlinearExpression);
+732: 
+733:          SCIP_CALL_THROW( SCIPcreateVarBasic(scip, &objconstvar, "objconstant", objconst, objconst, 1.0, SCIP_VARTYPE_CONTINUOUS) );
+734:          SCIP_CALL_THROW( SCIPaddVar(scip, objconstvar) );
+735:          SCIP_CALL_THROW( SCIPreleaseVar(scip, &objconstvar) );
+736:       }
+737:       else
+738:       {
+739:          objexpr = nonlinearExpression;
+740:       }
+741:    }
+742: 
+743:    /// receive notification of an algebraic constraint expression
+744:    void OnAlgebraicCon(
+745:       int                constraintIndex,    ///< index of constraint
+746:       SCIP_EXPR*         expr                ///< nonlinear part of constraint
+747:       )
+748:    {
+749:       if( expr != NULL )
+750:       {
+751:          SCIP_CALL_THROW( SCIPchgExprNonlinear(scip, probdata->conss[constraintIndex], expr) );
+752:       }
+753:    }
+754: 
+755:    /// receives notification of a logical constraint expression
+756:    void OnLogicalCon(
+757:       int                index,
+758:       LogicalExpr        expr
+759:       )
+760:    {
+761:       if( expr != NULL )
+762:       {
+763:          SCIP_CONS* cons;
+764:          SCIP_CALL_THROW( SCIPcreateConsBasicNonlinear(scip, &cons, "logiccons", expr, 1.0, 1.0) );
+765:          SCIP_CALL_THROW( SCIPaddCons(scip, cons) );
+766:          SCIP_CALL_THROW( SCIPreleaseCons(scip, &cons) );
+767:       }
+768:    }
+769: 
+770:    /// handles linear part of a common expression
+771:    /// sets up a sum expression, if the linear part isn't empty
+772:    class LinearExprHandler
+773:    {
+774:    private:
+775:       AMPLProblemHandler& amplph;
+776:       SCIP_EXPR*          commonexpr;
+777: 
+778:    public:
+779:       /// constructor
+780:       LinearExprHandler(
+781:          AMPLProblemHandler& amplph_,        ///< problem handler
+782:          int                 index,          ///< index of common expression
+783:          int                 num_linear_terms///< number of terms to expect
+784:          )
+785:       : amplph(amplph_),
+786:         commonexpr(NULL)
+787:       {
+788:          if( num_linear_terms > 0 )
+789:          {
+790:             SCIP_CALL_THROW( SCIPcreateExprSum(amplph.scip, &commonexpr, 0, NULL, NULL, 0.0, NULL, NULL) );
+791:             amplph.commonexprs[index] = commonexpr;
+792:             amplph.exprstorelease.push_back(commonexpr);
+793:          }
+794:       }
+795: 
+796:       /// receives notification of a term in the linear expression
+797:       void AddTerm(
+798:          int             var_index,          ///< AMPL index of variable
+799:          double          coef                ///< variable coefficient
+800:          )
+801:       {
+802:          assert(commonexpr != NULL);
+803: 
+804:          if( coef == 0.0 )
+805:             return;
+806: 
+807:          if( var_index < (int)amplph.varexprs.size() )
+808:          {
+809:             SCIP_CALL_THROW( SCIPappendExprSumExpr(amplph.scip, commonexpr, amplph.varexprs[var_index], coef) );
+810:          }
+811:          else
+812:          {
+813:             // the index variable is linear (not sure this can happen here)
+814:             assert(var_index < amplph.probdata->nvars);
+815:             SCIP_EXPR* varexpr;
+816:             SCIP_CALL_THROW( SCIPcreateExprVar(amplph.scip, &varexpr, amplph.probdata->vars[var_index], NULL, NULL) );
+817:             SCIP_CALL_THROW( SCIPappendExprSumExpr(amplph.scip, commonexpr, varexpr, coef) );
+818:             SCIP_CALL_THROW( SCIPreleaseExpr(amplph.scip, &varexpr) );
+819:          }
+820:       }
+821:    };
+822: 
+823:    /// receive notification of the beginning of a common expression (defined variable)
+824:    LinearExprHandler BeginCommonExpr(
+825:       int                index,              ///< index of common expression
+826:       int                num_linear_terms    ///< number of terms to expect
+827:       )
+828:    {
+829:       assert(index >= 0);
+830:       assert(index < (int)commonexprs.size());
+831: 
+832:       return LinearExprHandler(*this, index, num_linear_terms);
+833:    }
+834: 
+835:    /// receive notification of the end of a common expression
+836:    void EndCommonExpr(
+837:       int                index,              ///< index of common expression
+838:       SCIP_EXPR*         expr,               ///< nonlinear part of common expression
+839:       int                /* position */      ///< argument that doesn't seem to have any purpose
+840:       )
+841:    {
+842:       if( commonexprs[index] != NULL )
+843:       {
+844:          // add expr, if any, to linear part
+845:          if( expr != NULL )
+846:          {
+847:             SCIP_CALL_THROW( SCIPappendExprSumExpr(scip, commonexprs[index], expr, 1.0) );
+848:          }
+849:       }
+850:       else if( expr != NULL )
+851:       {
+852:          commonexprs[index] = expr;
+853:       }
+854:    }
+855: 
+856:    /// receive notification of a common expression (defined variable) reference
+857:    SCIP_EXPR* OnCommonExprRef(
+858:       int                expr_index          ///< index of common expression
+859:       )
+860:    {
+861:       assert(expr_index >= 0);
+862:       assert(expr_index < (int)commonexprs.size());
+863:       assert(commonexprs[expr_index] != NULL);
+864:       return commonexprs[expr_index];
+865:    }
+866: 
+867:    /// receive notification of variable bounds
+868:    void OnVarBounds(
+869:       int                variableIndex,      ///< AMPL index of variable
+870:       double             variableLB,         ///< variable lower bound
+871:       double             variableUB          ///< variable upper bound
+872:       )
+873:    {
+874:       assert(variableIndex >= 0);
+875:       assert(variableIndex < probdata->nvars);
+876: 
+877:       // as far as I see, ampl::mp gives -inf, +inf for no-bounds, which is always beyond SCIPinfinity()
+878:       // we ignore bounds outside [-scipinfinity,scipinfinity] here
+879:       // for binary variables, we also ignore bounds outside [0,1]
+880:       SCIP_Bool binary = (SCIPvarGetType(probdata->vars[variableIndex]) == SCIP_VARTYPE_BINARY);
+881:       if( variableLB > (binary ? 0.0 : -SCIPinfinity(scip)) )
+882:       {
+883:          SCIP_CALL_THROW( SCIPchgVarLbGlobal(scip, probdata->vars[variableIndex], variableLB) );
+884:       }
+885:       if( variableUB < (binary ? 1.0 :  SCIPinfinity(scip)) )
+886:       {
+887:          SCIP_CALL_THROW( SCIPchgVarUbGlobal(scip, probdata->vars[variableIndex], variableUB) );
+888:       }
+889:    }
+890: 
+891:    /// receive notification of constraint sides
+892:    void OnConBounds(
+893:       int                index,              ///< AMPL index of constraint
+894:       double             lb,                 ///< constraint left-hand-side
+895:       double             ub                  ///< constraint right-hand-side
+896:       )
+897:    {
+898:       assert(index >= 0);
+899:       assert(index < probdata->nconss);
+900: 

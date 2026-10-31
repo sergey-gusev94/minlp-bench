@@ -1,0 +1,11 @@
+Portable custody, PRELIMINARY_UNACCEPTED
+
+EVIDENCE-MEMBERS.json binds the selected results-owner custody and its stored archive bytes. Read archive members as DATA ONLY. Restoring inert payload/ members reproduces the listed bytes; it does not authorize executing any saved program. Every member has been fully data-read and compared by SHA256 and byte length. Full original benchmark/workflow ZIPs, their extracted members, run/artifact API metadata, request/dispatch/source-acceptance records, source reviews/preflights, complete paired tables, new calculator sources/checks, own failure/intermediate history, component PDF and page-inspection evidence are included in that selected scope. Postimage chapter/tables and handoff controls have separate guarded hashes.
+
+The five already-published source evidence parts are referenced unchanged by existing-source-portable-references.json. Do not duplicate the 14,265,098,991-byte source archive or historical executable environments. They remain local with their supplied indexes/readbacks; they were not physically recertified here. No complete remote runtime or per-instance NL/build/package recovery is claimed. The prior qualified-source RECOVERY-ALIASES.json remains authoritative for its two historical transport aliases; this results package copies no oversized raw historical index or redundant archive.
+
+Each proposed publication file is at most 32 MiB. If a new RECOVERY-ALIASES.json is present here, concatenate its named parts in order to recover the exact logical compressed archive, checking both compressed SHA256 and the complete member readback. Any oversized original logical archive stays local in packaging/ and is not itself a publication postimage.
+
+The private component uses the current report preamble, pages 1-5 for the existing source chapter plus dated pointer, pages 6-79 for the new results chapter/full tables and page 80 for insert readback. All 80 pages were personally inspected. It is not the actual integrated report PDF or its affected-parts review.
+
+The archive intentionally predates terminal custody controls to keep the seal graph acyclic. The local MANIFEST/SEAL, readiness and exact application controls bind those subsequent products and all local originals. No acceptance vote, baseline/default/tag/epoch/advice/registry/ledger or publication action is supplied.

@@ -1,0 +1,21 @@
+This adds a bounded root separator for the proved JC02 quadratic fan family. On native nvs17, nvs19 and nvs24 LP points after ordinary strengthening, it publishes one certified row that SCIP accepts and applies. The branch default remains OFF; the exact prospective benchmark option is `separating/pathcuts/enabled=TRUE`. Native point separation is qualified; solver-speed benefit remains unmeasured.
+
+Baseline: `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf`. Candidate: `9db9517c01fca08d866fc548565f6a3dfd37fe5e`. PR base: `baseline/corrected-20261028`. No merge or default change.
+
+The separator uses existing direct-variable square and two-sided unit-product LP columns, finite global transformed bounds, all16 reflections, fixed scales `(3,3,1,3,3)` and `(7,8,2,2,0)`, and at most1024 oriented paths per eligible root point. It offers at most one row per solve. It requires no pending ordinary cuts, keeps ordinary presolve/separation settings, and adds no variables or LP columns. Ambiguous, aggregated, loose, nested, aliased or over-budget carriers refuse. The OFF callback returns before source discovery.
+
+Floating ranking has no publication authority. Directed interval expansion, graph-range coefficient-error reserves and final nonnegative physical square coefficients certify graph-plus-upward-square-slack validity. Product slack is unsupported. The final stored row is checked without numerical cleanup, including strict directed live violation and SCIP efficacy. The implementation makes no compact PSD/RLT or exact-triple assumption. The zero endpoint is supported and does not imply a novel four-variable gain.
+
+Local validation on the exact source:
+
+- Seven committed focused tests pass, including source-direction/refusal, nonunit reflected export, strict witness, OFF and iterator-cap leak regression. Four existing minor tests also pass.
+- Matching Release/Debug builds bind exact compiler/configuration/dependencies and verified approved AB5 reused objects. Candidate binaries print the candidate head.
+- Exact-option default-route native rows are found/applied once each on nvs17,nvs19,nvs24 at rounds145,127,271, with pending ordinary cuts0. Exact independent physical reconstruction confirms live margins about -2.39438,-1.72686,-0.42037, graph reserves and final square signs. Final incumbents pass SCIP original feasibility; bounds stay below metadata references. No reference point is available.
+- Two repeated pristine AB5, explicit OFF and branch-default solves per nvs17,nvs19,nvs24,ex4_1_1 (24 solves) agree on status, objective, bound, nodes and all LP calls/iterations components. Threads1, seeds0, node limit1, time3600 nonbinding.
+- Debug descendant and limited source observations, including failures and process limitations, are retained in the immutable ready packet. One debug statistics display hit the already-recorded unclassified clock.c:520 anomaly after a completed solve; the failure and serial retry remain explicit. No clock-source fix or feature attribution is claimed.
+
+The prospective structural expectation is295 official names from the original-reader census: at least four direct squares or a direct mixed/nonbinary path when original bounds are ignored. Native admission narrows this; presolve/generated carriers and incomplete reads mean the list is not exhaustive. Full1609 side effects must still be measured. The declaration precedes pilot outcomes and is not selected by activations.
+
+The immutable prior source/cost deferral and its six individual plus joint copied-LP no-immediate-objective-gain results remain unchanged. Those results do not rule out later propagation, nonlinear enforcement, LP-work or search savings. The fixed subset avoids a large global PLQ/exact-pricing stack before such savings are measured. Local displayed separator cost and accepted point cuts are not speed evidence.
+
+Complete qualification, exact source/binary/theory hashes, command/output receipts, structural list, retained adverse observations and two final independent whole-source review receipts are in `/home/sgusev/work/minlp-theory-speed-20261030/quadratic-path-cuts/scip/native-pilot/`. This PR is an isolated default-OFF candidate for root-controlled measurement, not a performance recommendation.

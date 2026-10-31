@@ -1,0 +1,151 @@
+"""New bounded JC10 arithmetic checker. No archive imports or solver calls."""
+from fractions import Fraction as F
+from itertools import product
+from math import isfinite, nextafter, inf
+import json
+from pathlib import Path
+
+class Refusal(ValueError): pass
+
+def validate(a,b,p,q,alpha,beta):
+    if not a or not b or len(a)!=len(p) or len(b)!=len(q): raise Refusal('shape')
+    if alpha<=0 or beta<=0: raise Refusal('curvature')
+    if any(x<0 for x in p+q) or sum(p)!=1 or sum(q)!=1: raise Refusal('probabilities')
+    if a!=sorted(a) or b!=sorted(b): raise Refusal('sort contacts with stable original-index map')
+
+def staircase(a,b,p,q,alpha=F(1),beta=F(1),h=F(0)):
+    """Full zero-inclusive monotone path; exact dual, including zero-mass modes."""
+    validate(a,b,p,q,alpha,beta)
+    A=alpha+beta
+    cost=lambda i,j: ((alpha*a[i]+beta*b[j])/A-h)**2
+    i=j=0; rp=p[0];rq=q[0];u=[None]*len(a);v=[None]*len(b)
+    u[0]=F(0);v[0]=cost(0,0);path=[]
+    while True:
+        mass=min(rp,rq);path.append((i,j,mass));rp-=mass;rq-=mass
+        if i==len(a)-1 and j==len(b)-1:
+            assert rp==rq==0;break
+        # At ties, move down first and record the zero bridge on the next iteration.
+        if rp==0 and i<len(a)-1:
+            i+=1;rp=p[i];u[i]=cost(i,j)-v[j]
+        else:
+            assert rq==0 and j<len(b)-1
+            j+=1;rq=q[j];v[j]=cost(i,j)-u[i]
+    assert len(path)==len(a)+len(b)-1
+    primal=sum(m*cost(i,j) for i,j,m in path)
+    dual=sum(x*y for x,y in zip(p,u))+sum(x*y for x,y in zip(q,v))
+    assert primal==dual
+    return path,u,v,primal
+
+def verify_dual(a,b,alpha,beta,h,u,v):
+    A=alpha+beta
+    return all(u[i]+v[j]>=((alpha*x+beta*y)/A-h)**2
+               for i,x in enumerate(a) for j,y in enumerate(b))
+
+def membership(a,b,p,q,m,Q,E,alpha=F(1),beta=F(1)):
+    _,_,_,D=staircase(a,b,p,q,alpha,beta)
+    A=alpha+beta;cbar=(alpha*sum(x*y for x,y in zip(a,p))+beta*sum(x*y for x,y in zip(b,q)))/A
+    K=alpha*sum(x*x*y for x,y in zip(a,p))+beta*sum(x*x*y for x,y in zip(b,q))
+    v=Q-m*m;w=D-cbar*cbar
+    if v<0: return False
+    assert w>=0
+    r=(K+A*Q-E)/(2*A)-m*cbar
+    return r<=0 or r*r<=v*w
+
+def row(a,b,p,q,t,h=F(0),alpha=F(1),beta=F(1)):
+    if t<=0: raise Refusal('t must be positive')
+    _,u,v,_=staircase(a,b,p,q,alpha,beta,h)
+    if not verify_dual(a,b,alpha,beta,h,u,v): raise Refusal('invalid dual')
+    A=alpha+beta
+    # a_row.x <= 0; x=(p,q,m,Q,E)
+    return [alpha*x*x-A*u[i]/t for i,x in enumerate(a)]+[beta*x*x-A*v[j]/t for j,x in enumerate(b)]+[-2*A*h,A*(1-t),F(-1)]
+
+def export_binary64(coeffs,rhs,bounds):
+    """Exact proof of outward coefficient/RHS conversion, finite boxes only."""
+    if len(coeffs)!=len(bounds): raise Refusal('export shape')
+    out=[];correction=F(0)
+    try:
+        for c,(lo,hi) in zip(coeffs,bounds):
+            if lo is None or hi is None or lo>hi: raise Refusal('finite ordered box required')
+            f=float(c)
+            if not isfinite(f): raise Refusal('coefficient overflow')
+            error=F.from_float(f)-c
+            correction+=max(error*lo,error*hi);out.append(f)
+        needed=rhs+correction;bf=float(needed)
+        if not isfinite(bf): raise Refusal('rhs overflow')
+        if F.from_float(bf)<needed: bf=nextafter(bf,inf)
+        if not isfinite(bf): raise Refusal('rhs upward overflow')
+        assert F.from_float(bf)>=needed
+    except (OverflowError,ValueError) as e:
+        raise Refusal(str(e)) from e
+    return out,bf,correction
+
+def run():
+    checks={};count=0
+    # Every probability vector with denominator <=3 over <=3 sorted contacts,
+    # including zeros, duplicate contacts, ties and all singletons.
+    def probs(n):
+        vals=set()
+        for d in (1,2,3):
+            for z in product(range(d+1),repeat=n):
+                if sum(z)==d: vals.add(tuple(F(x,d) for x in z))
+        return sorted(vals)
+    arrays=[[F(0)],[F(-1),F(1)],[F(0),F(0)],[F(-1),F(0),F(2)]]
+    for a,b in product(arrays,repeat=2):
+        for pp,qq in product(probs(len(a)),probs(len(b))):
+            p=list(pp);q=list(qq)
+            for alpha,beta,h in [(F(1),F(1),F(0)),(F(2),F(3),F(5,7))]:
+                path,u,v,D=staircase(a,b,p,q,alpha,beta,h)
+                assert verify_dual(a,b,alpha,beta,h,u,v)
+                assert [sum(m for ii,jj,m in path if ii==i) for i in range(len(a))]==p
+                assert [sum(m for ii,jj,m in path if jj==j) for j in range(len(b))]==q
+                count+=1
+    checks['staircase_primal_dual_cases']=count
+    a=list(map(F,[-1,0,1]));b=[F(-1),F(-1,2),F(1,2),F(1)]
+    p=[F(1,4),F(1,2),F(1,4)];q=[F(1,6),F(1,3),F(1,3),F(1,6)]
+    path,u,v,D=staircase(a,b,p,q);assert D==F(11,24)
+    r=row(a,b,p,q,F(23,24));candidate=p+q+[F(0),F(1,2),F(0)]
+    assert sum(x*y for x,y in zip(r,candidate))==F(47,552)
+    assert not membership(a,b,p,q,F(0),F(1,2),F(0))
+    assert membership(a,b,p,q,F(0),F(1,2),F(1,10))
+    # Polynomial identity per pair: e - row_RHS = A*t*(s-(c-h)/t)^2 + A/t*dual_slack.
+    t=F(23,24)
+    for i,x in enumerate(a):
+        for j,y in enumerate(b):
+            c=(x+y)/2
+            for s in [F(-2),F(-2,7),F(0),F(2)]:
+                xx=[F(k==i) for k in range(3)]+[F(k==j) for k in range(4)]+[s,s*s,(s-x)**2+(s-y)**2]
+                gap=-sum(vv*z for vv,z in zip(r,xx))
+                _,uu,vv,_=staircase(a,b,p,q)
+                assert gap==2*t*(s-c/t)**2+2*(uu[i]+vv[j]-c*c)/t
+    left=[(F(1,8),F(-1),F(-24,23)),(F(3,4),F(0),F(0)),(F(1,8),F(1),F(24,23))]
+    right=[(F(1,2),F(-1,2),F(-12,23)),(F(1,2),F(1,2),F(12,23))]
+    assert [sum(w*s**k for w,x,s in left) for k in (1,2,3)]==[F(0),F(144,529),F(0)]
+    assert [sum(w*s**k for w,x,s in right) for k in (1,2,3)]==[F(0),F(144,529),F(0)]
+    E=sum(w*(s-x)**2 for w,x,s in left+right);assert E==F(1,1058)
+    assert E-F(144,529)/12+F(1,4)/23-F(11,92)==F(-3,23)
+    # v=0, w=0 and irrational boundary represented by exact squared comparisons.
+    assert membership([F(0)],[F(0)],[F(1)],[F(1)],F(0),F(1),F(2))
+    assert not membership([F(0)],[F(0)],[F(1)],[F(1)],F(0),F(1),F(1))
+    assert membership(a,b,p,q,F(0),F(0),F(1))
+    # Export test uses a row with genuine non-dyadic coefficients and mixed-sign errors.
+    cf=[F(1,3),F(-2,7),F(5,11)];bounds=[(F(-2),F(4)),(F(-3),F(1)),(F(0),F(5))]
+    out,bf,cor=export_binary64(cf,F(2,13),bounds)
+    for xx in product(*[(lo,hi) for lo,hi in bounds]):
+        err=sum((F.from_float(f)-c)*x for f,c,x in zip(out,cf,xx))
+        assert err<=cor and F.from_float(bf)>=F(2,13)+err
+    refusals=[]
+    for label,fn in [
+        ('negative probability',lambda:staircase([F(0)],[F(0)],[F(-1)],[F(1)])),
+        ('nonpositive curvature',lambda:staircase(a,b,p,q,F(0),F(1))),
+        ('unsorted',lambda:staircase(a[::-1],b,p,q)),
+        ('zero t',lambda:row(a,b,p,q,F(0))),
+        ('missing bound',lambda:export_binary64([F(1,3)],F(0),[(None,F(1))])),
+        ('overflow',lambda:export_binary64([F(2)**2000],F(0),[(F(0),F(1))]))]:
+        try:fn()
+        except Refusal as e:refusals.append({'case':label,'reason':str(e)})
+        else:raise AssertionError(label)
+    assert not verify_dual(a,b,F(1),F(1),F(0),[F(-100)]*3,[F(0)]*4)
+    checks.update(status='PASS',D_star=str(D),cut_violation='47/552',local_support_optimum='-3/23',native_execution=False,archived_execution=False,refusals=refusals,scope='bounded rational fixtures; proofs establish general claims')
+    return checks
+if __name__=='__main__':
+    result=run();print(json.dumps(result,indent=2,sort_keys=True))

@@ -1,0 +1,27 @@
+"""Private ordinary document rendering, with retained pass logs."""
+from pathlib import Path
+import subprocess,re,shutil,json,hashlib
+p=Path(__file__).resolve().parents[1]
+out=p/'render/final';out.mkdir(exist_ok=False)
+def run(args,name):
+    r=subprocess.run(args,capture_output=True,cwd=p)
+    (out/(name+'.stdout')).write_bytes(r.stdout);(out/(name+'.stderr')).write_bytes(r.stderr)
+    if r.returncode:raise RuntimeError((name,r.returncode))
+    return r.stdout
+raw=run(['pandoc',str(p/'development.md'),'-s'],'pandoc').decode()
+raw=raw.replace('\\begin{document}', '\\usepackage{seqsplit}\n\\begin{document}')
+raw=re.sub(r'\\texttt\{([a-f0-9]{40,64})\}',lambda m:'\\texttt{\\seqsplit{'+m[1]+'}}',raw)
+(p/'report-ready.tex').write_text(raw)
+for i in [1,2]:
+    run(['pdflatex','-interaction=nonstopmode','-halt-on-error','-output-directory='+str(out),str(p/'report-ready.tex')],f'latex-pass{i}')
+    for suffix in ['log','aux','out']:
+        f=out/('report-ready.'+suffix)
+        if f.exists():shutil.copyfile(f,out/(f'pass{i}.'+suffix))
+shutil.copyfile(out/'report-ready.pdf',p/'report-ready.pdf')
+run(['pdftotext','-layout',str(p/'report-ready.pdf'),str(out/'text.txt')],'pdftotext')
+run(['pdfinfo',str(p/'report-ready.pdf')],'pdfinfo')
+run(['pdftoppm','-r','90','-png',str(p/'report-ready.pdf'),str(out/'page')],'raster')
+images=sorted(out.glob('page-*.png'))
+for i in range(0,len(images),4):
+    run(['montage',*[str(f) for f in images[i:i+4]],'-tile','2x2','-geometry','612x792+10+10',str(out/f'contact-{i//4+1}.png')],f'contact-{i//4+1}')
+print(json.dumps({'pages':len(images),'overfull_lines':[s for s in (out/'pass2.log').read_text().splitlines() if 'Overfull' in s],'pdf_sha256':hashlib.sha256((p/'report-ready.pdf').read_bytes()).hexdigest()},indent=2))

@@ -1,0 +1,1 @@
+One output-local visual read failed because the pdftoppm prefix already ended in .png, producing .png.png. The output was renamed and page3 was rendered for the clock/observability passages. No scientific/source/shared file changed.

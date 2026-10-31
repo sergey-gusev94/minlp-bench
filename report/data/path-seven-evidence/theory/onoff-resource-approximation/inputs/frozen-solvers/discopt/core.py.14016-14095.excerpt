@@ -1,0 +1,80 @@
+14016: def from_nl(path: str) -> Model:
+14017:     """
+14018:     Import a model from AMPL .nl format.
+14019: 
+14020:     Uses the Rust .nl parser for speed. Variables, bounds, constraints,
+14021:     and objective are extracted from the binary .nl representation.
+14022: 
+14023:     Parameters
+14024:     ----------
+14025:     path : str
+14026:         Path to the ``.nl`` file.
+14027: 
+14028:     Returns
+14029:     -------
+14030:     Model
+14031:         A Model ready to solve. The NLP evaluation is delegated to the
+14032:         the standard ``NLPEvaluator`` with JAX autodiff.
+14033: 
+14034:     Examples
+14035:     --------
+14036:     >>> model = dm.from_nl("problem.nl")
+14037:     >>> result = model.solve()
+14038:     """
+14039:     import os
+14040: 
+14041:     from discopt._relax.nl_reconstruction import reconstruct_complementarities
+14042:     from discopt._rust import parse_nl_file
+14043: 
+14044:     # Digest the bytes BEFORE parsing: if the file changes in between, the digest
+14045:     # describes the old content, and the solver's check below then refuses the file
+14046:     # rather than accepting a parse of something else.
+14047:     source_digest = nl_file_sha256(path)
+14048:     nl_repr = parse_nl_file(path)
+14049: 
+14050:     model_name = os.path.splitext(os.path.basename(path))[0]
+14051:     m = model_from_repr(nl_repr, model_name)
+14052: 
+14053:     # Complementarity (type-5) rows: lower each ``body ⊥ x`` relation through the
+14054:     # exact GDP disjunction machinery instead of adding it as an ordinary
+14055:     # constraint (#658). The complementarity rows are absent from
+14056:     # ``constraint_tuples`` above (consumed by the relation), so there is no
+14057:     # double-add.
+14058:     compl_pairs = reconstruct_complementarities(nl_repr, m._variables)
+14059:     for k, (body, var_index, flag) in enumerate(compl_pairs):
+14060:         _add_nl_complementarity(m, body, var_index, flag, index=k)
+14061: 
+14062:     # SOS1/SOS2 sets carried as ``sosno``/``ref`` variable suffixes (#1921). The
+14063:     # parser used to read past every suffix, so the sets were silently dropped and
+14064:     # a solve returned points of the relaxation as optima of the model.
+14065:     n_sos = _add_nl_sos_sets(m, nl_repr)
+14066: 
+14067:     # Keep nl_repr for backward compatibility (Rust evaluator for validation)
+14068:     m._nl_repr = nl_repr
+14069:     # Record the source path so the solver can hand POUNCE the original .nl for
+14070:     # native-AD node NLP solves (discopt.solvers.nlp_native), bypassing the JAX
+14071:     # callback bridge. The .nl column order is the model's variable order here,
+14072:     # so the native problem aligns with the evaluator's flat x (identity map).
+14073:     #
+14074:     # Suppressed when the model carried complementarities: the GDP lowering above
+14075:     # added selector binaries / auxiliaries and disjunction constraints that the
+14076:     # in-memory model has but the original .nl does not, so POUNCE reading the raw
+14077:     # .nl would solve a structurally different (under-constrained) problem. The
+14078:     # ``to_nl`` fallback emits the reformulated model instead, staying consistent
+14079:     # with the JAX evaluator.
+14080:     #
+14081:     # The digest goes with the path because the path alone says nothing about what
+14082:     # is there now: ``nlp_native`` reads the file only while its bytes still hash to
+14083:     # this, so a copy of the model that moved (pickle, ``Model.save``) or a file
+14084:     # edited since cannot hand POUNCE a different problem.
+14085:     # The same holds for SOS sets: their reformulation adds selector binaries and
+14086:     # rows the raw .nl does not have (POUNCE ignores the suffixes).
+14087:     if not compl_pairs and not n_sos:
+14088:         m._source_nl_path = os.path.abspath(path)
+14089:         m._source_nl_sha256 = source_digest
+14090: 
+14091:     return m
+14092: 
+14093: 
+14094: # Suffixes that encode SOS constraints in a way :func:`_add_nl_sos_sets` does not
+14095: # interpret: AMPL's piecewise-linear SOS2 encoding (``sos``/``sosref``, written

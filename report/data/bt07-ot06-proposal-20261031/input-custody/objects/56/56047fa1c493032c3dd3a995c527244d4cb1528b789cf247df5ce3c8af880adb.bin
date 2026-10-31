@@ -1,0 +1,32 @@
+from pathlib import Path
+import json,re,ast
+b=Path(__file__).resolve().parent
+s=(b/'source/scip/examples/CallableLibrary/src/gastrans.c').read_text()
+ns=s[s.index('static const NodeData nodedata[]'):s.index('/** data of arcs */')]
+nodes=[]
+for row in re.findall(r'\{\s*"([^\"]+)"\s*,([^}]+)\}',ns):
+ vals=[q.strip() for q in row[1].split(',')]
+ nodes.append(dict(zip(['index','name','supply_lower','supply_upper','pressure_lower','pressure_upper','cost'],[len(nodes),row[0]]+vals)))
+as_=s[s.index('static const ArcData arcdata[]'):s.index('/** gas temperatur')]
+arcs=[]
+for row in re.findall(r'\{\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*(TRUE|FALSE)\s*\}',as_):
+ arcs.append({'index':len(arcs),'tail':int(row[0]),'head':int(row[1]),'diameter':row[2],'length':row[3],'active':row[4]=='TRUE'})
+if len(nodes)!=20 or len(arcs)!=24:raise ValueError('incomplete model table parse')
+unique={tuple(sorted([q['tail'],q['head']])) for q in arcs}
+adj={i:set() for i in range(20)}
+for u,v in unique:adj[u].add(v);adj[v].add(u)
+seen={0};q=[0]
+while q:
+ for v in adj[q.pop()]:
+  if v not in seen:seen.add(v);q.append(v)
+if len(seen)!=20 or len(unique)!=19:raise ValueError('tree claim failed')
+jsondata={'SCIP':{'revision':'ab5d7f0d7f94588f9112b5a2800e53da1a855bcf','nodes':nodes,'arcs':arcs,'n_variables':88,'n_rows':68,'pressure_variables_are_squared':True,'regular_flow_bounds':['-infinity','infinity'],'active_flow_bounds':['0','infinity'],'pressure_difference_bounds':['-infinity','infinity'],'coefficient':'96.074830e-15*d^5*(2*log10(3.7*d/0.05))^2 / (0.8*281.15*L*0.616)','rows':{'balance':'sum_out f - sum_in f = supply_i','difference':'d_e = q_tail-q_head','regular':'f_e*abs(f_e) - coef_e*d_e = 0','active':'f_e^2 + coef_e*d_e <= 0'},'objective':'min sum node_cost_i*supply_i','uncertainty':'none; source supplies are decision variables, not fixed nominations','topology':{'nodes':20,'arcs':24,'undirected_unique_edges':len(unique),'cycle_rank_with_parallel':5,'simple_skeleton_connected_tree':True}}}
+d=(b/'source/discopt/python/discopt/benchmarks/problems/gas_network_minlp.py').read_text();t=ast.parse(d)
+builder=next(x for x in t.body if isinstance(x,ast.FunctionDef) and x.name=='build_gas_network_minlp')
+calls=[]
+for node in ast.walk(builder):
+ if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and isinstance(node.func.value,ast.Name) and node.func.value.id=='m':
+  calls.append({'line':node.lineno,'source':ast.get_source_segment(d,node),'method':node.func.attr})
+jsondata['Discopt']={'revision':'8740242d1688072bd9b444cc106a5b2370ccad86','variables':{'p_node[5]':['30','70'],'p_d1,p_d2':['45','70'],'f_pipe[6]':['0','150'],'w_cs[2]':['0','100'],'beta[2]':['1','2'],'y_cs[2]':'binary'},'fixed_pressures':{'s1':'50','s2':'50'},'demands':{'d1':'40','d2':'30'},'PIPE_C':['3.5','3.5','5.0','5.0','3.5','3.5'],'n_variables':19,'n_rows':20,'all_model_builder_calls':sorted(calls,key=lambda x:x['line']),'topology':'9 actual nodes and 8 edges including two active compressor arcs; header claim of 8 nodes is inconsistent with builder','uncertainty':'none; PIPE_C fixed; source injections decision-dependent','objective':'0.828*[w0*(beta0^0.2857-1)+w1*(beta1^0.2857-1)]+0.5*(y0+y1)','conservation_reduction':'f0=w0=f2=t; f1=w1=f3=70-t; f4=40; f5=30; conservation/box-only t in [0,70]'}
+(b/'complete-original-model-maps.json').write_text(json.dumps(jsondata,indent=2)+'\n')
+print('Complete data-only maps: 20 SCIP nodes, 24 arcs, 68 rows, 88 variables; Discopt 20 rows, 19 variables; no model executed.')

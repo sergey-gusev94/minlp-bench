@@ -1,0 +1,9 @@
+PASS for the seven frozen inputs bound by manifest SHA256 `84b89fe16ded053677276d33c039dfc8a79dc6c2f29918fcd798d8f48642ebf5`. Every snapshot copy and live file matches its manifest SHA256. The report worktree was read only.
+
+The analyzer is exactly the base source plus `"cpus"` in the existing required-metadata presence/equality loop. This closes the concrete compatibility gap: null matches null, an ordered selected list matches the identical list, and missing or different placement is rejected before output creation. Statistical formulas are unchanged.
+
+The five new test methods exercise 11 real CLI cases covering matching automatic and pinned placement; both mixed-mode directions; changed and reordered lists; and missing metadata on either or both sides, including missing versus null. Accepted cases inspect generated outputs and representative metrics. Rejected cases inspect the error and absence of an output directory. The five existing slowdown test bodies have identical ASTs to the base. The recorded focused execution passes all 10 methods in 0.660 seconds; I read that evidence and did not rerun tests.
+
+The five documentation inputs distinguish the pending automatic epoch from retained pinned history, preserve baseline identities and submitted runs, require new self-comparison review and freeze, and bind audit behavior to measured Git objects. They assert no new automatic freeze. The protocol union retains the existing archive and topic gates. Null metadata does not establish observed CPU placement or CPU allocation.
+
+No blocking or nonblocking finding remains in this bounded proposal. I read the separate receipt for two retained pinned analyses and six byte-identical outputs; PDF/archive validation and that regeneration were not repeated. This PASS covers only the exact seven hashes in the JSON companion. No repository edit, new test, source/raw/math audit, solver check or remote action was performed.

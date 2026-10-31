@@ -1,0 +1,1 @@
+Before handoff, one prose count was corrected: the pre-dispatch manifest has80 members total, of which79 match directly and one incident log matches its exact original prefix. The initial sealed output is preserved completely under history-r1. No source, test, cohort, request or audit result changed.

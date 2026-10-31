@@ -1,0 +1,77 @@
+"""Independent, new stdlib bounded OT06 math/data checks; no archive imports."""
+from pathlib import Path
+from fractions import Fraction as Q
+import json,hashlib
+ROOT=Path(__file__).resolve().parents[2]
+OUT=Path(__file__).resolve().parent
+
+def need(x,label):
+    if not x:raise ValueError(label)
+def energy(x,c,d):return (c if x>=0 else d)*abs(x)**3/3
+def law(x,c,d):return (c if x>=0 else d)*x*abs(x)
+def div(y,z,c,d):return energy(y,c,d)-energy(z,c,d)-law(z,c,d)*(y-z)
+# Scalar cubic modulus including unequal coefficients, both signs, and zero.
+checks=0
+for cp in map(Q,[1,2,5]):
+ for cm in map(Q,[1,3,7]):
+  for y in [Q(k,4) for k in range(-12,13)]:
+   for z in [Q(k,4) for k in range(-12,13)]:
+    need(div(y,z,cp,cm)>=min(cp,cm)*abs(y-z)**3/6,'scalar modulus')
+    checks+=1
+# Exact finite secant identity: two rational physical states on a triangle.
+x=[Q(1)]*3;y=[Q(1,2),Q(1,2),Q(3,2)]
+c=[Q(1),Q(1),Q(2)];C=[Q(4),Q(8),Q(4,3)]
+r=[(law(v,Ci,Ci)-law(u,Ci,Ci))/(v-u) for u,v,Ci in zip(x,y,C)]
+d=[law(v,Ci,Ci)-law(v,ci,ci) for v,Ci,ci in zip(x,C,c)]
+S=sum(r)
+J=[[1-r[0]/S,-r[0]/S,r[0]/S],[-r[1]/S,1-r[1]/S,r[1]/S],[r[2]/S,r[2]/S,1-r[2]/S]]
+for a in range(3):
+ rhs=(sum(J[a][e]*d[e] for e in range(3) if e!=a)-(1-J[a][a])*d[a])/r[a]
+ need(rhs==y[a]-x[a],'finite secant own-edge identity')
+# Independent complete evaluation of saved historical small-max full witness.
+rel='inputs/notes/code/potential_flow_mpd/certified_envelope_example.json'
+p=json.loads((ROOT/rel).read_text());ins=p['instance'];edges=ins['edges'];b=list(map(Q,ins['b']))
+q=[Q(1,3),Q(0),Q(-1,3),Q(1,6),Q(1,6)];loads=[Q(0)]*5
+sign=[]
+for u,v in edges:
+ z=q[u]-q[v];loads[u]+=z;loads[v]-=z;sign.append((z>0)-(z<0))
+need(loads==[Q(1),Q(0),Q(-1),Q(0),Q(0)],'unit adjoint')
+status=sign[:];status[0]=-1
+lower=[];upper=[]
+for data in ins['resistances']:
+ vals=list(map(Q,next(iter(data.values()))));lower.append(min(vals));upper.append(max(vals))
+cp=[upper[e] if status[e]>0 else lower[e] for e in range(6)]
+cm=[upper[e] if status[e]<0 else lower[e] for e in range(6)]
+result={}
+for name,cert,cs,ds in [('envelope',p['envelope'],cp,cm),('scenario',p['scenario']['certificate'],list(map(Q,p['scenario']['resistances'])),list(map(Q,p['scenario']['resistances'])))]:
+ f=list(map(Q,cert['flow']));v=list(map(Q,cert['potentials']));u=list(map(Q,cert['root_upper']));gap=Q(cert['gap']);radius=Q(cert['radius']);ld=[Q(0)]*5
+ for e,(a,z) in enumerate(edges):
+  ld[a]+=f[e];ld[z]-=f[e];dv=v[a]-v[z];need(u[e]>=0 and u[e]**2*(cs[e] if dv>=0 else ds[e])>=abs(dv)**3,'energy conjugate root')
+ need(ld==b,'exact conservation')
+ E=sum(energy(fi,c,d) for fi,c,d in zip(f,cs,ds));dual=sum(vi*bi for vi,bi in zip(v,b))-Q(2,3)*sum(u)
+ need(gap==E-dual and gap>=0,'gap identity')
+ need(radius>=0 and radius**3*min(cs+ds)>=6*gap,'uniform radius')
+ goal=p['goal_bounds'][name];bounds=[[Q(z) for z in row] for row in goal['intervals']];h=[]
+ for e,(l,rgt) in enumerate(bounds):
+  need(l<=f[e]<=rgt,'Bregman order')
+  need(div(f[e],l,cs[e],ds[e])>=gap and div(f[e],rgt,cs[e],ds[e])>=gap,'Bregman endpoint')
+  h.append(2*cs[e]*l if l>0 else -2*ds[e]*rgt if rgt<0 else Q(0))
+ v=list(map(Q,goal['potentials']));factor=Q(0)
+ for e,(a,z) in enumerate(edges):
+  s=Q(e==0)-v[a]+v[z]
+  if h[e]==0:need(s==0,'zero curvature residual')
+  else:factor+=s*s/h[e]
+ need(factor==Q(goal['factor']),'Hessian factor')
+ rho=Q(goal['radius']);need(rho>=0 and rho**2>=2*gap*factor,'Hessian radius')
+ lo=max(bounds[0][0],f[0]-rho);hi=min(bounds[0][1],f[0]+rho)
+ need(0<=lo<=hi,'goal interval')
+ # Small_max exact optimum t=-3+2sqrt(3), root of t²+6t-3.
+ need(lo*lo+6*lo-3<=0<=hi*hi+6*hi-3,'analytic physical target enclosed')
+ result[name]={'lo':str(lo),'hi':str(hi),'analytic_root_enclosed':True}
+ if name=='envelope':
+  beta=list(map(Q,p['scenario']['resistances']))
+  for e,(lo,hi) in enumerate(bounds):
+   need((cp[e]==cm[e]==beta[e]) or (lo>=0 and beta[e]==cp[e]) or (hi<=0 and beta[e]==cm[e]) or lo==hi==0,'exact endpoint compatibility')
+summary={'scalar_modulus_checks':checks,'exact_finite_secant_identities':3,'saved_full_historical_certificate_independently_checked':True,'historical_10_case_summary_only':True,'saved_case':result,'native_solver_execution':False}
+(OUT/'math-results.json').write_text(json.dumps(summary,indent=2)+'\n')
+print(json.dumps(summary,indent=2))

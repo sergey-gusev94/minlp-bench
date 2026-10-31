@@ -1,0 +1,14 @@
+All programs here were newly authored for independent reviewer A. No saved scientific, checker, producer, calculator, recovery, native, solver, harness or ROOT program was executed or imported. Programs use Python's standard library; authentication-v1 additionally invokes ordinary pdftotext. All program outputs and errors remain under their original names. Files were created exclusively; no original or own output was overwritten.
+
+Entry custody passed: all865PDF inputs match E, all476protected files match preserved-worktree.json, and static Git-index parsing shows none of those current originals equal their staged blob. HEAD was read statically as da4bda3c1621c1fbb9724018f53f392b81df1712. No Git command ran.
+
+arithmetic-v1:27,397checks pass, complete reconstruction matches summary.json exactly.
+authentication-v1:8,092checks pass, including full258file intake, rawZIPs/members, source archive, PDF/source binding and reused presentation seal.
+report-joins-v1:44false comparator mismatches:43empty references were incorrectly expected to display dashes, and shiporig's exact full large-integer bound was incorrectly expected as nine-significant-digit text. The current presentation authority expressly preserves empty reference fields; the exact integer parses to its raw scalar. These are comparator errors, not report changes. Original code, reports, outputs and all44failures remain.
+report-joins-v2:those44mismatches resolved;3new comparator mismatches arose from assuming every reference objective sense was min/max. camcns/gancns/korcns have blank original senses. Those blanks are preserved, and the frozen harness uses +1 for a sense other than max. Original v2code/results and all3failures remain.
+report-joins-v3:2,515checks pass after supporting original blank senses. No input, displayed value or classification changed. Each v1/v2/v3result and full ranking/table is retained separately.
+supplement-v1:46checks pass, including independent decimal wrong-flag margins, oldBASE/oldCAND nonclock lineage for each new wrong/error arm, and no bound-availability changes.
+
+Read-only exploration included two unsuccessful path guesses: a nonexisting extracted/41167673425 directory (the actual name is extracted/bench-41167673425), and an evidence/*.json glob with no matches. No files were modified and no scientific program failed. Terminal result truncation was addressed with smaller selected reads; program stdout/stderr files remain complete.
+
+No reviewer B NEW-run vote, future NEW-run vote, remote/server/status endpoint or mutable solver checkout was read. Historical SOURCE a2/b2 identifiers in ROOT's existing acceptance and frozen manifests authenticate prior qualification; they are not new DATA votes. No child, approval question, build/solve, remote/native action, shared edit, Git action, watch or merge occurred. The only Git-related activity was static read-only index/HEAD parsing for preservation.

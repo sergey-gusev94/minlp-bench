@@ -1,0 +1,68 @@
+"""Static byte, identifier, destination and PDF-layout checks; no mathematics rerun."""
+from pathlib import Path
+import hashlib,json,re,unicodedata,xml.etree.ElementTree as ET
+O=Path(__file__).parent;C=O/'component';D=O/'proposed/report/data/dc03-dc06-evidence-20261031'
+def bind(p):
+    b=p.read_bytes();return {'path':str(p.relative_to(O)),'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()}
+def norm(s):return re.sub(r'\s+','',unicodedata.normalize('NFKC',s).replace('−','-'))
+text=(C/'readback.txt').read_text();flat=norm(re.sub(r'-\n\s*','',text))
+pages=text.split('\f');assert len(pages)==24 and not pages[-1].strip()
+meta=json.loads((D/'normalization.json').read_bytes())
+dest={}
+for line in (O/'logs/v2-pdf-destinations.txt').read_text().splitlines():
+    m=re.match(r'\s*(\d+)\s+.*"([^"]+)"$',line)
+    if m:assert m[2] not in dest;dest[m[2]]=int(m[1])
+all_aux=(C/'component.aux').read_text()+''.join(p.read_text() for p in (C/'chapters').glob('*.aux'))
+labels={}
+for line in all_aux.splitlines():
+    m=re.match(r'\\newlabel\{([^}]+)\}\{\{.*?\}\{(\d+)\}.*\{([^{}]+)\}\{\}\}',line)
+    if m:assert m[1] not in labels;labels[m[1]]={'page':int(m[2]),'destination':m[3]}
+label_checks=[];ids=[]
+for fam,m in meta.items():
+    body=(D/'normalization'/fam/'body.tex').read_bytes()
+    assert hashlib.sha256(body).hexdigest()==m['body']['sha256']
+    assert (C/'data/dc03-dc06-evidence-20261031/normalization'/fam/'body.tex').read_bytes()==body
+    for lab in m['labels']:
+        key=fam.lower()+':'+lab;e=labels[key]
+        assert key in dest and e['destination'] in dest
+        assert dest[key]==dest[e['destination']]==e['page']
+        label_checks.append({'label':key,'alias_page':dest[key],**e})
+    s=body.decode();start=0
+    while True:
+        x=s.find('\\texttt{',start)
+        if x<0:break
+        a=x+8;k=a;depth=1
+        while depth:
+            if s[k]=='{' and (k==0 or s[k-1]!='\\'):depth+=1
+            if s[k]=='}' and (k==0 or s[k-1]!='\\'):depth-=1
+            k+=1
+        raw=s[a:k-1];start=k
+        literal=raw.replace('\\allowbreak','').replace('\\ ',' ').replace('\\seqsplit','').replace('\\_','_').replace('\\#','#').replace('\\%','%').replace('{','').replace('}','')
+        assert '\\' not in literal,raw
+        assert norm(literal) in flat,('missing identifier',fam,literal)
+        ids.append({'family':fam,'literal':literal,'complete_in_PDF_text':True})
+assert len(label_checks)==29
+assert '\\newlabel{probe:section}{{3.1}' in all_aux
+assert '\\newlabel{probe:equation}{{3.1}' in all_aux
+assert '\\newlabel{probe:appendix}{{A}' in all_aux
+assert '\\newlabel{probe:appendix-section}{{A.1}' in all_aux
+toc=(C/'component.toc').read_text()
+for x in re.findall(r'\\contentsline \{[^}]+\}.*\{([^{}]+)\}%',toc):assert x in dest
+bbox_raw=(C/'bbox.html').read_bytes()
+bbox_clean=re.sub(rb'[\x00-\x08\x0b\x0c\x0e-\x1f]',b'',bbox_raw)
+root=ET.fromstring(bbox_clean);tagwords=[];boxes=[]
+for pnum,p in enumerate(root.findall('.//{*}page'),1):
+    width=float(p.attrib['width']);height=float(p.attrib['height'])
+    words=p.findall('.//{*}word');bounds=[]
+    for w in words:
+        x0,y0,x1,y1=[float(w.attrib[k]) for k in ['xMin','yMin','xMax','yMax']]
+        assert 0<=x0<=x1<=width and 0<=y0<=y1<=height
+        bounds.append((x0,y0,x1,y1))
+        if w.text and re.fullmatch(r'\((?:[1-9]|1[0-3])\)',w.text) and x0>480:tagwords.append({'tag':w.text,'page':pnum,'bbox':[x0,y0,x1,y1]})
+    boxes.append({'page':pnum,'word_count':len(words),'all_word_boxes_inside_page':True})
+assert [x['tag'] for x in tagwords]==['('+str(n)+')' for n in range(1,14)]
+log=(C/'component.log').read_text()
+for forbidden in ['Overfull','undefined references','multiply defined','same identifier','destination with the same','Rerun to get cross-references']:assert forbidden not in log
+record={'status':'PASS_CHANGED_COMPONENT_READBACK','PDF':bind(C/'component.pdf'),'complete_text':bind(C/'readback.txt'),'all_23_pages_personally_visually_inspected':True,'personal_visual_scope':'Every final new component page, including TOC, both full bodies, disclosures, DC03 three tables across pages8-11, DC06 all tags1-13 and long identifiers, following chapter and appendix probes. No clipping, overlap, missing table row, tag or unreadable formula observed. PDF extraction math layout artifacts resolved against the exact TeX and page images.','pages':[{'page':n,'image':bind(C/'pages'/f'page-{n:02}.png'),'personal_inspection':'PASS'} for n in range(1,24)],'labels_and_aliases':label_checks,'body_reference_count':0,'all_complete_typewriter_identifiers':ids,'explicit_equation_tags':tagwords,'geometry':boxes,'bbox_extraction_control_bytes_removed_only_in_memory_for_XML_parse':len(bbox_raw)-len(bbox_clean),'counters':{'following_chapter':'3','section':'3.1','equation':'3.1','appendix':'A','appendix_section':'A.1','restoration':'primitive group-local secnumdepth assignment; no global numbering restoration'},'TOC':'All source TOC records resolve. Current tocdepth1 shows DC03 sections; DC06 original subsection-level body remains below the displayed depth, with exact subsection records and destinations retained.','warnings':['Existing amsmath foreign-command warning for unchanged source atop; one underfull paragraph. Zero overfull boxes, duplicate destinations or unresolved references.'],'new_math_SOURCE_DATA_whole_report_or_native_vote':False,'actual_report_integration_reviewed':False}
+(O/'readback-verification.json').write_text(json.dumps(record,indent=2,ensure_ascii=False)+'\n')
+print(json.dumps({'readback':'PASS','pages':23,'label_anchor_pairs':len(label_checks),'typewriter_identifiers':len(ids),'tags':len(tagwords)}))

@@ -1,0 +1,134 @@
+# SCIP solver-improvement inventory and campaign coverage
+
+This inventory was prepared on 2026-10-27 from the local `solver_improvements` sources. It is a scope audit, not a claim that the implementations or protocol decision runs are complete. Historical timings below are source-reported observations under other baselines, budgets, panels and acceptance rules. They must not become results in the minlp-bench report without remeasurement under [PROTOCOL.md](/home/sgusev/repo/minlp-bench/PROTOCOL.md).
+
+The five current SCIP implementation lanes are restricted-reach Boolean DP, graph-partition grid counts, integer quadratic-energy certificates, small integer SPD quadratic search, and exchangeable diagonal attainment. These cover the strongest demonstrated official-library opportunities. They do **not** cover every eligible topic in this inventory.
+
+## Scope rules
+
+- Exclude topics related to `research-20261026-*`, including a plausible superseding result, even if an older implementation has a favorable timing.
+- Keep discrete whole-model optimization separate from continuous joint convexification and decomposition. Exact Boolean DP, finite integer images, discrete graph partitioning, integer quadratic-energy proofs, and finite affine-log images survive the exclusion audit.
+- Continuous rank-one/rank-two profiles and active-face optimization are conservatively excluded following the root's scope decision and the exclusion agent's audit. Pure integer rank/factor images remain eligible when their domain is explicitly discrete.
+- Existing SCIP behavior, correctness-only repairs, pure reporting, and kernel-only improvements without a solver opportunity are not separate speed features.
+- A failed broad default screen rejects that measured policy. It does not prove every narrower deployment of its kernel is useless.
+- **Synthetic-only evidence is not sufficient grounds for exclusion.** The user's wording includes developments that potentially improve speed. A bounded, valid constructed-family acceleration can be eligible despite zero official-library matches.
+
+## Primary sources
+
+- [34-group feature registry](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/features/feature-manifest.csv), with per-solver implementation and disposition fields.
+- [Consolidated report](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/report/main.tex), especially [quadratics](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/report/chapters/02-quadratic.tex), [binary methods](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/report/chapters/03-binary.tex), [finite images and fibers](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/report/chapters/05-structured.tex), [individual historical evidence](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/report/generated/individual-development-evidence.tex), and [remaining variants](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/report/chapters/17-remaining-variants.tex).
+- [Latest Oct25 cumulative README](/home/sgusev/repo/minlp-notes/solver_improvements/oct25/MINLP-implementation-r243/compiled-source-r243/README.txt). Release numbers below refer to sections in this file, not necessarily independent developments.
+- [Current finite-domain account](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/report/chapters/21-finite-domain-structure.tex), [reusable structural oracles](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/report/chapters/22-reusable-structural-oracles.tex), [engineering account](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/report/chapters/23-guarded-engineering.tex), and [current source ledger](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/report/chapters/25-current-development-ledger.tex).
+
+## Priority and evidence
+
+| Priority | Coherent feature | Historical evidence | Campaign coverage |
+| --- | --- | --- | --- |
+| 1 | Restricted-reach Boolean polynomial exact DP, including proved complement quotients | r73 R60: 132 known cases, three seeds, optimal returns 288 to 316, complete-process shifted-time ratio 0.818126. R61: nine additional optimal returns in a 99-case panel, but six baseline-common process stalls invalidate its original aggregate speed gate. | Current Boolean lane. A restricted-reach implementation does not automatically cover spectral, arbitrary live-frontier, categorical, or constrained-attainment variants. |
+| 2 | Corrected graph-partition grid/profile count allocation | R199/R200: all six official `graphpart_clique-{20,30,40,50,60,70}` inputs admit exact certificates. R199 native SCIP qualifies 6/36 versus direct 36/36; supplying the optimal seed alone still qualifies only 6/36. R200 corrected checking reports roughly 21–285 ms complete-call medians. | Current grid-count lane. Specify exactly whether general nondecreasing profiles are implemented. Monge costs, quotas and budgets are separate extensions. |
+| 3 | Integer quadratic-energy floors and graph-square infeasibility | R213–225: official `ball_mk3_*` and `ball_mk4_*` matches; graph-square/separable integer certificates report roughly 3–9 ms on coupled cases. | Current integer-energy lane. The all-variable coverage, objective/row role, scale and exact arithmetic contract matter. |
+| 4 | Small integer SPD quadratic ellipsoid/LDL search | Q03 has strong NVS opportunities. A later Discopt comparison reports `nvs24` around 93 s to 4 s and `nvs23` around 13 s to 3 s; these are not SCIP speed claims. Earlier exact SCIP variants also have supported-target gains and easy-case overhead. | Current SPD lane. Do not describe objective-only bounds as complete constrained optimization unless all original rows and complete search coverage are checked. |
+| 5 | Exchangeable diagonal attainment | R243: official `nvs09` native 53.952 ms, checked direct 5.750 ms, certificate-driven native fixing 8.596 ms. Only one of 1,609 archived sources admitted by its restricted screen. | Current diagonal lane. R243 supersedes older nvs09 orbit/step routes for the same supported structure. |
+| Next | Finite integer affine-log images | R241: valid constructed complete-solve gains, including about 1070.727 to 9.874 ms; zero official admissions. Wide/unselective routes regress. | Eligible gap unless a new bounded feature implements it. Requires directed logarithm/error-reserve accounting and original point checks. |
+| Next | Binary extremal/dominant aliases and exact polynomial quotients | R237–239: constructed-family speed improvements; SCIP safe wrapper 41.504 to 20.890 ms and scaled held-out fan 42.486 to 19.492 ms. No official admissions in the source screen. | Eligible gap. Native SCIP aggregation may provide a smaller direct implementation, but exact implications, lifecycle, domain safety and transformed reconstruction must be checked. |
+| Next | Finite products / finite integer core with unique rational lifting | F01/F02: real gear-type and constrained finite examples; independent exhaustive source checks exist. Older broad policies have capture overhead, and different variants admit different models. | Eligible gap; not covered by small SPD search or Boolean DP. |
+| Next | Potts categorical elimination and broader Boolean graph methods | B02/B05 have exact algorithms, admitted structured families and solver adapters; available broad portfolio comparisons do not isolate each contribution. | Eligible gap unless a current plugin truly implements their distinct recognizers and complete states. |
+
+## The 34 consolidated groups
+
+The following rows account for every registry ID. “Eligible gap” means the current five SCIP lanes do not establish coverage; it is not an instruction to promote a default without the protocol run.
+
+| ID | Development | SCIP classification and coverage |
+| --- | --- | --- |
+| C01 | Original-model bound/infeasibility authority | Correctness invariant; required for all new proof publication, not an independent speed PR. |
+| C02 | Simplex pivot eligibility/artificial cleanup | Discopt-specific repair. No equivalent SCIP defect is established. |
+| C03 | Objective cutoff/unresolved-region publication | Correctness invariant. No stand-alone speed feature. |
+| C04 | Static ownership/proof lifecycle | Required supporting contract for every static proof adapter. Not a new independent optimization method. |
+| C05 | Binary DP overflow fallback | Required arithmetic safeguard if the new Boolean method uses bounded costs. Not a speed feature by itself. |
+| C06 | TrySol queued-candidate objective sense | Correctness repair already in scip-dev frozen baseline history. Do not count it as a new speed feature. |
+| E01 | Native spatial/LP routes | Discopt route work; SCIP already owns its LP/tree architecture. A same-named Python selector would not add the mechanism. |
+| E02 | Expression arena preprocessing/conversion | Discopt-specific representation. No justified identical SCIP port. |
+| E03 | Variable-layout caching/unused LP preparation | Discopt-specific optimization. No justified identical SCIP port. |
+| A01 | Parent basis reuse | Already native in SCIP (`tree.c` LP-state loading and `lp.c` state ownership). No duplicate feature. |
+| A02 | Parent dual screening/repair/scheduling | Excluded: overlaps Oct26 residual-dual/certificate reuse, fusion and closure work. |
+| A03 | Augmented-Lagrangian node bounds | No demonstrated useful stronger bound/prune in the retained relevant tests; continuous certificate/decomposition adjacency. Exclude the current measured form from a speed campaign; this is not a theorem that AL cannot help. |
+| A04 | Aggregate branching/native scores | Mathematically eligible as a search policy, but current measured policies have severe explained losses. SCIP external routing alone reproduces lost completions on `kall_circlesrectangles_c1r12`; custom score made no branches there. Do not revive that policy without a specific new admissible improvement. |
+| A05 | Fixed primal repair/auxiliary completion | Singleton shortcut already has native SCIP SubNLP counterpart. Broader auxiliary repair is distinct and has no established suitable new SCIP speed implementation here. |
+| Q01 | Rank-one/factored certificates | Continuous profiles excluded by conservative Oct26 scope. Pure discrete rank/factor image optimization remains eligible; not automatically covered by SPD or diagonal lanes. |
+| Q02 | Rank-two images/ordered prefixes/compact flows | Same scope distinction as Q01. Continuous coupled profiles excluded; exact finite integer image variants remain eligible gaps. |
+| Q03 | Small convex integer ellipsoid/LDL | Current SPD lane. Coverage must name dimension, rows, arithmetic, interruption and publication scope. |
+| Q04 | Objective lattice/attainment | SCIP already has integral-objective detection and scaling/gcd. Only exact nonlinear epigraph/equality-carrier or stronger discrete source-image lattices add capability. Eligible narrow gap if useful activation exists; arbitrary rounding of numerical LP values is unsafe. |
+| Q05 | GMP/frontier arithmetic/integer evaluation | Supporting optimization inside an admitted exact feature, not automatically a separate PR. Optional arithmetic must be justified by an actual bottleneck; kernel speed is insufficient. |
+| Q06 | Terminal row sieve/early representatives | Retained default-off/retired after negative whole-solver screens. Correct local arithmetic does not justify current policy. |
+| B01 | Exact binary source expansion | Supporting recognizer/checker for Boolean lanes. Exact dyadic coefficients, domains, sign and objective constant must be retained. |
+| B02 | Spectral/forest/frontier/cut polishing | Eligible. Low-reach DP covers only its own state invariant. Forest, type-count forest, syndrome/spectral and sparse live-frontier policies can admit different instances. Point-only polishing is a separate heuristic with no current broad speed evidence. |
+| B03 | Reflection/resource/weighted matching | Reflection quotient is covered only if the new Boolean DP verifies that symmetry. Constrained resource/cardinality/weighted attainment is a separate eligible gap; a box optimum can be infeasible for original side rows. |
+| B04 | Window DP/storage/SIMD/modular costs | Current Boolean lane covers bounded exact window/quotient computation. SIMD, modular or capped variants are optional implementations requiring range/order proofs and solver cost evidence, not independent obligations to port every historical kernel. |
+| B05 | Potts/categorical/Boolean elimination | Eligible gap. Requires original exactly-one group recognition, label/cost identity and complete categorical frontier. General binary reach DP is not equivalent. |
+| F01 | Finite product/rational finite-box proofs | Eligible gap. Finite integer monomial meet-in-the-middle and ratio images are not covered by SPD. Original denominator and eager-domain guards remain mandatory. |
+| F02 | Polynomial/Laurent fibers/rational lifts | Finite integer core plus unique rational triangular continuous lifting survives exclusions. Eligible gap. General continuous nonlinear fiber optimization is excluded/deferred separately. |
+| F03 | Quadratic faces/KKT/core portfolio | Continuous active-face optimization conservatively excluded due Oct26 overlap. Also source r73 R30 rejects its new SCIP route as acceleration: target cases slower than the previous adapter. |
+| S01 | Shared-service perspectives | Excluded: Oct26 joint-convexification/decomposition overlap. |
+| S02 | Cheap shared-service admission | Same excluded family as S01; not a separate feature. |
+| H01 | Pump/history/polish/rounding effort | Existing native SCIP defaults retained. Historical blanket effort/backoff interventions failed complete-solve screens. Only a concrete useful new policy would warrant implementation. |
+| H02 | Pinned-row OBBT/aggregation filters | Excluded: Oct26 bound-tightening overlap. |
+| H03 | Fixed/restricted/delayed SCIP schedulers | Historical candidates default-off/retired with negative evidence; do not equate an installed dormant callback with an absent baseline. Scheduling may be an implementation detail of a useful bounded proof, but no current stand-alone scheduler win is established. |
+| R01 | Remaining oracle/certificate extensions | Not one implemented feature. Classify each concrete extension by the Oct25/current-source rows below; theory-only status is not proof of speed or exclusion by itself. |
+
+Native SCIP duplicate check: [prob.c](/home/sgusev/repo/scip-dev/src/scip/prob.c) contains objective-integrality checking and objective scaling to gcd one, with maximum-denominator/scale safeguards. This should be inspected before proposing a Q04 PR.
+
+## Oct25 canonical topics beyond the old registry
+
+All paths in this section are under [compiled-source-r243](/home/sgusev/repo/minlp-notes/solver_improvements/oct25/MINLP-implementation-r243/compiled-source-r243). Most implementations are in `research/concave_resource/`. Release numbers are provenance, not independent algorithms.
+
+| Releases | Canonical topic | Suitability and source boundary |
+| --- | --- | --- |
+| R243 | Exchangeable finite integer diagonal attainment | Current diagonal lane. Selected entries `scip_record_diagonal4232`, `scip_record_fix4233`. Seven candidates for official nvs09; directed comparisons and unique-optimum requirements differ. |
+| R241–242 | Finite affine-log image tables, binary/continuous selectors, secant and lazy epigraphs | Eligible gap with large valid synthetic gains. Prefer selective finite route `scip_selective_finite4155` / `scip_finite_log4147`; continuous-selector/secant/lazy variants (`4171`, `4176`, `4192`) have separate domain, relaxation and numerical contracts and mixed cost. Do not implement all variants merely because present. |
+| R240 | Integer-affine strict log-domain lattice/hull cuts | Potential speed topic, but current native application is not ready: six of ten enabled scaling diagnostics fail at tiny scales. Source-valid cuts are not software correctness clearance. A new guarded implementation must demonstrate correctness before decision runs. Entries `scip_gated_domains4117`, `scip_hull_domains4133`; all admitted original expressions must be scanned eagerly. |
+| R237–239 | Exact extremal/dominant binary aliases, selectors, unique-point shortcut, complete quadratic quotient | Eligible gap. Safe SCIP source entry `scip_rounded_wrapper4094` is polynomial-only; the raw nonlinear alias route has a reproduced log objective/bound failure. All source domains, fixings, complements, mode cross terms and original reconstruction matter. |
+| R226–236 | Exact finite network/cycle covers, weighted binary balances and mode aggregation | Eligible discrete family. Large constructed gains and zero official matches; not excluded by continuous network decomposition. Alias-only native aggregation may be the smallest useful first feature; complete finite cycle enumeration is a distinct extension. |
+| R213–225 | Integer quadratic energy, lattice/parity, graph squares, complete sparse-deviation covers | Current energy lane covers only its declared exact mechanisms. Graph-square/separable positive floor can prove a row impossible; complete minimization/point reconstruction and low-energy enumeration are distinct stronger capabilities. Official ball families are relevant. Scope agent explicitly keeps this discrete family. |
+| R208–212 | Rank-one/cardinality kinetic sweep, exact quadratic count-row identities, affine-factor cancellation | Eligible discrete variants if integer/Boolean. Constructed weighted-binary case about 3446 to 30 ms; kinetic kernel about 341 to 149 ms, but kernel-only comparisons are not solver wins. Official factor cases give no useful gain. Additional gap unless a count-aware lane implements the exact source scope. |
+| R199–200 | Strict graphpart grid/profile recognition, exact count allocation | Current grid-count lane; strongest official-library evidence. Use `domain_safe_quadratic2450`, `domain_safe_grid2451`, `domain_safe_profile2452`, `safe_payload_grid2453`, `safe_payload_profile2454`, `safe_grid_pipeline2455`, `safe_profile_pipeline2456`, `safe_gated_profile2457`. Historical parsers `2392`/`2400` are superseded because zero factors/powers concealed restricted domains. |
+| R201–207 | Monge item costs, missing choices, per-group quotas, count budgets, signed profiles, overlapping interval quotas and count MILP/hull/pair augmentations | Some are eligible extensions with independently checked constructed complete-solve wins: R201 flow/Monge, R202 per-group bounds, R203 bounded count/signed enumeration, R204 exact rational interval-quota LP. The current basic graphpart lane does not cover them. Smaller-network rewrites and later bound/cut augmentations have mixed or negative cost, and kernel-only/derived variants are not established solver features. Prefer bounded exact profile/count generalization over restoring every historical route. |
+| R197–198 | Concave primal polish, equality-invariant power-argument rewriting and conditional objective image | Native tangent/secant pilot finds no accepted improvements on seven checked best incumbents; broader real screen finds no certified constant-argument invariant. Continuous rewriting/polish is low priority and has scope adjacency. Do not claim an implemented general speed topic; exact discrete equality identities can be reconsidered within a bounded source class. |
+| R185–196 | Omitted-row Lagrangian cores, single-active shared-state dominance, identity/reflection/union/hierarchy/local replacement | Exclude continuous shared-state/decomposition topics under Oct26 rule. Some historical synthetic gains coexist with large controls losses; canonical-data binding was corrected in `2102`/`2103`. Not coverage of arbitrary local reductions. |
+| R168–184 | Shared bilinear on/off-star activity/resource/category-flow and interval endpoint methods | Exclude continuous on/off/decomposition overlap. Historical synthetic improvements do not override the scope instruction. |
+| R159–167 | Monotone growth-chain hypograph/recovery, reachability/resource/saturation and priced conditional solves | Exclude Oct26 decomposition overlap. |
+| R144–158 | Concave reciprocal/moment resource, support collapse, Diophantine cardinality and near-boundary proposals | Exclude continuous moment/resource joint-convexification overlap. Pure finite-integer implications need a separately stated source class; do not import the whole family. |
+| R141–143 | SCIP single-tree lazy master with external oracle | Exclude overlapping decomposition/dual publication work. Earlier favorable claims were superseded by invalid-bound repairs; corrected complete confirmation remained pending. |
+| R132–134 | Residual-safe OBBT RHS aggregation | Exclude Oct26 bound-tightening overlap; correctness work and failed broader speed gate. |
+| R130–131, R135–140 | Convexity box cache, presolve progress, factorable precheck reuse, scalar intervals, previous-point LP hints | Discopt owning-core optimizations; no corresponding SCIP adapter is justified. Root handles relevant Discopt lanes separately. |
+
+## Other consolidated/current-source families
+
+The consolidated tree is substantive local material even though many extracted files are untracked. It includes later accounts and code drawn from `research-20261022-structural-oracles`; this is not itself an excluded Oct26 folder.
+
+- **Reusable binary elimination/message caches and conditional supports:** eligible in principle for discrete objective bounds. [Chapter 22](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/report/chapters/22-reusable-structural-oracles.tex) gives complete min-fill separator messages and immutable dependency keys. A cached root query is not a native node integration. Conditional one-bit rows, calibrated messages, source-row pricing and negative-core approximations are separate capabilities; rows must cover both binary slices, and supports combine by maximum unless distinct owned costs justify addition. Current candidates lack a new qualifying runtime integration; do not count their source presence as implementation.
+- **Constraint source pricing/residual dual oracles:** excluded when they overlap Oct26 bound/certificate bank work. Pure discrete graph omission floors need their own explicitly discrete proof scope.
+- **Affine-norm/two-phase and Addendum47 value oracles:** local account identifies derived-only or component-only routes, missing original Addendum46 dependencies, no qualified source/native bridge and no new solver timings. These are not independent completed solver improvements. [Local-source account](/home/sgusev/repo/minlp-notes/solver_improvements/consolidated/report/chapters/37-local-source-dispositions.tex).
+- **Separate structured transport r183:** discrete assignment transport is not automatically excluded by the continuous network study. Its retained original-native campaign has all 84 outcomes capped/feasible, not completed; it supplies relaxation/quality evidence without solved-speed evidence. General Monge/backdoor mincut/residual-dual extensions are theory-only. A new complete-solve speed candidate would need a concrete opportunity and robust new implementation; no speed benefit should be claimed from stronger LP bounds alone.
+- **Pure cardinality weak-sum/residual core:** exact identity on a cardinality slice plus a bounded residual vertex cover can turn quadratic optimization into top-k sorting per core assignment. The local source account explicitly says the current assignment-count API does not port this optimizer. This remains an eligible discrete gap if the user wants every plausible speed topic, particularly given the R208–212 constructed gains. It must retain all original rows and compare the same exact objective, rather than optimize rounded canonical coefficients and report a different literal objective.
+- **Integer-step, orbit, AM–GM, rational Laurent, algebraic and periodic variants:** older methods are distinct. R243 covers the newer supported diagonal opportunity; arbitrary algebraic or periodic lifts require new certified arithmetic and source-domain machinery. Rational finite F01/F02 routes remain the most bounded surviving extension. Continuous face/periodic-fiber variants are excluded or outside the surviving finite unique-lift scope.
+
+## What can be concluded about completion
+
+The current five SCIP lanes are well justified by impact and official-library coverage. They can be described as the first prioritized cohort. They cannot honestly be described as “all suitable solver-improvement topics completed” while finite-log, safe alias, finite product/fiber, broader Boolean/Potts, and bounded discrete count extensions remain eligible and unimplemented.
+
+A defensible final report should distinguish:
+
+1. completed features with protocol decisions;
+2. variants subsumed by those exact implementations;
+3. topics excluded by Oct26 overlap;
+4. existing native behavior or correctness-only work;
+5. measured negative/unsafe current policies;
+6. eligible developments still pending.
+
+This is preferable to inventing a practical-instance-only exclusion after inspecting the notes. The user's instruction did not impose such a restriction. The remaining eligible methods can be prioritized after the first cohort, but dropping them requires an explicit scope decision or stronger evidence that their current form offers no suitable solver-speed opportunity.
+
+## Follow-up independent evidence checks
+
+The remaining-method audit found real official-library opportunities beyond the initial five lanes. r73 R22–23 reports SCIP `gear` 0.1697 to 0.0755 s, `gear2` a 5 s timeout to 0.0921 s, and `gear3` 0.1783 to 0.0774 s. The cold 86-model comparison gains one SCIP certificate through gear2. The compiled r73 PDF contains the tables; source readmes/builders are under `unpacked/r73`. r110 `RESEARCH_DATA.tar.unpacked/research/potts12_results.csv` records SCIP `graphpart_2pm-0044-0044` median 0.1182 to 0.0220 s, all three pairs qualified, while four larger targets regress. Laurent fibers also have NVS04/NVS16 opportunities beyond a quadratic SPD class. Therefore finite products/fibers and Potts must not be classified as synthetic-only. The root expanded implementation lanes to include finite fibers, finite log, aliases and Potts after this audit.
+
+R240 old domain-cut application is superseded by R241's stronger finite selector method in the studied subclass, and its tiny-scale numerical failures remain. It need not be a duplicate implementation lane when the later finite-log method covers that scope. F03 active-face/cache/separable SCIP variants have explicit negative final dispositions in r73 README-R30 through README-R33.

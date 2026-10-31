@@ -1,0 +1,68 @@
+# Native SCIP constrained assignment counts with interval quotas
+
+Current candidate `3f0b65a2af82ba16749d962ff78b6d308a1a5c25` extends the earlier qualified `1d1bd425` source before its first protocol run. Local qualification is complete, and both renewed whole-code and mathematics reviews approve this exact source. The old packet and receipts are preserved under `superseded-1d1bd425-before-r204` and do not qualify the new source. No local run establishes a timing improvement.
+
+Branch `feat/constrained-counts` starts from frozen baseline `a767087e2e1cc3908eb4fbb9581b2336a9a4529b`. The default-off switch remains `presolving/constrainedcounts/enabled`; exact planned `cand_opts` is `presolving/constrainedcounts/enabled=TRUE`. No author publication or server action has occurred. Root holds `ready:false`.
+
+## Exact reduction and new interval method
+
+A full binary assignment has complete within-group nonzero pair costs `p_g(j-i)` on a common ordered unit grid, with nondecreasing profiles (including signed values) and Monge unary costs. Extra affine rows must be item potentials plus group weights, so their values depend only on group counts. For fixed counts, rank distance bounds every pair sum by `B_g(k)=sum_(d=1)^(k-1)(k-d)p_g(d)`. Monge uncrossing minimizes the unary part. The same sorted consecutive blocks attain both bounds and preserve every count row. Thus complete count optimization proves the original optimum, without convexity of the count costs.
+
+Per-group bounds retain the existing `(group,used total)` DP. General weighted or noninterval coupled rows retain complete enumeration, capped at 20,000 complete vectors. The new R204 path recognizes rows with two coefficient levels whose one level or complement is a contiguous interval in the already verified Monge group order. Subtracting `base*N` normalizes the row by exact signed floor/ceiling division to `L <= sum_[s,t] k_g <= U`. When both forms are contiguous, a prefix is preferred because its start prefix is the known zero.
+
+Before optimizing, every retained row must normalize and every boundary must need at most two distinct nonzero open start prefixes. Otherwise dispatch uses the old enumeration from the start. The new frontier state stores used total plus each needed prefix total. A transition chooses the next group count, adds the same exact consecutive-block cost, tests rows closing there, remembers newly opened starts and forgets closed starts. Equal keys have identical future costs and feasible continuations; retaining their cheapest prefix therefore preserves a global optimum. A 7-bit count per group stores an attaining history without retaining all DP layers. No LP or continuous relaxation is introduced.
+
+A completed interval DP reconstructs counts and uses the existing full quota, original polynomial, objective carrier, live-source and native-metadata checks. Partial DP work supplies no point, bound or infeasibility authority and never falls back to enumeration. The derivation and exact state invariant are in `theory.md` and `r204/theory-extension.md`.
+
+## Limits and native authority
+
+The total-column cap rises 257→513 to admit 512 binary choices plus one free objective epigraph; the existing 64-item/eight-group caps remain. The retained-quota cap rises 24→32 because an ordinary NL representation emits lower and upper sides separately: the 40×8 target has 26 genuine rows. Original constraints remain capped at 96. Integer coefficients and performed intermediates stay within 2^40, expression recursion depth 64 and the existing source/ordinary-search work limit 500,000. Unsupported syntax, products of sums, fractional arithmetic and hidden domains decline, including zero-scaled unsupported operands.
+
+Interval work has a separate 5,000,000-checkpoint budget: every attempted transition pays its first hash lookup, and every additional collision probe pays another checkpoint. Periodic SCIP stop checks and a final stop check precede fixing. Each frontier has at most 100,000 states, and the fixed hash has 262,144 slots. At most two start totals are stored; the injective base`N+1` key is below 65^3. Two bounded frontier arrays and the hash are freed on every exit. Allocation, state or work exhaustion grants no result. The original source/ordinary-search budget remains separate.
+
+The native ownership boundary is unchanged. All original rows are checked/enforced, global and nonmodifiable; mapped live rows additionally remain active, enabled and nondeleted, with bijective complete identity, exact linear sides/coefficients and independently reparsed nonlinear epigraph equality. Mapped variables remain loose with unchanged bounds/objective and explicit binary/integer domains. Native cliques, VLB/VUB, both implication lists, all hole stores, fixed/aggregated extra columns, active pricers and Benders decline, including metadata on the epigraph. Exact assignment, quota and polynomial evaluation establish the point. All checked-handler constraints must belong to the captured live inventory; unknown row-free feasibility handlers and active countsols decline. Understood row-free handler names have pinned stock semantics, with at most 256 installed handlers. No solution-check callback runs between source validation and fixing. Local bounds must equal global bounds on every mapped column, including the epigraph. Strong dual reductions must be allowed. The model is static; arbitrary callbacks mutating its source during publication are outside the contract.
+
+The native linear binary objective enters the full polynomial. Its value at the optimizer is subtracted to reconstruct the free epigraph exactly; an original objective offset stays with SCIP. The log reports certified assignment cost rather than silently including such an offset. With the switch off, the callback returns after its switch read.
+
+## Callback-authority correction
+
+Full review of `6b638881` reproduced an inherited publication defect: an unknown row-free checker weakened live exactly-one rows during `SCIPcheckSol` after source identity had been validated. The obsolete optimizer was then fixed despite a better point in the weakened model. That source is superseded, with its packet preserved under `superseded-6b638881-callback-authority`. The corrected source removes optional solution-check callbacks and uses exact full-source attainment plus explicit checked-owner/pinned-handler/countsols closure. All earlier original/live and native-store guards remain; explicit local-domain equality also preserves the checking previously supplied by callbacks. The vulnerable source fails the new regression, and the corrected source must pass it before signoff.
+
+## Raw-expression witness correction
+
+The next review also demonstrated a raw-arithmetic scope gap in `cc181ed1`: zero times a 30-level SUM tower with factors 2^40 passed polynomial capture even though the hidden native child evaluated to SCIP_INVALID. This did not establish a wrong optimum, but it bypassed the intended raw-witness bounds. A separate pure integer walk now evaluates both original and live objective trees at the exact point, visits every child even under zero, checks every sum/product/power intermediate against 2^40 and requires an exact zero epigraph residual. It uses the existing shared source/depth limits and no evaluation callbacks. The abstract polynomial certificate can remain valid while publication declines on unsafe raw arithmetic. The new public regression fails the vulnerable source and passes the corrected version. Its old packet is preserved under `superseded-cc181ed1-zero-scale-witness`.
+
+## Current local qualification
+
+All 38 committed tests pass, including all earlier ownership/source regressions and ten new R204 tests. The producer/test translation unit also passes 38 UBSan tests; the shared SCIP library was not instrumented. New tests independently enumerate tiny original assignments, compare larger source optima with a separately implemented bounded-count oracle, solve all requested 12×4/24×4/40×8/30×6 models through SCIP, show old enumeration exceeds its cap on 40×8 while interval DP completes, check split-sided 26-row source parity, preserve weighted/noninterval and three-open-start fallback, and reject partial-frontier authority. Two further public regressions refuse a row-free checker that would mutate live algebra during publication and active countsols even while strong dual reductions remain allowed. A further raw-tree regression rejects hidden overflowing arithmetic beneath a zero scale.
+
+Four actual NL targets activate under the exact option and finish with exact matching primal/dual values, zero nodes and all eight LP-iteration categories zero:
+
+| Target | Items/groups | Exact original objective |
+|---|---:|---:|
+| interval-12x4 |12/4| -829 |
+| interval-24x4 |24/4| -5031 |
+| interval-40x8 |40/8| -12144 |
+| interval-30x6 |30/6| -7456 |
+
+The40×8 target retains per-group bounds 3..7 and all overlapping interval quotas. Generator/oracle inputs, count witnesses and actual SCIP solution files are retained under `r204/`. The checker independently reconstructs each actual binary point from NL column order, checks every encoded affine row, binary/exactly-one domains, group bounds and full original quadratic objective. These checks establish attaining points, not only matching reported objective numbers.
+
+The deterministic off-check runs baseline and candidate twice each on `interval-12x4`, `nvs01`, `nvs02` and `ex4_1_1`. It fixes LP/parallel and BLAS/OpenMP threads to one, node limit 1 and a nonbinding 1000-second limit. All 16 observations agree within each instance in status, objective, bound, nodes and all LP categories. No local elapsed time is used. Commands and outputs are in `r204/check-local.py`, `r204/local-results.json`, `r204/unit-tests.log`, `r204/unit-ubsan.log` and `r204/actual-point-check.log`.
+
+The initial40×8 NL diagnostic correctly declined at the earlier 24-quota cap; that file split two-sided rows into 26 constraints. The cap was raised to 32 with a committed regression rather than weakening the source. The temporary upper-only diagnostic and earlier split-side refusal remain under `r204/provisional-*`; neither is selected qualification evidence or a timing claim.
+
+## Current source census and affected declaration
+
+The current fixed raw NL header gate is nvars<=512 and nrows<=95, leaving room for the native objective epigraph. Of 1,609 headers, 735 pass and 874 are skipped. 733 selected cases parse; zero pass the complete original-source count proof. The two reader errors are unsupported tanh in `ann_compressor_tanh` and `ann_fermentation_tanh`, kept separate from source declines. No transformation, presolve, optimization or elapsed deadline is used; deadline-censored count is zero. Exact code, inputs and results are in `r204/source-census.c`, `r204/run-census.py`, `r204/census-inputs.txt`, `r204/census-output.log` and `r204/census.json`.
+
+The affected subset is the complete admitted assignment/Toeplitz/Monge/count-row structure with a genuine count restriction or a nonzero item–group interaction in the unary costs and fixed caps. It includes the new exact interval representation and the existing bounded fallback paths. `affected.txt` is empty among successfully parsed gated official cases. No official-family activation or solver-speed improvement has been established. Constructed positive native activations do not establish official coverage.
+
+## Reviews and pending protocol decision
+
+Both renewed full independent mathematical and code reviews approve exact source `3f0b65a2af82ba16749d962ff78b6d308a1a5c25`, without unresolved findings. Their receipts are `review-r204-independent.md` and `review-r204-gpt-6.1-sol.md`. Independent checks include the complete targeted suite, new interval/original-assignment oracles, native metadata probes, callback and raw-arithmetic boundaries, actual NL points and all off-check fields. Earlier 1d, 6b and cc181 qualifications remain superseded and are not reused approvals.
+
+The planned decision remains SCIP, candidate `feat/constrained-counts`, base `baseline`, set `full`, 60 seconds, exact candidate option above and other workflow defaults. Reuse stored base results from frozen self-comparison 40077599340; do not request `fresh_base`. There is no decision run, copied run data or decision ledger row yet. SCIP PR10 is open at https://github.com/sergey-gusev94/scip-dev/pull/10 and still points to `1d1bd425`; root must update its head and description to this reviewed source before dispatch. The local `pr-body.md` is the prepared replacement description. Root owns publication and dispatch; the author performs no push, PR, server run or merge.
+
+The report must retain the ordinary SCIP numerical-result semantics, single-solve/reused-base limitations, seen dev/full data and unmeasured feature interactions. The interval DP is exact within its finite source scope; this alone establishes no timing benefit. General coupled rows, more than two saved starts and wider source/arithmetic cases remain bounded fallbacks or refusals rather than implicit new capabilities.
+
+Local build provenance: final logs retain the precommit banner `cc181ed117-dirty` because qualification ran before the final commit. The exact producer and test byte hashes were captured before/after the checks in `r204/source-under-test.sha256` and match the tracked final 3f source. The final commit changes only those two files from cc181; build/plugin integration is unchanged. This binds tested source bytes without treating a stale display banner as a different implementation. No timing claim is made.

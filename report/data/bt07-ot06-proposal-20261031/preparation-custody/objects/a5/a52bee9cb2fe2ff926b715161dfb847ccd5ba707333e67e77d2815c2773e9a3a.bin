@@ -1,0 +1,158 @@
+"""New stdlib-only packaging. Never imports or executes preserved programs."""
+from pathlib import Path
+import hashlib, json, os, re, stat, subprocess
+
+B = Path('/home/sgusev/work/minlp-theory-speed-20261030')
+P = B / 'report-bt07-ot06-proposal-20261031'
+R = Path('/home/sgusev/worktrees/minlp-campaign-report')
+HEAD = '5ede77e8a2be6f6df97e00109628b0e11da4b613'
+DATA = 'report/data/bt07-ot06-proposal-20261031'
+def digest(b): return hashlib.sha256(b).hexdigest()
+def load(p): return json.loads(Path(p).read_bytes())
+def write(p, value):
+    p = Path(p); p.parent.mkdir(parents=True, exist_ok=True)
+    assert not p.exists(), str(p)
+    p.write_bytes(value if isinstance(value, bytes) else (json.dumps(value, indent=2, ensure_ascii=False)+'\n').encode())
+def git(*args):
+    return subprocess.check_output(['git','-C',str(R),*args], env={**os.environ,'GIT_OPTIONAL_LOCKS':'0'})
+def protect():
+    saved = load(B/'preserved-worktree.json')['files']
+    assert len(saved)==476
+    staged=set(git('diff','--cached','--name-only','-z').decode().split('\0'))
+    for rel, sha in saved.items():
+        assert digest((R/rel).read_bytes())==sha, rel
+        assert rel not in staged, rel
+    return {'protected_files':476,'exact':True,'UNSTAGED':True,
+            'unrelated_ROOT_report_or_index_changes_allowed':True}
+def verify_manifest(root, name, controls=()):
+    d=load(root/name); rows=d['files']
+    if isinstance(rows,dict): rows=[dict(v,path=k) for k,v in rows.items()]
+    for row in rows:
+        data=(root/row['path']).read_bytes()
+        assert digest(data)==row['sha256'], (root,row['path'])
+        assert len(data)==row['bytes'], (root,row['path'])
+    if controls:
+        actual={str(p.relative_to(root)) for p in root.rglob('*') if p.is_file()}
+        assert actual=={r['path'] for r in rows}|set(controls), (root,actual)
+    return len(rows)
+
+write(P/'protected-entry.json', protect())
+assert digest((B/'bt07-ot06-report-proposal-task-20261031/TASK.md').read_bytes())=='251b7583f99aff19e38acaaa28a93c87c908aa58d0b5a0c88f12cba3f37c94c4'
+roots={
+ 'BT07-packet':B/'theory/immutable-exact-forest-responses',
+ 'OT06-packet':B/'theory/potential-flow-uncertainty-extrema',
+ 'BT07-intake':B/'bt07-root-intake-20261031/independent',
+ 'OT06-intake':B/'ot06-root-intake-20261031/independent',
+ 'ROOT-intake':B/'bt07-ot06-report-intake-20261031',
+ 'task':B/'bt07-ot06-report-proposal-task-20261031',
+}
+root_intake=load(roots['ROOT-intake']/'ROOT-intake.json')
+authentication=[]
+for family,seal in [('BT07','seal.json'),('OT06','SEAL.json')]:
+    packet=roots[family+'-packet']; intake=roots[family+'-intake']; expected=root_intake['inputs'][family]
+    for f,sha in [(packet/seal,expected['seal_sha256']),
+                  (intake/'receipt.json',expected['intake_receipt_sha256']),
+                  (intake/'output-manifest.json',expected['intake_manifest_sha256']),
+                  (intake/'review.md',expected['intake_review_sha256'])]:
+        assert digest(f.read_bytes())==sha, str(f)
+    sealed=load(packet/seal)
+    outer='manifest.json' if family=='BT07' else 'MANIFEST.json'
+    assert digest((packet/outer).read_bytes())==sealed['manifest_sha256']
+    assert digest((packet/'content-manifest.json').read_bytes())==sealed['content_manifest_sha256']
+    counts={'outer':verify_manifest(packet,outer,(outer,seal)),
+            'content':verify_manifest(packet,'content-manifest.json'),
+            'intake':verify_manifest(intake,'output-manifest.json',('output-manifest.json','SEAL.json'))}
+    if family=='BT07':
+        for row in sealed['reviews']:
+            assert digest((packet/row['review_path']).read_bytes())==row['review_sha256']
+            assert digest((packet/row['binding_path']).read_bytes())==row['binding_sha256']
+            binding=load(packet/row['binding_path'])
+            assert binding['content_manifest_sha256']==sealed['content_manifest_sha256']
+            core=load(packet/'content-manifest.json')['files']
+            assert binding['bound_files_verified']==core
+            assert all(binding['coverage'][f'R{i}']=='PASS' for i in range(10))
+    else:
+        for who in ['A','B']:
+            review=packet/f'reviews/{who}/final-review.json'
+            assert digest(review.read_bytes())==sealed[f'review_{who}_sha256']
+            review=load(review)
+            assert review['manifest_sha256']==sealed['content_manifest_sha256']
+            prose=packet/f'reviews/{who}/final-review.md'
+            expected_prose=load(intake/'receipt.json')['inputs'][f'review_{who}_prose_sha256']
+            assert digest(prose.read_bytes())==expected_prose
+    authentication.append({'family':family,'sealed_and_intake_bindings_exact':True,**counts})
+
+publication=B/'bt11-dc02-publication-20261031/remote-publication.json'
+pub=load(publication)
+assert pub['head']==HEAD and pub['status']=='PUBLISHED_REMOTE_VERIFIED_OPEN_UNMERGED'
+assert git('rev-parse','HEAD').decode().strip()==HEAD
+for name,sha in [('root-integration.json','20588f1754dff36ca3c7f09f396cd24d3de9b6c81db15081d6185de8ad42ae57'),
+                 ('work-remaining.json','6df1c91bcf64810f3d1286c8ad1a9e7f6eab44a3f5206c6e85cd29673b1de7e5')]:
+    rel='report/data/bt11-dc02-actual-integration-20261031/'+name
+    data=(R/rel).read_bytes()
+    assert digest(data)==sha and git('show',HEAD+':'+rel)==data
+    write(P/'inputs/gates'/name,data)
+write(P/'inputs/remote-publication.json',publication.read_bytes())
+write(P/'inputs/next-task-bindings.json',(publication.parent/'next-task-bindings.json').read_bytes())
+write(P/'inputs/preserved-worktree.json',(B/'preserved-worktree.json').read_bytes())
+for name in ['report/main.tex','report/preamble/ot05-calibration.tex',
+             'report/preamble/jc04-centered-cost-strength.tex',
+             'report/chapters/bt11-dc02-bt11.tex','report/chapters/bt11-dc02-dc02.tex',
+             'report/chapters/bt06-affine-forest-backend.tex']:
+    src=R/name
+    if src.exists(): write(P/'inputs/report-context'/name,src.read_bytes())
+write(P/'authentication.json',{'task_digest_exact':True,'published_HEAD':HEAD,
+ 'remote_publication_record_sha256':digest(publication.read_bytes()),
+ 'ROOT_intake_sha256':digest((roots['ROOT-intake']/'ROOT-intake.json').read_bytes()),
+ 'packet_and_intake':authentication,'new_reviews_or_votes':False,
+ 'source_authentication_authority':'Reused bounded intakes and final scoped reviews; all their physical bytes and bindings authenticated. No new SOURCE judgment or saved program execution.'})
+
+# Physical custody uses unique byte blobs, not executable archives. All metadata
+# is explicit. Inode numbers are used transiently solely to discover aliases.
+def snapshot_roots(roots, out):
+    rows=[]; aliases={}; object_dir=out/'objects'
+    for label,root in roots.items():
+        for p in [root,*sorted(root.rglob('*'))]:
+            s=p.lstat(); rel='.' if p==root else p.relative_to(root).as_posix()
+            row={'root':label,'path':rel,'mode':stat.S_IMODE(s.st_mode),'mtime_ns':s.st_mtime_ns}
+            if stat.S_ISDIR(s.st_mode): row['kind']='directory'
+            elif stat.S_ISREG(s.st_mode):
+                data=p.read_bytes(); sha=digest(data)
+                row.update(kind='file',bytes=len(data),sha256=sha,object=f'objects/{sha[:2]}/{sha}.bin')
+                target=out/row['object']
+                if not target.exists(): write(target,data)
+                else: assert digest(target.read_bytes())==sha
+                assert len(data)<=32*1024*1024
+                aliases.setdefault((s.st_dev,s.st_ino),[]).append((label,rel))
+            elif stat.S_ISLNK(s.st_mode): row.update(kind='symlink',target=os.readlink(p))
+            else: raise ValueError(('unsupported physical member',str(p)))
+            rows.append(row)
+    groups=[v for v in aliases.values() if len(v)>1]
+    index={'schema':1,'roots':{k:str(v) for k,v in roots.items()},'entries':rows,
+      'known_within_capture_hardlink_groups':groups,
+      'portable_limits':'Exact regular-file bytes, paths, permission modes, nanosecond mtimes, directory metadata, symlink targets and observed within-capture hardlink groups. No UID/GID, xattr, inode identity, atime, birthtime, ctime or unknown external alias promises. Captured live roots are not required for reconstruction. No stored program may be executed or imported.',
+      'derived_reconstruction_is_not_an_original':True}
+    write(out/'manifest.json',index)
+    return index
+
+custody=P/'postimages'/DATA/'input-custody'
+inventory=snapshot_roots(roots,custody)
+write(P/'physical-input-inventory.txt',('\n'.join(f"{r['root']}/{r['path']} {r['kind']} {r.get('bytes','')} {r.get('sha256','')}" for r in inventory['entries'])+'\n').encode())
+for family,body_name,sha in [('BT07','exact-report-body.tex','1b728906e3d34b520e154331406e8d535d8da07da0f524841b34e168f59a16fe'),
+                             ('OT06','exact-article-body.tex','d61ba918b6b4bd3801949f70648b1735957b989c045f91a5f7f88dc513e4b1d3')]:
+    original=(roots[family+'-packet']/'report-ready.tex').read_bytes()
+    body=(roots[family+'-intake']/body_name).read_bytes()
+    assert digest(body)==sha
+    offset=original.index(body);prefix=original[:offset];suffix=original[offset+len(body):]
+    assert prefix+body+suffix==original
+    for part,data in [('prefix',prefix),('body',body),('suffix',suffix)]:
+        write(P/'postimages'/DATA/'standalone'/f'{family.lower()}-{part}.tex',data)
+    write(P/'postimages/report/chapters/evidence'/f'bt07-ot06-{family.lower()}-body.tex',body)
+    s=body.decode(); labels=re.findall(r'\\label\{([^}]+)\}',s); targets=re.findall(r'\\hypertarget\{([^}]+)\}',s)
+    assert labels==targets and len(labels)==(15 if family=='BT07' else 13)
+    assert not re.search(r'\\(?:ref|pageref|eqref|hyperlink)\b',s)
+    write(P/f'body-{family.lower()}.json',
+      {'bytes':len(body),'sha256':sha,'prefix_bytes':len(prefix),'suffix_bytes':len(suffix),
+       'exact_recomposition':True,'labels':labels,'targets':targets,'body_references':0})
+print(json.dumps({'authenticated':authentication,'input_members':len(inventory['entries']),
+                  'input_files':sum(r['kind']=='file' for r in inventory['entries'])}))

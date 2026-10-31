@@ -1,0 +1,32 @@
+"""Read-only acquisition; writes only inside this packet. No archive code imported."""
+from pathlib import Path
+import hashlib,json,subprocess,shutil
+P=Path(__file__).resolve().parent
+N=Path('/home/sgusev/repo/minlp-notes')
+H=lambda b:hashlib.sha256(b).hexdigest()
+items=json.loads((P/'inputs/origins.json').read_text())
+def copy(src,relative):
+ b=src.read_bytes(); dst=P/relative; dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(b)
+ items.append(dict(origin=str(src),copy=relative,sha256=H(b),bytes=len(b)))
+for s in ['research-20261026-decomposition/checks/network_native_applicability/README.md','research-20261026-decomposition/checks/network_native_applicability/source-manifest.json','research-20261026-decomposition/checks/block_separable_network_baseline/README.md','research-20261026-decomposition/audit/network-native-applicability.md','paper-network-simplex/sections/01-foundations.tex','paper-network-simplex/sections/02-compression.tex']:
+ copy(N/s,'inputs/notes/'+s)
+for s in ['research-20260922/scouting/brainstorm2-app-probes/waternd_modena.gms','research-20260929/publication/minlplib-status/pages/models/gms/nd_netgen-2000-3-4-b-a-ns_7.gms']:
+ copy(N/s,'inputs/models/'+Path(s).name)
+sources={
+ 'discopt':('/home/sgusev/repo/discopt-dev','8740242d1688072bd9b444cc106a5b2370ccad86',['crates/discopt-core/src/presolve/aggregate.rs','crates/discopt-core/src/presolve/eliminate.rs','crates/discopt-core/src/presolve/orchestrator.rs','crates/discopt-core/src/presolve/substitute.rs']),
+ 'scip':('/home/sgusev/repo/scip-dev','ab5d7f0d7f94588f9112b5a2800e53da1a855bcf',['src/scip/cons_linear.c','src/scip/heur_simplerounding.c'])}
+auth={}
+for solver,(repo,rev,paths) in sources.items():
+ def git(*args):return subprocess.check_output(['git','-C',repo,*args])
+ commit=git('cat-file','commit',rev);tree=git('ls-tree','-r',rev)
+ for name,b in [('commit.txt',commit),('tree.txt',tree)]:
+  dst=P/'inputs/source'/solver/name;dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(b)
+ auth[solver]={'revision':rev,'commit_object_sha1':hashlib.sha1(b'commit '+str(len(commit)).encode()+b'\0'+commit).hexdigest(),'tree_sha256':H(tree),'files':[]}
+ assert auth[solver]['commit_object_sha1']==rev
+ for s in paths:
+  b=git('show',rev+':'+s);blob=git('rev-parse',rev+':'+s).decode().strip();assert hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()==blob
+  rel='inputs/source/'+solver+'/'+s;dst=P/rel;dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(b)
+  row=dict(origin=f'{repo}@{rev}:{s}',copy=rel,sha256=H(b),git_blob=blob,bytes=len(b));items.append(row);auth[solver]['files'].append(row)
+(P/'inputs/source-authentication.json').write_text(json.dumps(auth,indent=2)+'\n')
+(P/'inputs/origins.json').write_text(json.dumps(items,indent=2)+'\n')
+print(json.dumps({'captured':len(items),'solvers':{k:{'revision':v['revision'],'files':len(v['files'])} for k,v in auth.items()}},indent=2))

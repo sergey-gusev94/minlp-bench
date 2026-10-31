@@ -1,0 +1,314 @@
+% Main-instance-only Boolean draft at 96437b4f9dcb5e05418536c51bac909112791655.
+% Both feature measurements remain USED. The earlier OFF decision is retained; current ON follows the separate baseline control.
+% Separate source: no shared report edits, remote action or solver run by this author.
+
+
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Solver & SCIP \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/2}; reviewed main-only head \path{96437b4f9d} \\
+Branch & \path{feat/boolean-lowreach} \\
+Frozen baseline & \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
+New local revision & \path{96437b4f9dcb5e05418536c51bac909112791655} \\
+Switch & \path{presolving/booleanlowreach/enabled=TRUE}; default \texttt{FALSE} \\
+Publication & Coordinator published the reviewed revision; PR remains unmerged \\
+\bottomrule
+\end{tabular}
+
+The deployment policy excludes copied or publicly marked auxiliary SCIP
+instances. Its bounded exact kernel, current-row bound authority and
+original/current incumbent checks remain separate contracts.
+
+\subsection{Solver-specific model and normalization}
+
+
+
+The proof uses one current nonlinear ranged row
+\[
+ L\leq p(x)+az\leq U,
+\]
+which must be active, enabled, checked, enforced, global, nonmodifiable and
+nondeleted. The kernel variables $x$ have full binary domains. The continuous
+carrier $z$ has the sole nonzero transformed objective coefficient $c$, and
+$a,c\in\{-1,1\}$. Require $L\leq U$. Set $s=U$ when $ca<0$ and $s=L$
+otherwise, requiring the selected side to be finite. The imposed row implies
+\[
+ cz\geq f(x):=ca(s-p(x)).
+\]
+Consequently $m=\min_{x\in\{0,1\}^n}f(x)$ lower-bounds the variable objective
+contribution $cz$. If the transformed objective is $\kappa+cz$, its lower
+bound includes the offset $\kappa$; SCIP retains that offset and its ordinary
+sense and scale conversion. The feature publishes an implied lower or upper
+bound on $z$, not an independent original-objective certificate or an
+individual Boolean fixing.
+
+A minimizing $x^*$ gives the candidate $z^*=cm$. At this point
+$p(x^*)+az^*=s$, so the unused ranged side holds because $L\leq U$.
+The carrier must lie inside its live bounds. The complete point must also
+pass both the current and original SCIP checks before submission. This
+original-point check supplies incumbent validation, not the mathematical
+authority for the bound. The bound is re-derived from the live imposed row;
+it does not depend on an original/live canonical-polynomial identity.
+
+
+Zero coefficients disappear. The implementation retains $D=2^d$ and performs
+no common-gcd normalization.
+
+ Admission requires $W\leq16$ and quotient width at most
+15. The quotient describes the independent box optimization; its chosen
+attainer still needs the separate full-model feasibility checks.
+
+
+
+The source polynomial is evaluated again at the reconstructed assignment.
+Its scaled value must equal the dynamic-program numerator, and that numerator
+must divide exactly by $D$. Neither a partial trace nor an interrupted
+kernel supplies an exact result.
+
+\subsubsection{Arithmetic and work bounds}
+
+Let $B=\sum_M|b_M|<2^{46}$. Expanding degree-at-most-four monomials gives
+$\sum_S|w_S|\leq DB$. More specifically, evaluating the parity representation
+at zero shows $C=Db_\varnothing$. A nonconstant monomial of degree $r$
+contributes at most $2D(1-2^{-r})|b_M|$ to the nonempty parity-coefficient
+absolute sum. Hence
+\[
+ \begin{split}
+ |C|+\sum_{S\ne\varnothing}|A_S|
+ &\leq D|b_\varnothing|+
+        2D\sum_{M\ne\varnothing}|b_M|\\
+ &\leq2DB<2^{51}.
+ \end{split}
+\]
+Every path cost and Walsh intermediate is bounded by its corresponding
+coefficient absolute sum; the local Walsh numerator is below $2^{52}$.
+Checked source additions and multiplications refuse before signed overflow.
+The finite infinity sentinel is never added to a cost. The final integral
+source value lies in the exact binary64 integer range.
+
+ The implemented estimate is $q2^w(w+3)$, with both outputs of
+each Walsh butterfly included. It must not exceed 30 million; DP arrays
+must not exceed 8 MiB. The dimension and width maxima do not imply that
+every combination is admitted. For example, width 15 with 120 original
+variables exceeds the operation cap.
+
+\subsection{Implementation and publication guards}
+
+The feature is implemented in
+\path{src/scip/presol_booleanlowreach.cpp} and the internal exact kernel
+\path{src/scip/booleanlowreach_internal.hpp}. It reads the current variables,
+objective coefficients, expression, row sides and global bounds. The model
+must have exactly one current row satisfying the lifecycle conditions above.
+Additional current rows, active pricers and active Benders decompositions
+refuse. The supported contract is a static mathematical problem: ordinary
+semantics-preserving presolve transformations are supported when the source
+passes the guards. Callbacks that change the mathematical problem during
+publication are outside this contract.
+
+\subsubsection{Main-instance execution policy}
+
+Revision \path{96437b4f9dcb5e05418536c51bac909112791655} narrows deployment
+without changing the exact kernel, source grammar, arithmetic, publication
+or theorem. Its production delta is seven lines in the native wrapper.
+The enabled path now returns \texttt{SCIP\_DIDNOTRUN} before recognition,
+allocation or publication if a private copied-plugin field is true or
+\path{SCIPgetSubscipDepth(scip)>0}. The disabled callback still returns
+first, before either new scope check.
+
+Ordinary inclusion initializes the private field to false. The existing
+presolver COPY callback includes the target plugin and marks its field true.
+This field is not a registered parameter, so copying
+\path{presolving/booleanlowreach/enabled=TRUE} cannot clear it. The public
+problem-copy APIs separately set target depth to source depth plus one.
+The two guards cover different routes: plugin-only copying followed by
+fresh problem creation can retain depth zero, while independently included
+plugins can later receive a copied positive-depth problem without running
+the Boolean COPY callback.
+
+A fresh independent depth-zero SCIP with independently included plugins is
+a main instance under this policy. The feature does not infer arbitrary
+external clone provenance when neither copy callback nor public depth
+metadata identifies it. No instance name, reference objective or measured
+outcome enters the scope guard. The policy bounds optional work to main
+presolve. It is not a repair of a demonstrated wrong answer in the measured
+\path{b056113e71} revision and does not establish that copied-instance work
+caused any first-run loss.
+
+\subsubsection{Retained source and point guards}
+
+Current and original variable counts must agree, and
+\path{SCIPgetNFixedVars} must be zero. This excludes retained fixed,
+aggregated, multiaggregated and negated owners, including transformed-only
+owners. Native cliques and original domain holes refuse. Every current
+variable, including the objective carrier, is scanned for implications,
+variable lower bounds, variable upper bounds, and global or local holes;
+any such store causes refusal. These stores are not all checked by ordinary
+\path{SCIPcheckSol}, so complete current-point checking alone is insufficient.
+
+The source grammar admits finite integral constants, sums, products and
+integer powers from zero through four. Every current expression child is
+inspected even under zero coefficients or zero powers. Unsupported domains
+cannot be dropped by algebraic cancellation. Boolean idempotence does not
+apply to the continuous carrier. Further caps cover 2--120 binaries, degree
+four, natural reach 16, quotient width 15, source visits and depth, polynomial
+expansion, cached terms and copied cached terms.
+
+The complete candidate passes both \path{SCIPcheckSol} and
+\path{SCIPcheckSolOrig} before \path{SCIPtrySolFree}. The original checker
+validates the point while the imposed live-row inequality supplies bound
+authority. Tests exercise handlers with \path{NeedsCons=FALSE} and active
+counting; those are not inferred safe merely from the visible row count.
+
+Source traversal and cached copies, kernel source phases, DP stages and
+Walsh strides poll the solve stop condition. Publication checks stopping
+before point creation, between feasibility checks, before submission and
+immediately after submission before bound tightening. Check or stop refusal
+frees any raw solution. Once a validated solution is submitted,
+\path{SCIPtrySolFree} owns it. If submission itself triggers stopping, that
+valid incumbent may remain stored, but no new carrier bound is tightened.
+These are cooperative checkpoints, not preemptive interruption inside an
+individual solver or user callback. Planning refusal adds neither point
+nor bound.
+
+Disabled execution returns before recognition, allocation, random draws or
+model mutation. CMake and Make both register the plugin independently of
+PaPILO. The corrected production and standalone kernel pass direct C++11
+syntax compilation.
+
+\subsection{Local qualification of the main-instance-only revision}
+
+The new packet is
+\path{/home/sgusev/work/minlp-campaign/scip-boolean/main-only/}.
+Commands actually run include
+\begingroup\small
+\begin{verbatim}
+cmake --build /home/sgusev/work/minlp-campaign/scip-boolean/build \
+  --target scip unittest-presol-booleanlowreach \
+  unittest-presol-booleanlowreach_core -j2
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+BLIS_NUM_THREADS=1 ctest \
+  --test-dir /home/sgusev/work/minlp-campaign/scip-boolean/build \
+  -R '^unittest-presol-booleanlowreach(_core)?$' --output-on-failure
+python3 /home/sgusev/work/minlp-campaign/scip-boolean/main-only/qualify.py
+python3 /home/sgusev/work/minlp-campaign/scip-boolean/\
+main-only/verify_lp_tables.py
+\end{verbatim}
+\endgroup
+The clean matching executable reports \texttt{GitHash: 96437b4f9d}.
+Both CTest targets pass: four unchanged core groups and twelve native
+integration groups. The core suite includes 720 exhaustive small-source
+comparisons, both gauges, traceback, bounded refusals and cancellation.
+Retained integration coverage includes senses and row signs, actual
+activation, disabled mode, unsupported sources, native coupling stores,
+current/original feasibility, retained owners, hidden handlers, counting
+and row lifecycle.
+
+The new committed integration group keeps one otherwise eligible quadratic
+source and its three copies enabled. It exercises:
+\begin{enumerate}
+\item Full \path{SCIPcopyOrig}, with copied plugins, parameters and problem,
+  producing depth one.
+\item Plugin-only \path{SCIPcopyPlugins}, followed by parameter copying and
+  fresh problem creation. Depth remains zero, exercising the private marker.
+\item Independently installed default plugins, followed by public original
+  problem, variable and constraint copying. Depth is one, exercising the
+  public depth guard without this presolver's COPY callback.
+\end{enumerate}
+All three copies retain three original variables, one original constraint
+and \texttt{enabled=TRUE}; none publishes a Boolean bound or incumbent.
+The original depth-zero positive control still activates and stores its
+exact optimum $-3$ at zero nodes. Memory checks pass. The first fixture
+attempt combined full plugin copying with an already populated target,
+which SCIP rejects for duplicate handlers. The final fixture uses supported
+low-level copy APIs for that route; the retained initial test-driver error
+is not a solver or feature defect.
+
+All twelve integration groups also pass with the revised production plugin
+compiled as C++11 and linked to the frozen baseline Debug library through
+an explicitly adapted default-registration driver. This is a compatibility
+check, not a fresh Debug solver rebuild. The earlier six-test no-PaPILO
+registration result remains historical evidence rather than a new full
+alternate build.
+
+The exact candidate option remains
+\path{presolving/booleanlowreach/enabled=TRUE}. Three main-instance NL targets
+still activate and finish optimal:
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Instance & Objective & Bound & Nodes & LP iterations \\
+\midrule
+\path{autocorr_bern20-05} & $-416$ & $-416$ & 0 & 0 \\
+\path{autocorr_bern25-06} & $-960$ & $-960$ & 0 & 0 \\
+\path{autocorr_bern30-08} & $-2952$ & $-2952$ & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Every local qualification solve uses \path{lp/threads=1},
+\path{parallel/maxnthreads=1}, \path{limits/nodes=50} and a nonbinding
+\path{limits/time=3600}. OpenBLAS, OMP, MKL and BLIS thread counts are
+explicitly one. Each off-check model has two frozen-baseline and two
+new-candidate disabled repetitions. All four results match in status,
+objective, bound, nodes and every reported LP-table call/iteration row;
+none activates the feature:
+\begin{center}\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Instance & Status & Objective & Nodes & LP iterations \\
+\midrule
+\path{nvs03} & optimal & 16 & 1 & 13 \\
+\path{nvs06} & optimal & 1.7703125 & 1 & 172 \\
+\path{autocorr_bern20-03} & optimal & $-72$ & 1 & 29 \\
+\path{autocorr_bern25-06} & node limit & $-960$ & 50 & 15064 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The optimal rows have equal bounds and objectives. The last bound is
+$-3482.16718229765$. The displayed LP-iteration sum uses primal, dual,
+lex dual, barrier and diving/probing rows. A separate complete audit checks
+all 16 saved off logs, including strong branching, root subsets and conflict
+analysis; its file is \path{main-only/qualification/lp-counts-check.json}.
+These local checks support activation, correctness and disabled behavior,
+with no timing or speedup claim.
+
+\subsubsection{Review binding}
+
+Both fresh scope/code-delta reviews approve
+\path{96437b4f9dcb5e05418536c51bac909112791655}:
+\path{main-only/review-independent.md} and
+\path{main-only/review-gpt-6.1-sol.md}, the latter by GPT
+\texttt{gpt-6.1-sol}. They inspect the complete seven-line production delta,
+its 95-line regression, the unchanged execution/publication context, public
+copy ordering and depth semantics, and the new qualification. They retain
+the full mathematical and native-source reviews of measured
+\path{b056113e71} in \path{review-independent.md} and
+\path{review-gpt-6.1-sol-b056113e71.md}. Those b056 approvals remain valid
+historical evidence; the new revision is not a withdrawal or retroactive
+relabeling of that measurement. The much older \path{be1b1b90} approval
+remains withdrawn for its separate publication defect.
+
+The fresh reviewers reran four core and twelve integration groups; the
+required reviewer independently reran the three exact-option NL targets.
+Both checked complete raw LP tables across all sixteen off logs. These
+review executions are distinct from the retained earlier high-word,
+120-variable, objective-offset and ownership probes; counts are not summed
+as unique test coverage.
+
+
+\subsection{Limitations}
+
+The main-instance policy uses SCIP's plugin-copy ownership and public depth
+metadata. It is not process-wide uniqueness or provenance detection for
+arbitrary manually rebuilt models. Recognition, arithmetic, row ownership,
+point feasibility and cooperative-stop guards remain bounded and conservative.
+The method is distinct from Discopt's broader graph factor-elimination
+route and supplies no general constrained Boolean optimizer.
+
+Neither near-cap timing nor cohort exclusion establishes random noise.
+Current-row bound authority and incumbent validation are separate, while
+SCIP's ordinary numerical solve is not an independent formal exact-real
+certificate. Both development sets have been seen. Each standard arm is
+measured once, stored baseline results precede the candidate, between-run
+variation is not calibrated by the self-comparison, and feature combinations
+remain unmeasured. No local timing claim, default flip or merge is made.

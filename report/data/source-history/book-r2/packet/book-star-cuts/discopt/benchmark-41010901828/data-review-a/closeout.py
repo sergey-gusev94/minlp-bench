@@ -1,0 +1,63 @@
+from pathlib import Path
+import json,hashlib,datetime,subprocess,re,sys
+O=Path(__file__).resolve().parent;W=Path('/home/sgusev/work/minlp-theory-speed-20261030');R=Path('/home/sgusev/worktrees/minlp-campaign-report');P=W/'export-refusal-assessment'
+def load(p):return json.loads(Path(p).read_text())
+def save(n,v):(O/n).write_text(json.dumps(v,indent=2,allow_nan=False)+'\n')
+def h(p):p=Path(p);b=p.read_bytes();return {'sha256':hashlib.sha256(b).hexdigest(),'bytes':len(b)}
+# Correct display spacing in prose while preserving exact identifiers and numbers.
+p=O/'review.md';s=p.read_text()
+replacements={
+ 'all3218':'all 3218','all1609':'all 1609','all1000':'all 1000','All3218':'All 3218','All41':'All 41','all41':'all 41','all16':'all 16','all271':'all 271',
+ 'the19':'the 19','The95':'The 95','all139':'all 139','All377':'All 377','with3/4':'with 3/4', 'on1606':'on 1606','on1605':'on 1605','on1604':'on 1604',
+ 'version0.9.1':'version 0.9.1','crossover0':'crossover 0','Full1609':'Full 1609','nominal60':'nominal 60','shift1':'shift 1','and16000MB':'and 16000 MB',
+ 'minimization, reversed':'minimization, reversed','There are1000':'There are 1000','are1000':'are 1000','are3/4':'are 3/4','are0':'are 0',
+ 'all61':'all 61','all296':'all 296','the296':'the 296','a345':'a 345','a364':'a 364','The41':'The 41','have30':'have 30','and29/29':'and 29/29',
+ 'on265':'on 265',',79 primal':', 79 primal','and280':'and 280','is277':'is 277',';68':'; 68',',19 material':', 19 material',
+ 'contains296':'contains 296','retain227 of265':'retain 227 of 265','hide38':'hide 38','lose21':'lose 21','gain4':'gain 4','lose14':'lose 14','gain6':'gain 6',
+ 'improve7':'improve 7','worsen73':'worsen 73','stay488':'stay 488','missing432':'missing 432','improve24':'improve 24','worsen242':'worsen 242','stay478':'stay 478','missing256':'missing 256',
+ 'plus760':'plus 760','rise66528':'rise 66528','on970/977':'on 970/977','on967/970':'on 967/970', 'seconds on1606':'seconds on 1606','on1606':'on 1606',
+ 'timings1606':'timings 1606','on1606 BASE':'on 1606 BASE','and1605':'and 1605','sums262':'sums 262','sums65169':'sums 65169','sums725':'sums 725',
+ 'Across1604':'Across 1604','Across605':'Across 605','adds819':'adds 819','loading36':'loading 36','solver679':'solver 679','residual103':'residual 103',
+ 'adds575':'adds 575','loading0.721':'loading 0.721','solver546':'solver 546','residual27':'residual 27','changes116':'changes 116','maxima126':'maxima 126',
+ 'rc0':'rc 0','rc-9':'rc -9','records13':'records 13','records36':'records 36','records115':'records 115','finishes53':'finishes 53','its67':'its 67',
+ 'ghg_3veh29.159':'`ghg_3veh` 29.159','color_lab6b_4x2022.554':'`color_lab6b_4x20` 22.554','radar-3000-10-a-8_lat_722.292':'`radar-3000-10-a-8_lat_7` 22.292',
+ 'contains685':'contains 685',',924 size':', 924 size','Caps32':'Caps 32',',1024 columns':', 1024 columns',',8 centers':', 8 centers',',16 leaves':', 16 leaves',',256 repricings':', 256 repricings',',8 rows':', 8 rows',',4096 rational':', 4096 rational',
+ 'authenticated2071':'authenticated 2071','calls and32':'calls and 32','408 NLP':'408 NLP','margin649':'margin 649','slack2.992':'slack 2.992','retain240':'retain 240','and168':'and 168','fixed10^9':'fixed 10^9','deterministic600':'deterministic 600',
+ 'verified555':'verified 555','is1028':'is 1028','physical491':'physical 491','correction488':'correction 488','sourcee6':'source e6','minus4':'minus 4','ratio1.040':'ratio 1.040','extension9390':'extension 9390',
+ 'has56':'has 56','version0.9':'version 0.9','finite58.828':'finite 58.828','below55':'below 55','exceed55':'exceed 55','SOURCE2071':'SOURCE 2071',
+}
+for a,b in replacements.items():s=s.replace(a,b)
+s=s.replace('605)|','605) |').replace(' (11)|',' (11) |')
+p.write_text(s)
+# Explicit missingness and complete set names, preserving every favorable record as well.
+qs=load(O/'quality-all.json');names={k:[q['name'] for q in qs if q[k]] for k in ['lost_incumbent','gained_incumbent','lost_bound','gained_bound']};save('quality-missingness-names.json',names)
+failures=[
+ {'tool_output':'7dee79','stage':'initial inventory listing','failure':'Used nonexistent git_object_inventory key after creating new assigned directory.','resolution':'Read actual immutable_git_objects key; no scientific input was changed.'},
+ {'tool_output':'bfbfcd','stage':'clock packet read','failure':'Uncompressed source-authentication.json path is absent in published compressed packet.','resolution':'Used documented gzip mapping and independently checked stored/decompressed hashes.'},
+ {'tool_output':'b5bfe3','stage':'independent comparison script','failure':'Published missing reference gap is null; independent representation was [null,null].','resolution':'Normalize representations only at comparison; original evidence and independent missingness unchanged. Original script saved.'},
+ {'tool_output':'d3bb88','stage':'loss display comparison','failure':'Loss table uses full float strings, while the comparison initially assumed the adverse table 12-significant-digit convention.','resolution':'Reproduced each actual documented table convention; both exact raw values and displayed strings authenticate. Original script saved.'},
+ {'tool_output':'9fb2ae','stage':'PDF chapter boundary','failure':'Final numbered chapter is followed by Appendix A, not Chapter50.','resolution':'Read actual PDF boundary; R2 physical491–533 verified. Original script saved.'},
+ {'tool_output':'47a205','stage':'final qualification readback','failure':'st_iqpbk1 has no source_point_check field.','resolution':'Retained absent value explicitly; no incumbent verification invented. Original script saved.'}
+, {'tool_output':'ff63bc','stage':'receipt construction','failure':'Missing local P path variable in closeout script.','resolution':'Defined the bound assessment path; no input mutation or calculation change.'}, {'tool_output':'7e47ce','stage':'receipt construction rerun','failure':'Bash tool entry added on first closeout lacks version_argv.','resolution':'Version-command list now selects entries with that field; all executable hashes remain bound.'}];save('failures.json',failures)
+# Scientific calculation commands are exact and expanded, with their input/output tools sealed below.
+cmds=[{'argv':['python',str(O/f)],'source_sha256':h(O/f)['sha256'],'purpose':purpose} for f,purpose in [('derive.py','Independent raw/CSV, outcome, quality, cost, cache, corpus and pinned report derivation'),('support.py','Immutable publication/source/qualification/clock authentication and post-derivation calculator comparison'),('verify_report.py','All quality/table/predicate/PDF comparisons and report-only table regeneration'),('finalize.py','Qualification/history/tool/input inventories and readable structured review construction'),('closeout.py','Final prose, inventories, before/after hashes and receipt')]]
+cmds += [{'argv':['python',str(O/'verify_report.py')],'source_snapshot':str(O/f),'status':'failed inspection attempt'} for f in ['verify_report-first-attempt.py.txt','verify_report-second-attempt.py.txt','verify_report-third-attempt.py.txt']]
+cmds += [{'argv':['python',str(O/'finalize.py')],'source_snapshot':str(O/'finalize-first-attempt.py.txt'),'status':'failed inspection attempt'}]
+cmds += [{'argv':['git','-C',x['repository'],'show',x['commit']+':'+x['path']],'purpose':'Initial19 immutable snapshots'} for x in load(O/'git-objects.json')]
+cmds += [{'argv':a} for a in load(O/'support-commands.json')+load(O/'extra-commands.json')+load(O/'PDF-render-commands.json')]
+cmds += [{'argv':['pdftotext','-layout',str(R/'report/main.pdf'),str(O/'published-pdf.txt')]},{'argv':['pdftotext','-f','496','-l','496','-bbox',str(R/'report/main.pdf'),str(O/'pdf-page-496-bbox.html')]}]
+cmds += [{'argv':x['version_argv'],'purpose':'Tool identity'} for x in load(O/'tool-inventory.json')['tools'].values() if 'version_argv' in x]
+save('command-inventory.json',{'commands':cmds,'Git_batch_input_inventory':'clock-source-inventory.json; baseline Python map in immutable bound repair/build-receipt.json','shell_creation':'Scripts created with literal quoted heredocs, bodies preserved at sealed hashes; failed versions preserved.','exploratory_tools':{'filesystem_reads':['pwd','rg --files -g AGENTS.md -g *PROTOCOL* on supplied repository and campaign roots','cat supplied launch-release.json, book-r2-data-review-updated.txt and published-r2-binding.json','cat PROTOCOL.md; conditional cat ancestor AGENTS.md files','cat/sed/rg on precisely inventoried source/report/qualification/history files','Python stdlib JSON/CSV inspection and SHA256 reads of inventoried inputs'],'image_reads':[str(O/f'pdf-page-{p}.png') for p in [488,489,491,494,496,500,515,531,533]],'HTML_chart':['mcp__t3_code__html_preview','mcp__t3_code__html_render'],'no_shell_command_performed_solver_build_remote_operation':True},'replay_order':['derive.py (before author analysis)','support.py','verify_report.py','finalize.py','closeout.py'],'generated_report_outputs_are_not_new_solver_experiments':True})
+# Bind source snapshots, exact tool binaries and every final output. Receipt excludes only itself.
+tools=load(O/'tool-inventory.json');bash=Path('/bin/bash').resolve();tools['tools']['bash']={'path':str(bash),**h(bash)};save('tool-inventory.json',tools)
+save('source-inventory.json',{'immutable_preparation_objects':load(O/'git-objects.json'),'clock_objects':load(O/'clock-source-inventory.json'),'additional_recorded_baseline_Python_authentication':{'count':377,'head':'8740242d1688072bd9b444cc106a5b2370ccad86','map_path':str(P/'repair/build-receipt.json'),'map_key':'baseline_installed_python_sources_sha256','map_file_sha256':h(P/'repair/build-receipt.json')['sha256']},'policy':'All solver source authentication uses immutable Git objects or bound source copies. No mutable source imported.'})
+# Final recheck of all inputs after review writing/visual readback.
+inputs=load(O/'input-inventory.json');after={p:h(p) for p in inputs};assert all(v['sha256']==after[p]['sha256'] for p,v in inputs.items());save('inputs-after.json',after)
+review=load(O/'review.json');review['evidence_inventories']={k:f for k,f in [('inputs','input-inventory.json'),('sources','source-inventory.json'),('tools','tool-inventory.json'),('commands','command-inventory.json'),('report','report-inventory.json'),('concurrent_changes','concurrency.json'),('failures','failures.json')]};review['missingness_names']=names;review['recorded_utc']=datetime.datetime.now(datetime.timezone.utc).isoformat();save('review.json',review)
+outputs={str(p.relative_to(O)):h(p) for p in sorted(O.rglob('*')) if p.is_file() and p.name!='receipt.json'}
+receipt={'schema':1,'recorded_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'identity':review['reviewer'],'independence':review['independence'],'verdict':review['verdict'],'scope':review['scope'],'published_binding_sha256':h(W/'report-batch-next/published-r2-binding.json')['sha256'],'release_sha256':h(W/'report-batch-next/launch-release.json')['sha256'],'original_five_artifacts':load(O.parent/'artifact-intake.json')['files'],'published_report':{'commit':review['scope']['published_commit'],'PDF':review['scope']['PDF'],'components':load(W/'report-batch-next/published-r2-binding.json')['current_component_files'],'inventory':dict(path='report-inventory.json',**h(O/'report-inventory.json'))},'input_files':len(inputs),'input_inventory':dict(path='input-inventory.json',**h(O/'input-inventory.json')),'source_inventory':dict(path='source-inventory.json',**h(O/'source-inventory.json')),'tool_inventory':dict(path='tool-inventory.json',**h(O/'tool-inventory.json')),'command_inventory':dict(path='command-inventory.json',**h(O/'command-inventory.json')),'all_review_inputs_unchanged_after_review':True,'preparation_difference':'One pre-review README documentation update matches final publication; see concurrency.json.','numerical_default':'off','recommended_judgment':'off','override':False,'losses_explained':False,'material_inconsistencies':[],'ROOT_final_judgment_and_admission_retained':True,'acceptance_event_created':False,'no_children_solver_native_build_remote_dispatch_watch_merge':True,'outputs':outputs,'receipt_self_hash':'Excluded to avoid recursive self-reference; every other output hash is bound here.'}
+save('receipt.json',receipt)
+assert len(load(O/'review.json')['loss_records'])==4
+assert len(load(O/'quality-adverse.json'))==364
+assert all(h(O/p)==v for p,v in receipt['outputs'].items())
+print(json.dumps({'verdict':receipt['verdict'],'judgment':'off','inputs':len(inputs),'outputs':len(outputs),'review_md':h(O/'review.md'),'review_json':h(O/'review.json'),'receipt':h(O/'receipt.json'),'no_concurrent_input_changes':True},indent=2))

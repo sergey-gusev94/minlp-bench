@@ -1,0 +1,212 @@
+\begin{tabular}{@{}lp{0.72\linewidth}@{}}
+\toprule
+Solver & SCIP \\
+Branch & \path{feat/integer-aggregate-row} \\
+Baseline & \path{ab5d7f0d7f94588f9112b5a2800e53da1a855bcf} \\
+Candidate & \path{a61bd3940ec17e2e020ccb494c2ffb4a0b8056f7} \\
+Option & \path{presolving/integeraggrow/enabled=TRUE}; default \texttt{FALSE} \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/20}; unmerged \\
+Measured comparison & \href{https://github.com/sergey-gusev94/minlp-bench/actions/runs/40822514230}{40822514230} \\
+Measured candidate & \path{e304924ba00c79c40b74de83fdfbbc26e5b176de} \\
+Revision comparison & \path{40848954543}; performance pending \\
+\bottomrule
+\end{tabular}
+
+
+\subsection{Implementation and authority}
+
+The optional \path{src/scip/presol_integeraggrow.cpp} presolver adds a
+native two-sided affine constraint on the same current integer variables.
+It retains the nonlinear source. A reversed integer interval adds the
+contradictory affine row $0\ge1$; no independent objective bound is
+published. Equality and ranged rows can supply one convex sublevel side,
+but retaining the original row is essential: an interval enclosing two
+roots does not enforce the equality between them.
+
+Only an active, enabled, checked, enforced, nondeleted, global,
+nonmodifiable current nonlinear row grants authority. Variables in this
+row must have explicit binary/integer declarations and be active. The
+current expression and sides supply the proof; a mapped original
+expression is only an eager syntax/domain guard. Values, variables, sums,
+products and integer powers zero through two are supported. Every child is
+visited before cancellation or a zero power can hide it. Unsupported
+operators, continuous factors and degree above two decline.
+
+SCIP separates vartype from implied-integrality metadata. BINARY and
+INTEGER domains remain enforced in both regular and implied partitions,
+including WEAK metadata. Hence the aggregate is integral at every exact
+typed feasible point, and the derived affine interval preserves all such
+points. Fractional search relaxations need not satisfy it. A CONTINUOUS
+variable remains excluded even with WEAK metadata. This producer neither
+creates implied metadata nor relaxes a domain; the strong-dual permission
+needed by some native WEAK detectors is not an additional prerequisite
+for this integer-valid row consequence.
+
+After its existing entry checks, the enabled callback sets
+\path{ran=true} and \path{result=SCIP_DIDNOTFIND}, then returns if all
+eight presolving-legal counters below are zero:
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+Current problem & Original problem\\
+\midrule
+\path{SCIPgetNBinVars} & \path{SCIPgetNOrigBinVars}\\
+\path{SCIPgetNIntVars} & \path{SCIPgetNOrigIntVars}\\
+\path{SCIPgetNBinImplVars} & \path{SCIPgetNOrigBinImplVars}\\
+\path{SCIPgetNIntImplVars} & \path{SCIPgetNOrigIntImplVars}\\
+\bottomrule
+\end{tabular}
+\end{center}
+Regular counts omit the implied partitions even when vartype remains
+BINARY or INTEGER, so the implied counters are necessary. Checking both
+problem spaces avoids assuming that every current expression stores only
+transformed-variable pointers. Under the existing legal same-SCIP active
+ownership contract, eight zero counts exclude every active BINARY/INTEGER
+leaf that the parser could admit. Continuous leaves refuse, and a
+variable-free polynomial refuses at \path{derive(n==0)}. Thus the skipped
+recognition path could add no row; no admissible row is lost.
+
+The return precedes the complete original-constraint map, current-row
+snapshot and recursive analysis. \path{SCIPgetTransformedCons} only retrieves
+an existing pointer, so skipping that map loses no transformation side
+effect. At most eight constant-time queries avoid the unproductive map,
+snapshot and parsing work. Because the return follows the existing
+\path{ran}/result assignments, it preserves the first-call
+\path{SCIP_DIDNOTFIND}, subsequent \path{SCIP_DIDNOTRUN}, and reset on a new
+transformation. This is a proved elimination of work, with no measured
+elapsed benefit or explanation of earlier timing or watchdog changes.
+
+Existing ownership checks, eager syntax and domain validation, arithmetic
+and export checks, resource and stopping limits, nonlinear source retention
+and ordinary-copy eligibility remain unchanged. The guard changes no
+admission, ordering, tolerance, copy policy or strong-dual restriction.
+It proves neither zero callback cost nor universal copied-instance exclusion.
+
+Unlike optimum-fixing methods, these cuts need no unrestricted full cube
+or whole-model source proof. An implication of the owning row and
+integrality remains valid after adding other constraints, domain holes,
+native clique/implication metadata or implicit owners. Current math is
+captured fresh, so mutating an attached live expression cannot silently
+reuse its stronger original polynomial. All original rows and their
+native feasibility checking remain in place.
+
+The source limits are 128 variables per candidate row, 10,000 monomials,
+depth 64, 2,048 bits per accepted integer/rational numerator or denominator,
+and one million charged operations per transformed problem. LCMs and
+normalized coefficients are checked incrementally; stop/work exhaustion
+is latched and publication has a final stop check. Exported primitive
+weights and endpoints must lie in $[-2^{53},2^{53}]$, giving exact binary64
+integers. A refused row stays with ordinary SCIP.
+
+CMake detects Boost multiprecision headers of version at least 1.68
+independently of exact-solving mode; Makefile builds use
+\path{BOOST=true}. Missing headers leave a registered off switch and a
+no-op presolver. Explicit enablement reports the missing support, returns
+an error and remains false. Registration does not require PaPILO. With the
+switch off, the callback returns before inspecting the model.
+
+\subsection{Original feature qualification on a767}
+
+These local commands and observations retain their original source scope.
+Renewed AB5 qualification and exact-head reviews are bound separately in
+the current evidence; historical checks are not claimed as repeated here.
+
+The build and test commands are:
+\begingroup\small
+\begin{verbatim}
+BUILD=/home/sgusev/build-scip/minlp-campaign-20261027/integer-aggregate-row
+EVIDENCE=/home/sgusev/work/minlp-campaign/integer-aggregate-row/scip
+DEPS=/home/sgusev/minlp-bench-data/conda/scip-deps
+cmake --build "$BUILD" --target scip unittest-presol-integeraggrow -j4
+LD_LIBRARY_PATH="$DEPS/lib" \
+ "$BUILD/tests/presol/unittest-presol-integeraggrow" --verbose
+python3 "$EVIDENCE/run_local.py"
+\end{verbatim}
+\endgroup
+
+All 19 full-implementation Criterion contracts pass in Release and with
+Debug assertions. They include 120 randomized exact row models, each
+checked on every point of $[-5,5]^2$ against a separately evaluated
+integer/dyadic expression. Other contracts cover signed primitive weights,
+both row directions, equality retention, empty integer intervals,
+rank/affine mismatch, unsupported domains under zero, row ownership,
+generic live-expression mutation, a hidden clique that preserves the row
+implication, export/bit refusals, arbitrary mixed surrounding structure
+and feature-off behavior. The tests require registration through default
+plugins. A separate minimal no-Boost/no-PaPILO/no-LP configuration and
+assertion-enabled stub test pass, including failed enablement staying off.
+
+Both independent whole-feature reviews approve the exact candidate above;
+one reviewer is GPT gpt-6.1-sol. Besides rerunning the 19 cases, that
+reviewer checks 2,000 exact three-variable rows on 9,826,000 original
+integer points under UBSan and 8,040 signed-division pairs. The other
+reviewer checks 180 public-API three-coordinate rows, shifted aggregates,
+both row directions and equalities, with 131,220 comparisons against an
+independent scaled-integer oracle. Receipt hashes are in
+\path{manifest.json}.
+
+Freshly constructed NL targets preserve an additional nonlinear row, a
+linear coupling row and a continuous objective coordinate. Each adds one
+affine row and completes at its independently enumerated dynamic-programming
+reference:
+\begin{center}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Target & Integer coordinates & Exact optimum \\
+\midrule
+\path{weighted-binary12} & 12 binary & 8 \\
+\path{weighted-binary30} & 30 binary & 17 \\
+\path{weighted-integer6} & 6 general integer & $-18$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The exact planned option is
+\path{presolving/integeraggrow/enabled=TRUE}. Complete checks use
+\path{lp/threads=1}, \path{parallel/maxnthreads=1}, 100,000 nodes and a
+nonbinding 1,000-second time limit. The independent oracle enumerates
+aggregate/count/first-coordinate states and does not call the recognizer.
+
+The off-check repeats baseline and feature-off twice each on
+\path{nvs04}, \path{gear}, \path{autocorr_bern20-03} and \path{nvs09},
+with both thread settings above, one node and nonbinding 1,000 seconds.
+All 16 solves agree on status, objective, bound, nodes and every printed
+LP iteration count. Raw commands and results are in
+\path{local-results.json}; these local checks support no timing claim.
+
+\subsection{Original source census and measurement boundary}
+
+A source-only census attempted all 848 pinned full-set files whose NL
+headers contain a nonlinear constraint and a declared integer coordinate;
+the other 761 headers cannot supply this row. It found no admitted row:
+842 completed inspections had no match, five exhausted the work cap and
+\path{fuzzy} failed in the reader with return code $-2$. The census read
+and transformed models without solving or consulting performance results.
+Its helper omits the production stop query, which can query an unavailable
+solve gap at the earlier transformation stage; the exact recognition and
+arithmetic caps are unchanged. This describes just-transformed source
+admissions and does not establish that runtime activation is always zero.
+The declared affected subset is the entire 848-instance header family,
+including refusals and recognition overhead. It uses NL header line 3's
+nonlinear-constraint count and line 7's declared discrete-coordinate
+counts, with both predicates positive. The reproducible declaration
+script, full-list hash and individual header hashes are in
+\path{declare_subset.py} and \path{affected.json}; the complete fixed list
+is \path{affected.txt}. A pure nonlinear objective is represented by a
+continuous carrier and cannot supply the required integer-only row.
+
+The measured e304 comparison is OFF. The published a61 revision adds
+only the preliminary refusal proved above; its own comparison is submitted
+and its performance remains pending. Current results retain both source
+roles and all earlier records. The switch remains off and the PR unmerged.
+
+\subsection{Limitations}
+
+There is no current public-source admission or public-library speed claim.
+Constructed targets establish activation on the intended structure. The
+recognizer excludes non-rank-one rows, nonproportional affine terms,
+continuous aggregates, unsupported syntax and resource/export overflows.
+Keeping the nonlinear row can retain overhead that a separately justified
+replacement would avoid. Subsequent native solving retains floating-point
+tolerances and certificate semantics; the exact implication does not
+preserve every tolerance-feasible point of an unstrengthened row or turn
+a solver bound into an independently rational global certificate.

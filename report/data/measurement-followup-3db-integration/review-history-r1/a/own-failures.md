@@ -1,0 +1,1 @@
+The first independent data script expected name instead of instance in the captured pair records and stopped with KeyError before producing a result. The failed script is preserved. The corrected version uses instance and the same complete frozen reference sense table for both runs; no input changed.

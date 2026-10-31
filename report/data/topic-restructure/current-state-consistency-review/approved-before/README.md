@@ -1,0 +1,294 @@
+# minlp-bench
+
+Benchmark harness for comparing solver changes against a fixed baseline on
+MINLPLib. A run builds two commits of one solver, solves every instance of a
+test set with both, checks each result against the MINLPLib reference
+values, and reports the differences. Runs execute on the experiment server
+through a self-hosted GitHub Actions runner attached to this repository only.
+
+[PROTOCOL.md](PROTOCOL.md) describes how features are developed, measured
+and decided on with this harness; [report/](report/) holds the resulting
+report and the decisions ledger.
+
+## Solver repositories and baselines
+
+Each benchmark compares a candidate commit with the `baseline` tag of its
+solver repository, unless another base is given.
+
+| Repository | Baseline (`baseline` tag) |
+| --- | --- |
+| [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | Official `jkitchin/discopt` `main` at `8740242d1688072bd9b444cc106a5b2370ccad86` (2026-10-26, the merge of [#1998](https://github.com/jkitchin/discopt/pull/1998)), whose full CI passed; includes the fixes for [#1952](https://github.com/jkitchin/discopt/issues/1952)–[#1956](https://github.com/jkitchin/discopt/issues/1956) and [#1958](https://github.com/jkitchin/discopt/issues/1958) ([#1967](https://github.com/jkitchin/discopt/pull/1967)) and for [#1964](https://github.com/jkitchin/discopt/issues/1964)–[#1966](https://github.com/jkitchin/discopt/issues/1966) ([#1971](https://github.com/jkitchin/discopt/pull/1971)). The `official` tag stays at `c974c4ac0511ef088040b65756f99c33996f1aa6` (2026-10-23), the commit the work started from |
+| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | Frozen corrected baseline `ab5d7f0d7f94588f9112b5a2800e53da1a855bcf`, through annotated tag `b0175d15e49f19ee8fde6ecb7bcd66b28cd6edfb`, after accepted full source comparison `40771432260` and fresh self-comparison `40779254550`. The [current baseline evidence](report/chapters/baselines.tex) retains the source qualification, actual freeze, adverse results and limitations. The earlier a767 baseline remains historical: Official SCIP `v10.1.0` (`c8e5737a847219d2811f7dfbd7cc6aa5b96df684`), committed as one snapshot commit with an identical source tree (`8e21ec6c8aba0fbaad6469140cf486dc58b15584`, tag `official`), plus fixes for [scipopt/scip#242](https://github.com/scipopt/scip/issues/242), [#243](https://github.com/scipopt/scip/issues/243), [#244](https://github.com/scipopt/scip/issues/244) and [#245](https://github.com/scipopt/scip/issues/245) (`a767087e2e1cc3908eb4fbb9581b2336a9a4529b`) |
+
+In both repositories, the `official` tag marks the official commit the work starts
+from and never moves. The `baseline` tag moves only for the reasons and by
+the steps in [PROTOCOL.md](PROTOCOL.md#2-baselines). GitHub Actions are
+disabled in both solver repositories so that pushes do not run the upstream
+CI.
+
+The SCIP repository omits upstream history because an old upstream commit
+contains a file larger than GitHub's 100 MB limit. The local clone keeps the
+official repository as the `upstream` remote.
+
+## Running a benchmark
+
+Push the candidate branch to the solver repository, then start the
+**Benchmark** workflow from the Actions tab or with:
+
+```sh
+gh workflow run bench.yml -R sergey-gusev94/minlp-bench \
+  -f solver=discopt -f candidate=my-feature -f set=dev -f time_limit=60
+```
+
+Inputs: `solver` (`discopt` or `scip`), `candidate`, `base` (default
+`baseline`), `set` (the name of any list in `sets/`), `time_limit` in seconds,
+`workers` (default 24), an optional `cpus` list for CPU pinning, and optional
+per-arm options `base_opts` / `cand_opts` as space-separated `K=V` pairs,
+and `fresh_base`.
+Options are environment variables for discopt (for example
+`DISCOPT_NATIVE_LP=highs`) and SCIP parameters for SCIP (for example
+`constraints/nonlinear/checkvarlocks=d`). With equal base and candidate
+commits, options compare settings of one build.
+
+Base results are stored and reused: a later run with the same base commit,
+build recipe, base options, test set, time limit, workers and CPU placement
+solves only the candidate. Set `fresh_base` to solve the base again, side by
+side with the candidate, and replace the stored results. The report states
+which run the base results come from.
+
+The job summary shows the report, ending with a collapsed table of every
+instance. The run's artifact holds the full data: `instances.csv` (one row per
+instance with both arms' class, status, time, objective, bound, final gap
+and nodes),
+`results.jsonl` (every solve record), `report.md`, `summary.json` and
+`run.json` (settings, commits, CPU placement). Download it with
+`gh run download <run-id> -R sergey-gusev94/minlp-bench`. The server also
+keeps every solver's full output under
+`~/minlp-bench-data/runs/<run>/work/<instance>.<base|cand>/`.
+
+The server has one runner, so benchmarks run one at a time. Submission
+order does not guarantee execution order; recorded workflow observations
+establish which run is queued or running. GitHub cancels a run that has
+waited more than 24 hours for the runner. Within a run, the solves of both
+arms share a pool of at most 24 workers by default. Leave `cpus` blank to let
+Linux choose where the solver processes run, within the runner's allowed
+CPUs. The harness does not pin workers or reserve particular cores in this
+mode. Worker count limits concurrent solves; solver thread counts are
+separate settings.
+
+Other users' jobs can run alongside the benchmark. Linux schedules the
+competing work, but this does not guarantee equal resources per user or leave
+half the server's computing capacity free. On the 48-core server, 48 busy
+workers can keep all physical cores active. Use fewer workers to reduce the
+benchmark's CPU demand. CPU placement and other users' load can affect the
+wall-clock times used in reports.
+
+For explicit pinning, supply at least one logical CPU number per worker,
+for example `workers=24` and `cpus=0-23`. Each worker is pinned to one entry
+in list order; entries beyond the worker count are ignored. Pinning limits
+where workers may run and does not reserve CPUs exclusively. In `run.json`,
+`cpus` is `null` for automatic placement or the selected CPU list for pinning.
+Each solve's `cpu` field follows the same convention; it records requested
+pinning, not the CPU where an unpinned solve happened to run.
+Resuming an existing output directory requires the same worker count and
+CPU placement. Use a new output directory when changing either setting.
+
+## Test sets
+
+| Set | Instances | Selection |
+| --- | ---: | --- |
+| `smoke` | 50 | at most 100 variables, one per family |
+| `dev` | 200 | at most 1000 variables, at most two per family |
+| `full` | 1609 | every MINLPLib instance available as `.nl` |
+
+`smoke` and `dev` contain only instances with a known feasible value and
+bound, chosen with a fixed seed by [sets/make_sets.py](sets/make_sets.py)
+from three equally weighted groups: integer convex, integer nonconvex and
+continuous nonconvex. Both sets are development sets: results on them guide
+work but are not a held-out evaluation.
+
+The standard time limit is 60 s for every set, so that results are
+comparable and stored base results can be reused. A longer limit is an
+occasional check for changes aimed at hard instances. As a reference, previous
+runs with 48 pinned workers and both arms solved at 60 s took approximately:
+`smoke` 2–3 minutes, `dev` about 10 minutes, `full` 40–60 minutes; about half
+when the base was reused. Worker count, CPU placement and competing server
+load can change those times.
+
+To run another selection, add a list of instance names as `sets/<name>.txt`
+and pass `<name>` as the set.
+
+## How results are judged
+
+Each solve is classified before timing is compared, using the MINLPLib best
+known feasible value and best known bound:
+
+- **wrong**: claims infeasibility although a feasible point is known, reports
+  a bound that cuts off a known feasible value, reports a solution better than
+  the proven bound, or claims optimality with a worse value than the known
+  one (tolerance 1e-6 absolute plus 1e-4 relative);
+- **solved**: claims optimality or infeasibility, consistent with the reference;
+- **unverified**: claims optimality or infeasibility, but MINLPLib has no
+  reference to check it;
+- **limit**: stopped by a time, memory or node limit, or killed;
+- **error**: crashed or produced no result.
+
+A solve killed before it prints its final statistics has no final results.
+For SCIP, the objective and bound of a solve without final statistics are the
+primal and dual bound of the last complete line of its progress table. A
+killed solve's values are checked like any other values: a bound that cuts
+off a known feasible value makes it wrong. A crashed solve stays an error.
+These values are printed with seven significant digits, so their rounding
+error is far below the check tolerance, and they are the last ones SCIP
+printed, which can be older than the kill. They are read when the solve
+finishes, so only SCIP solves run with a `bench.py` that reads them have them; stored SCIP base results from earlier
+versions are not reused, and the base is solved again once. discopt reports
+its result only at the end, so a killed discopt solve has no objective or
+bound.
+
+The check uses only objective values and bounds; it does not test the
+returned solution against the model. A claimed optimum better than the known
+value but within the known bound counts as solved. Known limits of the
+MINLPLib reference data (from the September 2026 bound audit in
+`minlp-notes/research-20260929`):
+
+- The OSIL models of kan_r3_h1_n4/n5/n9 and kan_r5_h1_n3/n5/n8 have no exactly
+  feasible point, although MINLPLib lists feasible values within tolerance. A
+  correct claim of infeasibility on them is classified wrong. They are only in
+  `full`.
+- Some listed values come from points that are feasible only within
+  tolerances, so they can lie slightly beyond the exact optimum; such
+  differences are usually far below the check tolerance. An exception is
+  sepasequ_convent: MINLPLib lists a point with value 481.12 that violates
+  its constraints by only 1.6e-8, while other solvers prove bounds of about
+  482.50. A solver that accepts that point is classified wrong. It is in
+  `dev` and `full`.
+- The historical a767 SCIP baseline had four more wrong-class flags in
+  `full`. The earlier audit attributed them to reference or tolerance
+  mismatches: emfl050_5_5,
+  whose listed feasible value lies below the proven exact optimum, and
+  ex7_3_5, hybriddynamic_fixedcc and hybriddynamic_varcc, where SCIP returns
+  points that violate the constraints by up to about 1e-6, within its
+  feasibility tolerance, with values beyond the reference. With these and
+  sepasequ_convent, that historical a767 baseline had five wrong results
+  in `full`. The current frozen AB5 baseline's accepted self-comparison
+  `40779254550` retains four wrong-class flags in each arm: emfl050_5_5,
+  ex7_3_5, hybriddynamic_fixedcc and hybriddynamic_varcc. These remain
+  flagged; the source freeze neither waives them nor establishes global
+  solver correctness. The [accepted AB5 self evidence](report/data/scip-baseline-transition/frozen-ab5-self/results.tex)
+  retains the individual flags, inherited limitations, errors and costs.
+- The audit found invalid bounds reported by individual solvers on 15
+  instances, but the best known bounds used here are valid within the check
+  tolerance.
+
+Times are wall-clock times per solve, including model loading. Shifted
+geometric means use a 1 s shift and count unfinished solves at the time
+limit. Solves are killed at 1.5 × the time limit + 30 s.
+
+Instances that both arms stop at a limit are compared by gaps, in a section
+after the times. The gap between values a and b is |a − b| / max(|a|, |b|):
+0 when they agree within the check tolerance, and 1 when either is missing or
+their signs differ. For each arm the report gives the number of solves with
+an incumbent and three mean gaps: the final gap between the incumbent and the
+bound, and the primal and dual gaps, the distances of the incumbent and the
+bound to the MINLPLib best known feasible value. The last two use only
+instances with a known feasible value. They are distances, not shortfalls: an
+incumbent better than a non-optimal best known value also has a positive
+primal gap. Improvement is measured by paired counts: the report counts the
+instances where the candidate's incumbent and bound are better than, worse
+than or the same as (equal within the check tolerance) the base's, and the instances
+where both arms lack the value. In minimization a lower incumbent and a
+higher bound are better, in maximization the reverse; a missing value is
+worse than any value. The gaps do not change the class counts or the times.
+The report computes them from the stored results, so `bench.py report` adds
+the section to earlier runs too, from the values those runs recorded; it does
+not recover objectives or bounds of killed SCIP solves that an earlier
+version did not read. In `instances.csv`, `base_gap` and `cand_gap` are the
+final gaps of limit solves.
+
+Each solve defaults to one solver thread and automatic CPU placement. It
+runs in a minimal environment, so ambient solver variables on the server
+cannot change a configuration. The two arms of an instance are queued next
+to each other in a random order. To avoid extra solver concurrency, the
+discopt worker sets `DISCOPT_MILP_CONCURRENT_CROSS=0` (only `0` turns it off), overriding
+upstream's default for both arms. discopt then runs its presolve-free HiGHS
+cross-check after the main MILP solve, and only when that solve proves
+optimality or infeasibility, instead of in a thread beside it; a solve stopped
+at a limit reports the main solve's bound alone, as discopt did before #1920.
+Set `DISCOPT_MILP_CONCURRENT_CROSS=1` in `base_opts` or `cand_opts` to run it
+concurrently. Each discopt record stores the effective value as
+`milp_concurrent_cross`.
+
+## Pinned versions
+
+- MINLPLib files: checksums in [data/minlplib.sha256](data/minlplib.sha256).
+- discopt: Python and Rust versions in
+  [solvers/toolchain.env](solvers/toolchain.env); Python packages in
+  [solvers/discopt-constraints.txt](solvers/discopt-constraints.txt). The
+  native build tools come from conda-forge
+  ([env/discopt-deps.yml](env/discopt-deps.yml)): gcc and g++ 15.3.0, which
+  also link the extension, CMake 4.4.4 and make 4.4.1 for crates that build
+  C++ sources (highs-sys builds HiGHS), and libclang 21.1.8 for bindgen.
+  [solvers/build_discopt.sh](solvers/build_discopt.sh) uses them without
+  activating the environment, points bindgen at the compiler's sysroot headers
+  rather than the host's, and links libstdc++ statically, so the extension
+  needs only the C library and libgcc_s of the system, not a recent
+  libstdc++. Setup records the resolved environment in
+  `~/minlp-bench-data/conda/discopt-deps.lock`.
+- SCIP: SoPlex `v8.1.0` and PaPILO `v3.0.2`, the versions of the SCIP
+  Optimization Suite 10.1.0; Ipopt 3.14.20 and Boost 1.92.0 from conda-forge
+  ([env/scip-deps.yml](env/scip-deps.yml)). Compilers and CMake come from
+  conda-forge without pinned versions; Setup records the resolved environment
+  in `~/minlp-bench-data/conda/scip-deps.lock`. SCIP uses PaPILO in its milp
+  presolver, which runs only when all remaining constraints are linear.
+  PaPILO is built as a library with the Boost headers only, without TBB, GMP
+  and quadmath. SCIP runs it with one thread by default
+  (`presolving/milp/threads = 1`), which gives the same results as a build
+  with TBB run with one thread; SCIP's own Makefile build also uses PaPILO
+  without TBB by default. ZIMPL, GMP and readline are not used.
+
+Every build is cached under
+`~/minlp-bench-data/builds/<solver>/<commit>-<recipe>`, where `<recipe>` is a
+short hash of the build scripts and pinned versions, of the lock file of the
+conda environment the build uses and, for SCIP, of the pinned SoPlex and
+PaPILO versions.
+A change to any of them rebuilds and solves the base again. Stored base
+results are keyed by the recipe hash too; for discopt that hash also covers
+[solvers/discopt_worker.py](solvers/discopt_worker.py), so a change to the
+worker solves the base again without rebuilding. For SCIP the key also
+includes the version of the log parser (`SCIP_PARSE` in `bench.py`).
+`run.json` records the recipe hash of the base results as `results_recipe`.
+The cache key also includes CPU placement: automatic placement and each
+selected pinning list use separate stored base results. Results stored by
+the earlier harness without this key field are not reused.
+
+## Server setup
+
+Needs no administrator rights.
+
+1. Install a self-hosted runner for this repository with the label
+   `minlp-bench` (Settings → Actions → Runners → New self-hosted runner), and
+   start it with `./run.sh` inside `tmux` from a shell where `conda` works.
+2. Run the **Setup** workflow once. It runs [env/setup.sh](env/setup.sh), which
+   installs uv and Rust into the home directory, creates the conda environments
+   for SCIP and for the native build tools of discopt, and downloads MINLPLib.
+   Run it again after changing [env/scip-deps.yml](env/scip-deps.yml),
+   [env/discopt-deps.yml](env/discopt-deps.yml) or
+   [solvers/toolchain.env](solvers/toolchain.env), so that the server has the
+   new packages and toolchain. A discopt build stops with a message naming
+   `discopt-deps.lock` until Setup has created that environment.
+
+The runner reads the private solver repositories with the GitHub access of
+the server account. If that account has none, add a fine-grained token with
+read access to their contents as the `SOLVER_REPO_TOKEN` repository secret.
+
+Runs can also be started directly on the server from a clone of this
+repository:
+
+```sh
+python3 bench.py run --solver scip --base baseline --cand my-feature --set smoke --time-limit 30
+python3 bench.py report ~/minlp-bench-data/runs/<run>
+```
+
+The result classification, the gaps and the reading of killed SCIP solves are
+tested with `python3 -m unittest discover -s tests`.

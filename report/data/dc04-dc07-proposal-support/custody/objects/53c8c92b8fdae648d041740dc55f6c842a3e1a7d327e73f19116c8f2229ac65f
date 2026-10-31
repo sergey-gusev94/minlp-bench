@@ -1,0 +1,67 @@
+"""Independent A bounded exact/static review; no archive or solver execution."""
+from pathlib import Path
+from fractions import Fraction as Q
+from itertools import product
+import hashlib,json,re,subprocess,math
+P=Path('/home/sgusev/work/minlp-theory-speed-20261030/theory/feasible-affine-low-cycle-grids');O=Path(__file__).parent
+R=[]
+def check(name,ok,detail=None):
+ R.append({'name':name,'pass':bool(ok),'detail':detail});assert ok,name
+m=P/'CONTENT-MANIFEST.json';digest=hashlib.sha256(m.read_bytes()).hexdigest();check('initial_bound_digest',digest=='f930df2b95f962a489b0032203713c9a35b774ad286f2c702f92b8ae0151a34d')
+for row in json.loads(m.read_text())['files']:
+ b=(P/row['path']).read_bytes();check('content:'+row['path'],len(b)==row['bytes'] and hashlib.sha256(b).hexdigest()==row['sha256'])
+auth=json.loads((P/'inputs/source-authentication.json').read_text())
+for solver,a in auth.items():
+ repo='/home/sgusev/repo/'+('discopt-dev' if solver=='discopt' else 'scip-dev'); rev=a['revision']
+ def git(*args):return subprocess.check_output(['git','-C',repo,*args])
+ b=(P/'inputs/source'/solver/'commit.txt').read_bytes();check('commit:'+solver,hashlib.sha1(b'commit '+str(len(b)).encode()+b'\0'+b).hexdigest()==rev and b==git('cat-file','commit',rev))
+ tree=(P/'inputs/source'/solver/'tree.txt').read_bytes();check('full_tree:'+solver,tree==git('ls-tree','-r',rev))
+ for f in a['files']:
+  rel=f['origin'].split(':',1)[1];b=(P/f['copy']).read_bytes();check('immutable_blob:'+rel,b==git('show',rev+':'+rel));check('tree_membership:'+rel,any(line.endswith(('\t'+rel).encode()) and f['git_blob'].encode() in line for line in tree.splitlines()))
+# Independent all-row model review, with complete bytes and mapping coverage.
+for src in sorted((P/'inputs/models').glob('*.gms')):
+ b=src.read_bytes();text=b.decode();M=json.loads((P/'model-maps'/(src.stem+'.json')).read_text())
+ check('model_ascii:'+src.name,len(text)==len(b))
+ lines=text.splitlines(keepends=True);offset=0
+ for line,row in zip(lines,M['line_map']):
+  check('line_span:'+src.name+':'+str(row['line']),row['start']==offset and row['end']==offset+len(line.encode()));offset=row['end']
+ check('all_lines:'+src.name,len(lines)==len(M['line_map']) and offset==len(b))
+ clean=''.join((' '*len(line.rstrip('\n'))+'\n') if line.startswith(('*','$')) else line for line in lines)
+ check('complete_statements:'+src.name,''.join(row['text'] for row in M['statements'])+clean[M['statements'][-1]['end']:]==clean)
+ direct_eq={match.group(1) for match in re.finditer(r'(?m)^(e\d+)\s*\.\.',text)};check('direct_equation_set:'+src.name,direct_eq==set(M['equations']))
+ check('equation_statement_locations:'+src.name,all(re.match(r'\s*'+name+r'\s*\.\.',M['statements'][r['statement']]['text']) for name,r in M['equations'].items()))
+ manifest=json.loads((P/'inputs/notes/research-20261026-decomposition/checks/network_native_applicability/source-manifest.json').read_text())
+ old=next(r for r in manifest['sources'] if r['path'].endswith('/'+src.name));check('historical_full_hash:'+src.name,hashlib.sha256(b).hexdigest()==old['sha256'])
+ check('unexpanded_includes_retained:'+src.name,any('include' in line.lower() for line in lines if line.startswith('$')) and bool(M['uninterpreted_directives']))
+# Distinct exact confidence: independent integer endpoint interpolation and coupled objective.
+# Original block x+2y=1; independent native z in {0,1,2,3}.
+f=lambda x,y,z:x*x+3*y*y+x*y+2*x*z+z*z
+corners=[(Q(1),Q(0)),(Q(0),Q(1,2))]
+for i,z in product(range(9),range(4)):
+ x=Q(i,8);y=(1-x)/2;prob=[x,1-x];pz=Q(z,3)
+ ef=sum(px*pr*f(a,b,c) for (a,b),px in zip(corners,prob) for c,pr in [(Q(0),1-pz),(Q(3),pz)])
+ D=Q(7,8)*2+Q(2,8)*9
+ check('coupled_integer_rounding:'+str(i)+':'+str(z),ef-f(x,y,Q(z))<=D)
+ # Native unit cell containing z keeps z deterministic and costs zero.
+ ef_unit=sum(px*f(a,b,Q(z)) for (a,b),px in zip(corners,prob))
+ check('unit_integer_zero_variance:'+str(i)+':'+str(z),ef_unit-f(x,y,Q(z))<=Q(7,8)*2)
+# Degree-four affine substitution identity, including signed offsets, at bounded rational samples.
+for offset,eps,d in [(Q(1,3),-1,4),(Q(-7,5),1,1)]:
+ coeff=[Q(math.comb(4,k))*offset**(4-k)*Q(eps,d)**k for k in range(5)]
+ for j in range(-5,6):
+  y=Q(j,7);check('quartic_identity:'+str((offset,eps,d,j)),sum(c*y**k for k,c in enumerate(coeff))==(offset+Q(eps,d)*y)**4)
+# Original-metric dyadic bound on every small multiplicity, independent of author's three samples.
+for count in range(1,129):
+ d=1
+ while d*d<count:d*=2
+ check('multiplicity_bound:'+str(count),Q(1,4)<Q(count,d*d)<=1)
+# Affected-contract regression: a negative curvature allowance is unsound when
+# multiplying an upper variance bound. Concavity uses the nonnegative allowance zero.
+negative_D=Q(-2,8)*9
+bad_beta=min(-z*z-negative_D for z in (Q(0),Q(3)))
+check('negative_integer_budget_counterexample',bad_beta>Q(-9))
+check('corrected_nonnegative_integer_hypothesis', 'For each integer coordinate choose a rational $L_j\\ge0$' in (P/'development.md').read_text() and min(-z*z for z in (Q(0),Q(3)))==Q(-9))
+# Verify final existing author result records without executing their output-writing program.
+A=json.loads((P/'results.json').read_text());check('author_record_count',A['checks']==len(A['details'])==771 and all(c['pass'] for c in A['details']) and A['original_arc_lifts']==596)
+summary={'status':'PASS','scope':'Independent bounded exact/static checks; no native execution; no runtime claim','bound_content_digest':digest,'checks':len(R),'failure_count':sum(not r['pass'] for r in R),'results':R}
+(O/'independent-results.json').write_text(json.dumps(summary,indent=2)+'\n');print(json.dumps({k:v for k,v in summary.items() if k!='results'},indent=2))

@@ -1,0 +1,331 @@
+\chapter{SCIP: exact ordered-grid assignment counts}
+\label{ch:scip-grid-counts}
+
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.22\textwidth}>{\raggedright\arraybackslash}p{0.74\textwidth}@{}}
+\toprule
+Solver & SCIP \\
+Status & Main-instance revision independently reviewed; publication and one decision repeat pending. Not merged. \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/1}; unmerged \\
+Branch & \path{feat/grid-counts}, from \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
+Local revision & \path{39fdb21f20ab63fe429c2f54166c8f8c42ae90ee} \\
+Measured revision & \path{fd6257cc8352f7ed0f103590f9a24d74f1de5227} \\
+Switch & \path{presolving/gridcounts/enabled=TRUE}; default \texttt{FALSE} \\
+Initial used measurement & \href{https://github.com/sergey-gusev94/minlp-bench/actions/runs/40526309748}{40526309748} \\
+\bottomrule
+\end{tabular}
+
+\section{Motivation and mathematics}
+
+The count lower bound, simultaneous consecutive-block attainment and
+nondecreasing marginal argument in Chapter~\ref{ch:discopt-grid-counts}
+apply to the native model as well. For group $g$,
+\[
+ C_g(k)=c_gk+a_g\frac{k^3-k}{6}+b_g\frac{k(k-1)}2,
+ \qquad a_g,b_g\geq0,
+\]
+and the optimal count allocation selects $N$ cheapest available next
+marginals. Consecutive blocks attain every group bound simultaneously.
+The native implementation independently recomputes the source polynomial
+at the constructed point and requires equality with the proved count optimum. Ties select one optimum; no uniqueness is asserted.
+
+The accepted source has one free continuous objective carrier $z$, one
+nonlinear epigraph $P(x)-z\leq0$, and disjoint unweighted exactly-one rows
+covering every integer coordinate of original domain $[0,1]$. Pair weights
+must form complete positive group cliques and exactly match a common
+ordered grid with nonnegative \emph{integer} $a_g,b_g$. Linear costs inside the epigraph are
+uniform within each group. Original integer columns have zero direct
+objective coefficients and the original carrier has coefficient one. Every other constraint or fractional coefficient
+causes refusal.
+
+\section{Implementation}
+
+An independent legal native-clique probe showed that the earlier complete
+point check did not cover every native feasibility owner. Its approval was
+withdrawn and the queued workflow was canceled before execution. Source
+guards and regressions were corrected, and two independent reviewers
+approved the corrected source \path{fd6257cc8352f7ed0f103590f9a24d74f1de5227}.
+The superseded revision is not measurement evidence.
+
+The presolver checks every original constraint and original expression,
+including operands beneath zero factors or powers. Its everywhere-defined
+polynomial grammar admits bounded integral constants, sums, products and
+powers zero, one or two. Boolean squares reduce exactly; a square or product
+involving the continuous carrier refuses. Source constraints must be global,
+checked, enforced and nonmodifiable.
+
+Arithmetic intermediates remain within $2^{40}$, so signed 64-bit operations
+and binary64 integer values are exact. Size limits are 512 original
+variables, 128 assignment rows, 16 groups, 200,000 expression visits and
+depth 64. The point passes both original and transformed SCIP checks.
+Transformed variable and constraint counts must match, all transformed
+variables must remain loose and all bounds must match their original values.
+Original-to-live mapping must preserve integer types, zero integer
+objective coefficients and a positive carrier objective coefficient.
+Mapped rows must remain active, enabled, checked, enforced, global and
+nonmodifiable. Exact live-row parsing refuses disabled, weakened or changed
+assignment and epigraph rows. Positive objective scaling and constant
+offsets preserve the same optimum. Native cliques, implications, variable-
+bound tables, domain holes and retained fixed or aggregated owners refuse.
+The complete original/current point checks retain checking-handler semantics;
+visible row counts alone do not establish point feasibility. Active pricing
+and Benders decomposition are outside the closed-model contract.
+
+Publication fixes the complete checked attaining point, including its
+epigraph. This optimum-preserving strong dual reduction selects one optimum
+and therefore requires SCIP's strong-dual-reduction permission. It is not a
+relaxation cut and does not preserve the whole feasible or optimal set.
+With the feature off, its callback reads the switch and returns.
+
+\section{Main-instance execution policy}
+
+The revised execution policy applies this optional optimization only when
+SCIP's public sub-SCIP depth is zero and the presolver was installed directly,
+rather than through its plugin-copy callback. A private boolean starts false
+in ordinary inclusion and becomes true in the target's copy callback. It is
+not a parameter, so copying an enabled parameter afterward cannot clear it.
+The public depth guard separately catches copied problems whose target
+plugins were included independently. A plugin-only copy followed by fresh
+problem creation can have depth zero; the private marker covers that route.
+A separately created depth-zero SCIP with directly included plugins remains
+an eligible main instance. This policy does not claim process-wide uniqueness.
+
+The seven-line production delta leaves the mathematical extractor, count
+allocation, original/live checks and optimum-preserving fixing unchanged.
+The callback reads the enabled switch first, then returns
+\texttt{SCIP\_DIDNOTRUN} for either copy indicator before source inspection,
+dynamic buffers, count optimization or publication. Disabled execution still
+returns immediately after reading the switch. No additional public setting
+or parameter mutation is introduced.
+
+This is a deliberate deployment-scope restriction following the first
+measurement. It does not establish that copied solvers caused any earlier
+change, and it does not withdraw the corrected source's mathematical approval
+or measurement. The initial run and every observed gain and loss remain
+used evidence. The final main-instance policy needs one root-authorized
+protocol repeat before its performance decision.
+
+\section{Local tests}
+
+The initially measured revision passed thirteen committed Criterion contracts
+in Release and in Debug with UndefinedBehaviorSanitizer, including exhaustive
+small assignments, source, domain and arithmetic refusals, native metadata and
+legal live-row/objective changes. Those results and raw logs remain retained.
+
+For the main-instance revision, all fourteen committed contracts pass again
+in Release CTest and Debug with UndefinedBehaviorSanitizer. The new group
+builds the same otherwise-eligible eleven-variable, six-row model in three
+routes: ordinary \path{SCIPcopyOrig}; copied plugins and parameters followed
+by fresh problem creation at depth zero; and independently included plugins
+followed by original-problem copying at depth one. Each copy retains
+\path{presolving/gridcounts/enabled=TRUE}, and the existing source
+recognition and construction helpers certify optimum 3 before solving. Each copied invocation performs no feature
+fixing or solution submission. The original main control fixes all eleven
+variables and finishes at optimum 3 with zero nodes. The fixture's factory
+and certificate helpers now accept their owning SCIP explicitly, so every
+copy is checked against its own source.
+
+The final qualification repeats all six real NL activation cases and five
+deterministic off-check instances. With exactly
+\path{presolving/gridcounts/enabled=TRUE}, single-thread LP and solver
+settings, 100 nodes and a nonbinding 1000\,s time limit, the six
+\path{graphpart_clique-20} through \path{graphpart_clique-70} targets retain
+optimal objectives equal to bounds 147, 495, 1183, 2312, 3990 and 6348,
+with zero solving nodes and zero LP iterations.
+
+The off-check uses one node, a nonbinding 1000\,s time limit,
+\path{lp/threads=1}, \path{parallel/maxnthreads=1} and the default-off
+switch. Two solves per build of \path{nvs01}, \path{nvs02}, \path{nvs03},
+\path{nvs04} and \path{graphpart_clique-20} reproduce status, objective,
+bound, nodes and complete LP-table call/iteration counts exactly, both
+within and across builds. All processes fix OPENBLAS, OMP, MKL and BLIS
+threads to one. Node limits or optimality terminate the solves; no time
+budget binds. These checks establish disabled behavior and preserved main
+activation, with no local speed claim. Exact commands and raw logs are in
+\path{scip-grid-counts/main-only/qualification/} in the retained packet.
+
+Two independent reviews approve the exact main-instance revision:
+GPT \texttt{gpt-6.1-sol} in
+\path{scip-grid-counts/main-only/review-gpt-6.1-sol.md} and the second
+reviewer in \path{scip-grid-counts/main-only/review-independent.md}.
+Both independently pass all fourteen Release and fourteen Debug-library/UBSan
+contracts, inspect the eligible copy routes and preserved main control, and
+verify all twenty off-check logs' complete nine-row LP tables. The required
+reviewer also independently reruns all six real main activations. These
+approvals complement the retained whole-feature approvals for the initially
+measured corrected source. Receipt and artifact hashes are recorded in the
+packet. Publication, readiness and the repeat still require root authorization.
+
+\section{Initial used decision measurement}
+
+The prospective structural subset is the complete ordered-grid assignment
+clique family described above, with all six official
+\path{graphpart_clique-*} targets included before measurement. Recognition
+uses no instance names or reference values. The full set must capture
+recognition overhead and other effects.
+
+Queued submission 40461715337 was canceled before any server step, with no
+solves or artifact. It is a superseded submission, not a measured decision
+run. The corrected source has two renewed approvals and is now published
+in the same open PR. New submission 40526309748 uses that corrected commit,
+base \texttt{baseline}, \texttt{full}, 60\,s, 48 workers and only
+\path{presolving/gridcounts/enabled=TRUE} in the candidate, with other
+inputs at defaults. Its revised prospective declaration is retained in
+\path{data/scip-grid-counts/declaration/fd6257cc8352f7ed0f103590f9a24d74f1de5227/}.
+Run 40526309748 completed successfully; its four protocol files are in
+\path{data/scip-grid-counts/40526309748/}. The loss investigation below is complete within the retained artifact's
+limits. The performance recommendation remains pending one authorized
+measurement of the final main-instance policy.
+
+\input{features/generated/scip-grid-counts/summary}
+
+The candidate finishes 799 instances against 796: five gains and two losses.
+Four gains are clear and belong to the six-case declared cohort:
+\path{graphpart_clique-40}, \path{graphpart_clique-50},
+\path{graphpart_clique-60} and \path{graphpart_clique-70}.
+The cohort moves from two finished cases to six; every candidate case has
+zero nodes. Its CSV SGM ratio is 0.002375, against unchanged-baseline subset
+noise 1.000595. The full ratio is 0.987248 and the 794 common-finished
+cases have ratio 0.994466. Full baseline-noise ratios are 0.999508 and
+0.998672, respectively. These use rounded CSV values, rather than the
+slightly different raw-summary precision.
+
+\clearpage
+\input{features/generated/scip-grid-counts/affected}
+
+\subsection{Borderline completion changes outside the grid family}
+
+Run 40526309748 records two losses, \path{crudeoil_lee2_09} and
+\path{crudeoil_lee3_05}, and the additional non-cohort gain
+\path{p_ball_30b_5p_3d_m}. Every flip has a finished arm after 55\,s,
+so all three are borderline under the fixed protocol rule. All retain
+exactly the same reported incumbent. The full-set totals retain these
+outcomes; they are separate from the four clear completion gains on
+\path{graphpart_clique-40}, \path{-50}, \path{-60} and \path{-70}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Borderline changes in grid-count run 40526309748. Times are raw
+wall times rounded here to three decimals; nodes are completed search nodes.}
+\begin{tabular}{@{}p{0.36\textwidth}rrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Wall time (s)} & \multicolumn{2}{c}{Nodes} \\
+Instance & Base & Grid & Base & Grid \\
+\midrule
+\path{crudeoil_lee2_09} & 59.874 & 60.058 & 204 & 126 \\
+\path{crudeoil_lee3_05} & 59.775 & 60.066 & 413 & 247 \\
+\path{p_ball_30b_5p_3d_m} & 60.043 & 59.919 & 11124 & 11498 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Both crude-oil problems maximize. Their unchanged incumbents are
+101.174566259022 and 85.4489133394566. Grid stops with upper bounds
+102.800238963156 and 85.903516335253, leaving gaps of 1.58139\% and
+0.529202\%. Thus the losses concern unfinished proofs, not worse feasible
+values. The candidate completes 78 and 166 fewer nodes, reductions of
+38.24\% and 40.19\%. These material differences cannot be explained as
+otherwise identical searches shifted by only the final 0.184 and
+0.292 wall seconds. The retained records do not distinguish search paths,
+per-node costs, subsolver work or execution conditions.
+
+Packing keeps incumbent 8.218287544216 in both arms. Grid closes its bound
+to that value after 11498 nodes; the base retains bound zero after
+11124 nodes. This is a borderline proof-completion gain, not an improved
+packing point or evidence of grid mathematics activating in the main
+packing model. All six raw records have return code zero and are not
+killed. Recomputing the measured harness's classifications reproduces
+both solved-to-limit pairs and the limit-to-solved pair. The small
+crude-oil and packing reference crossings remain inside the unchanged
+objective/bound tolerance. No point vector is available in the artifact.
+None of these losses, or any other instance in this run, meets the
+separate greater-than-$2\times$ and greater-than-5\,s slowdown threshold.
+
+The separate Boolean run 40526279754 repeats these three class flips
+against exactly the same reused base records. Its crude-oil candidates
+complete 115 and 109 nodes, respectively; grid completes 126 and 247.
+Crudeoil2 ends at the same open upper bound in both candidates, whereas
+grid has the tighter crudeoil3 upper bound. Both packing candidates finish
+at exactly 11498 nodes and the same objective/bound pair, at 59.913 and
+59.919 wall seconds. These are different candidate binaries, not repeats
+of one treatment. Agreement in these outcomes is context, not proof of a
+common cause or random noise.
+
+The source guards identify a narrower mechanism conclusion. In the main
+crude-oil models, the grid callback returns on maximization; their
+original variable counts 2079 and 1280 also exceed its 512-variable cap.
+The main packing model has 249 original rows, exceeding the 129-row cap.
+These returns precede initialization, dynamic pair-buffer allocation,
+recognition, count optimization, point checking and fixing. Later rounds
+return on the explicit round guard. Because the return code is
+\texttt{SCIP\_DIDNOTRUN}, the call counter is not incremented; the registered
+one-call limit must not be used to assert exactly one dispatch or zero
+callback overhead.
+
+This measured source has a copy callback and no copied-instance/depth
+guard. Copied heuristics can inherit both the plugin and its enabled
+parameter, and their source inventory is separate. In particular, a
+transformed copy may minimize even when the original main model maximizes.
+Other copied routes may be linear-only, continuous, fixed, or compressed
+and can refuse at different stages. The main guard evidence therefore
+does not establish whole-solve absence of feature work. The downloaded
+artifact has no copied-source shapes, activation counters, LP/NLP traces
+or subsolver budget history, so their contribution cannot be quantified.
+
+Base measurements were reused from October 24; these candidates ran on
+October 27. The original self-comparison already placed the three
+instances close to the cutoff, but measured only within-run variation.
+The per-instance worker cores also differ between the stored base and
+new candidates. These recorded conditions do not establish causation.
+The available explanation is a borderline proof-completion change with
+unchanged incumbents, explicit main-model ineligibility and unresolved
+whole-solve attribution. The written decision must retain that
+uncertainty alongside the observed gains and losses.
+
+\subsection{Wrong, error and paired-limit results}
+The five inherited wrong classifications are \path{emfl050_5_5},
+\path{ex7_3_5}, \path{hybriddynamic_fixedcc},
+\path{hybriddynamic_varcc} and \path{sepasequ_convent}. For each,
+status, objective, bound and nodes exactly match the frozen base. Their
+common numerical values and individual reference/tolerance explanations
+are recorded in Chapter~\ref{ch:scip-boolean-lowreach}. No new wrong
+classification or reference-direction anomaly appears.
+Both arms also retain the same seven errors: the four named \path{tanh}
+reader inputs, \path{fuzzy}'s unsupported variable-argument reader input,
+and the numerical LP failures on \path{batchs201210m} and
+\path{wastewater12m2}. Independent saved-record review confirms identical
+raw diagnostics and final fields. All six hard kills in each arm likewise
+retain their classifications.
+
+Among 796 cases limited in both arms, 754 have references. Incumbents are
+present on 630 base and 629 candidate cases: eight improve, four worsen,
+618 agree and 166 are absent in both. Bounds improve on 70, worsen on 89,
+agree on 577 and are absent in both on 60. Mean final gaps are
+0.644557 and 0.645247; primal gaps 0.333429 and 0.334348; dual gaps
+0.508382 and 0.508258. These are limit-work diagnostics, without attributing
+every change to the exact count method.
+
+\section{Decision and reasoning}
+
+The first used measurement supplies four clear in-cohort completion gains,
+two borderline losses and one borderline non-cohort gain. Main-model source
+guards explain why the optional count theorem cannot activate directly in
+the three off-target models. The retained records leave whole-solve
+attribution unresolved; the main-only restriction bounds the intended
+execution scope without assigning that uncertainty a cause.
+
+One root-authorized protocol repeat is needed to assess the final revision.
+It must use the final independently reviewed commit, the same frozen
+baseline, the full set at 60\,s and only
+\path{presolving/gridcounts/enabled=TRUE} as candidate options. The exact
+first run remains used evidence with all its outcomes; a repeat is not yet
+dispatched or approved by this chapter. The branch remains off by default
+and unmerged, and the final ledger judgment remains pending.
+
+\section{Limitations}
+
+The native integer-only source contract is narrower than the rational
+Discopt implementation. Fractional or non-grid coefficients, extra linking
+rows, incomplete cliques, group-count restrictions and missing choices
+refuse. Later discrete count extensions are not implemented here. The
+method supplies no general quadratic cut or LP certificate. Feature
+interactions and the standard campaign limitations remain unmeasured.

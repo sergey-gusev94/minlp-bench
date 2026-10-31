@@ -1,0 +1,19 @@
+Unused LP preparation: Discopt decision
+
+Recommend **OFF**, overriding the protocol's numerical ON default. The dependency argument remains valid: the admitted LP consumer does not read the discarded seed, and the saved checks preserve the LP data, owning options and existing certificate verification. Keep PR #13 open and unmerged, with its branch switch off.
+
+The full comparison finishes 609 to 610 of 1,609 instances, with no new wrong result, error, lost finish or strict severe slowdown. Full and common-finished shifted-time ratios are 0.9997779445227215 and 0.9998858072562257. The extra finish and full ratio below 1.01 give the numerical ON default. The timing changes alone do not establish a convincing solver-speed benefit.
+
+The sole clear gained finish is `maxcsp-geo50-20-d4-75-36`, within the original all-1,609 conservative coverage. Both unchanged-source controls also finish it with the same reported optimal status, objective, bound and one node. Their wall times are 44.670272084 and 44.721387898 seconds, compared with 44.773625102 seconds here. Retain the gain in full and coverage totals. This context weakens it as evidence for enabling the feature; it does not prove zero effect, nonactivation or a timing cause.
+
+The original prospective coverage remains all 1,609 cases. Its metrics equal the full-set metrics by construction, rather than supplying another observation. The separate original-source LP count is zero, but that does not exclude LP dispatch after normalization or presolve. Neither coverage nor the original-source census establishes actual activation or zero overhead.
+
+Expected remaining savings are limited by work already absent from the baseline. LP convexity work has already been removed, and trivial-primal preparation is off under the measured defaults. This candidate mainly avoids QUBO gate/import work on eligible LP routes. Archived larger LP speedups cannot be credited again.
+
+Retain both actual wall increases over five seconds and all 35 adverse quality cases: five worse incumbents and 31 weaker finite bounds, overlapping on `oil`. Parsed incumbents fall from 564 to 560 through four disappearances; no finite bound disappears. `edgecross24-057` takes about 15.07 seconds longer and `mpbp_07` about 5.16 seconds longer, both below twice the BASE wall. Similar elapsed costs occur in the unchanged-source second control, without explaining their cause or proving absent feature overhead. Four killed processes per arm and the unchanged unverified `ball_mk4_15` result remain explicit.
+
+The available scalar records do not explain individual timing or quality changes or establish complete runtime reachability. Existing source qualification and the new results expose no concrete implementation defect or supported substantial speed revision. Preserve the valid revision switched off; these observations do not justify a speculative route change or another experiment.
+
+The actual comparison BASE is the single measurement from run `40616068911`. The feature measurement is `40788712132`; unchanged-source controls are `40644002760` and `40771856920`. Recovery `40655812264` adds no measurement. Historical 48-worker self-comparison `40441271447` remains separate. The controls supply descriptive context, without an independence, variation-distribution or unique-cause claim.
+
+Candidate `d5fb5860f7352f14b4188de854523091c83e4589` is compared with baseline `8740242d1688072bd9b444cc106a5b2370ccad86`, using `DISCOPT_LP_UNUSED_PREWORK=1`, the full set, 60 seconds, 24 workers, automatic CPU placement, 16,000 MB and no fresh BASE. Harness commit is `255831890a6a446257916e8f9e2df039976a9456`. Official decision scores use rounded CSV times; precise-wall auxiliary scores remain separate. Complete source qualification and both final DATA reviews are retained, with their recorded scope limits.

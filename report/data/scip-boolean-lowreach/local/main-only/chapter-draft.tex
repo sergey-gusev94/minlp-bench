@@ -1,0 +1,664 @@
+% Main-instance-only Boolean draft at 96437b4f9dcb5e05418536c51bac909112791655.
+% First measurement 40526279754 remains used for b056; repeat decision pending.
+% Separate source: no shared report edits, remote action or solver run by this author.
+\chapter{SCIP: exact Boolean complement-quotient DP}
+\label{ch:scip-boolean-lowreach}
+
+\begin{tabular}{@{}lp{0.72\textwidth}@{}}
+\toprule
+Solver & SCIP \\
+State & Main-instance-only revision reviewed locally; one repeat decision run pending \\
+Pull request & \url{https://github.com/sergey-gusev94/scip-dev/pull/2}; current remote head remains measured \path{b056113e71} \\
+Branch & \path{feat/boolean-lowreach} \\
+Frozen baseline & \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b} \\
+New local revision & \path{96437b4f9dcb5e05418536c51bac909112791655} \\
+First measured revision & \path{b056113e71052358c3950b30ba12d7ac83f466c3}, run \texttt{40526279754} \\
+Switch & \path{presolving/booleanlowreach/enabled=TRUE}; default \texttt{FALSE} \\
+Publication & New revision not pushed; packet \texttt{ready:false}; every PR remains unmerged \\
+\bottomrule
+\end{tabular}
+
+The first full-set measurement is retained and used for its exact measured
+revision. A later deployment restriction excludes copied or publicly marked
+auxiliary SCIP instances. Both fresh scope/code-delta reviews approve that
+restriction, while the earlier complete kernel and source proofs remain
+valid. Its performance is unmeasured; no default recommendation is made
+before the planned repeat.
+
+\section{Motivation and mathematics}
+
+Some Boolean polynomial objectives have short interaction windows and exact
+complement symmetries. Quotienting these symmetries reduces the width of an
+exact dynamic program. A bound on the polynomial and feasibility of its
+minimizing point have separate contracts. A box minimum can remain a valid
+lower bound when further restrictions exclude its attaining point; such a
+point must not become an incumbent.
+
+The proof uses one current nonlinear ranged row
+\[
+ L\leq p(x)+az\leq U,
+\]
+which must be active, enabled, checked, enforced, global, nonmodifiable and
+nondeleted. The kernel variables $x$ have full binary domains. The continuous
+carrier $z$ has the sole nonzero transformed objective coefficient $c$, and
+$a,c\in\{-1,1\}$. Require $L\leq U$. Set $s=U$ when $ca<0$ and $s=L$
+otherwise, requiring the selected side to be finite. The imposed row implies
+\[
+ cz\geq f(x):=ca(s-p(x)).
+\]
+Consequently $m=\min_{x\in\{0,1\}^n}f(x)$ lower-bounds the variable objective
+contribution $cz$. If the transformed objective is $\kappa+cz$, its lower
+bound includes the offset $\kappa$; SCIP retains that offset and its ordinary
+sense and scale conversion. The feature publishes an implied lower or upper
+bound on $z$, not an independent original-objective certificate or an
+individual Boolean fixing.
+
+A minimizing $x^*$ gives the candidate $z^*=cm$. At this point
+$p(x^*)+az^*=s$, so the unused ranged side holds because $L\leq U$.
+The carrier must lie inside its live bounds. The complete point must also
+pass both the current and original SCIP checks before submission. This
+original-point check supplies incumbent validation, not the mathematical
+authority for the bound. The bound is re-derived from the live imposed row;
+it does not depend on an original/live canonical-polynomial identity.
+
+\subsection{Exact parity representation}
+
+Write the integral multilinear source as
+$f(x)=\sum_M b_M\prod_{i\in M}x_i$, with degree $d\leq4$ and $D=2^d$.
+Since $x_i=(1-(-1)^{x_i})/2$,
+\[
+ Df(x)=\sum_S w_S(-1)^{\oplus_{i\in S}x_i},
+ \qquad
+ w_S=\sum_{M\supseteq S}b_M2^{d-|M|}(-1)^{|S|}.
+\]
+Let $C=\sum_S w_S$ and $A_S=-2w_S$ for nonempty $S$. Then
+\[
+ Df(x)=C+\sum_{S\ne\varnothing}A_S
+                     \left(\bigoplus_{i\in S}x_i\right).
+\]
+Zero coefficients disappear. The implementation retains $D=2^d$ and performs
+no common-gcd normalization. Every odd-cardinality Walsh coefficient must
+vanish. Linear independence of the Walsh characters proves that this test
+establishes invariance under complementing every source bit; the symmetry
+is not inferred from sampled points.
+
+\subsection{One or two complement gauges}
+
+Use $g=2$ when every retained support has even cardinality separately in
+the even and odd position classes; otherwise use $g=1$. Define
+$y_i=x_i\mathbin{\mathrm{XOR}}x_{i+g}$ for $0\leq i<n-g$.
+Pair consecutive support positions within each residue class modulo $g$.
+For a pair $\ell<u$,
+\[
+ x_\ell\mathbin{\mathrm{XOR}}x_u
+   =\bigoplus_{j=\ell,\ell+g,\ldots,u-g}y_j.
+\]
+The chain intervals for these pairs are disjoint within each residue class;
+their union masks therefore agree with their XOR. Every original parity
+term becomes an exactly equivalent parity term in $y$.
+
+Conversely, every $y$ assignment extends to $x$ by choosing the final $g$
+anchors and reconstructing backwards. Those $2^g$ choices are objective
+symmetries, so choosing zero anchors loses no objective value. A nonempty
+source support of inclusive span at most $W$ yields a quotient support of
+span at most $W-g$. Admission requires $W\leq16$ and quotient width at most
+15. The quotient describes the independent box optimization; its chosen
+attainer still needs the separate full-model feasibility checks.
+
+\subsection{Local costs, dynamic program and traceback}
+
+Assign each quotient parity term to its largest position $t$. In a common
+window of width $w\geq2$, let $a_t[M]$ be the coefficient at local support
+mask $M$ and $B_t=\sum_M a_t[M]$. A Walsh--Hadamard transform computes
+\[
+ H_t[v]=\sum_M a_t[M](-1)^{\operatorname{parity}(M\mathbin{\&}v)},
+ \qquad G_t[v]=\frac{B_t-H_t[v]}2.
+\]
+Each numerator is even, and $G_t$ is the exact local parity cost.
+
+Before introducing $y_t$, a state records the preceding $w-1$ bits, with
+zero padding at negative positions. Only the all-zero initial state has
+finite cost. Append either new bit, add its full-window cost, discard the
+oldest bit, and minimize over the two discarded predecessors for each next
+state. Every term is charged once at its largest position, and future terms
+depend on history only through the retained state. Induction gives the
+minimum-prefix-cost invariant. Recorded predecessor bits and the final
+state reconstruct a quotient optimizer and then a source assignment.
+Width-one costs use width-two padding, and constant and zero-length quotient
+cases obey the same bounded conventions.
+
+The source polynomial is evaluated again at the reconstructed assignment.
+Its scaled value must equal the dynamic-program numerator, and that numerator
+must divide exactly by $D$. Neither a partial trace nor an interrupted
+kernel supplies an exact result.
+
+\subsection{Arithmetic and work bounds}
+
+Let $B=\sum_M|b_M|<2^{46}$. Expanding degree-at-most-four monomials gives
+$\sum_S|w_S|\leq DB$. More specifically, evaluating the parity representation
+at zero shows $C=Db_\varnothing$. A nonconstant monomial of degree $r$
+contributes at most $2D(1-2^{-r})|b_M|$ to the nonempty parity-coefficient
+absolute sum. Hence
+\[
+ \begin{split}
+ |C|+\sum_{S\ne\varnothing}|A_S|
+ &\leq D|b_\varnothing|+
+        2D\sum_{M\ne\varnothing}|b_M|\\
+ &\leq2DB<2^{51}.
+ \end{split}
+\]
+Every path cost and Walsh intermediate is bounded by its corresponding
+coefficient absolute sum; the local Walsh numerator is below $2^{52}$.
+Checked source additions and multiplications refuse before signed overflow.
+The finite infinity sentinel is never added to a cost. The final integral
+source value lies in the exact binary64 integer range.
+
+For $q=n-g$ quotient variables, width $w$ and $T$ parity terms, the kernel
+uses $O(qw2^w+Tw)$ integer work and $O(q2^{w-1}+2^w+T)$ storage including
+traceback. The implemented estimate is $q2^w(w+3)$, with both outputs of
+each Walsh butterfly included. It must not exceed 30 million; DP arrays
+must not exceed 8 MiB. The dimension and width maxima do not imply that
+every combination is admitted. For example, width 15 with 120 original
+variables exceeds the operation cap.
+
+\section{Implementation and publication guards}
+
+The feature is implemented in
+\path{src/scip/presol_booleanlowreach.cpp} and the internal exact kernel
+\path{src/scip/booleanlowreach_internal.hpp}. It reads the current variables,
+objective coefficients, expression, row sides and global bounds. The model
+must have exactly one current row satisfying the lifecycle conditions above.
+Additional current rows, active pricers and active Benders decompositions
+refuse. The supported contract is a static mathematical problem: ordinary
+semantics-preserving presolve transformations are supported when the source
+passes the guards. Callbacks that change the mathematical problem during
+publication are outside this contract.
+
+\subsection{Main-instance execution policy}
+
+Revision \path{96437b4f9dcb5e05418536c51bac909112791655} narrows deployment
+without changing the exact kernel, source grammar, arithmetic, publication
+or theorem. Its production delta is seven lines in the native wrapper.
+The enabled path now returns \texttt{SCIP\_DIDNOTRUN} before recognition,
+allocation or publication if a private copied-plugin field is true or
+\path{SCIPgetSubscipDepth(scip)>0}. The disabled callback still returns
+first, before either new scope check.
+
+Ordinary inclusion initializes the private field to false. The existing
+presolver COPY callback includes the target plugin and marks its field true.
+This field is not a registered parameter, so copying
+\path{presolving/booleanlowreach/enabled=TRUE} cannot clear it. The public
+problem-copy APIs separately set target depth to source depth plus one.
+The two guards cover different routes: plugin-only copying followed by
+fresh problem creation can retain depth zero, while independently included
+plugins can later receive a copied positive-depth problem without running
+the Boolean COPY callback.
+
+A fresh independent depth-zero SCIP with independently included plugins is
+a main instance under this policy. The feature does not infer arbitrary
+external clone provenance when neither copy callback nor public depth
+metadata identifies it. No instance name, reference objective or measured
+outcome enters the scope guard. The policy bounds optional work to main
+presolve. It is not a repair of a demonstrated wrong answer in the measured
+\path{b056113e71} revision and does not establish that copied-instance work
+caused any first-run loss.
+
+\subsection{Retained source and point guards}
+
+Current and original variable counts must agree, and
+\path{SCIPgetNFixedVars} must be zero. This excludes retained fixed,
+aggregated, multiaggregated and negated owners, including transformed-only
+owners. Native cliques and original domain holes refuse. Every current
+variable, including the objective carrier, is scanned for implications,
+variable lower bounds, variable upper bounds, and global or local holes;
+any such store causes refusal. These stores are not all checked by ordinary
+\path{SCIPcheckSol}, so complete current-point checking alone is insufficient.
+
+The source grammar admits finite integral constants, sums, products and
+integer powers from zero through four. Every current expression child is
+inspected even under zero coefficients or zero powers. Unsupported domains
+cannot be dropped by algebraic cancellation. Boolean idempotence does not
+apply to the continuous carrier. Further caps cover 2--120 binaries, degree
+four, natural reach 16, quotient width 15, source visits and depth, polynomial
+expansion, cached terms and copied cached terms.
+
+The complete candidate passes both \path{SCIPcheckSol} and
+\path{SCIPcheckSolOrig} before \path{SCIPtrySolFree}. The original checker
+validates the point while the imposed live-row inequality supplies bound
+authority. Tests exercise handlers with \path{NeedsCons=FALSE} and active
+counting; those are not inferred safe merely from the visible row count.
+
+Source traversal and cached copies, kernel source phases, DP stages and
+Walsh strides poll the solve stop condition. Publication checks stopping
+before point creation, between feasibility checks, before submission and
+immediately after submission before bound tightening. Check or stop refusal
+frees any raw solution. Once a validated solution is submitted,
+\path{SCIPtrySolFree} owns it. If submission itself triggers stopping, that
+valid incumbent may remain stored, but no new carrier bound is tightened.
+These are cooperative checkpoints, not preemptive interruption inside an
+individual solver or user callback. Planning refusal adds neither point
+nor bound.
+
+Disabled execution returns before recognition, allocation, random draws or
+model mutation. CMake and Make both register the plugin independently of
+PaPILO. The corrected production and standalone kernel pass direct C++11
+syntax compilation.
+
+\section{Local qualification of the main-instance-only revision}
+
+The new packet is
+\path{/home/sgusev/work/minlp-campaign/scip-boolean/main-only/}.
+Commands actually run include
+\begingroup\small
+\begin{verbatim}
+cmake --build /home/sgusev/work/minlp-campaign/scip-boolean/build \
+  --target scip unittest-presol-booleanlowreach \
+  unittest-presol-booleanlowreach_core -j2
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+BLIS_NUM_THREADS=1 ctest \
+  --test-dir /home/sgusev/work/minlp-campaign/scip-boolean/build \
+  -R '^unittest-presol-booleanlowreach(_core)?$' --output-on-failure
+python3 /home/sgusev/work/minlp-campaign/scip-boolean/main-only/qualify.py
+python3 /home/sgusev/work/minlp-campaign/scip-boolean/\
+main-only/verify_lp_tables.py
+\end{verbatim}
+\endgroup
+The clean matching executable reports \texttt{GitHash: 96437b4f9d}.
+Both CTest targets pass: four unchanged core groups and twelve native
+integration groups. The core suite includes 720 exhaustive small-source
+comparisons, both gauges, traceback, bounded refusals and cancellation.
+Retained integration coverage includes senses and row signs, actual
+activation, disabled mode, unsupported sources, native coupling stores,
+current/original feasibility, retained owners, hidden handlers, counting
+and row lifecycle.
+
+The new committed integration group keeps one otherwise eligible quadratic
+source and its three copies enabled. It exercises:
+\begin{enumerate}
+\item Full \path{SCIPcopyOrig}, with copied plugins, parameters and problem,
+  producing depth one.
+\item Plugin-only \path{SCIPcopyPlugins}, followed by parameter copying and
+  fresh problem creation. Depth remains zero, exercising the private marker.
+\item Independently installed default plugins, followed by public original
+  problem, variable and constraint copying. Depth is one, exercising the
+  public depth guard without this presolver's COPY callback.
+\end{enumerate}
+All three copies retain three original variables, one original constraint
+and \texttt{enabled=TRUE}; none publishes a Boolean bound or incumbent.
+The original depth-zero positive control still activates and stores its
+exact optimum $-3$ at zero nodes. Memory checks pass. The first fixture
+attempt combined full plugin copying with an already populated target,
+which SCIP rejects for duplicate handlers. The final fixture uses supported
+low-level copy APIs for that route; the retained initial test-driver error
+is not a solver or feature defect.
+
+All twelve integration groups also pass with the revised production plugin
+compiled as C++11 and linked to the frozen baseline Debug library through
+an explicitly adapted default-registration driver. This is a compatibility
+check, not a fresh Debug solver rebuild. The earlier six-test no-PaPILO
+registration result remains historical evidence rather than a new full
+alternate build.
+
+The exact candidate option remains
+\path{presolving/booleanlowreach/enabled=TRUE}. Three main-instance NL targets
+still activate and finish optimal:
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Instance & Objective & Bound & Nodes & LP iterations \\
+\midrule
+\path{autocorr_bern20-05} & $-416$ & $-416$ & 0 & 0 \\
+\path{autocorr_bern25-06} & $-960$ & $-960$ & 0 & 0 \\
+\path{autocorr_bern30-08} & $-2952$ & $-2952$ & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Every local qualification solve uses \path{lp/threads=1},
+\path{parallel/maxnthreads=1}, \path{limits/nodes=50} and a nonbinding
+\path{limits/time=3600}. OpenBLAS, OMP, MKL and BLIS thread counts are
+explicitly one. Each off-check model has two frozen-baseline and two
+new-candidate disabled repetitions. All four results match in status,
+objective, bound, nodes and every reported LP-table call/iteration row;
+none activates the feature:
+\begin{center}\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Instance & Status & Objective & Nodes & LP iterations \\
+\midrule
+\path{nvs03} & optimal & 16 & 1 & 13 \\
+\path{nvs06} & optimal & 1.7703125 & 1 & 172 \\
+\path{autocorr_bern20-03} & optimal & $-72$ & 1 & 29 \\
+\path{autocorr_bern25-06} & node limit & $-960$ & 50 & 15064 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The optimal rows have equal bounds and objectives. The last bound is
+$-3482.16718229765$. The displayed LP-iteration sum uses primal, dual,
+lex dual, barrier and diving/probing rows. A separate complete audit checks
+all 16 saved off logs, including strong branching, root subsets and conflict
+analysis; its file is \path{main-only/qualification/lp-counts-check.json}.
+These local checks support activation, correctness and disabled behavior,
+with no timing or speedup claim.
+
+\subsection{Review binding}
+
+Both fresh scope/code-delta reviews approve
+\path{96437b4f9dcb5e05418536c51bac909112791655}:
+\path{main-only/review-independent.md} and
+\path{main-only/review-gpt-6.1-sol.md}, the latter by GPT
+\texttt{gpt-6.1-sol}. They inspect the complete seven-line production delta,
+its 95-line regression, the unchanged execution/publication context, public
+copy ordering and depth semantics, and the new qualification. They retain
+the full mathematical and native-source reviews of measured
+\path{b056113e71} in \path{review-independent.md} and
+\path{review-gpt-6.1-sol-b056113e71.md}. Those b056 approvals remain valid
+historical evidence; the new revision is not a withdrawal or retroactive
+relabeling of that measurement. The much older \path{be1b1b90} approval
+remains withdrawn for its separate publication defect.
+
+The fresh reviewers reran four core and twelve integration groups; the
+required reviewer independently reran the three exact-option NL targets.
+Both checked complete raw LP tables across all sixteen off logs. These
+review executions are distinct from the retained earlier high-word,
+120-variable, objective-offset and ownership probes; counts are not summed
+as unique test coverage.
+
+\section{Unchanged prospective cohort}
+
+The same 55 original instances remain declared: 44 \path{autocorr_bern},
+six \path{hadamard} and five \path{sporttournament}. The exact predicate is
+\begin{verbatim}
+2 <= nbinvars <= 120; nintvars = 0; nsemi = 0;
+and either
+  ncontvars = 1, ncons = 1, nobjnz = 1, nobjnlnz = 0
+or
+  ncontvars = 0, ncons = 0, nobjnlnz > 0.
+\end{verbatim}
+Every name in \path{affected.txt} is retained, including grammar, native
+metadata, lifecycle, symmetry, reach, carrier-bound and work refusals.
+No instance was added or removed after measurement. The refinement now
+makes expected main-instance execution explicit; it does not select
+instances by timing, activation or gains. The first-run full affected table
+below retains every declared member.
+
+\section{First measurement: used initial result, not superseded}
+
+Run \texttt{40526279754} measured
+\path{b056113e71052358c3950b30ba12d7ac83f466c3}, not the new main-only
+revision. It remains a used initial measurement. Its four protocol files
+are retained in \path{data/scip-boolean-lowreach/40526279754/}; bindings and
+interpretation are recorded in \path{main-only/initial-measurement.json}.
+The base is frozen \path{a767087e2e1cc3908eb4fbb9581b2336a9a4529b}, with
+results reused from self-comparison \texttt{40077599340}. The workflow used
+\texttt{full}, 60\,s, 48 workers and the unchanged exact candidate option;
+there was no fresh base or base option. Results are not pooled with an
+unperformed repeat or presented as measurements of \path{96437b4f9d}.
+
+The still earlier queued workflow \texttt{40459304534} was canceled before
+server steps and has no solves or benchmark artifact. It is neither the
+first measurement nor a superseded decision run. Its \path{be1b1b90}
+approvals were withdrawn after native-publication and row-lifecycle defects;
+those were corrected before b056 was measured. The new main-only policy
+is a separate deployment change, with no demonstrated wrong answer in b056.
+
+% Generated by report/tools/analyze_run.py; times come from rounded CSV.
+\begin{table}[htbp]
+\centering\small
+\caption{Finished instances and time comparison. Finished includes solved and unverified; SGM uses a 1\,s shift.}
+\label{tab:scip-boolean-lowreach-summary}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Finished} & \multicolumn{2}{c}{Wrong} & \multicolumn{2}{c}{SGM (s)} & & \\
+View & $n$ & Base & Cand. & Base & Cand. & Base & Cand. & Ratio & Gain/loss \\
+\midrule
+Full & 1609 & 796 & 809 & 5 & 5 & 13.4031 & 12.7610 & 0.952094 & 16/3 \\
+Affected & 55 & 14 & 29 & 0 & 0 & 27.3331 & 6.5454 & 0.239469 & 15/0 \\
+Self-comparison & 1609 & 796 & 796 & 5 & 5 & 13.4031 & 13.3965 & 0.999508 & 0/0 \\
+Self affected & 55 & 14 & 14 & 0 & 0 & 27.3331 & 27.3462 & 1.000481 & 0/0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+The first measurement finishes 809 instances against 796, with 16 gains and three
+losses. Fifteen clear gains lie in the prospectively declared 55-case cohort:
+all are \path{autocorr_bern} instances, complete in 0.03--0.21\,s and have
+zero nodes. The cohort finishes 29 rather than 14 cases, with no loss or
+wrong result. Its CSV SGM ratio is 0.23946885, compared with unchanged-baseline
+subset noise 1.000481. The full-set ratio is 0.95209385; the 793 common
+finished cases have ratio 0.976597. The full unchanged-baseline ratios are
+0.999508 for all cases and 0.998672 for the common finished set.
+These figures use the rounded per-instance CSV, whose precision differs
+slightly from the raw summary's SGM.
+
+% Generated by report/tools/analyze_run.py; every declared affected instance.
+\begingroup\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{longtable}{@{}p{0.28\textwidth}llrrrrrr@{}}
+\caption{Every declared affected instance. Times are seconds; gap is shown only for limit results.}\label{tab:scip-boolean-lowreach-affected}\\
+\toprule
+ & \multicolumn{2}{c}{Class} & \multicolumn{2}{c}{Time} & \multicolumn{2}{c}{Gap} & \multicolumn{2}{c}{Nodes} \\
+Instance & Base & Cand. & Base & Cand. & Base & Cand. & Base & Cand. \\
+\midrule
+\endfirsthead
+\toprule
+Instance & Base & Cand. & Base & Cand. & Base & Cand. & Base & Cand. \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\path{autocorr_bern20-03} & solved & solved & 0.03 & 0.03 & -- & -- & 1 & 0 \\
+\path{autocorr_bern20-05} & solved & solved & 2.07 & 0.03 & -- & -- & 1400 & 0 \\
+\path{autocorr_bern20-10} & solved & solved & 22.55 & 0.06 & -- & -- & 3630 & 0 \\
+\path{autocorr_bern20-15} & limit & solved & 60.06 & 0.06 & 0.309673 & -- & 2783 & 0 \\
+\path{autocorr_bern25-03} & solved & solved & 0.03 & 0.03 & -- & -- & 1 & 0 \\
+\path{autocorr_bern25-06} & solved & solved & 38.73 & 0.03 & -- & -- & 16929 & 0 \\
+\path{autocorr_bern25-13} & limit & solved & 60.09 & 0.06 & 0.473194 & -- & 650 & 0 \\
+\path{autocorr_bern25-19} & limit & limit & 60.07 & 60.11 & 0.731434 & 0.731434 & 28 & 28 \\
+\path{autocorr_bern25-25} & limit & limit & 60.13 & 60.12 & 0.889451 & 0.889451 & 15 & 15 \\
+\path{autocorr_bern30-04} & solved & solved & 5.42 & 0.03 & -- & -- & 2083 & 0 \\
+\path{autocorr_bern30-08} & limit & solved & 60.10 & 0.06 & 0.517692 & -- & 3109 & 0 \\
+\path{autocorr_bern30-15} & limit & solved & 60.11 & 0.11 & 0.775923 & -- & 23 & 0 \\
+\path{autocorr_bern30-23} & limit & limit & 60.13 & 60.13 & 1 & 1 & 4 & 4 \\
+\path{autocorr_bern30-30} & limit & limit & 60.18 & 60.17 & 0.972441 & 0.972441 & 2 & 2 \\
+\path{autocorr_bern35-04} & solved & solved & 12.49 & 0.03 & -- & -- & 2563 & 0 \\
+\path{autocorr_bern35-09} & limit & solved & 60.08 & 0.06 & 0.692484 & -- & 567 & 0 \\
+\path{autocorr_bern35-18} & limit & limit & 60.12 & 60.11 & 0.968047 & 0.968047 & 6 & 6 \\
+\path{autocorr_bern35-26} & limit & limit & 60.18 & 60.22 & 1 & 1 & 1 & 1 \\
+\path{autocorr_bern35-35fix} & limit & limit & 60.22 & 60.22 & 1 & 1 & 1 & 1 \\
+\path{autocorr_bern40-05} & limit & solved & 60.08 & 0.03 & 0.33655 & -- & 13423 & 0 \\
+\path{autocorr_bern40-10} & limit & solved & 60.08 & 0.06 & 0.750256 & -- & 209 & 0 \\
+\path{autocorr_bern40-20} & limit & limit & 60.18 & 60.17 & 0.976507 & 0.976507 & 1 & 1 \\
+\path{autocorr_bern40-30} & limit & limit & 60.28 & 60.22 & 1 & 1 & 1 & 1 \\
+\path{autocorr_bern40-40} & limit & limit & 60.32 & 60.27 & 1 & 1 & 1 & 1 \\
+\path{autocorr_bern45-05} & limit & solved & 60.08 & 0.03 & 0.389416 & -- & 11837 & 0 \\
+\path{autocorr_bern45-11} & limit & solved & 60.12 & 0.11 & 0.912131 & -- & 40 & 0 \\
+\path{autocorr_bern45-23} & limit & limit & 60.22 & 60.22 & 1 & 1 & 1 & 1 \\
+\path{autocorr_bern45-34} & limit & limit & 60.31 & 60.33 & 1 & 1 & 1 & 1 \\
+\path{autocorr_bern45-45} & limit & limit & 60.32 & 60.32 & 1 & 1 & 1 & 1 \\
+\path{autocorr_bern50-06} & limit & solved & 60.04 & 0.06 & 0.625894 & -- & 894 & 0 \\
+\path{autocorr_bern50-13} & limit & solved & 60.13 & 0.16 & 0.902496 & -- & 5 & 0 \\
+\path{autocorr_bern50-25} & limit & limit & 60.24 & 60.24 & 1 & 1 & 1 & 1 \\
+\path{autocorr_bern50-38} & limit & limit & 60.34 & 60.38 & 0.999694 & 0.999694 & 1 & 1 \\
+\path{autocorr_bern50-50} & limit & limit & 60.46 & 60.49 & 1 & 1 & 1 & 1 \\
+\path{autocorr_bern55-06} & limit & solved & 60.07 & 0.06 & 0.671256 & -- & 730 & 0 \\
+\path{autocorr_bern55-14} & limit & solved & 60.12 & 0.16 & 0.894297 & -- & 3 & 0 \\
+\path{autocorr_bern55-28} & limit & limit & 60.33 & 60.32 & 1 & 1 & 1 & 1 \\
+\path{autocorr_bern55-41} & limit & limit & 60.47 & 60.49 & 0.999754 & 0.999754 & 1 & 1 \\
+\path{autocorr_bern55-55} & limit & limit & 60.57 & 60.57 & 0.999357 & 0.999357 & 1 & 1 \\
+\path{autocorr_bern60-08} & limit & solved & 60.07 & 0.06 & 0.816561 & -- & 140 & 0 \\
+\path{autocorr_bern60-15} & limit & solved & 60.17 & 0.21 & 0.989895 & -- & 2 & 0 \\
+\path{autocorr_bern60-30} & limit & limit & 60.32 & 60.32 & 0.999831 & 0.999831 & 1 & 1 \\
+\path{autocorr_bern60-45} & limit & limit & 60.68 & 60.64 & 1 & 1 & 1 & 1 \\
+\path{autocorr_bern60-60} & limit & limit & 60.81 & 60.82 & 0.999473 & 0.999473 & 1 & 1 \\
+\path{hadamard_4} & solved & solved & 0.16 & 0.16 & -- & -- & 15 & 15 \\
+\path{hadamard_5} & solved & solved & 2.52 & 2.47 & -- & -- & 875 & 875 \\
+\path{hadamard_6} & limit & limit & 60.06 & 60.09 & 0.962793 & 0.962793 & 177 & 174 \\
+\path{hadamard_7} & limit & limit & 60.22 & 60.53 & 1 & 1 & 1 & 1 \\
+\path{hadamard_8} & limit & limit & 61.53 & 61.52 & 1 & 1 & 1 & 1 \\
+\path{hadamard_9} & limit & limit & 105.96 & 105.44 & 1 & 1 & 0 & 0 \\
+\path{sporttournament06} & solved & solved & 0.06 & 0.03 & -- & -- & 1 & 0 \\
+\path{sporttournament08} & solved & solved & 0.36 & 0.36 & -- & -- & 1 & 1 \\
+\path{sporttournament10} & solved & solved & 0.36 & 0.31 & -- & -- & 7 & 7 \\
+\path{sporttournament12} & solved & solved & 0.31 & 0.31 & -- & -- & 3 & 3 \\
+\path{sporttournament16} & solved & solved & 0.72 & 0.72 & -- & -- & 7 & 7 \\
+\end{longtable}
+\endgroup
+
+
+\subsection{All losses and borderline flips}
+Every full-set loss is borderline: its base finishes after 55\,s. The
+additional gain outside the declared cohort is also borderline. They remain
+part of the reported counts and require explanation; they are not removed
+from the full view.
+\begin{center}\small
+\begin{tabular}{@{}p{0.33\textwidth}lrrrr@{}}
+\toprule
+Instance & Change & Base s & Cand. s & Base nodes & Cand. nodes \\
+\midrule
+\path{crudeoil_lee2_09} & loss & 59.87 & 60.07 & 204 & 115 \\
+\path{crudeoil_lee3_05} & loss & 59.77 & 60.08 & 413 & 109 \\
+\path{wastepaper4} & loss & 57.97 & 60.03 & 18671 & 18660 \\
+\path{p_ball_30b_5p_3d_m} & gain & 60.04 & 59.91 & 11124 & 11498 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Each candidate loss retains the baseline incumbent. Their remaining bounds
+are respectively 102.800238963156, 86.3133863636369 and
+0.000239792779951497, with reported gaps 0.015814, 0.010016 and 0.931077.
+The first two are maximization models, so the larger remaining bounds are
+not reference violations. In the unchanged-baseline comparison, the three
+finish in 59.98, 59.73 and 58.27\,s with the base's node counts.
+The borderline gained instance has the same incumbent in both arms, but
+closes its proof only in the measured b056 candidate; the baseline self-comparison also
+stops at a limit. A read-only local first-callback census, linked to the frozen candidate
+and exact NL inputs, observes 4827, 2786, 38 and 249 current constraints,
+respectively. A single imposed nonlinear row is required, so every main
+problem returns at the first constraint-count check. The call counter moves
+from zero to one, with zero bound changes, fixings, aggregations or deleted
+constraints. Bracketing observers confirm the callback precedes the other
+presolvers and handlers, and interrupt immediately afterward. No variable
+scan, polynomial extraction, DP or point publication occurs in that main
+first pass. The one-call limit also excludes ordinary later reconsideration
+in the same lifecycle.
+
+For the measured b056 deployment, this is not a whole-solve activation
+census. Its plugin could be copied, and heuristics could propagate enabled
+parameters into fresh sub-SCIPs with
+different source dimensions. The probe ends before that work. Saved server
+records contain no subproblem/LP trace, so they cannot separate copied
+feature work, ordinary search changes, per-node costs, callback/build effects
+or between-run conditions. The crude-oil node reductions are substantial;
+they are not an identical tree shifted by a fraction of a second. Exact
+residual cutoff attribution remains unresolved, and neither cohort exclusion
+nor near-cap timing proves random noise. The source and independent scope
+review are retained in
+\path{data/scip-boolean-lowreach/local/decision-investigation/}.
+No case exceeds both twice the base wall time and an increase of 5\,s.
+
+\subsection{Every wrong and error classification}
+The five wrong classifications are already present in the frozen baseline.
+For each, candidate status, objective, bound and node count exactly match
+the base. The table gives their common objective and bound.
+\begin{center}\small
+\begin{tabular}{@{}p{0.41\textwidth}rr@{}}
+\toprule
+Instance & Common objective/bound & Nodes \\
+\midrule
+\path{emfl050_5_5} & 18.9135980590373 & 1 \\
+\path{ex7_3_5} & 1.20593672543405 & 6755 \\
+\path{hybriddynamic_fixedcc} & 1.47352686807125 & 1 \\
+\path{hybriddynamic_varcc} & 1.53587537971815 & 1273 \\
+\path{sepasequ_convent} & 481.120332550933 & 7 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The harness README documents the underlying reference/tolerance audit:
+\path{emfl050_5_5}'s listed feasible value lies below its proven exact
+optimum; \path{ex7_3_5}, \path{hybriddynamic_fixedcc} and
+\path{hybriddynamic_varcc} have returned points feasible within SCIP's
+roughly $10^{-6}$ tolerance whose values lie beyond the reference check.
+For \path{sepasequ_convent}, the accepted value near 481.12 has a
+$1.6\cdot10^{-8}$ constraint violation, while other solvers prove bounds
+near 482.50. These inherited classifications are recorded individually,
+not reclassified as fresh feature correctness evidence. No new wrong
+classification appears. Both arms have the same seven errors with identical recorded status,
+return code, objective, bound, nodes and killed flag. Four are unsupported
+\path{tanh} reader inputs: \path{ann_compressor_tanh},
+\path{ann_cumene_tanh}, \path{ann_fermentation_tanh} and
+\path{ann_peaks_tanh}. The \path{fuzzy} reader refuses a variable-argument
+operation. The \path{batchs201210m} error reports unresolved numerical
+trouble at node 688 in LP sequence 2021; \path{wastewater12m2} reports
+the same failure at node 1616 in LP sequence 8016. The latter two end
+with SCIP error $-6$ (LP solver error) and process return code 255; the LP
+sequence numbers are not error codes. All six hard-killed solves in each
+arm also retain their classification. These are inherited diagnostics,
+with no new candidate error.
+
+\subsection{Paired limit results}
+Of 785 cases limited in both arms, 743 have references. Incumbents are
+present on 619 base and 616 candidate cases: six improve, six worsen,
+607 are equal and 166 are absent in both. Bounds improve on 72, worsen on
+81, agree on 571 and are absent in both on 61. Mean final gaps are
+0.644813 and 0.646528; mean primal gaps 0.336647 and 0.338959; mean dual
+gaps 0.506888 and 0.506806. These changes include work stopped at different
+times and are not each attributed to the exact Boolean route.
+
+\section{Reason for one repeat and pending decision}
+
+The first measurement records fifteen clear cohort gains and no cohort
+loss. Its three non-cohort losses and additional p\_ball gain remain
+borderline, with unchanged incumbents and material crude-oil node changes.
+The main first-callback census establishes immediate main-source refusal;
+it cannot observe later copied sub-SCIPs or identify the exact causes of
+those complete-run changes. The new private marker and public depth guard
+remove that unobserved deployment scope whether or not it contributed to
+the first result. No causal loss or performance improvement is asserted.
+
+Exactly one standard repeat is planned to measure the new bounded
+main-instance policy. This is a new candidate measurement, not a discarded
+first result, a noise-selection rerun or a wrong-answer fix. All first-run
+gains, losses and artifacts remain in use until a later written decision
+states the role of each run; no supersession is assigned in advance.
+The unchanged 55-member cohort prevents outcome-based additions or removals.
+
+The coordinator has authorized preparing this plan. The feature author has
+not pushed the new revision, changed a ready record or dispatched a workflow;
+PR~2 currently retains the measured b056 head. Both fresh reviews are
+approved, but a root-controlled head/body update and exact repeat
+authorization remain pending. The packet is \texttt{ready:false}. The
+planned workflow inputs are
+\begin{verbatim}
+solver=scip
+candidate=feat/boolean-lowreach
+base=baseline
+set=full
+time_limit=60
+cand_opts=presolving/booleanlowreach/enabled=TRUE
+\end{verbatim}
+All other inputs retain protocol defaults, including 48 workers, stored
+frozen-baseline reuse, no \path{fresh_base} and no \path{base_opts}.
+No repeat ID, repeat result, final default recommendation or ledger outcome
+is asserted here. The new measurement must be retained, investigated and
+reported against its exact candidate SHA before the written decision.
+The user requires the PR to remain unmerged.
+
+\section{Limitations}
+
+The main-instance policy uses SCIP's plugin-copy ownership and public depth
+metadata. It is not process-wide uniqueness or provenance detection for
+arbitrary manually rebuilt models. Recognition, arithmetic, row ownership,
+point feasibility and cooperative-stop guards remain bounded and conservative.
+The method is distinct from Discopt's broader graph factor-elimination
+route and supplies no general constrained Boolean optimizer.
+
+The first run provides measured gains for b056 and also retains unexplained
+complete-run cutoff differences; the repeat's performance remains unknown.
+Neither near-cap timing nor cohort exclusion establishes random noise.
+Current-row bound authority and incumbent validation are separate, while
+SCIP's ordinary numerical solve is not an independent formal exact-real
+certificate. Both development sets have been seen. Each standard arm is
+measured once, stored baseline results precede the candidate, between-run
+variation is not calibrated by the self-comparison, and feature combinations
+remain unmeasured. No local timing claim, default flip or merge is made.

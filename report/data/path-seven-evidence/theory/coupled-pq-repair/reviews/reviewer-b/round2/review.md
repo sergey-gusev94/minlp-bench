@@ -1,0 +1,67 @@
+# BT05 independent entire final review B, round 2
+
+Reviewer `/root/bt05_final_review_b`, model `gpt-6.1-sol`, independent of the development author. **Verdict: PASS for the entire final mathematical/report/checker/source/numerical/improvement packet**, subject to its explicit scopes and source/cost deferrals. This is a fresh complete final assessment of manifest `56e75d7350239eec516802874aa5aa0a48d7b21219acd93bb7fbfa48490c2224` (185 files), not a pass transferred from my first-round component findings or a correction-only check. `ready_for_code=false` and both native readiness flags must remain false.
+
+The failed first round, its receipt and independent source-indexing diagnostic remain intact in the parent reviewer directory. The old manifest and changed original files are preserved under `reviews/round1-inputs/`. I did not read the other current round's review, author any scientific development, spawn agents, execute a native solver, or change payload/shared sources. New writes are confined to this `round2/` directory, apart from the verifier's automatically removed temporary replay directory.
+
+## Target, materials and actual verification
+
+I read the entire final `development.md`, `report.tex`, `README.md`, `packet.json`, `review-responses.md`, complete final verifier and command record. I reread the full sparse/dense native-rebase programs, RC derivation, PB and PR exact checkers, PB retained checker and SR exact/retained programs, and re-examined the actual decoder and native source/owner mappings. I reassessed the whole mathematical mechanism, antecedent contracts/addenda, source selection, adverse outcomes, numerical boundaries, improvements and per-solver disposition, rather than relying on a diff. The source/antecedent snapshots and every scientific program remain hash-identical to their captured versions, but that integrity check was used to authenticate the material, not to replace proof review.
+
+Executed commands, all exit 0:
+
+```
+sha256sum payload-manifest.json
+python -B verify_packet.py > reviews/reviewer-b/round2/verification.json
+python -B reviews/reviewer-b/round2/check_independent.py > reviews/reviewer-b/round2/independent.json
+python -B reviews/reviewer-b/round2/check_scip_mapping.py > reviews/reviewer-b/round2/scip-mapping.json
+```
+
+`verification.json` records all 185 payload hashes and the complete targeted scientific replay: RC derivation and exact artifact equality, SR's five failed proposals, PB/PR exact fixtures, the five retained feature records, sparse native rebasing and dense/sparse scientific output equality. The inherited author-time 0/2 labels are historical source labels, not current acceptance claims. The saved prior failed review is not relabeled as a pass.
+
+The independently written `check_independent.py` revalidates every payload hash, all 14 frozen source extracts against their named Git objects, all six official input bytes against the pinned archive, and both native current-state P certificates from their full matrices. It does not import the author rebase helper. The source-selection procedure remains bounded and retains its unsupported/limited cases; no whole-corpus source-absence or prevalence claim appears. No fresh native execution, global suite, CI inspection or external research was needed.
+
+The final verifier's optional seal check is a sound noncircular integrity check for this workflow: it binds two distinct recorded whole-review identities, at least one gpt-6.1-sol, exact final manifest/review-file hashes and continued `ready_for_code=false`. It does not supply mathematical authority by itself or transform the prior failures into acceptance. At review execution the final seal had not yet been written; its later creation must reference this exact reviewed manifest and receipt.
+
+## Complete mathematical/report review
+
+| Unit | Final assessment and scope |
+| --- | --- |
+| BT05-0 | PASS. Complete rectangular and disjoint q/y/W ownership is required, including every selected nonlinear occurrence; raw rows, immutable bounds, constants, recourse, objective sense/offset and optional cutoff are retained. Unsupported mappings are not infeasibility conclusions. Separate original W and product auxiliaries are linked explicitly for the native state. |
+| BT05-1 | PASS. McCormick implies nonnegative path mass and `c*q <= W <= d*q`; simplex summation puts the repaired outlets in their true boxes. Positive-throughput ratios give simplex membership, both margins and the stated restricted uniqueness. Narrowed q boxes are checked, with automatic containment only in the checked-column specialization. Zero/empty throughput is handled without division. Old fibers and immutable bounds remain distinct. |
+| BT05-2 | PASS. Sparse raw affine deltas are complete for the prescribed disjoint patches. All row sides, equalities/ranges, fixed RLT, direct q/y economics and cutoff are retained. Selected unions are checked jointly; singleton successes do not imply union success. Sign-extreme all-subset tests are both necessary and sufficient for this patch family. Additive cost characterization and conditional capacity-RLT argument are correct. |
+| BT05-3 | PASS. A passing graph-exact selected block survives every containing canonical box with complement, W bounds, fixed rows, objective and cutoff unchanged. Canonical nesting and endpoint-update induction give the stated persistent ceiling for all finite permitted prefixes. Branches, cuts, original-valid deductions, changed complement/W bounds, other hulls and integer rounding need renewed authority. All-pool original feasibility requires every other original constraint and integrality check. |
+| BT05-4 | PASS under the explicit-input/dense-ID convention. Timestamped touched-pool accounting pays each raw occurrence and supports O(H+P) rational/index work and storage; one or P full witnesses have their actual output cost. Source expansion, certificate discovery and lower-proof validation are not free. The polynomial rational encoding bound is loose but valid and does not claim linear bit time or conditioning. |
+| BT05-5, retained data | PASS. Exact raw/matrix replay binds the 33 boxes, 37 affine rows, 80 planes, eight columns and five fixed capacity-RLT rows. The primal/dual value L, complete original incumbent, original gap strictly above L+6, P pass, Q failure, five ER failures, five SR failures and eight historical exact-vector failures retain their actual authority and limitations. |
+| BT05-5, Discopt | PASS for the two captured states only. Both 53-column/175-row models, source/objective/box/product/column maps, W/aux links and native outward rows are completely bound. Rebased P witnesses and residual-corrected floors pass exact full-row/box checks; Q remains nonphysical/rejected. Neither static certificate supplies arbitrary future native persistence, native activation or generic automatic acquisition. |
+| BT05-5, SCIP | PASS after correction. Zero-based indexing and aggregation are now correct. Displayed proportion bounds allow P=(0,1); neither those bounds nor the numerical root dual prove/refute live-LP witness feasibility. Complete live-LP mapping/point/floor/cost evidence remains unacquired, which supports the scoped deferral without claiming source absence. |
+| BT05-6 | PASS. Supplied-basis rebasing and sparse evaluation are justified improvements at their actual scope and cost. The stronger same-information ratio/filtering baseline, ordinary propagation, general MB/alternating LP, rank-one/RRLT hulls and existing incumbents remain explicit. Failed ER/SR variants do not become impossibility theorems. Native readiness and net speed evidence remain absent. |
+| Entire report and readiness | PASS. The report states the complete method/proof, numerical/export authority, costs, acquisition limits, adverse evidence, separate solver observations and joint decision. Corrected SCIP wording is consistent across development, report, packet and responses. No production code, dormant parity plugin, PR or experiment is implied. ROOT's actual shared-report gate remains separate. |
+
+### Proof checks
+
+For the main repair, the same fixed source/outlet margin argument works without old column consistency: new columns set y, and positive total flow determines q. q-only automatic containment needs the separate `a*y <= W <= b*y` inequalities; the report preserves that distinction. The narrowed-box and old-fiber counterexamples exercise genuine boundaries, not stronger original infeasibility claims.
+
+Affine superposition on disjoint patch coordinates proves exact singleton/union row activities. Each finite row's maximum over all subsets selects its positive deltas and its minimum selects negative deltas, so the universal subset test is sound even when different rows have different extremizing subsets. Equality sides force individual deltas to vanish because the baseline already satisfies the equality. The objective offset remains part of the unchanged baseline value.
+
+The common-witness induction retains the whole selected original input block, not only one q while violating simplex or ignoring another product. Exact selected products survive canonical containing-box rebuilds; unrelated products and all fixed rows retain the same values/data. The theorem's prohibition on W/complement tightening is essential: the stock native sweep does perform such actions. The separate native upper-difference statement correctly needs witness survival but does not infer monotonicity from outward RHS margins. Future numerical graph containment/export authority is still required.
+
+I independently recomputed residual weak duality for the actual dyadic LP: with lambda nonnegative, `v = c0-lambda^T b + r^T z + lambda^T(b-Az)` and `r=c+A^T lambda`; actual finite-box minimization of `r^T z` gives the reported floor. I rechecked all 175 inequalities and 53 bounds for each saved P vector, all P graph products, every W/aux link, objective, and the optional extra retained diagnostic cutoff. Both actual sweep-start LPs equal their saved builder LPs. The exact floor gap is again below 1.8e-15, not a numerical OPTIMAL-status deduction.
+
+The original gap proof is confined to its exact retained decimal model: priced slacks and inverse rows bound the two positive minor factors from below and the opposite factors from above; at excess <=6 the lower product is larger, contradicting original rank one. Complete original incumbent replay checks all original affine rows/bounds and products. This retained gap is not transferred to a different native source representation or SCIP root state.
+
+### Source correction and remaining limits
+
+My renewed `check_scip_mapping.py` confirms the reader's zero-based fallback names and CIP aggregation `q[0]=1-q[1]`. All 33 displayed original-coordinate bounds allow the retained P vector. Final prose now states exactly that and treats missing live-LP rows/auxiliary/cut scope as UNKNOWN. The first failed whole review and its source evidence remain preserved; no infeasibility result is manufactured from a finite scan or from the numerical SCIP dual.
+
+The Discopt point is acquired by external exact post-observation construction from two already known terminal bases and supplied multipliers. Replaying every actual current row makes it a valid static certificate, but does not make basis discovery, primal capture, cross-state transport, tolerance handling or native stop integration free. These limitations are explicit in both exposition and checker output.
+
+### Improvements and practical value
+
+The supplied-basis path replaces many historical discovery trials by two small exact systems plus complete replay. That is a meaningful reduction for an already identified basis and does not assert general discovery complexity. Sparse rational evaluation removes zero multiplications while retaining complete raw-read and replay costs; equal scientific outputs and the more extensive final layout checks are preserved. Dense/sparse checker costs and warm-sweep observations are accurately descriptive rather than a solver performance comparison.
+
+I reconsidered simpler and stronger alternatives: identical-information direct ratio plus sparse native replay is already equally strong; a general MB/alternating LP can produce better witnesses at paid optimization cost; equality-only SR projection can fail one-sided inequalities despite consistent equalities; complete neutral ER circuits are restricted by full-rank signatures and its tested defaults fail; stronger hulls, propagation and primal incumbents can dominate particular sources. Broad certificate banks, optimal subset selection and new scheduling architectures are not required to validate this scoped packet and have no diagnosed net benefit here. No further substantial unproved improvement is being treated as established, and no claim of future unimprovability is made.
+
+## Final disposition
+
+Accept the complete scoped mathematics, report, exact checkers, retained adverse records, authenticated source evidence and supplied-basis/sparse improvements at the stated manifest. Accept both solver-specific source/cost deferrals as honest current decisions. Do not infer native readiness, net speed, general source coverage or permission to code. `ready_for_code=false`, both native readiness flags false, and production implementation/measurements NOT STARTED remain required until ROOT's separate actual-report and solver-specific release gates.

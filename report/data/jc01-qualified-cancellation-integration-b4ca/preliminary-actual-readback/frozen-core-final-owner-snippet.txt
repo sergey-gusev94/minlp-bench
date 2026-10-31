@@ -1,0 +1,75 @@
+6151:             _SOLVE_OWNED_MODELS.reset(token)
+6152: 
+6153: 
+6154: _RECIPROCAL_SOURCE_CONTEXT: _contextvars.ContextVar[Optional[dict]] = _contextvars.ContextVar(
+6155:     "discopt_reciprocal_source_context", default=None
+6156: )
+6157: 
+6158: 
+6159: def _solve_leaves_model_unchanged(fn):
+6160:     """Run ``fn(model, ...)`` under :func:`_solve_owns_model` (#1610).
+6161: 
+6162:     The result's ``_problem_fingerprint`` -- what ``Model.sensitivity()`` checks
+6163:     a stored solution against -- is stamped inside the solve, on the working
+6164:     state. Once the caller's model is restored the result is about *that*
+6165:     problem, so the owner re-stamps it there.
+6166:     """
+6167: 
+6168:     @_functools.wraps(fn)
+6169:     def wrapper(model, *args, **kwargs):
+6170:         token = None
+6171:         timing_before = None
+6172:         source_context = None
+6173:         if (
+6174:             fn.__name__ == "solve"
+6175:             and _os.environ.get("DISCOPT_RECIPROCAL_RESOURCE_CERTIFICATE") == "1"
+6176:         ):
+6177:             # Start before the existing owner copies the caller's model.
+6178:             source_context = {"started": _time.perf_counter(), "attempted": False}
+6179:             token = _RECIPROCAL_SOURCE_CONTEXT.set(source_context)
+6180:             from discopt import _timing
+6181: 
+6182:             timing_before = _timing.snapshot()
+6183:         try:
+6184:             with _solve_owns_model(model) as owner:
+6185:                 result = fn(model, *args, **kwargs)
+6186:             if owner and getattr(result, "_problem_fingerprint", None) is not None:
+6187:                 from discopt._evaluator_cache import solution_state_fingerprint
+6188: 
+6189:                 setattr(result, "_problem_fingerprint", solution_state_fingerprint(model))
+6190:             if owner:
+6191:                 _attach_block_duals(model, result)
+6192:             if source_context is not None and source_context["attempted"]:
+6193:                 from discopt._relax.deadline import deadline_exceeded
+6194:                 from discopt._relax.reciprocal_resource import _stamp_timing
+6195:                 from discopt.solver import _role1_remaining
+6196: 
+6197:                 # Include attempted/refused work, fallback and final owner work.
+6198:                 started = source_context["started"]
+6199:                 grant = float(kwargs.get("time_limit", args[0] if args else 3600))
+6200:                 elapsed = _time.perf_counter() - started
+6201:                 inherited_left = _role1_remaining()
+6202:                 if (
+6203:                     elapsed >= grant or deadline_exceeded()
+6204:                     or (inherited_left is not None and inherited_left <= 0)
+6205:                 ):
+6206:                     result = SolveResult(
+6207:                         status="time_limit", wall_time=elapsed,
+6208:                         python_time=elapsed, termination="time_limit",
+6209:                     )
+6210:                     model._last_solve_result = None
+6211:                 _stamp_timing(result, timing_before, started)
+6212:             return result
+6213:         finally:
+6214:             if token is not None:
+6215:                 _RECIPROCAL_SOURCE_CONTEXT.reset(token)
+6216: 
+6217:     return wrapper
+6218: 
+6219: 
+6220: def _attach_block_duals(model: "Model", result: "SolveResult") -> None:
+6221:     """Key the duals of each named ``add_linear_constraints`` block by its name (#1680).
+6222: 
+6223:     The routes name a builder row ``f"{name}_{r}"`` (the row names every exporter
+6224:     and the evaluator share), so a block's duals came back as ``demand_0``,
+6225:     ``demand_1``, ... and a caller had to reassemble them positionally. This adds

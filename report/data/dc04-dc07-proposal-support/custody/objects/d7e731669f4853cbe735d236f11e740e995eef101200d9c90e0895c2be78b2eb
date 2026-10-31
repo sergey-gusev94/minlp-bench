@@ -1,0 +1,90 @@
+from pathlib import Path
+import json,hashlib,subprocess,re,os,stat,collections
+B=Path('/home/sgusev/work/minlp-theory-speed-20261030');P=B/'theory/feasible-affine-low-cycle-grids';O=B/'dc04-root-intake-20261031/independent';R=Path('/home/sgusev/worktrees/minlp-campaign-report')
+def h(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def dump(f,x):(O/f).write_text(json.dumps(x,indent=2)+'\n')
+checks=[]
+def ck(name,passed):checks.append({'check':name,'pass':bool(passed)});assert passed,name
+prot=json.loads((B/'preserved-worktree.json').read_text())['files']
+def protected():
+ staged=set(subprocess.check_output(['git','-C',str(R),'diff','--cached','--name-only','-z']).decode().split('\0'))
+ for f,sha in prot.items():ck('protected '+f,h(R/f)==sha and f not in staged)
+ return {'count':len(prot),'exact':True,'UNSTAGED':True,'global_report_or_index_freeze':False}
+dump('protected-entry.json',protected())
+snapshot={str(p.relative_to(P)):({'kind':'symlink','target':os.readlink(p)} if p.is_symlink() else {'kind':'file','bytes':p.stat().st_size,'sha256':h(p),'mode':stat.S_IMODE(p.stat().st_mode),'mtime_ns':p.stat().st_mtime_ns}) for p in sorted(P.rglob('*')) if p.is_file() or p.is_symlink()}
+dump('packet-entry.json',snapshot)
+seal=json.loads((P/'SEAL.json').read_text());m=json.loads((P/'MANIFEST.json').read_text());core=json.loads((P/'CONTENT-MANIFEST.json').read_text())
+ck('outer manifest binding',h(P/'MANIFEST.json')==seal['manifest_sha256']=='4f6786b786ec15b1c7509588f13a1b9a8c4ba800de924b1fde2b0db675a63b5b')
+ck('core manifest binding',h(P/'CONTENT-MANIFEST.json')==seal['reviewed_content_sha256']=='f930df2b95f962a489b0032203713c9a35b774ad286f2c702f92b8ae0151a34d')
+for name,z in [('outer',m),('core',core)]:
+ for x in z['files']:ck(name+' '+x['path'],(P/x['path']).stat().st_size==x['bytes'] and h(P/x['path'])==x['sha256'])
+for x in m['symlinks']:ck('captured symlink '+x['path'],(P/x['path']).is_symlink() and os.readlink(P/x['path'])==x['target'] and (P/x['path']).resolve().is_relative_to(P))
+ck('physical file closure',{f for f,v in snapshot.items() if v['kind']=='file'}=={x['path'] for x in m['files']}|{'MANIFEST.json','SEAL.json'})
+ck('physical symlink closure',{f for f,v in snapshot.items() if v['kind']=='symlink'}=={x['path'] for x in m['symlinks']})
+for x in seal['reviews']:
+ ck('final review '+x['path'],h(P/x['path'])==x['sha256']);ck('review final core mentioned '+x['path'],seal['reviewed_content_sha256'] in (P/x['path']).read_text())
+ck('reviewA final-delta binding',json.loads((P/'reviews/a/final-delta.json').read_text())['final_digest']==seal['reviewed_content_sha256'])
+ck('reviewB final-byte binding',json.loads((P/'reviews/b/final-binding-results.json').read_text())['final_manifest_sha256']==seal['reviewed_content_sha256'])
+origins=json.loads((P/'inputs/origins.json').read_text());srcauth=json.loads((P/'inputs/source-authentication.json').read_text());sources={}
+def githash(kind,b):return hashlib.sha1(kind.encode()+b' '+str(len(b)).encode()+b'\0'+b).hexdigest()
+def treehash(node):
+ entries=[]
+ for name,x in node.items():
+  mode,obj=(b'40000',treehash(x)) if isinstance(x,dict) else (x[0].encode(),x[1])
+  entries.append((name.encode()+(b'/' if isinstance(x,dict) else b''),mode+b' '+name.encode()+b'\0'+bytes.fromhex(obj)))
+ return githash('tree',b''.join(x[1] for x in sorted(entries)))
+for solver,z in srcauth.items():
+ raw=(P/'inputs/source'/solver/'commit.txt').read_bytes();revision=z['revision'];ck('commit hash '+solver,githash('commit',raw)==revision==z['commit_object_sha1']);expected=raw.splitlines()[0].decode().split()[1]
+ tree=(P/'inputs/source'/solver/'tree.txt').read_bytes();ck('tree text sha '+solver,hashlib.sha256(tree).hexdigest()==z['tree_sha256']);trie={};leaves={}
+ for line in tree.decode().splitlines():
+  left,path=line.split('\t',1);mode,kind,obj=left.split();ck('unique tree leaf '+solver+'/'+path,path not in leaves);leaves[path]=(mode,kind,obj);n=trie
+  parts=path.split('/')
+  for part in parts[:-1]:n=n.setdefault(part,{})
+  n[parts[-1]]=(mode,obj)
+ root=treehash(trie);ck('complete root tree '+solver,root==expected)
+ captured=[]
+ for x in z['files']:
+  data=(P/x['copy']).read_bytes();path=x['origin'].split(':',1)[1];ck('source bytes '+x['copy'],len(data)==x['bytes'] and hashlib.sha256(data).hexdigest()==x['sha256']);blob=githash('blob',data);ck('source blob and tree '+x['copy'],blob==x['git_blob']==leaves[path][2] and leaves[path][1]=='blob');captured.append({'path':path,'sha256':x['sha256'],'blob':blob,'bytes':len(data)})
+ sources[solver]={'revision':revision,'tree':root,'leaves':len(leaves),'captured_files':captured}
+for x in origins:
+ ck('origin copy '+x['copy'],h(P/x['copy'])==x['sha256'])
+ if '@' not in x['origin']:ck('current non-solver original '+x['copy'],h(Path(x['origin']))==x['sha256'])
+dump('source-authentication.json',{'selected_sources':sources,'origin_receipts':len(origins),'mutable_solver_source_read':False,'full_current_native_model_or_global_consumer_absence_proved':False})
+# New data-only physical/map checks. No archived scanner or research checker imports.
+model_summary=[]
+for q in sorted((P/'model-maps').glob('*.json')):
+ z=json.loads(q.read_text());raw=(P/'inputs/models'/z['file']).read_bytes();text=raw.decode();lines=raw.splitlines(keepends=True);ck('model full hash '+q.name,hashlib.sha256(raw).hexdigest()==z['sha256']);ck('all model physical lines '+q.name,len(lines)==len(z['line_map']))
+ offset=0;masked=[]
+ for i,(line,rec) in enumerate(zip(lines,z['line_map']),1):
+  ck('line span '+q.stem+'/'+str(i),rec['line']==i and rec['start']==offset and rec['end']==offset+len(line));offset+=len(line)
+  iscomment=line.startswith(b'*');isdirective=line.lstrip().startswith(b'$')
+  ck('column-one comment '+q.stem+'/'+str(i),(rec['kind']=='comment')==iscomment)
+  ck('directive status '+q.stem+'/'+str(i),(rec['kind']=='directive')==isdirective)
+  masked.append(bytes((10 if b==10 else 13 if b==13 else 32) for b in line) if iscomment or isdirective else line)
+ ck('physical bytes fully covered '+q.name,offset==len(raw));clean=b''.join(masked).decode();last=0
+ for i,rec in enumerate(z['statements']):
+  ck('statement span '+q.stem+'/'+str(i),rec['start']==last and clean[rec['start']:rec['end']]==rec['text']);last=rec['end'];ck('semicolon end '+q.stem+'/'+str(i),rec['text'].endswith(';'))
+ ck('no omitted model code '+q.name,not clean[last:].strip())
+ declared=set(z['variables'])
+ for name,rec in z['equations'].items():
+  st=z['statements'][rec['statement']]['text'];ck('original equation '+q.stem+'/'+name,bool(re.match(r'\s*'+re.escape(name)+r'\s*\.\.',st,re.I)));ck('equation relation '+q.stem+'/'+name,re.findall(r'=[ELG]=',st,re.I)==rec['relation']);seen=set(re.findall(r'\b(?:x|b)\d+\b',st,re.I));ck('equation variable map '+q.stem+'/'+name,seen==set(rec['variables']) and seen<=declared)
+ for i in z['uninterpreted_directives']:ck('unexpanded directive retained '+q.stem+'/'+str(i),z['line_map'][i-1]['kind']=='directive')
+ ck('model all included '+q.name,bool(re.search(r'\bModel\s+\w+\s*/\s*all\s*/',clean,re.I)))
+ model_summary.append({'model':z['file'],'physical_lines':len(lines),'statements':len(z['statements']),'variables':len(declared),'equations':len(z['equations']),'unexpanded_directives':len(z['uninterpreted_directives']),'scope':'complete captured base text/lexical map, not executed GAMS semantic admission'})
+dump('model-map-checks.json',{'models':model_summary})
+res=json.loads((P/'results.json').read_text());ck('saved author status/count',res['status']=='PASS' and res['checks']==771 and len(res['details'])==771 and all(x['pass'] for x in res['details']));ck('saved arc lifts',res['original_arc_lifts']==596);ck('saved reviewerB exact result equality',(P/'reviews/b/results.json').read_bytes()==(P/'results.json').read_bytes());ck('saved reviewerA bound final',json.loads((P/'reviews/a/independent-results.json').read_text())['bound_content_digest']==seal['reviewed_content_sha256'])
+# Invertible article extraction, preserving every byte and excluding the standalone preamble.
+tex=(P/'report-ready.tex').read_bytes();mark=b'\\maketitle\n';ck('one title boundary',tex.count(mark)==1);a=tex.index(mark)+len(mark);e=tex.rindex(b'\\end{document}');prefix,body,suffix=tex[:a],tex[a:e],tex[e:];ck('invertible article',prefix+body+suffix==tex)
+for name,data in [('exact-article-prefix.tex',prefix),('exact-article-body.tex',body),('exact-article-suffix.tex',suffix)]: (O/name).write_bytes(data)
+bs=body.decode();labels=re.findall(r'\\label\{([^}]+)\}',bs);anchors=re.findall(r'\\hypertarget\{([^}]+)\}',bs);refs=re.findall(r'\\(?:ref|eqref|autoref|pageref|hyperlink)\{([^}]+)\}',bs)
+ck('labels anchors one-to-one',labels==anchors and len(labels)==len(set(labels)));ck('no article preamble in body',not re.search(r'\\(?:documentclass|usepackage|begin\{document\}|maketitle)',bs));ck('no external body input',not re.search(r'\\(?:input|include|includegraphics)\b',bs))
+meta={'source_bytes':len(tex),'source_sha256':h(P/'report-ready.tex'),'prefix_bytes':len(prefix),'body_bytes':len(body),'body_sha256':hashlib.sha256(body).hexdigest(),'suffix_bytes':len(suffix),'exact_recomposition':True,'labels':labels,'anchors':anchors,'body_references':refs,'equation_tags':re.findall(r'\\tag\{([^}]+)\}',bs),'helpers':re.findall(r'\\(?:newcommand|renewcommand|providecommand|def|newtheorem).*',bs),'body_already_contains_complete_separate_solver_dispositions':True,'required_namespace':'dc04','outside_context':'Current ROOT adoption/status must be outside unchanged body; no new native release. Generic graded/FPT engine remains an unproved antecedent interface in this packet.'}
+dump('body-metadata.json',meta)
+subprocess.run(['pdftotext','-layout',str(P/'report-ready.pdf'),str(O/'fresh-pdf-text.txt')],check=True);ck('fresh final PDF text exact',(O/'fresh-pdf-text.txt').read_bytes()==(P/'readback/full-text.txt').read_bytes());pages=(O/'fresh-pdf-text.txt').read_text().split('\f');ck('eight nonempty PDF pages',len([x for x in pages if x.strip()])==8)
+for i in range(1,9):ck('final raster listed '+str(i),any(x['path']==f'readback/page-{i}.png' for x in core['files']))
+for f,x in snapshot.items():
+ p=P/f
+ if x['kind']=='symlink':ck('packet unchanged '+f,p.is_symlink() and os.readlink(p)==x['target'])
+ else:ck('packet unchanged '+f,p.stat().st_size==x['bytes'] and h(p)==x['sha256'] and stat.S_IMODE(p.stat().st_mode)==x['mode'] and p.stat().st_mtime_ns==x['mtime_ns'])
+dump('protected-exit.json',protected());dump('checks.json',{'status':'PASS','checks':checks,'total':len(checks),'saved_research_checker_executed_or_imported':False});dump('summary.json',{'status':'PASS_BOUNDED_INTAKE','checks':len(checks),'physical_files':sum(x['kind']=='file' for x in snapshot.values()),'physical_symlinks':sum(x['kind']=='symlink' for x in snapshot.values()),'outer_members':len(m['files']),'core_members':len(core['files']),'body':meta,'model_summary':model_summary})
+print(json.dumps({'status':'PASS','checks':len(checks),'body_bytes':len(body),'body_sha256':meta['body_sha256'],'labels':len(labels),'body_refs':len(refs)}))

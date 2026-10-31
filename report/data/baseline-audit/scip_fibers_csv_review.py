@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Independent CSV-only SCIP finite-fibers CSV-only run audit. Standard library only.
+
+Usage: python scip_fibers_csv_review.py /path/to/report --output audit.json
+No report calculator or benchmark harness module is imported. Inputs are never
+modified. All paths inside report_root are relative, making this script portable.
+"""
+import argparse
+import csv
+import hashlib
+import json
+import math
+from collections import Counter
+from fractions import Fraction
+from pathlib import Path
+
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('report_root',type=Path)
+p.add_argument('--output',type=Path)
+args=p.parse_args()
+root=args.report_root
+run=root/'data/scip-finite-fibers/40568108998'
+base=root/'data/scip-baseline/40077599340'
+affected=root/'data/scip-finite-fibers/declaration/affected.txt'
+senses_path=root/'data/baseline-audit/objective-senses.csv'
+def read_csv(path,**kw):
+    with path.open(newline='') as f:return list(csv.DictReader(f,**kw))
+rows=read_csv(run/'instances.csv'); noise=read_csv(base/'instances.csv')
+names=affected.read_text().splitlines()
+head_declaration=root/'data/scip-finite-fibers/declaration/304aa95078c74478b04279c2d29e9e536c7f2ee8/affected.txt'
+assert affected.read_bytes()==head_declaration.read_bytes()
+senses={r['name']:r['objsense'] for r in read_csv(senses_path,delimiter=';')}
+meta=json.loads((run/'run.json').read_text()); summary=json.loads((run/'summary.json').read_text())
+by={r['instance']:r for r in rows};nb={r['instance']:r for r in noise}
+assert len(rows)==len(by)==len(noise)==len(nb)==1609
+assert len(names)==len(set(names))==192 and set(names)<=set(by)
+assert set(by)==set(nb) and set(by)<=set(senses)
+F={'solved','unverified'}
+def number(v):
+    try:x=float(v)
+    except (TypeError,ValueError):return None
+    return x if math.isfinite(x) else None
+
+def tol(x):return 1e-6+1e-4*max(1,abs(x))
+def signed(name,x):return -x if x is not None and senses[name]=='max' else x
+def sgm(values):
+    return math.expm1(math.fsum(math.log1p(x) for x in values)/len(values)) if values else None
+
+def measure(rs):
+    common=[r for r in rs if all(r[a+'_class'] in F for a in ('base','cand'))]
+    gain=[r for r in rs if r['base_class'] not in F and r['cand_class'] in F]
+    loss=[r for r in rs if r['base_class'] in F and r['cand_class'] not in F]
+    means=[sgm([float(r[a+'_time']) if r[a+'_class'] in F else 60.0 for r in rs]) for a in ('base','cand')]
+    commons=[sgm([float(r[a+'_time']) for r in common]) for a in ('base','cand')]
+    large=[r for r in rs if Fraction(r['cand_time'])>2*Fraction(r['base_time']) and Fraction(r['cand_time'])-Fraction(r['base_time'])>5]
+    return {'n':len(rs),'classes':{a:dict(Counter(r[a+'_class'] for r in rs)) for a in ('base','cand')},
+      'finished':[sum(r[a+'_class'] in F for r in rs) for a in ('base','cand')],
+      'gained':[r['instance'] for r in gain],'lost':[r['instance'] for r in loss],
+      'borderline_gains':[r['instance'] for r in gain if float(r['cand_time'])>55],
+      'borderline_losses':[r['instance'] for r in loss if float(r['base_time'])>55],
+      'sgm':means,'sgm_ratio':means[1]/means[0] if means[0] else None,
+      'common_finished':len(common),'common_sgm':commons,
+      'common_ratio':commons[1]/commons[0] if commons[0] else None,
+      'large_slowdowns_all_csv':large,
+      'large_slowdowns_common_finished_csv':[r for r in large if r['base_class'] in F and r['cand_class'] in F]}
+
+def ref_gap(a,b):
+    if a is None or b is None:return 1.0
+    if abs(a-b)<=tol(b):return 0.0
+    if a*b<0:return 1.0
+    return abs(a-b)/max(abs(a),abs(b))
+
+def compare_pairs(pairs,higher):
+    counts=Counter(); changes=[]
+    for r,b,c in pairs:
+        if b is None and c is None:state='missing'
+        elif b is None:state='better'
+        elif c is None:state='worse'
+        elif abs(c-b)<=tol(b):state='same'
+        elif (c>b)==higher:state='better'
+        else:state='worse'
+        counts[state]+=1
+        if state in ('better','worse'):changes.append({'instance':r['instance'],'sense':senses[r['instance']],'change':state,'base_normalized':b,'candidate_normalized':c,'row':r})
+    return dict(counts),changes
+
+def limits(rs):
+    rs=[r for r in rs if r['base_class']==r['cand_class']=='limit']
+    known=[r for r in rs if number(r['ref_primal']) is not None]
+    def v(r,a,k):return signed(r['instance'],number(r[a+'_'+k]))
+    obj={a:[v(r,a,'objective') for r in rs] for a in ('base','cand')}
+    bnd={a:[v(r,a,'bound') for r in rs] for a in ('base','cand')}
+    oc,och=compare_pairs([(r,v(r,'base','objective'),v(r,'cand','objective')) for r in rs],False)
+    bc,bch=compare_pairs([(r,v(r,'base','bound'),v(r,'cand','bound')) for r in rs],True)
+    def mean(xs):return math.fsum(xs)/len(xs) if xs else None
+    return {'instances':len(rs),'with_reference':len(known),
+      'incumbents':[sum(x is not None for x in obj[a]) for a in ('base','cand')],
+      'final_gap':[mean([ref_gap(o,b) for o,b in zip(obj[a],bnd[a])]) for a in ('base','cand')],
+      'primal_gap':[mean([ref_gap(v(r,a,'objective'),signed(r['instance'],number(r['ref_primal']))) for r in known]) for a in ('base','cand')],
+      'dual_gap':[mean([ref_gap(v(r,a,'bound'),signed(r['instance'],number(r['ref_primal']))) for r in known]) for a in ('base','cand')],
+      'incumbent_change':oc,'bound_change':bc,'incumbent_changed_rows':och,'bound_changed_rows':bch}
+
+out={'scope':'Independent CSV-only computations; no solver, report calculator or harness imports.',
+ 'metadata':meta,'full':measure(rows),'affected':measure([by[n] for n in names]),
+ 'noise_full':measure(noise),'noise_affected':measure([nb[n] for n in names]),
+ 'unaffected':measure([r for r in rows if r['instance'] not in set(names)]),
+ 'limits':limits(rows),'affected_limits':limits([by[n] for n in names]),'noise_limits':limits(noise),
+ 'affected_rows':[by[n] for n in names],'noise_affected_rows':[nb[n] for n in names]}
+out['all_base_fields_match_noise']=all(all(r[k]==nb[r['instance']][k] for k in r if k.startswith('base_')) for r in rows)
+assert out['all_base_fields_match_noise']
+out['all_reference_fields_match_noise']=all(r[k]==nb[r['instance']][k] for r in rows for k in ('ref_primal','ref_dual'))
+assert out['all_reference_fields_match_noise']
+wrong=[r for r in rows if 'wrong' in (r['base_class'],r['cand_class'])]
+errors=[r for r in rows if 'error' in (r['base_class'],r['cand_class'])]
+out['wrong_rows']=wrong;out['error_rows']=errors
+for label,rs in [('wrong',wrong),('error',errors)]:
+    keys=['class','status','objective','bound','nodes']
+    out[label+'_scalar_status_node_fields_identical_all_four_arms']=all(r['base_'+k]==r['cand_'+k]==nb[r['instance']]['base_'+k]==nb[r['instance']]['cand_'+k] for r in rs for k in keys)
+out['gained_rows']=[by[n] for n in out['full']['gained']]
+out['lost_rows']=[by[n] for n in out['full']['lost']]
+flips=set(out['full']['gained'])|set(out['full']['lost'])
+out['noise_for_flips']={n:nb[n] for n in sorted(flips)}
+limit_names={r['instance'] for r in rows if r['base_class']==r['cand_class']=='limit'}
+out['noise_limits_same_candidate_cohort']=limits([r for r in noise if r['instance'] in limit_names])
+common_names={r['instance'] for r in rows if r['base_class'] in F and r['cand_class'] in F}
+out['noise_common_finished_candidate_cohort']=measure([r for r in noise if r['instance'] in common_names])
+out['common_finished_exact_differences']={k:[r for r in rows if r['instance'] in common_names and r['base_'+k]!=r['cand_'+k]] for k in ('status','objective','bound','nodes')}
+material=[];strict=[]
+for r in rows:
+    n=r['instance'];pb=signed(n,number(r['ref_primal']));db=signed(n,number(r['ref_dual']))
+    for a in ('base','cand'):
+        obj=signed(n,number(r[a+'_objective']));bnd=signed(n,number(r[a+'_bound']));reasons=[]
+        if obj is not None and bnd is not None and bnd>obj:
+            strict.append({'instance':n,'arm':a,'normalized_inversion':bnd-obj,'row':r})
+        if obj is not None and bnd is not None and bnd>obj+tol(obj):reasons.append('dual exceeds incumbent')
+        if bnd is not None and pb is not None and bnd>pb+tol(pb):reasons.append('dual excludes known feasible value')
+        if obj is not None and db is not None and obj<db-tol(db):reasons.append('incumbent beats known bound')
+        if r[a+'_status']=='optimal' and pb is not None and (obj is None or obj>pb+tol(pb)):reasons.append('claimed optimum worse than known feasible value')
+        if r[a+'_status']=='infeasible' and pb is not None:reasons.append('infeasible despite known feasible value')
+        if reasons:material.append({'instance':n,'arm':a,'reasons':reasons,'row':r})
+out['reference_or_primal_dual_anomalies_beyond_tolerance']=material
+out['strict_primal_dual_inversions']=strict
+out['summary_checks']={
+ 'classes':all([sum(r[a+'_class']==k for r in rows) for a in ('base','cand')]==v for k,v in summary['classes'].items()),
+ 'gained':set(summary['gained'])==set(out['full']['gained']),
+ 'lost':set(summary['lost'])==set(out['full']['lost']),
+ 'wrong':set(summary['wrong'])=={r['instance'] for r in wrong},
+ 'limit_integer_and_change_counts':all(out['limits'][k]==summary['limits'][k] for k in ('instances','with_reference','incumbents','incumbent_change','bound_change')),
+ 'limit_mean_gaps':{k:{'computed':out['limits'][k],'artifact':summary['limits'][k],'equal_to_1e-14':all(abs(a-b)<1e-14 for a,b in zip(out['limits'][k],summary['limits'][k]))} for k in ('final_gap','primal_gap','dual_gap')},
+ 'raw_summary_sgm':summary['sgm'],'raw_summary_sgm_ratio':summary['sgm'][1]/summary['sgm'][0],
+ 'hard_kills_summary_only':summary['killed']}
+assert all(out['summary_checks'][k] for k in ('classes','gained','lost','wrong','limit_integer_and_change_counts'))
+assert all(x['equal_to_1e-14'] for x in out['summary_checks']['limit_mean_gaps'].values())
+expected={'solver':'scip','set':'full','time_limit':60.0,'workers':48,'memory_mb':16000,'results_recipe':'ec76801e5129'}
+assert all(meta[k]==v for k,v in expected.items())
+assert meta['arms']['base']['sha']=='a767087e2e1cc3908eb4fbb9581b2336a9a4529b' and meta['arms']['base']['opts']=={}
+assert meta['arms']['cand']['sha']=='304aa95078c74478b04279c2d29e9e536c7f2ee8'
+assert meta['arms']['cand']['opts']=={'presolving/finitefibers/enabled':'TRUE'}
+assert meta['base_reused_from']['run'].endswith('/40077599340-scip-full')
+baseline_meta=json.loads((base/'run.json').read_text())
+frozen_contract_keys=('solver','set','time_limit','memory_mb','workers','cpus','shift','results_recipe','host','platform')
+assert all(meta[k]==baseline_meta[k] for k in frozen_contract_keys)
+assert meta['arms']['base']['ref']=='baseline' and meta['arms']['cand']['ref']=='feat/finite-fibers'
+assert meta['base_reused_from']['measured']=='2026-10-24T05:03:28.471340'
+assert meta['arms']['cand']['build'].endswith('/304aa95078c74478b04279c2d29e9e536c7f2ee8-ec76801e5129')
+out['frozen_comparison_contract_identity']={k:meta[k] for k in frozen_contract_keys}
+out['metadata_validation']='PASS'
+out['scope_exclusions']='Raw JSONL was neither read nor classified. Raw correctness/process/loss/slowdown/paired-quality and source review are assigned separately. This audit provides only CSV/metadata/reference/statistical/report consistency, with no activation, causal or recommendation inference.'
+inputs=[run/name for name in ('instances.csv','summary.json','report.md','run.json')]+[base/'instances.csv',base/'run.json',affected,head_declaration,senses_path,root/'../README.md']
+out['input_sha256']={str(q.relative_to(root)):hashlib.sha256(q.read_bytes()).hexdigest() for q in inputs}
+if args.output:args.output.write_text(json.dumps(out,indent=2)+'\n')
+for label in ('full','affected','noise_full','noise_affected','unaffected'):
+    print(label,json.dumps(out[label],indent=2))
+print('limits',json.dumps({k:v for k,v in out['limits'].items() if not k.endswith('_rows')},indent=2))
+print('wrong_error_all_four_identity',out['wrong_scalar_status_node_fields_identical_all_four_arms'],out['error_scalar_status_node_fields_identical_all_four_arms'])
+print('beyond_tolerance_anomaly_names',sorted({r['instance'] for r in material}))
+print('summary_checks',json.dumps(out['summary_checks'],indent=2))

@@ -1,0 +1,15 @@
+# Path R1 and seven-theory publication proposal
+
+This external packet proposes one new measured Discopt quadratic-path R1 OFF admission and seven full unmeasured theory chapters against report HEAD `a0234554e6d7906b4a3f6e89085dc95883e3253a`. ROOT's existing external DATA judgment supplies the decision authority; this author supplies exact publication-path normalization, not a new DATA vote. ROOT alone applies and reviews actual integration later.
+
+Main measured totals are 22 topics, 42 implementations, 13 ON and 29 OFF. Master totals are 26 topics, 46 features, 63 performance records and 74 ledger rows. Book R1 and the original campaign remain unchanged. SCIP path and the later book repair are qualified without admitted comparative outcomes. All seven theory families retain separate source/cost gates in both solvers and `ready_for_code=false`.
+
+`proposed/report/main.pdf` is the complete proposed PDF. `application-manifest.json` lists exact source, destination, hash and preimage for every application change, plus the five unchanged uncommitted canonical artifacts that must be included in publication. ROOT must check every preimage, required HEAD, new-path absence and protected-file identity before application. The plan has no overlap with the 476 protected files. No application or Git command is supplied.
+
+`proposed/report/data/path-seven-evidence/copy-omission-manifest.json` exhaustively maps selected original packet files to exact copies, deterministic gzip, identical published references or explicit binary/runtime omissions. Original packet bytes, failed reviews, corrections, code/checkers, source maps, improvements and final review histories are retained. Original absolute paths, immutable Git objects and recorded build/runtime dependencies can remain necessary; this packet makes no standalone relocation promise. It never reruns frozen scientific capture/checkers or solvers.
+
+`source-audit.json`, `checker-final.json`, focused test logs, calculator replays and `build-readback.json` record the proposal checks. `review-inputs.json` binds the identical entire-proposal inputs for two fresh independent mathematical/code/source/DATA/improvement reviewers. Their outputs live under `reviews/`. The final `ready.json` and `packet-sha256.json` are issued only after both reviews and final integrity verification.
+
+The report leaves refer to a separate ROOT actual-integration receipt to be issued on application. External proposal reviews do not satisfy that gate. No shared repository, index, branch, solver, PR or workflow is edited. No workflow is polled, later result ingested, default changed or merge performed.
+
+Assembly order is `capture.py`, `prepare_evidence.py`, `assemble.py`, `layout.py`, table regeneration and stable-reference correction. The exact final bytes, not blindly rerunning assembly over a sealed packet, are authoritative. See `validation-commands.json` for checks and `correction-history.md` for assembly findings. ROOT should apply only the manifest, rebuild/read back and obtain fresh reviews of actual integration before publication.
