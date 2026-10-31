@@ -39,7 +39,7 @@ class WorkerTest(unittest.TestCase):
             bound_source=None, gap_certified=False, bound_valid=False,
             incumbent_verification_failed=False,
             solver_stats={"source_refusal": "nonlinear row point authority is not qualified",
-                          "source_sha256": "a" * 64, "exact_source": True,
+                          "source_sha256": "a" * 64,
                           "source_point_checked": False, "certificate_scope": None,
                           "primal_scope": None, "global_bound_qualified": False,
                           "suspended_transforms": True, "source_domain": {"lb": [0] * 10000}},
@@ -73,7 +73,7 @@ class WorkerTest(unittest.TestCase):
                 raise ValueError("unsupported optional accessor")
 
         for stats in (None, Unsupported(), {"source_refusal": "x" * 10000,
-                                           "exact_source": {"nested": True},
+                                           "source_point_checked": {"nested": True},
                                            "source_sha256": Unsupported(),
                                            "certificate_scope": math.inf,
                                            "primal_scope": [1, 2],

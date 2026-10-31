@@ -40,7 +40,7 @@ def diagnostics(result):
     if type(stats) is dict:
         rec["solver_stats"] = {
             field: scalar(stats[field]) for field in (
-                "source_refusal", "exact_source", "source_sha256", "source_point_checked",
+                "source_refusal", "source_sha256", "source_point_checked",
                 "certificate_scope", "primal_scope", "global_bound_qualified", "suspended_transforms",
             ) if field in stats
         }

@@ -7,7 +7,7 @@ keep their existing meanings; diagnostic fields do not affect classification.
 
 The result whitelist is `error`, `algorithm_route`, `termination`, `bound_source`,
 `gap_certified`, `bound_valid` and `incumbent_verification_failed`. The nested
-`solver_stats` whitelist is `source_refusal`, `exact_source`, `source_sha256`,
+`solver_stats` whitelist is `source_refusal`, `source_sha256`,
 `source_point_checked`, `certificate_scope`, `primal_scope`,
 `global_bound_qualified` and `suspended_transforms`. These names exist in candidate
 `ef4ab0d18d430cbd432eee2e9b21202f4dbea30c`; older results may lack them.
