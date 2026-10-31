@@ -250,3 +250,43 @@ the checker during setup, rather than exporting the old report corpus. Normal
 filesystem semantics resume before tests, preserving missing-file and tamper
 checks. No solver, native build or benchmark runs. ROOT still owns application,
 descriptor changes and pins, actual report checks and whole-report review.
+
+
+OT02 private next-admission checkpoint (pending ROOT adoption): schema 1
+normalizations at data/measured-topic-extension/ot02-r1 bind the already
+accepted complete original DATA reviews and ROOT OFF judgment. Only two
+compiled descriptor hashes change; validator logic and historical authority
+are unchanged. Schema 3 appends position67/78, preserves all prior positions
+and book R2 selection, and removes only SCIP from OT02 pending. JC01 stays
+qualified-unmeasured. Prospective totals are main25/46/13ON/33OFF,
+master29/50/68matrix/79ledger; six first ports, seven extension measurements
+and one successor. Theory is27complete/18remaining, with90 slots partitioned
+6acceptedOFF+1qualified+47otherreviewed+36unreviewed. No private fixture or
+preview supplies adoption, an actual-report vote or publication authority.
+
+
+Later ROOT adoption: the exact OT02 checkpoint above is now installed with
+tranche926ef0d8d83a1faea16109721589121e8c55aac6b2685a9159cde541fa164be2
+and historydb85ef600b6c6dd97867916cea101e11a3ab0f6e0aebae17674a660f3e880020.
+The ROOT adoption/application records govern current admission; captured
+preparation flags stay immutable. No validator algorithm changed. New SCIP
+feature comparisons are separately held for shared native allocation
+correction/baseline gates. A future baseline epoch needs reviewed authority
+that preserves old receipts; changing BASELINES alone is insufficient.
+
+The later user instruction uses reviews of changes and affected parts, with
+prior reviews reused for unchanged material. Repeated whole-report reviews
+are not a publication requirement. Canonical metadata, actual build/layout
+and necessary new source/DATA checks remain. See the current ROOT review policy.
+
+
+Later JC01 first admission: ROOT accepted the complete new-run DATA reviews
+and OFF judgment for ef302b56/run41142523410. Position68/79 is appended;
+all earlier positions, chains, book R2 selection and ledger bytes remain
+unchanged. Current totals are main26/47/13ON/34OFF and
+master30/51/69matrix/80ledger; seven first ports, eight extension
+measurements and one successor. The90-slot inventory is7acceptedOFF,
+zeroqualified,47otherreviewed,36unreviewed. Only two literal descriptor
+pins change; no validator algorithm changes. Earlier OT02 and pending
+JC01 wording above remains historical. Review changes and affected parts;
+no repeated whole-report review is required.

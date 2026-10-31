@@ -15,7 +15,7 @@ DESCRIPTOR = 'report/data/source-history/revisions.json'
 # None means no successor is authorized. Root must install and pin an exact
 # descriptor after reviewing migration and DATA. There is no CLI/env override.
 INTERLEAVING_COMMIT = '3dbdf186668e3c7b9817c269116f9a3c5b1e0b79'
-HISTORY_SHA256 = '35ee31f81d6a5da1efc80a030963e48df1b30ea289796479256f7136cf874fb4'
+HISTORY_SHA256 = '8adf2e2eeb82af19b170f1a5374670c7467c8c929a90311837e642d5ba9fd344'
 
 
 class Snapshot:

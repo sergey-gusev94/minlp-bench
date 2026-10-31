@@ -1,66 +1,50 @@
 # Report
 
-Current publication scope: **24 measured topics, 45 implementation assessments,
-13 ON and 32 OFF** (Discopt seven ON/sixteen OFF; SCIP six ON/sixteen OFF).
-The original campaign and all accepted source epochs remain preserved.
-Book R2 remains an OFF successor of the same feature. Discopt IM02 is now
-admitted OFF after two fresh official DATA reviews and ROOT judgment.
-SCIP JC04 is also admitted OFF after two complete official DATA PASS reviews
-and ROOT judgment, without override. Schema 3 preserves the exact published
-history before appending both first ports.
+The current registry contains **26 measured topics and 47 implementation
+assessments: 13 ON and 34 OFF**. Discopt has seven ON and seventeen OFF;
+SCIP has six ON and seventeen OFF. All advice is source-specific, and every
+PR remains unmerged with its runtime default unchanged.
 
-This combined subject contains complete reviewed theory/source packets for
-27 of 45 inventory families, with 18 remaining. The published b883 gate below
-binds its earlier 26-family subject. This combined subject requires its own
-two fresh whole-report PASS reviews before publication; packet and preliminary
-readback votes cannot replace them. OT04 adds the full ray-normalization theory and
-separate native deferrals. The complete centered JC04 diagnostic establishes
-no full post-fixed-row strength or native speed; its fixed-source OFF decision,
-four unexplained completion losses and 331 adverse cases remain unchanged.
+SCIP OT02 is now admitted OFF without override after both complete official
+DATA reviews and ROOT's recorded judgment. ROOT adopted its exact normalized
+checkpoint and both descriptor pins. The [adoption record](data/jc01-ot02-actual-integration-20261031/ROOT-adoption.json)
+and [exact application](data/jc01-ot02-actual-integration-20261031/ROOT-application.json)
+govern the installed state. Proposal-era pending wording and preparation
+flags remain in the exact mapped snapshots as dated history.
 
-SCIP OT02 now has a qualified default-OFF source at `d0faf8be`, unmerged PR33,
-and completed run `41097288193`. Its complete results report, full paired and
-quality tables, original registers, exceptional process evidence and source-cost
-investigation are now included. The results remain UNACCEPTED pending fresh
-official DATA reviews and ROOT judgment.
-Local qualification does not establish server activation. The compact IM02
-reformulation remains theory work. JC01's direct certificate has a separate
-ongoing Discopt implementation task after the published b883 gate; its permission
-is not native qualification. SCIP remains independently deferred.
-[Current status](chapters/development-status.tex), the
-[current plan](data/ot02-jc04-side-count-correction-r2/work-remaining.json) and
-the [published b883 gate](data/jc01-certificate-integration-636ec01/root-integration.json)
-keep these boundaries separate. No PR is merged; defaults, baselines and tags
-remain unchanged.
+Discopt JC01 is now admitted OFF without override on repaired source
+`ef302b56`, run `41142523410`, after both complete independent NEW-run DATA
+checks and ROOT's judgment. The [new topic](topics/reciprocal-resource-certificate.tex)
+links the full derivation, target benefit, adverse results and unknown causes.
+[ROOT's decision](data/jc01-ot02-actual-integration-20261031/JC01-R2-ROOT-judgment.json)
+and [application](data/jc01-ot02-actual-integration-20261031/JC01-R2-application.json)
+govern this first admission. Earlier bd/run41125218340 remains unaccepted;
+its values and the known affine-cancellation baseline limitation are preserved.
+The original R2 intake's preliminary wording is a dated capture, not the
+current admission state. No runtime default changes.
 
-JC04's authentic first post-one-row LP acquisition is now documented in full.
-It closes that acquisition gap while retaining the full-family implication,
-native centered publication and speed limits. A conditional bounded fixed-row
-selection attempt follows the actual-report gate and a separate code release.
-The [combined custody record](data/ot02-jc04-followup-integration-b883/ROOT-application.json)
-and [recovery guide](data/ot02-jc04-followup-integration-b883/README.md) distinguish
-archived private-preimage tools from current validation. Earlier capture-time
-pending/count statements are preserved rather than silently rewritten.
+JC04's bounded selector at 9b8ddca0 has two complete whole-source passes and
+native storage/application/reoptimization evidence. **New SCIP feature
+comparisons are held** because ordinary AB5 LP paths reach shared native
+allocation defects. A separate fix-only correction and the protocol's
+baseline gates precede future feature experiments. The baseline tag still
+names AB5; this hold neither rescores old results nor assigns a cause to an
+old loss, error or kill. The [current ROOT context](chapters/evidence/root-adoption-context-20261031.tex)
+states these boundaries.
 
-The [ROOT side-count correction](data/ot02-jc04-side-count-correction-r2/ROOT-correction.json) preserves the rejected report and original JC04 author body. The corrected publication copy reports 12 lower and 29 upper negative fixed slacks, including weak floating-query residuals. It changes no solver result or recommendation. The corrected actual report still requires two new full-scope reviews.
+The report retains reviewed developments for **27 of 45 notes families**,
+with 18 remaining. Its 90 first-port slots partition as seven admitted OFF,
+zero qualified without an accepted measurement, 47 other reviewed slots and
+36 slots in unreviewed families. These are conditional slots, not promised
+implementations. Native source/cost deferrals remain separate from theory.
 
-[Budget-star support](chapters/budget-star-support.tex) and
-[direct P-form singleton screens](chapters/pform-batch-screens.tex) retain
-complete reviewed mathematics and separate source/cost deferrals for both
-solvers. JC07 preserves a two-type diagonal diagnostic lead; BT04 has no
-admitted complete live-state witness or measured screen cost. Neither adds
-a measured implementation, speed recommendation or implementation release.
-
-The [growth-chain](chapters/nonsteady-growth-chains.tex) and
-[integer-cutoff](chapters/integer-cutoff-events.tex) chapters retain their
-full reviewed theory and source/cost deferrals. The current work-remaining
-table in the development status distinguishes reviewed mathematics,
-accepted measurements and conditional port slots.
-
-The later [deterministic deadline qualification correction](chapters/discopt-clock-qualification.tex)
-retains the old control receipts and separately checks their nonbinding
-claims. The frozen nondeterministic benchmark route and original data
-identities remain unchanged.
+The [combined custody map](data/jc01-ot02-integration-20261031/recovery-map.json)
+preserves complete private proposals, source/review histories, failures and
+earlier unapproved report candidates. The [published b4ca gate](data/ot02-jc04-side-count-correction-r2/root-integration.json)
+remains an antecedent. Publication uses reviews of the changes and affected parts, together with
+actual metadata checks, build/readback and necessary new DATA decisions.
+Prior reviews cover unchanged material. Earlier incomplete b12 reviews
+remain failed under their original broader scope; they supply no blanket approval.
 
 The guide below preserves the original 20/40 campaign checkpoint. Its counts,
 completed-work boundary and pre-implementation theory statements describe that
