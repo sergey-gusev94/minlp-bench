@@ -1,0 +1,1 @@
+Private evidence companion: INPUTS.json maps every exact identity to custody.tar.gz objects/SHA256. Recover as data only. All saved programs remain inert. See ROOT-APPLY.md in the handoff for create-only integration and stale-parent gates. No actual integration is claimed.
