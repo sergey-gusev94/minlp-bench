@@ -1,0 +1,630 @@
+
+SOURCE tree.c 4bccb8ebc36d2fff76b99bb8da8a18d585b2943ba619cfbc6b6172ac5ba29cfa
+7960:          else if( SCIPlpGetSolstat(lp) != SCIP_LPSOLSTAT_OPTIMAL
+7961:             && SCIPlpGetSolstat(lp) != SCIP_LPSOLSTAT_INFEASIBLE
+7962:             && SCIPlpGetSolstat(lp) != SCIP_LPSOLSTAT_UNBOUNDEDRAY
+7963:             && SCIPlpGetSolstat(lp) != SCIP_LPSOLSTAT_OBJLIMIT )
+7964:          {
+7965:             SCIPmessagePrintVerbInfo(messagehdlr, set->disp_verblevel, SCIP_VERBLEVEL_FULL,
+7966:                "LP was not resolved to a sufficient status after probing\n");
+7967:             lp->resolvelperror = TRUE;
+7968:             tree->focusnodehaslp = FALSE;
+7969:          }
+7970:          else if( tree->focuslpconstructed && SCIPlpIsRelax(lp) && SCIPprobAllColsInLP(transprob, set, lp)
+7971:             && (!set->exact_enable || lp->hasprovedbound) )
+7972:          {
+7973:             SCIP_CALL( SCIPnodeUpdateLowerboundLP(tree->focusnode, set, stat, messagehdlr, eventfilter, tree, transprob, origprob, lp) );
+7974:          }
+7975:       }
+7976:    }
+7977:    else
+7978:       lp->flushed = FALSE;
+7979: 
+7980:    assert(tree->probinglpistate == NULL);
+7981: 
+7982:    /* if no LP was solved during probing and the LP before probing was not solved, then it should not be solved now */
+7983:    assert(tree->probingsolvedlp || tree->probinglpwassolved || !lp->solved);
+7984: 
+7985:    /* if the LP was solved (and hence flushed) before probing, then lp->solved should be TRUE unless we occurred an error
+7986:     * during resolving right above
+7987:     */
+7988:    assert(!tree->probinglpwassolved || !tree->probinglpwasflushed || lp->solved || lp->resolvelperror);
+7989: 
+7990:    /* if the LP was not solved before probing it should be marked unsolved now; this can occur if a probing LP was
+7991:     * solved in between
+7992:     */
+7993:    if( !tree->probinglpwassolved )
+7994:    {
+7995:       lp->solved = FALSE;
+7996:       lp->lpsolstat = SCIP_LPSOLSTAT_NOTSOLVED;
+7997:    }
+7998: 
+7999:    /* if the LP was solved during probing, but had been unsolved before probing started, we discard the LP state */
+8000:    if( set->lp_clearinitialprobinglp && tree->probingsolvedlp && !tree->probinglpwassolved )
+8001:    {
+8002:       SCIPsetDebugMsg(set, "clearing lp state at end of probing mode because LP was initially unsolved\n");
+8003:       SCIP_CALL( SCIPlpiClearState(lp->lpi) );
+8004:    }
+8005: 
+8006:    /* if a relaxation was stored before probing, restore it now */
+8007:    if( tree->probdiverelaxstored )
+8008:    {
+8009:       SCIP_CALL( SCIPtreeRestoreRelaxSol(tree, set, relaxation, transprob) );
+8010:    }
+8011: 
+8012:    assert(tree->probingobjchanged == SCIPlpDivingObjChanged(lp));
+8013: 
+8014:    /* reset flags */
+8015:    tree->probinglpwasflushed = FALSE;
+8016:    tree->probinglpwassolved = FALSE;
+8017:    tree->probingloadlpistate = FALSE;
+8018:    tree->probinglpwasrelax = FALSE;
+8019:    tree->probingsolvedlp = FALSE;
+8020:    tree->sbprobing = FALSE;
+8021: 
+8022:    /* inform LP about end of probing mode */
+8023:    SCIP_CALL( SCIPlpEndProbing(lp) );
+8024: 
+8025:    if( set->exact_enable )
+8026:    {
+8027:       lp->pseudoobjvalid = FALSE;
+8028:       if( SCIPnodeGetDepth(tree->focusnode) == 0 )
+8029:          lp->glbpseudoobjvalid = FALSE;
+8030:    }
+8031: 
+8032:    /* reset all marked constraints for propagation */
+8033:    SCIP_CALL( SCIPconshdlrsResetPropagationStatus(set, blkmem, set->conshdlrs, set->nconshdlrs) );
+8034: 
+8035:    SCIPsetDebugMsg(set, "probing ended in depth %d (LP flushed: %u, solstat: %d)\n", tree->pathlen-1, lp->flushed, SCIPlpGetSolstat(lp));
+8036: 
+8037:    return SCIP_OKAY;
+8038: }
+8039: 
+8040: /** stores relaxation solution before diving or probing */
+8041: SCIP_RETCODE SCIPtreeStoreRelaxSol(
+8042:    SCIP_TREE*            tree,               /**< branch and bound tree */
+8043:    SCIP_SET*             set,                /**< global SCIP settings */
+8044:    SCIP_RELAXATION*      relaxation,         /**< global relaxation data */
+8045:    SCIP_PROB*            transprob           /**< transformed problem after presolve */
+
+SOURCE scip_probing.c 09a83577ccadc52736ff05999d65a370ca68ff41c3d789154d45c3aa7b3813f8
+281:    /* switch to the original separation storage */
+282:    if( scip->sepastore != NULL )
+283:    {
+284:       assert(scip->sepastoreprobing != NULL);
+285:       SCIPswapPointers((void**)&scip->sepastore, (void**)&scip->sepastoreprobing);
+286:       assert(SCIPsepastoreGetNCuts(scip->sepastoreprobing) == 0);
+287:    }
+288: 
+289:    return SCIP_OKAY;
+290: }
+
+SOURCE lp.c c231d694da85e2679e51c4611b73f51355d1129c65bb5dfa94dcfbae029e0ba9
+434: SCIP_RETCODE lpRestoreSolVals(
+435:    SCIP_LP*              lp,                 /**< LP data */
+436:    BMS_BLKMEM*           blkmem,             /**< block memory */
+437:    SCIP_Longint          validlp             /**< number of lp for which restored values are valid */
+438:    )
+439: {
+440:    SCIP_LPSOLVALS* storedsolvals;
+441: 
+442:    assert(lp != NULL);
+443:    assert(blkmem != NULL);
+444: 
+445:    /* if stored values are available, restore them */
+446:    storedsolvals = lp->storedsolvals;
+447:    if( storedsolvals != NULL )
+448:    {
+449:       lp->solved = storedsolvals->lpissolved;
+450:       lp->validsollp = validlp;
+451: 
+452:       lp->lpsolstat = storedsolvals->lpsolstat;
+453:       lp->lpobjval = storedsolvals->lpobjval;
+454:       lp->primalfeasible = storedsolvals->primalfeasible;
+455:       lp->primalchecked = storedsolvals->primalchecked;
+456:       lp->dualfeasible = storedsolvals->dualfeasible;
+457:       lp->dualchecked = storedsolvals->dualchecked;
+458:       lp->solisbasic = storedsolvals->solisbasic;
+459:       lp->hasprovedbound = storedsolvals->hasprovedboundexact;
+460: 
+461:       /* solution values are stored only for LPs solved without error */
+462:       assert(lp->lpsolstat == SCIP_LPSOLSTAT_OPTIMAL ||
+463:          lp->lpsolstat == SCIP_LPSOLSTAT_UNBOUNDEDRAY ||
+464:          lp->storedsolvals->lpsolstat == SCIP_LPSOLSTAT_OBJLIMIT ||
+465:          lp->storedsolvals->lpsolstat == SCIP_LPSOLSTAT_ITERLIMIT ||
+466:          lp->storedsolvals->lpsolstat == SCIP_LPSOLSTAT_TIMELIMIT ||
+467:          lp->storedsolvals->lpsolstat == SCIP_LPSOLSTAT_INFEASIBLE ||
+468:          lp->validsollp == -1);
+469:    }
+470:    /* no values available, mark LP as unsolved */
+471:    else
+472:    {
+473:       lp->solved = FALSE;
+474:       lp->validsollp = -1;
+475: 
+476:       lp->lpsolstat = SCIP_LPSOLSTAT_NOTSOLVED;
+477:       lp->lpobjval = SCIP_INVALID;
+478:       lp->primalfeasible = FALSE;
+479:       lp->primalchecked = FALSE;
+480:       lp->dualfeasible = FALSE;
+481:       lp->dualchecked = FALSE;
+482:       lp->solisbasic = FALSE;
+483:       lp->validfarkaslp = -1;
+484:    }
+4000: SCIP_RETCODE SCIPcolChgObj(
+4001:    SCIP_COL*             col,                /**< LP column to change */
+4002:    SCIP_SET*             set,                /**< global SCIP settings */
+4003:    SCIP_LP*              lp,                 /**< current LP data */
+4004:    SCIP_Real             newobj              /**< new objective value */
+4005:    )
+4006: {
+4007:    assert(col != NULL);
+4008:    assert(col->var != NULL);
+4009:    assert(SCIPvarGetStatus(col->var) == SCIP_VARSTATUS_COLUMN);
+4010:    assert(SCIPvarGetCol(col->var) == col);
+4011:    assert(lp != NULL);
+4012: 
+4013:    SCIPsetDebugMsg(set, "changing objective value of column <%s> from %f to %f\n", SCIPvarGetName(col->var), col->obj, newobj);
+4014: 
+4015:    /* only add actual changes */
+4016:    if( !SCIPsetIsEQ(set, col->obj, newobj) )
+4017:    {
+4018:       /* only variables with a real position in the LPI can be inserted */
+4019:       if( col->lpipos >= 0 )
+4020:       {
+4021:          /* insert column in the chgcols list (if not already there) */
+4022:          SCIP_CALL( insertColChgcols(col, set, lp) );
+4023: 
+4024:          /* mark objective value change in the column */
+4025:          col->objchanged = TRUE;
+4026: 
+4027:          assert(lp->nchgcols > 0);
+4028:       }
+4029:       /* in any case, when the sign of the objective (and thereby the best bound) changes, the variable has to enter the
+4030:        * LP and the LP has to be flushed
+4031:        */
+4032:       else if( (col->obj < 0.0 && newobj >= 0.0 && SCIPsetIsZero(set, col->ub))
+4033:          || (col->obj >= 0.0 && newobj < 0.0 && SCIPsetIsZero(set, col->lb)) )
+4034:       {
+4035:          /* mark the LP unflushed */
+4036:          lp->flushed = FALSE;
+4037:       }
+4038:    }
+4039: 
+4040:    /* store new objective function value */
+4041:    col->obj = newobj;
+4042: 
+4043:    /* update original objective value, as long as we are not in diving or probing and changed objective values */
+4044:    if( !lp->divingobjchg )
+4045:    {
+4046:       SCIP_Real oldobj = col->unchangedobj;
+4047: 
+4048:       assert(SCIPsetIsEQ(set, newobj, SCIPvarGetUnchangedObj(col->var)));
+4049:       col->unchangedobj = newobj;
+4050: 
+4051:       /* update the objective function vector norms */
+4052:       lpUpdateObjNorms(lp, set, oldobj, newobj);
+4053:    }
+4054: 
+4055:    return SCIP_OKAY;
+4056: }
+9051: SCIP_RETCODE SCIPlpFlush(
+9052:    SCIP_LP*              lp,                 /**< current LP data */
+9053:    BMS_BLKMEM*           blkmem,             /**< block memory */
+9054:    SCIP_SET*             set,                /**< global SCIP settings */
+9055:    SCIP_PROB*            prob,               /**< problem data */
+9056:    SCIP_EVENTQUEUE*      eventqueue          /**< event queue */
+9057:    )
+9058: {
+9059:    assert(lp != NULL);
+9060:    assert(blkmem != NULL);
+9061: 
+9062:    SCIPsetDebugMsg(set, "flushing LP changes: old (%d cols, %d rows), nchgcols=%d, nchgrows=%d, firstchgcol=%d, firstchgrow=%d, new (%d cols, %d rows), flushed=%u\n",
+9063:       lp->nlpicols, lp->nlpirows, lp->nchgcols, lp->nchgrows, lp->lpifirstchgcol, lp->lpifirstchgrow, lp->ncols, lp->nrows, lp->flushed);
+9064: 
+9065:    if( !lp->flushed )
+9066:    {
+9067:       lp->flushdeletedcols = FALSE;
+9068:       lp->flushaddedcols = FALSE;
+9069:       lp->flushdeletedrows = FALSE;
+9070:       lp->flushaddedrows = FALSE;
+9071: 
+9072:       SCIP_CALL( lpFlushDelCols(lp) );
+9073:       SCIP_CALL( lpFlushDelRows(lp, blkmem, set) );
+9074:       SCIP_CALL( lpFlushChgCols(lp, set) );
+9075:       SCIP_CALL( lpFlushChgRows(lp, set) );
+9076:       SCIP_CALL( lpFlushAddCols(lp, blkmem, set, eventqueue) );
+9077:       SCIP_CALL( lpFlushAddRows(lp, blkmem, set, eventqueue) );
+9078: 
+9079:       lp->flushed = TRUE;
+9080: 
+9081:       checkLinks(lp);
+9082:    }
+9083: 
+9084:    /* if the cutoff bound was changed in between and it is not disabled (e.g. for column generation),
+9085:     * we want to re-optimize the LP even if nothing else has changed
+9086:     */
+9087:    if( !lpCutoffDisabled(set, prob, lp) && lp->cutoffbound != lp->lpiobjlim && lp->ncols > 0 ) /*lint !e777*/
+9088:    {
+9089:       lp->solved = FALSE;
+9090:       lp->lpsolstat = SCIP_LPSOLSTAT_NOTSOLVED;
+9091:    }
+9092: 
+9093:    assert(lp->nlpicols == lp->ncols);
+9094:    assert(lp->lpifirstchgcol == lp->nlpicols);
+9095:    assert(lp->nlpirows == lp->nrows);
+9096:    assert(lp->lpifirstchgrow == lp->nlpirows);
+9097:    assert(lp->nchgcols == 0);
+9098:    assert(lp->nchgrows == 0);
+9099: #ifndef NDEBUG
+9100:    {
+9101:       int ncols;
+9102:       int nrows;
+9103: 
+9104:       SCIP_CALL( SCIPlpiGetNCols(lp->lpi, &ncols) );
+9105:       SCIP_CALL( SCIPlpiGetNRows(lp->lpi, &nrows) );
+9106:       assert(ncols == lp->ncols);
+9107:       assert(nrows == lp->nrows);
+9108:    }
+9109: #endif
+9110: 
+9111:    return SCIP_OKAY;
+9112: }
+9113: 
+10426: SCIP_RETCODE SCIPlpGetState(
+10427:    SCIP_LP*              lp,                 /**< LP data */
+10428:    BMS_BLKMEM*           blkmem,             /**< block memory */
+10429:    SCIP_LPISTATE**       lpistate            /**< pointer to LP state information (like basis information) */
+10430:    )
+10431: {
+10432:    assert(lp != NULL);
+10433:    assert(lp->flushed);
+10434:    assert(lp->solved);
+10435:    assert(blkmem != NULL);
+10436:    assert(lpistate != NULL);
+10437: 
+10438:    /* check whether there is no lp */
+10439:    if( lp->nlpicols == 0 && lp->nlpirows == 0 )
+10440:       *lpistate = NULL;
+10441:    else
+10442:    {
+10443:       SCIP_CALL( SCIPlpiGetState(lp->lpi, blkmem, lpistate) );
+10444:    }
+10445: 
+10446:    return SCIP_OKAY;
+10447: }
+10448: 
+10449: /** loads LP state (like basis information) into solver */
+10450: SCIP_RETCODE SCIPlpSetState(
+10451:    SCIP_LP*              lp,                 /**< LP data */
+10452:    BMS_BLKMEM*           blkmem,             /**< block memory */
+10453:    SCIP_SET*             set,                /**< global SCIP settings */
+10454:    SCIP_PROB*            prob,               /**< problem data */
+10455:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+10456:    SCIP_LPISTATE*        lpistate,           /**< LP state information (like basis information) */
+10457:    SCIP_Bool             wasprimfeas,        /**< primal feasibility when LP state information was stored */
+10458:    SCIP_Bool             wasprimchecked,     /**< true if the LP solution has passed the primal feasibility check */
+10459:    SCIP_Bool             wasdualfeas,        /**< dual feasibility when LP state information was stored */
+10460:    SCIP_Bool             wasdualchecked      /**< true if the LP solution has passed the dual feasibility check */
+10461:    )
+10462: {
+10463:    assert(lp != NULL);
+10464:    assert(blkmem != NULL);
+10465: 
+10466:    /* flush changes to the LP solver */
+10467:    SCIP_CALL( SCIPlpFlush(lp, blkmem, set, prob, eventqueue) );
+10468:    assert(lp->flushed);
+10469: 
+10470:    if( lp->solved && lp->solisbasic )
+10471:       return SCIP_OKAY;
+10472: 
+10473:    /* set LPI state in the LP solver */
+10474:    if( lpistate == NULL )
+10475:       lp->solisbasic = FALSE;
+10476:    else
+10477:    {
+10478:       SCIP_CALL( SCIPlpiSetState(lp->lpi, blkmem, lpistate) );
+10479:       lp->solisbasic = SCIPlpiHasStateBasis(lp->lpi, lpistate);
+10480:    }
+10481:    /* @todo: setting feasibility to TRUE might be wrong because in probing mode, the state is even saved when the LP was
+10482:     *        flushed and solved, also, e.g., when we hit the iteration limit
+10483:     */
+10484:    lp->primalfeasible = wasprimfeas;
+10485:    lp->primalchecked = wasprimchecked;
+10486:    lp->dualfeasible = wasdualfeas;
+10487:    lp->dualchecked = wasdualchecked;
+10488: 
+10489:    return SCIP_OKAY;
+10490: }
+10491: 
+10492: /** frees LP state information */
+10493: SCIP_RETCODE SCIPlpFreeState(
+10494:    SCIP_LP*              lp,                 /**< LP data */
+10495:    BMS_BLKMEM*           blkmem,             /**< block memory */
+10496:    SCIP_LPISTATE**       lpistate            /**< pointer to LP state information (like basis information) */
+10497:    )
+10498: {
+10499:    assert(lp != NULL);
+10500: 
+10501:    if( *lpistate != NULL )
+10502:    {
+10503:       SCIP_CALL( SCIPlpiFreeState(lp->lpi, blkmem, lpistate) );
+10504:    }
+10505: 
+10506:    return SCIP_OKAY;
+10507: }
+10508: 
+10509: /** interrupts the currently ongoing lp solve, or disables the interrupt */
+10510: SCIP_RETCODE SCIPlpInterrupt(
+12623: SCIP_RETCODE lpFlushAndSolve(
+12624:    SCIP_LP*              lp,                 /**< current LP data */
+12625:    BMS_BLKMEM*           blkmem,             /**< block memory */
+12626:    SCIP_SET*             set,                /**< global SCIP settings */
+12627:    SCIP_MESSAGEHDLR*     messagehdlr,        /**< message handler */
+12628:    SCIP_STAT*            stat,               /**< problem statistics */
+12629:    SCIP_PROB*            prob,               /**< problem data */
+12630:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+12631:    int                   resolveitlim,       /**< maximal number of LP iterations to perform in resolving calls, or -1 for no limit */
+12632:    int                   harditlim,          /**< maximal number of LP iterations to perform (hard limit for all LP calls), or -1 for no limit */
+12633:    SCIP_Bool             needprimalray,      /**< if the LP is unbounded, do we need a primal ray? */
+12634:    SCIP_Bool             needdualray,        /**< if the LP is infeasible, do we need a dual ray? */
+12635:    int                   fastmip,            /**< which FASTMIP setting of LP solver should be used? */
+12636:    SCIP_Bool             tightprimfeastol,   /**< should a tighter primal feasibility tolerance be used? */
+12637:    SCIP_Bool             tightdualfeastol,   /**< should a tighter dual feasibility tolerance be used? */
+12638:    SCIP_Bool             fromscratch,        /**< should the LP be solved from scratch without using current basis? */
+12639:    int                   scaling,            /**< LP scaling (0: none, 1: normal, 2: aggressive) */
+12640:    SCIP_Bool             keepsol,            /**< should the old LP solution be kept if no iterations were performed? */
+12641:    SCIP_Bool*            lperror             /**< pointer to store whether an unresolved LP error occurred */
+12642:    )
+12643: {
+12644:    SCIP_Bool resolve;
+12645:    char algo;
+12646: 
+12647:    assert(lp != NULL);
+12648:    assert(set != NULL);
+12649:    assert(lperror != NULL);
+12650: 
+12651:    /* flush changes to the LP solver */
+12652:    SCIP_CALL( SCIPlpFlush(lp, blkmem, set, prob, eventqueue) );
+12653:    fastmip = ((!lp->flushaddedcols && !lp->flushdeletedcols) ? fastmip : 0); /* turn off FASTMIP if columns were changed */
+12654: 
+12655:    /* select LP algorithm to apply */
+12656:    resolve = lp->solisbasic && (lp->dualfeasible || lp->primalfeasible) && !fromscratch;
+12657:    algo = resolve ? set->lp_resolvealgorithm : set->lp_initalgorithm;
+12658:    lp->hasprovedbound = FALSE;
+12659: 
+12660:    switch( algo )
+12661:    {
+12662:    case 's':
+12663:       /* select simplex method */
+12664:       if( lp->dualfeasible || !lp->primalfeasible )
+12665:       {
+12666:          SCIPsetDebugMsg(set, "solving dual LP\n");
+12667:          SCIP_CALL( lpSolve(lp, set, messagehdlr, stat, prob, SCIP_LPALGO_DUALSIMPLEX, resolveitlim, harditlim, needprimalray,
+12668:                needdualray, resolve, fastmip, tightprimfeastol, tightdualfeastol, fromscratch, scaling, keepsol, lperror) );
+12669:       }
+12670:       else
+12671:       {
+12672:          SCIPsetDebugMsg(set, "solving primal LP\n");
+12673:          SCIP_CALL( lpSolve(lp, set, messagehdlr, stat, prob, SCIP_LPALGO_PRIMALSIMPLEX, resolveitlim, harditlim, needprimalray,
+12674:                needdualray, resolve, fastmip, tightprimfeastol, tightdualfeastol, fromscratch, scaling, keepsol, lperror) );
+12675:       }
+12676:       break;
+12677: 
+12678:    case 'p':
+12679:       SCIPsetDebugMsg(set, "solving primal LP\n");
+12680:       SCIP_CALL( lpSolve(lp, set, messagehdlr, stat, prob, SCIP_LPALGO_PRIMALSIMPLEX, resolveitlim, harditlim, needprimalray,
+12681:             needdualray, resolve, fastmip, tightprimfeastol, tightdualfeastol, fromscratch, scaling, keepsol, lperror) );
+12682:       break;
+12683: 
+12684:    case 'd':
+12685:       SCIPsetDebugMsg(set, "solving dual LP\n");
+12686:       SCIP_CALL( lpSolve(lp, set, messagehdlr, stat, prob, SCIP_LPALGO_DUALSIMPLEX, resolveitlim, harditlim, needprimalray,
+12687:             needdualray, resolve, fastmip, tightprimfeastol, tightdualfeastol, fromscratch, scaling, keepsol, lperror) );
+12688:       break;
+12689: 
+12690:    case 'b':
+12691:       SCIPsetDebugMsg(set, "solving barrier LP\n");
+12692:       SCIP_CALL( lpSolve(lp, set, messagehdlr, stat, prob, SCIP_LPALGO_BARRIER, resolveitlim, harditlim, needprimalray,
+12693:             needdualray, resolve, fastmip, tightprimfeastol, tightdualfeastol, fromscratch, scaling, keepsol, lperror) );
+12694:       break;
+12695: 
+12696:    case 'c':
+12697:       SCIPsetDebugMsg(set, "solving barrier LP with crossover\n");
+12698:       SCIP_CALL( lpSolve(lp, set, messagehdlr, stat, prob, SCIP_LPALGO_BARRIERCROSSOVER, resolveitlim, harditlim, needprimalray,
+12699:             needdualray, resolve, fastmip, tightprimfeastol, tightdualfeastol, fromscratch, scaling, keepsol, lperror) );
+12700:       break;
+12701: 
+12702:    default:
+12703:       SCIPerrorMessage("invalid parameter setting <%c> for LP algorithm\n", algo);
+12704:       return SCIP_PARAMETERWRONGVAL;
+12705:    }
+12706:    assert(!(*lperror) || !lp->solved);
+12707: 
+12708:    return SCIP_OKAY;
+12709: }
+12710: 
+12711: #ifndef NDEBUG
+12712: /** checks if the lazy bounds are valid */
+12713: static
+12714: void checkLazyBounds(
+12715:    SCIP_LP*              lp,                 /**< LP data */
+12716:    SCIP_SET*             set                 /**< global SCIP settings */
+12717:    )
+12718: {
+12719:    SCIP_COL* col;
+12720:    int c;
+12721: 
+12722:    assert(lp->flushed);
+12723: 
+12724:    for( c = 0; c < lp->nlazycols; ++c )
+12725:    {
+12726:       col = lp->lazycols[c];
+12727: 
+12728:       /* in case lazy bounds are given, check that the primal solution satisfies them */
+12729:       assert(SCIPsetIsInfinity(set, -col->lazylb) || SCIPsetIsFeasGE(set, col->primsol, col->lazylb));
+12730:       assert(SCIPsetIsInfinity(set, col->lazyub) || SCIPsetIsFeasLE(set, col->primsol, col->lazyub));
+12731:    }
+12732: }
+12733: #else
+12734: #define checkLazyBounds(lp, set) /**/
+12735: #endif
+12736: 
+12737: /** marks all lazy columns to be changed; this is needed for reloading/removing bounds of these columns before and after
+12738:  *  diving
+12739:  */
+12740: static
+12741: SCIP_RETCODE updateLazyBounds(
+12742:    SCIP_LP*              lp,                 /**< LP data */
+12743:    SCIP_SET*             set                 /**< global SCIP settings */
+12744:    )
+12745: {
+16887: SCIP_RETCODE SCIPlpStartProbing(
+16888:    SCIP_LP*              lp                  /**< current LP data */
+16889:    )
+16890: {
+16891:    assert(lp != NULL);
+16892:    assert(!lp->probing);
+16893:    assert(!lp->strongbranching);
+16894:    assert(!lp->strongbranchprobing);
+16895: 
+16896:    lp->probing = TRUE;
+16897: 
+16898:    return SCIP_OKAY;
+16899: }
+16900: 
+16901: /** informs the LP that probing mode was finished */
+16902: SCIP_RETCODE SCIPlpEndProbing(
+16903:    SCIP_LP*              lp                  /**< current LP data */
+16904:    )
+16905: {
+16906:    assert(lp != NULL);
+16907:    assert(lp->probing);
+16908:    assert(!lp->strongbranching);
+16909:    assert(!lp->strongbranchprobing);
+16910: 
+16911:    lp->probing = FALSE;
+16912: 
+16913:    return SCIP_OKAY;
+16914: }
+16915: 
+
+SOURCE var.c ea0cb6bececbe35589c3f26f214fc8392d1199ccaa2266ee620b6f2328b38d60
+9417: SCIP_RETCODE SCIPvarChgObj(
+9418:    SCIP_VAR*             var,                /**< variable to change */
+9419:    BMS_BLKMEM*           blkmem,             /**< block memory */
+9420:    SCIP_SET*             set,                /**< global SCIP settings */
+9421:    SCIP_PROB*            prob,               /**< problem data */
+9422:    SCIP_PRIMAL*          primal,             /**< primal data */
+9423:    SCIP_LP*              lp,                 /**< current LP data */
+9424:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+9425:    SCIP_Real             newobj              /**< new objective value for variable */
+9426:    )
+9427: {
+9428:    SCIP_Real oldobj;
+9429: 
+9430:    assert(var != NULL);
+9431:    assert(set != NULL);
+9432:    assert(var->scip == set->scip);
+9433: 
+9434:    SCIPsetDebugMsg(set, "changing objective value of <%s> from %g to %g\n", var->name, var->obj, newobj);
+9435: 
+9436:    if( !SCIPsetIsEQ(set, var->obj, newobj) )
+9437:    {
+9438:       switch( SCIPvarGetStatus(var) )
+9439:       {
+9440:       case SCIP_VARSTATUS_ORIGINAL:
+9441:          if( var->data.original.transvar != NULL )
+9442:          {
+9443:             assert(SCIPprobIsTransformed(prob));
+9444: 
+9445:             SCIP_CALL( SCIPvarChgObj(var->data.original.transvar, blkmem, set, prob, primal, lp, eventqueue,
+9446:                   (SCIP_Real) prob->objsense * newobj/prob->objscale) );
+9447:          }
+9448:          else
+9449:             assert(set->stage == SCIP_STAGE_PROBLEM);
+9450: 
+9451:          var->obj = newobj;
+9452:          var->unchangedobj = newobj;
+9453: 
+9454:          break;
+9455: 
+9456:       case SCIP_VARSTATUS_LOOSE:
+9457:       case SCIP_VARSTATUS_COLUMN:
+9458:          oldobj = var->obj;
+9459:          var->obj = newobj;
+9460: 
+9461:          /* update unchanged objective value of variable */
+9462:          if( !lp->divingobjchg )
+9463:             var->unchangedobj = newobj;
+9464: 
+9465:          /* update the number of variables with non-zero objective coefficient;
+9466:           * we only want to do the update, if the variable is added to the problem;
+9467:           * since the objective of inactive variables cannot be changed, this corresponds to probindex != -1
+9468:           */
+9469:          if( SCIPvarIsActive(var) )
+9470:             SCIPprobUpdateNObjVars(prob, set, oldobj, var->obj);
+9471: 
+9472:          SCIP_CALL( varEventObjChanged(var, blkmem, set, primal, lp, eventqueue, oldobj, var->obj) );
+9473:          break;
+9474: 
+9475:       case SCIP_VARSTATUS_FIXED:
+9476:       case SCIP_VARSTATUS_AGGREGATED:
+9477:       case SCIP_VARSTATUS_MULTAGGR:
+9478:       case SCIP_VARSTATUS_NEGATED:
+9479:          SCIPerrorMessage("cannot change objective value of a fixed, aggregated, multi-aggregated, or negated variable\n");
+9480:          return SCIP_INVALIDDATA;
+9481: 
+9482:       default:
+9483:          SCIPerrorMessage("unknown variable status\n");
+9484:          return SCIP_INVALIDDATA;
+9485:       }
+9486:    }
+9487: 
+9488:    return SCIP_OKAY;
+9489: }
+9490: 
+
+SOURCE prob.c 99b4e54169d4565c188d35b392b8e418be026eefd6703bbc78ab6a7785a9167c
+2815: 
+2816:    return prob->objisintegral;
+2817: }
+2818: 
+2819: /** returns TRUE iff all columns, i.e. every variable with non-empty column w.r.t. all ever created rows, are present
+2820:  *  in the LP, and FALSE, if there are additional already existing columns, that may be added to the LP in pricing
+2821:  */
+2822: SCIP_Bool SCIPprobAllColsInLP(
+2823:    SCIP_PROB*            prob,               /**< problem data */
+2824:    SCIP_SET*             set,                /**< global SCIP settings */
+2825:    SCIP_LP*              lp                  /**< current LP data */
+2826:    )
+2827: {
+2828:    assert(SCIPlpGetNCols(lp) <= prob->ncolvars && prob->ncolvars <= prob->nvars);
+2829: 
+2830:    return (SCIPlpGetNCols(lp) == prob->ncolvars && set->nactivepricers == 0);
+2831: }
+2832: 
+
+SOURCE scip_lp.c 6221b273d781f3037a68c9539e2872895436de69f30cdcb3c21c806c6221404f
+644: /** returns TRUE iff all columns, i.e. every variable with non-empty column w.r.t. all ever created rows, are present
+645:  *  in the LP, and FALSE, if there are additional already existing columns, that may be added to the LP in pricing
+646:  *
+647:  *  @return TRUE iff all columns, i.e. every variable with non-empty column w.r.t. all ever created rows, are present
+648:  *  in the LP, and FALSE, if there are additional already existing columns, that may be added to the LP in pricing.
+649:  *
+650:  *  @pre This method can be called if @p scip is in one of the following stages:
+651:  *       - \ref SCIP_STAGE_SOLVING
+652:  *
+653:  *  See \ref SCIP_Stage "SCIP_STAGE" for a complete list of all possible solving stages.
+654:  */
+655: SCIP_Bool SCIPallColsInLP(
+656:    SCIP*                 scip                /**< SCIP data structure */
+657:    )
+658: {
+659:    SCIP_CALL_ABORT( SCIPcheckStage(scip, "SCIPallColsInLP", FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE) );
+660: 
+661:    return SCIPprobAllColsInLP(scip->transprob, scip->set, scip->lp);
+662: }
+663: 
+664: /** returns whether the current LP solution is basic, i.e. is defined by a valid simplex basis
+665:  *

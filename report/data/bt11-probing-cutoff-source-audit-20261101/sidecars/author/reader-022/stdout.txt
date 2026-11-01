@@ -1,0 +1,137 @@
+
+SOURCE lp.c
+12013:    assert(lp != NULL);
+12014:    assert(lp->flushed);
+12015:    assert(set != NULL);
+12016:    assert(stat != NULL);
+12017:    assert(lperror != NULL);
+12018:    assert(timelimit != NULL);
+12019: 
+12020:    *lperror = FALSE;
+12021: 
+12022:    /**@todo implement solving the LP when loose variables with infinite best bound are present; for this, we need to
+12023:     *       solve with deactivated objective limit in order to determine whether we are (a) infeasible or (b) feasible
+12024:     *       and hence unbounded; to handle case (b) we need to store an array of loose variables with best bound in
+12025:     *       SCIP_LP such that we can return a primal ray
+12026:     */
+12027:    if( lp->looseobjvalinf > 0 )
+12028:    {
+12029:       SCIPerrorMessage("cannot solve LP when loose variable with infinite best bound is present\n");
+12030:       return SCIP_ERROR;
+12031:    }
+12032: 
+12033:    /* check, whether we solve with a simplex algorithm */
+12034:    simplex = (lpalgo == SCIP_LPALGO_PRIMALSIMPLEX || lpalgo == SCIP_LPALGO_DUALSIMPLEX);
+12035: 
+12036:    /* check whether the iteration limit is a hard one */
+12037:    itlimishard = (itlim == harditlim);
+12038: 
+12039:    /* check whether solution polishing should be used */
+12040:    if( lp->lpihaspolishing && (set->lp_solutionpolishing == 2 || (set->lp_solutionpolishing == 1 && stat->nnodes == 1 && !lp->probing)
+12041:          || (set->lp_solutionpolishing == 3 && ((lp->probing && !lp->strongbranchprobing) || lp->diving))) )
+12042:    {
+12043:       usepolishing = TRUE;
+12044:       if( lp->updateintegrality )
+12045:       {
+12046:          SCIP_CALL( lpCopyIntegrality(lp, set) );
+12047:       }
+12048:    }
+12049:    else
+12050:       usepolishing = FALSE;
+12051: 
+12052:    /* solve with given settings (usually fast but imprecise) */
+12053:    if( SCIPsetIsInfinity(set, lp->cutoffbound) )
+12054:    {
+12055:       SCIP_CALL( lpSetObjlim(lp, set, prob, lp->cutoffbound, &success) );
+12056:    }
+12057:    else
+12058:    {
+12059:       SCIP_CALL( lpSetObjlim(lp, set, prob, lp->cutoffbound - getFiniteLooseObjval(lp, set, prob), &success) );
+12060:       SCIP_CALL( lpAdjustObjlimForExactSolve(lp, set, prob, stat, &success) );
+12061:    }
+12062:    SCIP_CALL( lpSetIterationLimit(lp, itlim) );
+12063:    SCIP_CALL( lpSetFeastol(lp, tightprimfeastol ? FEASTOLTIGHTFAC * lp->feastol : lp->feastol, &success) );
+12064:    SCIP_CALL( lpSetDualfeastol(lp, tightdualfeastol ? FEASTOLTIGHTFAC * SCIPsetDualfeastol(set) : SCIPsetDualfeastol(set),
+12065:          &success) );
+12066:    SCIP_CALL( lpSetBarrierconvtol(lp, (tightprimfeastol || tightdualfeastol) ? FEASTOLTIGHTFAC * SCIPsetBarrierconvtol(set)
+12067:          : SCIPsetBarrierconvtol(set), &success) );
+
+SOURCE prop_obbt.c
+665: 
+666:             if( includeVarGenVBound(scip, xk) )
+667:             {
+668:                SCIP_Real redcost;
+669: 
+670:                redcost = SCIPgetVarRedcost(scip, xk);
+671: 
+672:                assert(redcost != SCIP_INVALID); /*lint !e777 */
+673:                assert(xk != xi);
+674: 
+675:                /* in this case dont add a genvbound */
+676:                if( ( (redcost > SCIPdualfeastol(scip)) && SCIPisInfinity(scip, -SCIPvarGetLbLocal(xk)) ) ||
+677:                   ( (redcost < -SCIPdualfeastol(scip)) && SCIPisInfinity(scip, SCIPvarGetUbLocal(xk)) ) )
+678:                {
+679:                   addgenvbound = FALSE;
+680:                   break;
+681:                }
+682: 
+683:                /* store coefficients */
+684:                assert(idx < ncoefs);
+685:                genvboundvars[idx] = xk;
+686:                genvboundcoefs[idx] = redcost;
+687:                idx++;
+688: 
+689:                /* if redcost > 0, then redcost = alpha_k, otherwise redcost = - beta_k */
+690:                assert(redcost <= 0 || !SCIPisInfinity(scip, -SCIPvarGetLbLocal(xk)));
+691:                assert(redcost >= 0 || !SCIPisInfinity(scip, SCIPvarGetUbLocal(xk)));
+692:                c -= redcost > 0 ? redcost * SCIPvarGetLbLocal(xk) : redcost * SCIPvarGetUbLocal(xk);
+693:             }
+694:          }
+695: 
+696:          assert(!addgenvbound || idx == ncoefs);
+697: 
+698:          /* add genvbound */
+699:          if( addgenvbound && !SCIPisInfinity(scip, -c) )
+700:          {
+701: #ifndef NDEBUG
+702:             /* check whether the activity of the LVB in the optimal solution of the LP is equal to the LP objective value */
+703:             SCIP_Real activity = c - gamma_dual * SCIPgetCutoffbound(scip);
+704: 
+705:             for( k = 0; k < ncoefs; ++k )
+706:                activity += genvboundcoefs[k] * SCIPvarGetLPSol(genvboundvars[k]);
+707: 
+708:             SCIPdebugMsg(scip, "LVB activity = %g lpobj = %g\n", activity, SCIPgetLPObjval(scip));
+709:             assert(EPSZ(SCIPrelDiff(activity, SCIPgetLPObjval(scip)), 18.0 * SCIPdualfeastol(scip)));
+710: #endif
+
+SOURCE primal.h
+66:    BMS_BLKMEM*           blkmem              /**< block memory */
+67:    );
+68: 
+69: /** clears primal data */
+70: SCIP_RETCODE SCIPprimalClear(
+71:    SCIP_PRIMAL*          primal,             /**< pointer to primal data */
+72:    BMS_BLKMEM*           blkmem              /**< block memory */
+73:    );
+74: 
+75: /** sets the cutoff bound in primal data and in LP solver */
+76: SCIP_RETCODE SCIPprimalSetCutoffbound(
+77:    SCIP_PRIMAL*          primal,             /**< primal data */
+78:    BMS_BLKMEM*           blkmem,             /**< block memory */
+79:    SCIP_SET*             set,                /**< global SCIP settings */
+80:    SCIP_STAT*            stat,               /**< problem statistics data */
+81:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+82:    SCIP_EVENTFILTER*     eventfilter,        /**< global event filter */
+83:    SCIP_PROB*            transprob,          /**< tranformed problem data */
+84:    SCIP_PROB*            origprob,           /**< original problem data */
+85:    SCIP_TREE*            tree,               /**< branch and bound tree */
+86:    SCIP_REOPT*           reopt,              /**< reoptimization data structure */
+87:    SCIP_LP*              lp,                 /**< current LP data */
+88:    SCIP_Real             cutoffbound,        /**< new cutoff bound */
+89:    SCIP_Bool             useforobjlimit      /**< should the cutoff bound be used to update the objective limit, if
+90:                                               *   better? */
+91:    );
+92: 
+93: /** sets upper bound in primal data and in LP solver */
+94: SCIP_RETCODE SCIPprimalSetUpperbound(
+95:    SCIP_PRIMAL*          primal,             /**< primal data */

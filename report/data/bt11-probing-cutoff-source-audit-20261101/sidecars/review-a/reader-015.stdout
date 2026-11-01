@@ -1,0 +1,707 @@
+SOURCE prop_obbt.c SHA256 cb5b8f25f13da89934de6e67171d31a0d6b2fe6b7cf054d748c51e1d9913acb9 LINES 242 363
+242: /** solves the LP and handles errors */
+243: static
+244: SCIP_RETCODE solveLP(
+245:    SCIP*                 scip,               /**< SCIP data structure */
+246:    int                   itlimit,            /**< maximal number of LP iterations to perform, or -1 for no limit */
+247:    SCIP_Bool*            error,              /**< pointer to store whether an unresolved LP error occurred */
+248:    SCIP_Bool*            optimal             /**< was the LP solved to optimalilty? */
+249:    )
+250: {
+251:    SCIP_LPSOLSTAT lpsolstat;
+252:    SCIP_RETCODE retcode;
+253: 
+254:    assert(scip != NULL);
+255:    assert(itlimit == -1 || itlimit >= 0);
+256:    assert(error != NULL);
+257:    assert(optimal != NULL);
+258: 
+259:    *optimal = FALSE;
+260:    *error = FALSE;
+261: 
+262:    retcode = SCIPsolveProbingLP(scip, itlimit, error, NULL);
+263: 
+264:    lpsolstat = SCIPgetLPSolstat(scip);
+265: 
+266:    /* an error should not kill the overall solving process */
+267:    if( retcode != SCIP_OKAY )
+268:    {
+269:       SCIPwarningMessage(scip, "   error while solving LP in obbt propagator; LP solve terminated with code <%d>\n", retcode);
+270:       SCIPwarningMessage(scip, "   this does not affect the remaining solution procedure --> continue\n");
+271: 
+272:       *error = TRUE;
+273: 
+274:       return SCIP_OKAY;
+275:    }
+276: 
+277:    if( lpsolstat == SCIP_LPSOLSTAT_OPTIMAL )
+278:    {
+279:       assert(!*error);
+280:       *optimal = TRUE;
+281:    }
+282: #ifdef SCIP_DEBUG
+283:    else
+284:    {
+285:       switch( lpsolstat )
+286:       {
+287:       case SCIP_LPSOLSTAT_ITERLIMIT:
+288:          SCIPdebugMsg(scip, "   reached lp iteration limit\n");
+289:          break;
+290:       case SCIP_LPSOLSTAT_TIMELIMIT:
+291:          SCIPdebugMsg(scip, "   reached time limit while solving lp\n");
+292:          break;
+293:       case SCIP_LPSOLSTAT_UNBOUNDEDRAY:
+294:          SCIPdebugMsg(scip, "   lp was unbounded\n");
+295:          break;
+296:       case SCIP_LPSOLSTAT_NOTSOLVED:
+297:          SCIPdebugMsg(scip, "   lp was not solved\n");
+298:          break;
+299:       case SCIP_LPSOLSTAT_ERROR:
+300:          SCIPdebugMsg(scip, "   an error occurred during solving lp\n");
+301:          break;
+302:       case SCIP_LPSOLSTAT_INFEASIBLE:
+303:       case SCIP_LPSOLSTAT_OBJLIMIT:
+304:       case SCIP_LPSOLSTAT_OPTIMAL: /* should not appear because it is handled earlier */
+305:       default:
+306:          SCIPdebugMsg(scip, "   received an unexpected solstat during solving lp: %d\n", lpsolstat);
+307:       }
+308:    }
+309: #endif
+310: 
+311:    return SCIP_OKAY;
+312: }
+313: 
+314: /** adds the objective cutoff to the LP; must be in probing mode */
+315: static
+316: SCIP_RETCODE addObjCutoff(
+317:    SCIP*                 scip,               /**< SCIP data structure */
+318:    SCIP_PROPDATA*        propdata            /**< data of the obbt propagator */
+319:    )
+320: {
+321:    SCIP_ROW* row;
+322:    SCIP_VAR** vars;
+323:    char rowname[SCIP_MAXSTRLEN];
+324: 
+325:    int nvars;
+326:    int i;
+327: 
+328:    assert(scip != NULL);
+329:    assert(SCIPinProbing(scip));
+330:    assert(propdata != NULL);
+331:    assert(propdata->cutoffrow == NULL);
+332: 
+333:    if( SCIPisInfinity(scip, SCIPgetCutoffbound(scip)) )
+334:    {
+335:       SCIPdebugMsg(scip, "no objective cutoff since there is no cutoff bound\n");
+336:       return SCIP_OKAY;
+337:    }
+338: 
+339:    SCIPdebugMsg(scip, "create objective cutoff and add it to the LP\n");
+340: 
+341:    /* get variables data */
+342:    SCIP_CALL( SCIPgetVarsData(scip, &vars, &nvars, NULL, NULL, NULL, NULL) );
+343: 
+344:    /* create objective cutoff row; set local flag to FALSE since primal cutoff is globally valid */
+345:    (void) SCIPsnprintf(rowname, SCIP_MAXSTRLEN, "obbt_objcutoff");
+346:    SCIP_CALL( SCIPcreateEmptyRowUnspec(scip, &row, rowname, -SCIPinfinity(scip), SCIPgetCutoffbound(scip), FALSE, FALSE, FALSE) );
+347:    SCIP_CALL( SCIPcacheRowExtensions(scip, row) );
+348: 
+349:    for( i = 0; i < nvars; i++ )
+350:    {
+351:       SCIP_CALL( SCIPaddVarToRow(scip, row, vars[i], SCIPvarGetObj(vars[i])) );
+352:    }
+353:    SCIP_CALL( SCIPflushRowExtensions(scip, row) );
+354: 
+355:    /* add row to the LP */
+356:    SCIP_CALL( SCIPaddRowProbing(scip, row) );
+357: 
+358:    propdata->cutoffrow = row;
+359:    assert(SCIProwIsInLP(propdata->cutoffrow));
+360: 
+361:    return SCIP_OKAY;
+362: }
+363: 
+SOURCE prop_obbt.c SHA256 cb5b8f25f13da89934de6e67171d31a0d6b2fe6b7cf054d748c51e1d9913acb9 LINES 1831 1940
+1831:    if( !convexphase )
+1832:    {
+1833:       /* sort bounds */
+1834:       SCIP_CALL( sortBounds(scip, propdata) );
+1835: 
+1836:       /* if the first bound is filtered or done then there is no bound left */
+1837:       if( propdata->bounds[0]->done || propdata->bounds[0]->filtered )
+1838:       {
+1839:          SCIPdebugMsg(scip, "no unprocessed/unfiltered bound left\n");
+1840:          return SCIP_OKAY;
+1841:       }
+1842: 
+1843:       /* compute the last undone and unfiltered node */
+1844:       propdata->lastidx = 0;
+1845:       while( propdata->lastidx < propdata->nbounds - 1 && !propdata->bounds[propdata->lastidx]->done &&
+1846:             !propdata->bounds[propdata->lastidx]->filtered )
+1847:          ++propdata->lastidx;
+1848: 
+1849:       SCIPdebugMsg(scip, "lastidx = %d\n", propdata->lastidx);
+1850:    }
+1851: 
+1852:    /* find the first unprocessed bound */
+1853:    nextboundidx = nextBound(scip, propdata, convexphase);
+1854: 
+1855:    /* skip if there is no bound left */
+1856:    if( nextboundidx == -1 )
+1857:    {
+1858:       SCIPdebugMsg(scip, "no unprocessed/unfiltered bound left\n");
+1859:       return SCIP_OKAY;
+1860:    }
+1861: 
+1862:    currbound = propdata->bounds[nextboundidx];
+1863:    assert(!currbound->done && !currbound->filtered);
+1864: 
+1865:    /* main loop */
+1866:    while( iterationsleft &&  !SCIPisStopped(scip) )
+1867:    {
+1868:       SCIP_Bool optimal;
+1869:       SCIP_Bool error;
+1870:       int nfiltered;
+1871: 
+1872:       assert(currbound != NULL);
+1873:       assert(currbound->done == FALSE);
+1874:       assert(currbound->filtered == FALSE);
+1875: 
+1876:       /* do not visit currbound more than once */
+1877:       currbound->done = TRUE;
+1878:       exchangeBounds(propdata, nextboundidx);
+1879: 
+1880:       /* set objective for curr */
+1881:       SCIP_CALL( setObjProbing(scip, propdata, currbound, 1.0) );
+1882: 
+1883:       SCIPdebugMsg(scip, "before solving      Boundtype: %d , LB: %e , UB: %e\n",
+1884:          currbound->boundtype == SCIP_BOUNDTYPE_LOWER, SCIPvarGetLbLocal(currbound->var),
+1885:          SCIPvarGetUbLocal(currbound->var) );
+1886:       SCIPdebugMsg(scip, "before solving      var <%s>, LP value: %f\n",
+1887:          SCIPvarGetName(currbound->var), SCIPvarGetLPSol(currbound->var));
+1888: 
+1889:       SCIPdebugMsg(scip, "probing iterations before solve: %lld \n", SCIPgetNLPIterations(scip));
+1890: 
+1891:       propdata->nprobingiterations -= SCIPgetNLPIterations(scip);
+1892: 
+1893:       /* now solve the LP */
+1894:       SCIP_CALL( solveLP(scip, (int) *nleftiterations, &error, &optimal) );
+1895: 
+1896:       propdata->nprobingiterations += SCIPgetNLPIterations(scip);
+1897:       propdata->nsolvedbounds++;
+1898: 
+1899:       SCIPdebugMsg(scip, "probing iterations after solve: %lld \n", SCIPgetNLPIterations(scip));
+1900:       SCIPdebugMsg(scip, "OPT: %u ERROR: %u\n" , optimal, error);
+1901:       SCIPdebugMsg(scip, "after solving      Boundtype: %d , LB: %e , UB: %e\n",
+1902:          currbound->boundtype == SCIP_BOUNDTYPE_LOWER, SCIPvarGetLbLocal(currbound->var),
+1903:          SCIPvarGetUbLocal(currbound->var) );
+1904:       SCIPdebugMsg(scip, "after solving      var <%s>, LP value: %f\n",
+1905:          SCIPvarGetName(currbound->var), SCIPvarGetLPSol(currbound->var));
+1906: 
+1907:       /* update nleftiterations */
+1908:       *nleftiterations = getIterationsLeft(scip, nolditerations, itlimit);
+1909:       iterationsleft = (*nleftiterations == -1) || (*nleftiterations > 0);
+1910: 
+1911:       if( error )
+1912:       {
+1913:          SCIPdebugMsg(scip, "ERROR during LP solving\n");
+1914: 
+1915:          /* set the objective of currbound to zero to null the whole objective; otherwise the objective is wrong when
+1916:           * we call findNewBounds() for the convex phase
+1917:           */
+1918:          SCIP_CALL( SCIPchgVarObjProbing(scip, currbound->var, 0.0) );
+1919: 
+1920:          return SCIP_OKAY;
+1921:       }
+1922: 
+1923:       if( optimal )
+1924:       {
+1925:          SCIP_Bool success;
+1926: 
+1927:          currbound->newval = SCIPvarGetLPSol(currbound->var);
+1928:          currbound->found = TRUE;
+1929: 
+1930:          /* in root node we may want to create a genvbound (independent of tightening success) */
+1931:          if( (SCIPgetDepth(scip) == 0 || (SCIPinProbing(scip) && SCIPgetDepth(scip) == 1))
+1932:                && propdata->genvboundprop != NULL )
+1933:          {
+1934:             SCIP_Bool found;
+1935: 
+1936:             SCIP_CALL( createGenVBound(scip, propdata, currbound, &found) );
+1937: 
+1938:             if( found )
+1939:                propdata->ngenvboundsprobing += 1;
+1940:          }
+SOURCE prop_obbt.c SHA256 cb5b8f25f13da89934de6e67171d31a0d6b2fe6b7cf054d748c51e1d9913acb9 LINES 2072 2268
+2072:    oldlbs = NULL;
+2073:    oldubs = NULL;
+2074:    lastnpropagatedomreds = propdata->npropagatedomreds;
+2075:    nleftiterations = itlimit;
+2076:    continuenode = SCIPnodeGetNumber(SCIPgetCurrentNode(scip)) == propdata->lastnode;
+2077:    propdata->lastidx = -1;
+2078:    boundleft = FALSE;
+2079:    *result = SCIP_DIDNOTFIND;
+2080: 
+2081:    /* store old variable bounds if we use propagation during obbt */
+2082:    if( propdata->propagatefreq > 0 )
+2083:    {
+2084:       SCIP_CALL( SCIPallocBufferArray(scip, &oldlbs, propdata->nbounds) );
+2085:       SCIP_CALL( SCIPallocBufferArray(scip, &oldubs, propdata->nbounds) );
+2086:    }
+2087: 
+2088:    /* reset bound data structure flags; fixed variables are marked as filtered */
+2089:    for( i = 0; i < propdata->nbounds; i++ )
+2090:    {
+2091:       BOUND* bound = propdata->bounds[i];
+2092:       bound->found = FALSE;
+2093: 
+2094:       /* store old variable bounds */
+2095:       if( oldlbs != NULL && oldubs != NULL )
+2096:       {
+2097:          oldlbs[bound->index] = SCIPvarGetLbLocal(bound->var);
+2098:          oldubs[bound->index] = SCIPvarGetUbLocal(bound->var);
+2099:       }
+2100: 
+2101:       /* reset 'done' and 'filtered' flag in a new B&B node */
+2102:       if( !continuenode )
+2103:       {
+2104:          bound->done = FALSE;
+2105:          bound->filtered = FALSE;
+2106:       }
+2107: 
+2108:       /* mark fixed variables as filtered */
+2109:       bound->filtered |= varIsFixedLocal(scip, bound->var);
+2110: 
+2111:       /* check for an unprocessed bound */
+2112:       if( !bound->filtered && !bound->done )
+2113:          boundleft = TRUE;
+2114:    }
+2115: 
+2116:    /* no bound left to check */
+2117:    if( !boundleft )
+2118:       goto TERMINATE;
+2119: 
+2120:    /* filter variables via inspecting present LP solution */
+2121:    if( propdata->applytrivialfilter && !continuenode )
+2122:    {
+2123:       SCIP_CALL( filterExistingLP(scip, propdata, &nfiltered, NULL) );
+2124:       SCIPdebugMsg(scip, "filtered %d bounds via inspecting present LP solution\n", nfiltered);
+2125:       propdata->ntrivialfiltered += nfiltered;
+2126:    }
+2127: 
+2128:    /* store old dualfeasibletol */
+2129:    olddualfeastol = SCIPdualfeastol(scip);
+2130: 
+2131:    /* start probing */
+2132:    SCIP_CALL( SCIPstartProbing(scip) );
+2133:    SCIPdebugMsg(scip, "start probing\n");
+2134: 
+2135:    /* tighten dual feastol */
+2136:    if( propdata->dualfeastol < olddualfeastol )
+2137:    {
+2138:       SCIP_CALL( SCIPchgDualfeastol(scip, propdata->dualfeastol) );
+2139:    }
+2140: 
+2141:    /* tighten condition limit */
+2142:    hasconditionlimit = (SCIPgetRealParam(scip, "lp/conditionlimit", &oldconditionlimit) == SCIP_OKAY);
+2143:    if( !hasconditionlimit )
+2144:    {
+2145:       SCIPwarningMessage(scip, "obbt propagator could not set condition limit in LP solver - running without\n");
+2146:    }
+2147:    else if( propdata->conditionlimit > 0.0 && (oldconditionlimit < 0.0 || propdata->conditionlimit < oldconditionlimit) )
+2148:    {
+2149:       SCIP_CALL( SCIPsetRealParam(scip, "lp/conditionlimit", propdata->conditionlimit) );
+2150:    }
+2151: 
+2152:    /* tighten relative bound improvement limit */
+2153:    SCIP_CALL( SCIPgetRealParam(scip, "numerics/boundstreps", &oldboundstreps) );
+2154:    if( !SCIPisEQ(scip, oldboundstreps, propdata->boundstreps) )
+2155:    {
+2156:      SCIP_CALL( SCIPsetRealParam(scip, "numerics/boundstreps", propdata->boundstreps) );
+2157:    }
+2158: 
+2159:    /* add objective cutoff */
+2160:    SCIP_CALL( addObjCutoff(scip, propdata) );
+2161: 
+2162:    /* deactivate LP polishing */
+2163:    SCIP_CALL( SCIPgetIntParam(scip, "lp/solutionpolishing", &oldpolishing) );
+2164:    SCIP_CALL( SCIPsetIntParam(scip, "lp/solutionpolishing", 0) );
+2165: 
+2166:    /* apply filtering */
+2167:    if( propdata->applyfilterrounds )
+2168:    {
+2169:       SCIP_CALL( filterBounds(scip, propdata, nleftiterations) );
+2170:    }
+2171: 
+2172:    /* set objective coefficients to zero */
+2173:    vars = SCIPgetVars(scip);
+2174:    nvars = SCIPgetNVars(scip);
+2175:    for( i = 0; i < nvars; ++i )
+2176:    {
+2177:       /* note that it is not possible to change the objective of non-column variables during probing; we have to take
+2178:        * care of the objective contribution of loose variables in createGenVBound()
+2179:        */
+2180:       if( SCIPvarGetObj(vars[i]) != 0.0 && SCIPvarGetStatus(vars[i]) == SCIP_VARSTATUS_COLUMN )
+2181:       {
+2182:          SCIP_CALL( SCIPchgVarObjProbing(scip, vars[i], 0.0) );
+2183:       }
+2184:    }
+2185: 
+2186:    /* find new bounds for the variables */
+2187:    SCIP_CALL( findNewBounds(scip, propdata, &nleftiterations, FALSE) );
+2188: 
+2189:    if( nleftiterations > 0 || itlimit < 0 )
+2190:    {
+2191:       SCIP_CALL( findNewBounds(scip, propdata, &nleftiterations, TRUE) );
+2192:    }
+2193: 
+2194:    /* reset dual feastol and condition limit */
+2195:    SCIP_CALL( SCIPchgDualfeastol(scip, olddualfeastol) );
+2196:    if( hasconditionlimit )
+2197:    {
+2198:       SCIP_CALL( SCIPsetRealParam(scip, "lp/conditionlimit", oldconditionlimit) );
+2199:    }
+2200: 
+2201:    /* update bound->newval if we have learned additional bound tightenings during SCIPpropagateProbing() */
+2202:    if( oldlbs != NULL && oldubs != NULL && propdata->npropagatedomreds - lastnpropagatedomreds > 0 )
+2203:    {
+2204:       assert(propdata->propagatefreq > 0);
+2205:       for( i = 0; i < propdata->nbounds; ++i )
+2206:       {
+2207:          BOUND* bound = propdata->bounds[i];
+2208: 
+2209:          /* it might be the case that a bound found by the additional propagation is better than the bound found after solving an OBBT
+2210:           * LP
+2211:           */
+2212:          if( bound->found )
+2213:          {
+2214:             if( bound->boundtype == SCIP_BOUNDTYPE_LOWER )
+2215:                bound->newval = MAX(bound->newval, SCIPvarGetLbLocal(bound->var)); /*lint !e666*/
+2216:             else
+2217:                bound->newval = MIN(bound->newval, SCIPvarGetUbLocal(bound->var)); /*lint !e666*/
+2218:          }
+2219:          else
+2220:          {
+2221:             SCIP_Real oldlb;
+2222:             SCIP_Real oldub;
+2223: 
+2224:             oldlb = oldlbs[bound->index];
+2225:             oldub = oldubs[bound->index];
+2226: 
+2227:             if( bound->boundtype == SCIP_BOUNDTYPE_LOWER && SCIPisLbBetter(scip, SCIPvarGetLbLocal(bound->var), oldlb, oldub) )
+2228:             {
+2229:                SCIPdebugMsg(scip, "tighter lower bound due to propagation: %d - %e -> %e\n", i, oldlb, SCIPvarGetLbLocal(bound->var));
+2230:                bound->newval = SCIPvarGetLbLocal(bound->var);
+2231:                bound->found = TRUE;
+2232:             }
+2233: 
+2234:             if( bound->boundtype == SCIP_BOUNDTYPE_UPPER && SCIPisUbBetter(scip, SCIPvarGetUbLocal(bound->var), oldlb, oldub) )
+2235:             {
+2236:                SCIPdebugMsg(scip, "tighter upper bound due to propagation: %d - %e -> %e\n", i, oldub, SCIPvarGetUbLocal(bound->var));
+2237:                bound->newval = SCIPvarGetUbLocal(bound->var);
+2238:                bound->found = TRUE;
+2239:             }
+2240:          }
+2241:       }
+2242:    }
+2243: 
+2244:    /* reset relative bound improvement limit */
+2245:    SCIP_CALL( SCIPsetRealParam(scip, "numerics/boundstreps", oldboundstreps) );
+2246: 
+2247:    /* reset original LP polishing setting */
+2248:    SCIP_CALL( SCIPsetIntParam(scip, "lp/solutionpolishing", oldpolishing) );
+2249: 
+2250:    /* end probing */
+2251:    SCIP_CALL( SCIPendProbing(scip) );
+2252:    SCIPdebugMsg(scip, "end probing!\n");
+2253: 
+2254:    /* release cutoff row if there is one */
+2255:    if( propdata->cutoffrow != NULL )
+2256:    {
+2257:       assert(!SCIProwIsInLP(propdata->cutoffrow));
+2258:       SCIP_CALL( SCIPreleaseRow(scip, &(propdata->cutoffrow)) );
+2259:    }
+2260: 
+2261:    /* apply buffered bound changes */
+2262:    SCIP_CALL( applyBoundChgs(scip, propdata, result) );
+2263: 
+2264: TERMINATE:
+2265:    SCIPfreeBufferArrayNull(scip, &oldubs);
+2266:    SCIPfreeBufferArrayNull(scip, &oldlbs);
+2267: 
+2268:    return SCIP_OKAY;
+SOURCE var.c SHA256 ea0cb6bececbe35589c3f26f214fc8392d1199ccaa2266ee620b6f2328b38d60 LINES 9635 9699
+9635: 
+9636:          /* update unchanged objective value of variable */
+9637:          if( !lp->divingobjchg )
+9638:          {
+9639:             var->unchangedobj += addobj;
+9640:             assert(SCIPsetIsEQ(set, var->obj, var->unchangedobj));
+9641:          }
+9642: 
+9643:          /* update the number of variables with non-zero objective coefficient;
+9644:           * we only want to do the update, if the variable is added to the problem;
+9645:           * since the objective of inactive variables cannot be changed, this corresponds to probindex != -1
+9646:           */
+9647:          if( SCIPvarIsActive(var) )
+9648:             SCIPprobUpdateNObjVars(transprob, set, oldobj, var->obj);
+9649: 
+9650:          SCIP_CALL( varEventObjChanged(var, blkmem, set, primal, lp, eventqueue, oldobj, var->obj) );
+9651:          break;
+9652: 
+9653:       case SCIP_VARSTATUS_FIXED:
+9654:          assert(SCIPsetIsEQ(set, var->locdom.lb, var->locdom.ub));
+9655:          SCIPprobAddObjoffset(transprob, var->locdom.lb * addobj);
+9656:          SCIP_CALL( SCIPprimalUpdateObjoffset(primal, blkmem, set, stat, eventqueue, eventfilter, transprob, origprob, tree, reopt, lp) );
+9657:          break;
+9658: 
+9659:       case SCIP_VARSTATUS_AGGREGATED:
+9660:          assert(!var->donotaggr);
+9661:          /* x = a*y + c  ->  add a*addobj to obj. val. of y, and c*addobj to obj. offset of problem */
+9662:          SCIPprobAddObjoffset(transprob, var->data.aggregate.constant * addobj);
+9663:          SCIP_CALL( SCIPprimalUpdateObjoffset(primal, blkmem, set, stat, eventqueue, eventfilter, transprob, origprob, tree, reopt, lp) );
+9664:          SCIP_CALL( SCIPvarAddObj(var->data.aggregate.var, blkmem, set, stat, transprob, origprob, primal, tree, reopt,
+9665:                lp, eventqueue, eventfilter, var->data.aggregate.scalar * addobj) );
+9666:          break;
+9667: 
+9668:       case SCIP_VARSTATUS_MULTAGGR:
+9669:          assert(!var->donotmultaggr);
+9670:          /* x = a_1*y_1 + ... + a_n*y_n  + c  ->  add a_i*addobj to obj. val. of y_i, and c*addobj to obj. offset */
+9671:          SCIPprobAddObjoffset(transprob, var->data.multaggr.constant * addobj);
+9672:          SCIP_CALL( SCIPprimalUpdateObjoffset(primal, blkmem, set, stat, eventqueue, eventfilter, transprob, origprob, tree, reopt, lp) );
+9673:          for( i = 0; i < var->data.multaggr.nvars; ++i )
+9674:          {
+9675:             SCIP_CALL( SCIPvarAddObj(var->data.multaggr.vars[i], blkmem, set, stat, transprob, origprob, primal, tree,
+9676:                   reopt, lp, eventqueue, eventfilter, var->data.multaggr.scalars[i] * addobj) );
+9677:          }
+9678:          break;
+9679: 
+9680:       case SCIP_VARSTATUS_NEGATED:
+9681:          /* x' = offset - x  ->  add -addobj to obj. val. of x and offset*addobj to obj. offset of problem */
+9682:          assert(var->negatedvar != NULL);
+9683:          assert(SCIPvarGetStatus(var->negatedvar) != SCIP_VARSTATUS_NEGATED);
+9684:          assert(var->negatedvar->negatedvar == var);
+9685:          SCIPprobAddObjoffset(transprob, var->data.negate.constant * addobj);
+9686:          SCIP_CALL( SCIPprimalUpdateObjoffset(primal, blkmem, set, stat, eventqueue, eventfilter, transprob, origprob, tree, reopt, lp) );
+9687:          SCIP_CALL( SCIPvarAddObj(var->negatedvar, blkmem, set, stat, transprob, origprob, primal, tree, reopt, lp,
+9688:                eventqueue, eventfilter, -addobj) );
+9689:          break;
+9690: 
+9691:       default:
+9692:          SCIPerrorMessage("unknown variable status\n");
+9693:          return SCIP_INVALIDDATA;
+9694:       }
+9695:    }
+9696: 
+9697:    return SCIP_OKAY;
+9698: }
+9699: 
+SOURCE var.c SHA256 ea0cb6bececbe35589c3f26f214fc8392d1199ccaa2266ee620b6f2328b38d60 LINES 20065 20164
+20065: SCIP_RETCODE SCIPvarAddToRow(
+20066:    SCIP_VAR*             var,                /**< problem variable */
+20067:    BMS_BLKMEM*           blkmem,             /**< block memory */
+20068:    SCIP_SET*             set,                /**< global SCIP settings */
+20069:    SCIP_STAT*            stat,               /**< problem statistics */
+20070:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+20071:    SCIP_PROB*            prob,               /**< problem data */
+20072:    SCIP_LP*              lp,                 /**< current LP data */
+20073:    SCIP_ROW*             row,                /**< LP row */
+20074:    SCIP_Real             val                 /**< value of coefficient */
+20075:    )
+20076: {
+20077:    int i;
+20078: 
+20079:    assert(var != NULL);
+20080:    assert(set != NULL);
+20081:    assert(var->scip == set->scip);
+20082:    assert(row != NULL);
+20083:    assert(!SCIPsetIsInfinity(set, REALABS(val)));
+20084: 
+20085:    SCIPsetDebugMsg(set, "adding coefficient %g<%s> to row <%s>\n", val, var->name, row->name);
+20086: 
+20087:    if ( SCIPsetIsZero(set, val) )
+20088:       return SCIP_OKAY;
+20089: 
+20090:    switch( SCIPvarGetStatus(var) )
+20091:    {
+20092:    case SCIP_VARSTATUS_ORIGINAL:
+20093:       if( var->data.original.transvar == NULL )
+20094:       {
+20095:          SCIPerrorMessage("cannot add untransformed original variable <%s> to LP row <%s>\n", var->name, row->name);
+20096:          return SCIP_INVALIDDATA;
+20097:       }
+20098:       SCIP_CALL( SCIPvarAddToRow(var->data.original.transvar, blkmem, set, stat, eventqueue, prob, lp, row, val) );
+20099:       return SCIP_OKAY;
+20100: 
+20101:    case SCIP_VARSTATUS_LOOSE:
+20102:       /* add globally fixed variables as constant */
+20103:       if( SCIPsetIsEQ(set, var->glbdom.lb, var->glbdom.ub) )
+20104:       {
+20105:          SCIP_CALL( SCIProwAddConstant(row, blkmem, set, stat, eventqueue, lp, val * var->glbdom.lb) );
+20106:          return SCIP_OKAY;
+20107:       }
+20108:       /* convert loose variable into column */
+20109:       SCIP_CALL( SCIPvarColumn(var, blkmem, set, stat, prob, lp) );
+20110:       assert(SCIPvarGetStatus(var) == SCIP_VARSTATUS_COLUMN);
+20111:       /*lint -fallthrough*/
+20112: 
+20113:    case SCIP_VARSTATUS_COLUMN:
+20114:       assert(var->data.col != NULL);
+20115:       assert(var->data.col->var == var);
+20116:       SCIP_CALL( SCIProwIncCoef(row, blkmem, set, eventqueue, lp, var->data.col, val) );
+20117:       return SCIP_OKAY;
+20118: 
+20119:    case SCIP_VARSTATUS_FIXED:
+20120:       assert(var->glbdom.lb == var->glbdom.ub || (set->exact_enable && SCIPrationalIsEQ(var->exactdata->glbdom.lb, var->exactdata->glbdom.ub))); /*lint !e777*/
+20121:       assert(var->locdom.lb == var->locdom.ub || (set->exact_enable && SCIPrationalIsEQ(var->exactdata->locdom.lb, var->exactdata->locdom.ub))); /*lint !e777*/
+20122:       assert(var->locdom.lb == var->glbdom.lb || (set->exact_enable && SCIPrationalIsEQ(var->exactdata->glbdom.lb, var->exactdata->locdom.lb))); /*lint !e777*/
+20123:       assert(!SCIPsetIsInfinity(set, REALABS(var->locdom.lb)));
+20124:       SCIP_CALL( SCIProwAddConstant(row, blkmem, set, stat, eventqueue, lp, val * var->locdom.lb) );
+20125:       return SCIP_OKAY;
+20126: 
+20127:    case SCIP_VARSTATUS_AGGREGATED:
+20128:       assert(!var->donotaggr);
+20129:       assert(var->data.aggregate.var != NULL);
+20130:       SCIP_CALL( SCIPvarAddToRow(var->data.aggregate.var, blkmem, set, stat, eventqueue, prob, lp,
+20131:             row, var->data.aggregate.scalar * val) );
+20132:       SCIP_CALL( SCIProwAddConstant(row, blkmem, set, stat, eventqueue, lp, var->data.aggregate.constant * val) );
+20133:       return SCIP_OKAY;
+20134: 
+20135:    case SCIP_VARSTATUS_MULTAGGR:
+20136:       assert(!var->donotmultaggr);
+20137:       assert(var->data.multaggr.vars != NULL);
+20138:       assert(var->data.multaggr.scalars != NULL);
+20139:       /* Due to method SCIPvarFlattenAggregationGraph(), this assert is no longer correct
+20140:        * assert(var->data.multaggr.nvars >= 2);
+20141:        */
+20142:       for( i = 0; i < var->data.multaggr.nvars; ++i )
+20143:       {
+20144:          SCIP_CALL( SCIPvarAddToRow(var->data.multaggr.vars[i], blkmem, set, stat, eventqueue, prob, lp,
+20145:                row, var->data.multaggr.scalars[i] * val) );
+20146:       }
+20147:       SCIP_CALL( SCIProwAddConstant(row, blkmem, set, stat, eventqueue, lp, var->data.multaggr.constant * val) );
+20148:       return SCIP_OKAY;
+20149: 
+20150:    case SCIP_VARSTATUS_NEGATED: /* x' = offset - x  ->  x = offset - x' */
+20151:       assert(var->negatedvar != NULL);
+20152:       assert(SCIPvarGetStatus(var->negatedvar) != SCIP_VARSTATUS_NEGATED);
+20153:       assert(var->negatedvar->negatedvar == var);
+20154:       SCIP_CALL( SCIPvarAddToRow(var->negatedvar, blkmem, set, stat, eventqueue, prob, lp, row, -val) );
+20155:       SCIP_CALL( SCIProwAddConstant(row, blkmem, set, stat, eventqueue, lp, var->data.negate.constant * val) );
+20156:       return SCIP_OKAY;
+20157: 
+20158:    default:
+20159:       SCIPerrorMessage("unknown variable status\n");
+20160:       return SCIP_INVALIDDATA;
+20161:    }
+20162: }
+20163: 
+20164: /** resolves variable to exact columns and adds them with the coefficient to the exact Row */
+SOURCE lp.c SHA256 c231d694da85e2679e51c4611b73f51355d1129c65bb5dfa94dcfbae029e0ba9 LINES 8663 8738
+8663:    for( pos = 0, r = lp->nlpirows; r < lp->nrows; ++pos, ++r )
+8664:    {
+8665:       row = lp->rows[r];
+8666:       assert(row != NULL);
+8667:       assert(row->lppos == r);
+8668:       assert(nnonz + row->nlpcols <= naddcoefs);
+8669: 
+8670:       SCIPsetDebugMsg(set, "flushing added row <%s>: ", row->name);
+8671:       debugRowPrint(set, row);
+8672: 
+8673:       /* Because the row becomes a member of the LP solver, its dual variable now can take values
+8674:        * different from zero. That means, we have to include the row in the corresponding
+8675:        * column vectors.
+8676:        */
+8677:       SCIP_CALL( rowLink(row, blkmem, set, eventqueue, lp) );
+8678: 
+8679:       SCIProwCapture(row);
+8680:       lp->lpirows[r] = row;
+8681:       row->lpipos = r;
+8682:       row->dualsol = SCIP_INVALID;
+8683:       row->activity = SCIP_INVALID;
+8684:       row->dualfarkas = SCIP_INVALID;
+8685:       row->validactivitylp = -1;
+8686:       row->lhschanged = FALSE;
+8687:       row->rhschanged = FALSE;
+8688:       row->coefchanged = FALSE;
+8689:       if( SCIPsetIsInfinity(set, -row->lhs) )
+8690:          lhs[pos] = -lpiinf;
+8691:       else
+8692:          lhs[pos] = row->lhs - row->constant;
+8693:       if( SCIPsetIsInfinity(set, row->rhs) )
+8694:          rhs[pos] = lpiinf;
+8695:       else
+8696:          rhs[pos] = row->rhs - row->constant;
+8697:       beg[pos] = nnonz;
+8698:       name[pos] = row->name;
+8699: 
+8700:       row->flushedlhs = lhs[pos];
+8701:       row->flushedrhs = rhs[pos];
+8702: 
+8703:       SCIPsetDebugMsg(set, "flushing added row (SCIP_LPI): %+g <=", lhs[pos]);
+8704:       for( i = 0; i < row->nlpcols; ++i )
+8705:       {
+8706:          assert(row->cols[i] != NULL);
+8707:          lpipos = row->cols[i]->lpipos;
+8708:          if( lpipos >= 0 )
+8709:          {
+8710:             assert(lpipos < lp->ncols);
+8711:             assert(nnonz < naddcoefs);
+8712:             SCIPsetDebugMsgPrint(set, " %+gx%d(<%s>)", row->vals[i], lpipos+1, SCIPvarGetName(row->cols[i]->var));
+8713:             ind[nnonz] = lpipos;
+8714:             val[nnonz] = row->vals[i];
+8715:             nnonz++;
+8716:          }
+8717:       }
+8718:       SCIPsetDebugMsgPrint(set, " <= %+g\n", rhs[pos]);
+8719: #ifndef NDEBUG
+8720:       for( i = row->nlpcols; i < row->len; ++i )
+8721:       {
+8722:          assert(row->cols[i] != NULL);
+8723:          assert(row->cols[i]->lpipos == -1); /* because the column deletions are already performed */
+8724:       }
+8725: #endif
+8726:    }
+8727: 
+8728:    /* call LP interface */
+8729:    SCIPsetDebugMsg(set, "flushing row additions: enlarge LP from %d to %d rows\n", lp->nlpirows, lp->nrows);
+8730:    SCIP_CALL( SCIPlpiAddRows(lp->lpi, naddrows, lhs, rhs, name, nnonz, beg, ind, val) );
+8731:    lp->nlpirows = lp->nrows;
+8732:    lp->lpifirstchgrow = lp->nlpirows;
+8733: 
+8734:    /* free temporary memory */
+8735:    SCIPsetFreeBufferArray(set, &name);
+8736:    SCIPsetFreeBufferArray(set, &val);
+8737:    SCIPsetFreeBufferArray(set, &ind);
+8738:    SCIPsetFreeBufferArray(set, &beg);
+SOURCE scip_lp.c SHA256 6221b273d781f3037a68c9539e2872895436de69f30cdcb3c21c806c6221404f LINES 1604 1618
+1604: SCIP_RETCODE SCIPflushRowExtensions(
+1605:    SCIP*                 scip,               /**< SCIP data structure */
+1606:    SCIP_ROW*             row                 /**< LP row */
+1607:    )
+1608: {
+1609:    SCIP_CALL( SCIPcheckStage(scip, "SCIPflushRowExtensions", FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE) );
+1610: 
+1611:    /* force the row sorting, and merge equal column entries */
+1612:    SCIProwForceSort(row, scip->set);
+1613: 
+1614:    /* link row to columns */
+1615:    SCIP_CALL( rowLink(row, scip->mem->probmem, scip->set, scip->eventqueue, scip->lp) );
+1616: 
+1617:    return SCIP_OKAY;
+1618: }
+SOURCE scip_lp.c SHA256 6221b273d781f3037a68c9539e2872895436de69f30cdcb3c21c806c6221404f LINES 1646 1659
+1646: SCIP_RETCODE SCIPaddVarToRow(
+1647:    SCIP*                 scip,               /**< SCIP data structure */
+1648:    SCIP_ROW*             row,                /**< LP row */
+1649:    SCIP_VAR*             var,                /**< problem variable */
+1650:    SCIP_Real             val                 /**< value of coefficient */
+1651:    )
+1652: {
+1653:    /* Note: Variables can only be added to rows in the solving stage, since otherwise the LP does not exist and, e.g., the norms cannot be computed correctly. */
+1654:    SCIP_CALL( SCIPcheckStage(scip, "SCIPaddVarToRow", FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE) );
+1655: 
+1656:    SCIP_CALL( SCIPvarAddToRow(var, scip->mem->probmem, scip->set, scip->stat, scip->eventqueue, scip->transprob, scip->lp, row, val) );
+1657: 
+1658:    return SCIP_OKAY;
+1659: }

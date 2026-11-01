@@ -1,0 +1,37 @@
+Complete pass folders bound: 489 [{'pass': 2, 'prior_auxiliaries_exact': 95}, {'pass': 3, 'prior_auxiliaries_exact': 95}]
+saved publish module first lines AS DATA: from admin import *
+def protect(name):
+    e=json.loads((O/'entry.json').read_text())
+    for n,h in e['protected']['files'].items(): assert digest((R/n).read_bytes())==h,n
+    staged=run(name+'-staged',['git','diff','--cached','--name-only']).decode().splitlines()
+    assert not set(staged)&set(e['protected']['files'])
+    H=Path('/home/sgusev/repo/minlp-bench')
+    assert run(name+'-H-head',['git','rev-parse','HEAD'],H).decode().strip()==e['H_head']
+    assert not run(name+'-H-status',['git','status','--porcelain'],H)
+def capture_review(topic,review):
+    src=O/review; manifest(src/'MANIFEST.json')
+    dest=R/f'report/data/{topic}-publication-20261101/actual-review'
+    assert not dest.exists()
+    owned_source=O/f'{topic}-owned-with-build.json'
+    if not owned_source.exists(): owned_source=O/f'{topic}-owned.json'
+    owned=json.loads(owned_source.read_text())
+    for p in sorted(src.rglob('*')):
+        if p.is_file():
+            assert not p.is_symlink()
+            q=dest/p.relative_to(src); write(q,p.read_bytes()); owned.append(str(q.relative_to(R)))
+    js(O/f'{topic}-owned-with-review.json',sorted(set(owned)))
+def candidate(topic,title):
+    protect(topic+'-candidate')
+    owned=json.loads((O/f'{topic}-owned-with-review.json').read_text())
+    assert all((R/n).is_file() for n in owned)
+    run(topic+'-stage',['git','add','-f','--',*owned])
+    staged=run(topic+'-stage-readback',['git','diff','--cached','--name-only']).decode().splitlines()
+    assert set(staged)<=set(owned)
+    run(topic+'-commit',['git','commit','-m',title])
+    run(topic+'-candidate-head',['git','rev-parse','HEAD'])
+    js(O/f'{topic}-candidate.json',{n:{'bytes':len((R/n).read_bytes()),'sha256':digest((R/n).read_bytes())} for n in owned})
+def push_create(topic,title):
+    branch=run(topic+'-branch-name',['git','branch','--show-current']).decode().strip()
+    run(topic+'-push',['git','push','-u','origin','HEAD'])
+    return run(topic+'-create',['gh','pr','create','--repo','sergey-gusev94/minlp-bench','--base','main','--head',branch,'--title',title,'--body-file',str(O/f'{topic}-PR-body.md')])
+direct stream candidate names: ['commands']

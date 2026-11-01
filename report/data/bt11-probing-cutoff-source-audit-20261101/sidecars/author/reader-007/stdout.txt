@@ -1,0 +1,492 @@
+
+SOURCE scip_probing.c 09a83577ccadc52736ff05999d65a370ca68ff41c3d789154d45c3aa7b3813f8
+108:  *  SCIPchgVarUbProbing(), SCIPfixVarProbing(), SCIPpropagateProbing(), and SCIPsolveProbingLP() available
+109:  *
+110:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+111:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+112:  *
+113:  *  @pre This method can be called if @p scip is in one of the following stages:
+114:  *       - \ref SCIP_STAGE_PRESOLVING
+115:  *       - \ref SCIP_STAGE_SOLVING
+116:  *
+117:  *  @note The collection of variable statistics is turned off during probing. If these statistics should be collected
+118:  *        during probing use the method SCIPenableVarHistory() to turn the collection explicitly on.
+119:  */
+120: SCIP_RETCODE SCIPstartProbing(
+121:    SCIP*                 scip                /**< SCIP data structure */
+122:    )
+123: {
+124:    SCIP_CALL( SCIPcheckStage(scip, "SCIPstartProbing", FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE) );
+125: 
+126:    if( SCIPtreeProbing(scip->tree) )
+127:    {
+128:       SCIPerrorMessage("already in probing mode\n");
+129:       return SCIP_INVALIDCALL;
+130:    }
+131: 
+132:    if( scip->lp != NULL && SCIPlpDiving(scip->lp) )
+133:    {
+134:       SCIPerrorMessage("cannot start probing while in diving mode\n");
+135:       return SCIP_INVALIDCALL;
+136:    }
+137: 
+138:    /* use a different separation storage for probing mode; otherwise SCIP will remove the cuts that are currently in the
+139:     * separation storage after solving an LP in probing mode
+140:     */
+141:    if( scip->sepastore != NULL )
+142:    {
+143:       assert(scip->sepastoreprobing != NULL);
+144:       SCIPswapPointers((void**)&scip->sepastore, (void**)&scip->sepastoreprobing);
+145:    }
+146: 
+147:    SCIP_CALL( SCIPtreeStartProbing(scip->tree, scip->mem->probmem, scip->set, scip->lp, scip->relaxation, scip->transprob, FALSE) );
+148: 
+149:    /* disables the collection of any statistic for a variable */
+150:    SCIPstatDisableVarHistory(scip->stat);
+151: 
+152:    return SCIP_OKAY;
+153: }
+249:    return SCIP_OKAY;
+250: }
+251: 
+252: /** quits probing and resets bounds and constraints to the focus node's environment
+253:  *
+254:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+255:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+256:  *
+257:  *  @pre This method can be called if @p scip is in one of the following stages:
+258:  *       - \ref SCIP_STAGE_PRESOLVING
+259:  *       - \ref SCIP_STAGE_SOLVING
+260:  */
+261: SCIP_RETCODE SCIPendProbing(
+262:    SCIP*                 scip                /**< SCIP data structure */
+263:    )
+264: {
+265:    SCIP_CALL( SCIPcheckStage(scip, "SCIPendProbing", FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE) );
+266: 
+267:    if( !SCIPtreeProbing(scip->tree) )
+268:    {
+269:       SCIPerrorMessage("not in probing mode\n");
+270:       return SCIP_INVALIDCALL;
+271:    }
+272: 
+273:    /* switch back from probing to normal operation mode and restore variables and constraints to focus node */
+274:    SCIP_CALL( SCIPtreeEndProbing(scip->tree, scip->reopt, scip->mem->probmem, scip->set, scip->messagehdlr, scip->stat,
+275:          scip->transprob, scip->origprob, scip->lp, scip->relaxation, scip->primal,
+276:          scip->branchcand, scip->eventqueue, scip->eventfilter, scip->cliquetable) );
+277: 
+278:    /* enables the collection of statistics for a variable */
+279:    SCIPstatEnableVarHistory(scip->stat);
+280: 
+281:    /* switch to the original separation storage */
+282:    if( scip->sepastore != NULL )
+283:    {
+461:    return SCIP_OKAY;
+462: }
+463: 
+464: /** changes (column) variable's objective value during probing mode
+465:  *
+466:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+467:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+468:  *
+469:  *  @pre This method can be called if @p scip is in one of the following stages:
+470:  *       - \ref SCIP_STAGE_PRESOLVING
+471:  *       - \ref SCIP_STAGE_SOLVING
+472:  *
+473:  *  @pre The variable needs to be a column variable.
+474:  */
+475: SCIP_RETCODE SCIPchgVarObjProbing(
+476:    SCIP*                 scip,               /**< SCIP data structure */
+477:    SCIP_VAR*             var,                /**< variable to change the objective for */
+478:    SCIP_Real             newobj              /**< new objective function value */
+479:    )
+480: {
+481:    SCIP_NODE* node;
+482:    SCIP_Real oldobj;
+483: 
+484:    SCIP_CALL( SCIPcheckStage(scip, "SCIPchgVarObjProbing", FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE) );
+485: 
+486:    if( !SCIPtreeProbing(scip->tree) )
+487:    {
+488:       SCIPerrorMessage("not in probing mode\n");
+489:       return SCIP_INVALIDCALL;
+490:    }
+491: 
+492:    /* get current probing node */
+493:    node = SCIPtreeGetCurrentNode(scip->tree);
+494:    assert(SCIPnodeGetType(node) == SCIP_NODETYPE_PROBINGNODE);
+495: 
+496:    /* get old objective function value */
+497:    oldobj = SCIPvarGetObj(var);
+498: 
+499:    if( SCIPisEQ(scip, oldobj, newobj) )
+500:       return SCIP_OKAY;
+501: 
+502:    if( node->data.probingnode->nchgdobjs == 0 )
+503:    {
+504:       SCIP_CALL( SCIPallocMemoryArray(scip, &node->data.probingnode->origobjvars, 1) ); /*lint !e506*/
+505:       SCIP_CALL( SCIPallocMemoryArray(scip, &node->data.probingnode->origobjvals, 1) ); /*lint !e506*/
+506:    }
+507:    else
+508:    {
+509:       SCIP_CALL( SCIPreallocMemoryArray(scip, &node->data.probingnode->origobjvars, node->data.probingnode->nchgdobjs + 1) ); /*lint !e776*/
+510:       SCIP_CALL( SCIPreallocMemoryArray(scip, &node->data.probingnode->origobjvals, node->data.probingnode->nchgdobjs + 1) ); /*lint !e776*/
+511:    }
+512: 
+513:    node->data.probingnode->origobjvars[node->data.probingnode->nchgdobjs] = var;
+514:    node->data.probingnode->origobjvals[node->data.probingnode->nchgdobjs] = oldobj;
+515:    ++node->data.probingnode->nchgdobjs;
+516:    ++scip->tree->probingsumchgdobjs;
+517: 
+518:    assert(SCIPtreeProbingObjChanged(scip->tree) == SCIPlpDivingObjChanged(scip->lp));
+519: 
+520:    /* inform tree and LP that the objective was changed and invalidate the LP's cutoff bound, since this has nothing to
+521:     * do with the current objective value anymore; the cutoff bound is reset in SCIPendProbing()
+522:     */
+523:    if( !SCIPtreeProbingObjChanged(scip->tree) )
+524:    {
+525:       SCIP_CALL( SCIPlpSetCutoffbound(scip->lp, scip->set, scip->transprob, SCIPsetInfinity(scip->set)) );
+526: 
+527:       SCIPtreeMarkProbingObjChanged(scip->tree);
+528:       SCIPlpMarkDivingObjChanged(scip->lp);
+529:    }
+530:    assert(SCIPisInfinity(scip, scip->lp->cutoffbound));
+531: 
+532:    /* perform the objective change */
+533:    SCIP_CALL( SCIPvarChgObj(var, scip->mem->probmem, scip->set,  scip->transprob, scip->primal, scip->lp, scip->eventqueue, newobj) );
+534: 
+535:    return SCIP_OKAY;
+536: }
+537: 
+538: /** returns whether the objective function has changed during probing mode
+539:  *
+540:  *  @return \ref TRUE if objective has changed, \ref FALSE otherwise
+541:  *
+542:  *  @pre This method can be called if @p scip is in one of the following stages:
+543:  *       - \ref SCIP_STAGE_TRANSFORMED
+544:  *       - \ref SCIP_STAGE_INITPRESOLVE
+545:  *       - \ref SCIP_STAGE_PRESOLVING
+711: static
+712: SCIP_RETCODE solveProbingLP(
+713:    SCIP*                 scip,               /**< SCIP data structure */
+714:    int                   itlim,              /**< maximal number of LP iterations to perform, or -1 for no limit */
+715:    SCIP_Bool             pricing,            /**< should pricing be applied? */
+716:    SCIP_Bool             pretendroot,        /**< should the pricers be called as if we are at the root node? */
+717:    SCIP_Bool             displayinfo,        /**< should info lines be displayed after each pricing round? */
+718:    int                   maxpricerounds,     /**< maximal number of pricing rounds (-1: no limit) */
+719:    SCIP_Bool*            lperror,            /**< pointer to store whether an unresolved LP error occurred */
+720:    SCIP_Bool*            cutoff              /**< pointer to store whether the probing LP was infeasible or the objective
+721:                                               *   limit was reached (or NULL, if not needed) */
+722:    )
+723: {
+724:    SCIP_Bool initcutoff;
+725: 
+726:    assert(lperror != NULL);
+727:    assert(SCIPtreeIsFocusNodeLPConstructed(scip->tree));
+728: 
+729:    if( !SCIPtreeProbing(scip->tree) )
+730:    {
+731:       SCIPerrorMessage("not in probing mode\n");
+732:       return SCIP_INVALIDCALL;
+733:    }
+734:    assert(SCIPtreeGetCurrentDepth(scip->tree) > 0);
+735: 
+736:    SCIP_CALL( SCIPinitConssLP(scip->mem->probmem, scip->set, scip->sepastore, scip->cutpool, scip->stat, scip->transprob,
+737:          scip->origprob, scip->tree, scip->reopt, scip->lp, scip->branchcand, scip->eventqueue, scip->eventfilter,
+738:          scip->cliquetable, FALSE, FALSE, &initcutoff) );
+739: 
+740:    if( initcutoff )
+741:    {
+742:       if( cutoff != NULL )
+743:          *cutoff = TRUE;
+744: 
+745:       return SCIP_OKAY;
+746:    }
+747:    else if( cutoff != NULL )
+748:       *cutoff = FALSE;
+749: 
+750:    /* load the LP state (if necessary) */
+751:    SCIP_CALL( SCIPtreeLoadProbingLPState(scip->tree, scip->mem->probmem, scip->set, scip->transprob, scip->eventqueue, scip->lp) );
+752: 
+753:    /* the LP is a relaxation if and only if the objective has not been changed */
+754:    SCIPlpSetIsRelax(scip->lp, !scip->tree->probingobjchanged);
+755: 
+756:    /* solve probing LP */
+757:    SCIP_CALL( SCIPlpSolveAndEval(scip->lp, scip->set, scip->messagehdlr, scip->mem->probmem, scip->stat,
+758:          scip->eventqueue, scip->eventfilter, scip->transprob, (SCIP_Longint)itlim, FALSE, FALSE, FALSE, FALSE, lperror) );
+759: 
+760:    assert((*lperror) || SCIPlpGetSolstat(scip->lp) != SCIP_LPSOLSTAT_NOTSOLVED);
+761: 
+762:    /* mark the probing node to have a solved LP */
+763:    if( !(*lperror) )
+764:    {
+765:       SCIP_CALL( SCIPtreeMarkProbingNodeHasLP(scip->tree, scip->mem->probmem, scip->lp) );
+766: 
+767:       /* call pricing */
+768:       if( pricing )
+769:       {
+770:          SCIP_Bool mustsepa;
+771:          int npricedcolvars;
+772:          SCIP_Bool result;
+773: 
+774:             mustsepa = FALSE;
+775:             SCIP_CALL( SCIPpriceLoop(scip->mem->probmem, scip->set, scip->messagehdlr, scip->stat, scip->transprob,
+776:                   scip->origprob, scip->primal, scip->tree, scip->reopt, scip->lp, scip->pricestore, scip->sepastore, scip->cutpool,
+777:                   scip->branchcand, scip->eventqueue, scip->eventfilter, scip->cliquetable, pretendroot, displayinfo,
+778:                   maxpricerounds, &npricedcolvars, &mustsepa, lperror, &result) );
+779: 
+780:          /* mark the probing node again to update the LP size in the node and the tree path */
+781:          if( !(*lperror) )
+782:          {
+783:             SCIP_CALL( SCIPtreeMarkProbingNodeHasLP(scip->tree, scip->mem->probmem, scip->lp) );
+784:          }
+785:       }
+786:    }
+787: 
+788:    /* remember that probing might have changed the LPi state; this holds even if solving returned with an LP error */
+789:    scip->tree->probingsolvedlp = TRUE;
+790: 
+791:    /* the LP is infeasible or the objective limit was reached */
+792:    if( !(*lperror) && (SCIPlpGetSolstat(scip->lp) == SCIP_LPSOLSTAT_INFEASIBLE
+793:          || SCIPlpGetSolstat(scip->lp) == SCIP_LPSOLSTAT_OBJLIMIT ||
+794:          (SCIPlpGetSolstat(scip->lp) == SCIP_LPSOLSTAT_OPTIMAL && !scip->tree->probingobjchanged
+795:             && SCIPisGE(scip, SCIPgetLPObjval(scip), SCIPgetCutoffbound(scip)))) )
+796:    {
+797:       /* analyze the infeasible LP (only if all columns are in the LP and no external pricers exist) */
+798:       if( SCIPprobAllColsInLP(scip->transprob, scip->set, scip->lp) && !scip->tree->probingobjchanged )
+799:       {
+800:          SCIP_CALL( SCIPconflictAnalyzeLP(scip->conflict, scip->conflictstore, scip->mem->probmem, scip->set, scip->stat, scip->transprob,
+801:                scip->origprob, scip->tree, scip->reopt, scip->lp, scip->branchcand, scip->eventqueue, scip->eventfilter, scip->cliquetable, NULL) );
+802:       }
+803: 
+804:       if( cutoff != NULL )
+805:          *cutoff = TRUE;
+806:    }
+807: 
+808:    return SCIP_OKAY;
+809: }
+810: 
+811: /** solves the LP at the current probing node (cannot be applied at preprocessing stage);
+812:  *  no separation or pricing is applied
+813:  *
+814:  *  The LP has to be constructed before (you can use SCIPisLPConstructed() or SCIPconstructLP()).
+815:  *
+816:  *  @note if the LP is infeasible or the objective limit is reached, and if all columns are in the LP and no external
+817:  *  pricers exist then conflict analysis will be run. This can have an effect on the problem after probing ends.
+818:  *
+819:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+820:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+821:  *
+822:  *  @pre This method can be called if @p scip is in one of the following stages:
+823:  *       - \ref SCIP_STAGE_SOLVING
+824:  */
+825: SCIP_RETCODE SCIPsolveProbingLP(
+826:    SCIP*                 scip,               /**< SCIP data structure */
+827:    int                   itlim,              /**< maximal number of LP iterations to perform, or -1 for no limit */
+828:    SCIP_Bool*            lperror,            /**< pointer to store whether an unresolved LP error occurred */
+829:    SCIP_Bool*            cutoff              /**< pointer to store whether the probing LP was infeasible or the objective
+830:                                               *   limit was reached (or NULL, if not needed) */
+831:    )
+832: {
+833:    SCIP_CALL( SCIPcheckStage(scip, "SCIPsolveProbingLP", FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE) );
+834: 
+835:    SCIP_CALL( solveProbingLP(scip, itlim, FALSE, FALSE, FALSE, -1, lperror, cutoff) );
+836: 
+837:    return SCIP_OKAY;
+838: }
+839: 
+840: /** solves the LP at the current probing node (cannot be applied at preprocessing stage) and applies pricing
+
+SOURCE scip_probing.h 23cdb33d5d69b3f1003659359acac21750a111bcf8c5fa583f61068161992985
+60:  * @{
+61:  */
+62: 
+63: /** returns whether we are in probing mode; probing mode is activated via SCIPstartProbing() and stopped
+64:  *  via SCIPendProbing()
+65:  *
+66:  *  @return TRUE, if SCIP is currently in probing mode, otherwise FALSE
+67:  *
+68:  *  @pre This method can be called if @p scip is in one of the following stages:
+69:  *       - \ref SCIP_STAGE_TRANSFORMED
+70:  *       - \ref SCIP_STAGE_INITPRESOLVE
+71:  *       - \ref SCIP_STAGE_PRESOLVING
+72:  *       - \ref SCIP_STAGE_EXITPRESOLVE
+73:  *       - \ref SCIP_STAGE_PRESOLVED
+74:  *       - \ref SCIP_STAGE_INITSOLVE
+75:  *       - \ref SCIP_STAGE_SOLVING
+76:  *       - \ref SCIP_STAGE_SOLVED
+77:  *       - \ref SCIP_STAGE_EXITSOLVE
+78:  */
+79: SCIP_EXPORT
+80: SCIP_Bool SCIPinProbing(
+81:    SCIP*                 scip                /**< SCIP data structure */
+82:    );
+83: 
+84: /** initiates probing, making methods SCIPnewProbingNode(), SCIPbacktrackProbing(), SCIPchgVarLbProbing(),
+85:  *  SCIPchgVarUbProbing(), SCIPfixVarProbing(), SCIPpropagateProbing(), and SCIPsolveProbingLP() available
+86:  *
+87:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+88:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+89:  *
+90:  *  @pre This method can be called if @p scip is in one of the following stages:
+91:  *       - \ref SCIP_STAGE_PRESOLVING
+92:  *       - \ref SCIP_STAGE_SOLVING
+93:  *
+94:  *  @note The collection of variable statistics is turned off during probing. If these statistics should be collected
+95:  *        during probing use the method SCIPenableVarHistory() to turn the collection explicitly on.
+96:  */
+97: SCIP_EXPORT
+98: SCIP_RETCODE SCIPstartProbing(
+99:    SCIP*                 scip                /**< SCIP data structure */
+100:    );
+101: 
+102: /** creates a new probing sub node, whose changes can be undone by backtracking to a higher node in the probing path
+103:  *  with a call to SCIPbacktrackProbing();
+104:  *  using a sub node for each set of probing bound changes can improve conflict analysis
+105:  *
+106:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+107:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+108:  *
+109:  *  @pre This method can be called if @p scip is in one of the following stages:
+110:  *       - \ref SCIP_STAGE_PRESOLVING
+177:    );
+178: 
+179: /** injects a change of variable's upper bound into current probing node; the same can also be achieved with a call to
+180:  *  SCIPchgVarUb(), but in this case, the bound change would be treated like a deduction instead of a branching decision
+181:  *
+182:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+183:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+184:  *
+185:  *  @pre This method can be called if @p scip is in one of the following stages:
+186:  *       - \ref SCIP_STAGE_PRESOLVING
+187:  *       - \ref SCIP_STAGE_SOLVING
+188:  */
+189: SCIP_EXPORT
+190: SCIP_RETCODE SCIPchgVarUbProbing(
+191:    SCIP*                 scip,               /**< SCIP data structure */
+192:    SCIP_VAR*             var,                /**< variable to change the bound for */
+193:    SCIP_Real             newbound            /**< new value for bound */
+194:    );
+195: 
+196: /** gets variable's objective value in current probing
+197:  *
+198:  *  @return the variable's objective value in current probing.
+199:  *
+200:  *  @pre This method can be called if @p scip is in one of the following stages:
+201:  *       - \ref SCIP_STAGE_SOLVING
+202:  *
+203:  *  See \ref SCIP_Stage "SCIP_STAGE" for a complete list of all possible solving stages.
+204:  */
+205: SCIP_EXPORT
+206: SCIP_Real SCIPgetVarObjProbing(
+207:    SCIP*                 scip,               /**< SCIP data structure */
+208:    SCIP_VAR*             var                 /**< variable to get the bound for */
+209:    );
+210: 
+211: /** injects a change of variable's bounds into current probing node to fix the variable to the specified value;
+212:  *  the same can also be achieved with a call to SCIPfixVar(), but in this case, the bound changes would be treated
+213:  *  like deductions instead of branching decisions
+214:  *
+215:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+290:  *  the propagated domains of the variables can be accessed with the usual bound accessing calls SCIPvarGetLbLocal()
+291:  *  and SCIPvarGetUbLocal(); the propagation is only valid locally, i.e. the local bounds as well as the changed
+292:  *  bounds due to SCIPchgVarLbProbing(), SCIPchgVarUbProbing(), and SCIPfixVarProbing() are used for propagation
+293:  *
+294:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+295:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+296:  *
+297:  *  @pre This method can be called if @p scip is in one of the following stages:
+298:  *       - \ref SCIP_STAGE_PRESOLVING
+299:  *       - \ref SCIP_STAGE_SOLVING
+300:  */
+301: SCIP_EXPORT
+302: SCIP_RETCODE SCIPpropagateProbingImplications(
+303:    SCIP*                 scip,               /**< SCIP data structure */
+304:    SCIP_Bool*            cutoff              /**< pointer to store whether the probing node can be cut off */
+305:    );
+306: 
+307: /** solves the LP at the current probing node (cannot be applied at preprocessing stage);
+308:  *  no separation or pricing is applied
+309:  *
+310:  *  The LP has to be constructed before (you can use SCIPisLPConstructed() or SCIPconstructLP()).
+311:  *
+312:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+313:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+314:  *
+315:  *  @pre This method can be called if @p scip is in one of the following stages:
+316:  *       - \ref SCIP_STAGE_SOLVING
+317:  */
+318: SCIP_EXPORT
+319: SCIP_RETCODE SCIPsolveProbingLP(
+320:    SCIP*                 scip,               /**< SCIP data structure */
+321:    int                   itlim,              /**< maximal number of LP iterations to perform, or -1 for no limit */
+322:    SCIP_Bool*            lperror,            /**< pointer to store whether an unresolved LP error occurred */
+323:    SCIP_Bool*            cutoff              /**< pointer to store whether the probing LP was infeasible or the objective
+324:                                               *   limit was reached (or NULL, if not needed) */
+325:    );
+326: 
+327: /** solves the LP at the current probing node (cannot be applied at preprocessing stage) and applies pricing
+328:  *  until the LP is solved to optimality; no separation is applied
+329:  *
+330:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed . See \ref
+450: /** update diveset statistics and global diveset statistics */
+451: SCIP_EXPORT
+452: void SCIPupdateDivesetStats(
+453:    SCIP*                 scip,               /**< SCIP data structure */
+454:    SCIP_DIVESET*         diveset,            /**< diveset to be reset */
+455:    int                   nprobingnodes,      /**< the number of probing nodes explored this time */
+456:    int                   nbacktracks,        /**< the number of backtracks during probing this time */
+457:    SCIP_Longint          nsolsfound,         /**< the number of solutions found */
+458:    SCIP_Longint          nbestsolsfound,     /**< the number of best solutions found */
+459:    SCIP_Longint          nconflictsfound,    /**< number of new conflicts found this time */
+460:    SCIP_Bool             leavewassol,        /**< was a solution found at the leaf? */
+461:    SCIP_DIVECONTEXT      divecontext         /**< context for diving statistics */
+462:    );
+463: 
+464: /** enforces a probing/diving solution by suggesting bound changes that maximize the score w.r.t. the current diving settings
+465:  *
+466:  *  the process is guided by the enforcement priorities of the constraint handlers and the scoring mechanism provided by
+467:  *  the dive set.
+468:  *  Constraint handlers may suggest diving bound changes in decreasing order of their enforcement priority, based on the
+469:  *  solution values in the solution @p sol and the current local bounds of the variables. A diving bound change
+470:  *  is a triple (variable,branching direction,value) and is used inside SCIPperformGenericDivingAlgorithm().
+471:  *
+472:  *  After a successful call, SCIP holds two arrays of suggested dive bound changes, one for the preferred child
+473:  *  and one for the alternative.
+474:  *
+475:  *  @see SCIPgetDiveBoundChangeData() for retrieving the dive bound change suggestions.
+476:  *
+477:  *  The method stops after the first constraint handler was successful
+478:  *
+479:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+480:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+481:  *
+482:  *  @pre This method can be called if @p scip is in one of the following stages:
+483:  *       - \ref SCIP_STAGE_SOLVING
+484:  *
+485:  *  See \ref SCIP_Stage "SCIP_STAGE" for a complete list of all possible solving stages.
+486:  */
+487: SCIP_EXPORT
+488: SCIP_RETCODE SCIPgetDiveBoundChanges(
+489:    SCIP*                 scip,               /**< SCIP data structure */
+490:    SCIP_DIVESET*         diveset,            /**< diving settings to control scoring */
+491:    SCIP_SOL*             sol,                /**< current solution of diving mode */
+492:    SCIP_Bool*            success,            /**< pointer to store whether constraint handler successfully found a variable */
+493:    SCIP_Bool*            infeasible          /**< pointer to store whether the current node was detected to be infeasible */
+494:    );
+495: 
+496: /** adds a diving bound change to the diving bound change storage of SCIP together with the information if this is a
+497:  *  bound change for the preferred direction or not
+498:  *
+499:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+500:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+501:  *
+502:  *  @pre This method can be called if @p scip is in one of the following stages:
+503:  *       - \ref SCIP_STAGE_SOLVING
+504:  *
+505:  *  See \ref SCIP_Stage "SCIP_STAGE" for a complete list of all possible solving stages.
+506:  */
+507: SCIP_EXPORT
+508: SCIP_RETCODE SCIPaddDiveBoundChange(
+509:    SCIP*                 scip,               /**< SCIP data structure */
+510:    SCIP_VAR*             var,                /**< variable to apply the bound change to */
