@@ -231,6 +231,11 @@ def validate_admission(root, topic, feature, src, record, event, receipt_ref,
     for name, sha256 in receipt['source_dependencies'].items():
         require(name not in {src[k] for k in LAYERS}, 'duplicate source dependency binding')
         bound_bytes(root, {'path': name, 'sha256': sha256})
+    validate_measurement(root, solver, record, receipt, identity)
+
+
+def validate_measurement(root, solver, record, receipt, identity):
+    """Shared bound DATA contract; callers own source and baseline authority."""
     # The accepted receipt binds exact canonical artifacts and the independently
     # reviewed analysis; it does not infer data correctness from a run number.
     evidence = receipt['evidence']
