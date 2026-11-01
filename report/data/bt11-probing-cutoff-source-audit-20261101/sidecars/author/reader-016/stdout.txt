@@ -1,0 +1,620 @@
+
+SOURCE lp.c c231d694da85e2679e51c4611b73f51355d1129c65bb5dfa94dcfbae029e0ba9
+822: #define checkRowSqrnorm(row) /**/
+823: #define checkRowSumnorm(row) /**/
+824: #define checkRowObjprod(row) /**/
+825: #endif
+826: 
+827: /*
+828:  * Local methods for pseudo and loose objective values
+829:  */
+830: 
+831: /** recompute the pseudo solution value from scratch, if it was marked to be unreliable before
+832:  *
+833:  *  Safe version for use in exact SCIP.
+834:  */
+835: static
+836: void recomputeSafeLooseObjectiveValue(
+837:    SCIP_LP*              lp,                 /**< current LP data */
+838:    SCIP_SET*             set,                /**< global SCIP settings */
+839:    SCIP_PROB*            prob                /**< problem data */
+840:    )
+841: {
+842:    SCIP_VAR** vars;
+843:    SCIP_INTERVAL obj;
+844:    SCIP_INTERVAL bnd;
+845:    SCIP_INTERVAL res;
+846:    SCIP_INTERVAL prod;
+847:    int nvars;
+848:    int v;
+849: 
+850:    assert(lp != NULL);
+851:    assert(set != NULL);
+852:    assert(prob != NULL);
+853:    assert(set->exact_enable);
+854: 
+855:    vars = prob->vars;
+856:    nvars = prob->nvars;
+857: 
+858:    SCIPintervalSet(&res, 0.0);
+859: 
+860:    /* iterate over all variables in the problem */
+861:    for( v = 0; v < nvars; ++v )
+862:    {
+863:       if( SCIPvarGetStatus(vars[v]) == SCIP_VARSTATUS_LOOSE )
+864:       {
+865:          SCIPintervalSetRational(&obj, SCIPvarGetObjExact(vars[v]));
+866: 
+867:          /* we are only interested in variables with a finite impact, because the infinity counters should be correct */
+868:          if( obj.sup > 0 && !SCIPsetIsInfinity(set, -SCIPvarGetLbLocal(vars[v])) )
+869:          {
+870:             SCIPintervalSet(&bnd, SCIPvarGetLbLocal(vars[v]));
+871:             SCIPintervalMul(SCIPsetInfinity(set), &prod, obj, bnd);
+872:             SCIPintervalAdd(SCIPsetInfinity(set), &res, res, prod);
+873:          }
+874:          else if( obj.inf < 0 && !SCIPsetIsInfinity(set, SCIPvarGetUbLocal(vars[v])) )
+875:          {
+876:             SCIPintervalSet(&bnd, SCIPvarGetUbLocal(vars[v]));
+877:             SCIPintervalMul(SCIPsetInfinity(set), &prod, obj, bnd);
+878:             SCIPintervalAdd(SCIPsetInfinity(set), &res, res, prod);
+879:          }
+880:       }
+881:    }
+882: 
+883:    /* the recomputed value is reliable */
+884:    lp->looseobjval = SCIPintervalGetInf(res);
+885:    lp->rellooseobjval = lp->looseobjval;
+886:    lp->looseobjvalid = TRUE;
+887: }
+888: 
+889: /** recompute the loose objective value from scratch, if it was marked to be unreliable before */
+8756: SCIP_RETCODE lpFlushChgCols(
+8757:    SCIP_LP*              lp,                 /**< current LP data */
+8758:    SCIP_SET*             set                 /**< global SCIP settings */
+8759:    )
+8760: {
+8761: #ifndef NDEBUG
+8762:    SCIP_Bool lpinone = (strcmp( SCIPlpiGetSolverName(), "NONE") == 0);
+8763: #endif
+8764:    SCIP_COL* col;
+8765:    int* objind;
+8766:    int* bdind;
+8767:    SCIP_Real* obj;
+8768:    SCIP_Real* lb;
+8769:    SCIP_Real* ub;
+8770:    SCIP_Real lpiinf;
+8771:    int nobjchg;
+8772:    int nbdchg;
+8773:    int i;
+8774: 
+8775:    assert(lp != NULL);
+8776: 
+8777:    if( lp->nchgcols == 0 )
+8778:       return SCIP_OKAY;
+8779: 
+8780:    /* get the solver's infinity value */
+8781:    lpiinf = SCIPlpiInfinity(lp->lpi);
+8782: 
+8783:    /* get temporary memory for changes */
+8784:    SCIP_CALL( SCIPsetAllocBufferArray(set, &objind, lp->ncols) );
+8785:    SCIP_CALL( SCIPsetAllocBufferArray(set, &obj, lp->ncols) );
+8786:    SCIP_CALL( SCIPsetAllocBufferArray(set, &bdind, lp->ncols) );
+8787:    SCIP_CALL( SCIPsetAllocBufferArray(set, &lb, lp->ncols) );
+8788:    SCIP_CALL( SCIPsetAllocBufferArray(set, &ub, lp->ncols) );
+8789: 
+8790:    /* collect all cached bound and objective changes */
+8791:    nobjchg = 0;
+8792:    nbdchg = 0;
+8793:    for( i = 0; i < lp->nchgcols; ++i )
+8794:    {
+8795:       col = lp->chgcols[i];
+8796:       assert(col != NULL);
+8797:       assert(col->var != NULL);
+8798:       assert(SCIPvarGetStatus(col->var) == SCIP_VARSTATUS_COLUMN);
+8799:       assert(SCIPvarGetCol(col->var) == col);
+8800: 
+8801:       if( col->lpipos >= 0 )
+8802:       {
+8803: #ifndef NDEBUG
+8804:          /* do not check consistency of data with LPI in case of LPI=none */
+8805:          if( !lpinone )
+8806:          {
+8807:             SCIP_Real lpiobj;
+8808:             SCIP_Real lpilb;
+8809:             SCIP_Real lpiub;
+8810: 
+8811:             SCIP_CALL( SCIPlpiGetObj(lp->lpi, col->lpipos, col->lpipos, &lpiobj) );
+8812:             SCIP_CALL( SCIPlpiGetBounds(lp->lpi, col->lpipos, col->lpipos, &lpilb, &lpiub) );
+8813:             assert(SCIPsetIsFeasEQ(set, lpiobj, col->flushedobj));
+8814:             assert((SCIPsetIsInfinity(set, -lpilb) && SCIPsetIsInfinity(set, -col->flushedlb))
+8815:                   || (!SCIPsetIsInfinity(set, -lpilb) && !SCIPsetIsInfinity(set, -col->flushedlb) && SCIPsetIsFeasEQ(set, lpilb, col->flushedlb)));
+8816:             assert((SCIPsetIsInfinity(set, lpiub) && SCIPsetIsInfinity(set, col->flushedub))
+8817:                   || (!SCIPsetIsInfinity(set, lpiub) && !SCIPsetIsInfinity(set, col->flushedub) && SCIPsetIsFeasEQ(set, lpiub, col->flushedub)));
+8818:          }
+8819: #endif
+8820: 
+8821:          if( col->objchanged )
+8822:          {
+8823:             SCIP_Real newobj;
+8824: 
+8825:             newobj = col->obj;
+8826:             if( col->flushedobj != newobj ) /*lint !e777*/
+8827:             {
+8828:                assert(nobjchg < lp->ncols);
+8829:                objind[nobjchg] = col->lpipos;
+8830:                obj[nobjchg] = newobj;
+8831:                nobjchg++;
+8832:                col->flushedobj = newobj;
+8833:             }
+8834:             col->objchanged = FALSE;
+8835:          }
+8836: 
+8837:          if( col->lbchanged || col->ubchanged )
+8838:          {
+10026: SCIP_RETCODE SCIPlpShrinkCols(
+10027:    SCIP_LP*              lp,                 /**< LP data */
+10028:    SCIP_SET*             set,                /**< global SCIP settings */
+10029:    int                   newncols            /**< new number of columns in the LP */
+10030:    )
+10031: {
+10032:    SCIP_COL* col;
+10033:    int c;
+10034: 
+10035:    assert(lp != NULL);
+10036: 
+10037:    SCIPsetDebugMsg(set, "shrinking LP from %d to %d columns\n", lp->ncols, newncols);
+10038:    assert(0 <= newncols);
+10039:    assert(newncols <= lp->ncols);
+10040: 
+10041:    if( newncols < lp->ncols )
+10042:    {
+10043:       assert(!lp->diving);
+10044: 
+10045:       for( c = lp->ncols-1; c >= newncols; --c )
+10046:       {
+10047:          col = lp->cols[c];
+10048:          assert(col != NULL);
+10049:          assert(col->len == 0 || col->rows != NULL);
+10050:          assert(col->var != NULL);
+10051:          assert(SCIPvarGetStatus(col->var) == SCIP_VARSTATUS_COLUMN);
+10052:          assert(SCIPvarGetCol(col->var) == lp->cols[c]);
+10053:          assert(col->lppos == c);
+10054: 
+10055:          /* mark column to be removed from the LP */
+10056:          col->lppos = -1;
+10057:          col->lpdepth = -1;
+10058:          lp->ncols--;
+10059: 
+10060:          /* count removable columns */
+10061:          if( col->removable )
+10062:             lp->nremovablecols--;
+10063: 
+10064:          /* update column arrays of all linked rows */
+10065:          colUpdateDelLP(col, set);
+10066: 
+10067:          /* update the objective function vector norms */
+10068:          lpUpdateObjNorms(lp, set, col->unchangedobj, 0.0);
+10069:       }
+10070:       assert(lp->ncols == newncols);
+10071:       lp->lpifirstchgcol = MIN(lp->lpifirstchgcol, newncols);
+10072: 
+10073:       /* remove columns which are deleted from the lazy column array */
+10074:       c = 0;
+10075:       while( c < lp->nlazycols )
+10076:       {
+10077:          if( lp->lazycols[c]->lppos < 0 )
+10078:          {
+10079:             lp->lazycols[c] = lp->lazycols[lp->nlazycols-1];
+10080:             lp->nlazycols--;
+10081:          }
+10082:          else
+10083:             c++;
+10084:       }
+10085: 
+10086:       /* mark the current LP unflushed */
+10087:       lp->flushed = FALSE;
+10088: 
+10089:       checkLazyColArray(lp, set);
+10090:       checkLinks(lp);
+10091:    }
+10092:    assert(lp->nremovablecols <= lp->ncols);
+10093: 
+10094:    return SCIP_OKAY;
+10095: }
+10096: 
+10097: /** removes and releases all rows after the given number of rows from the LP */
+10098: SCIP_RETCODE SCIPlpShrinkRows(
+10099:    SCIP_LP*              lp,                 /**< LP data */
+10100:    BMS_BLKMEM*           blkmem,             /**< block memory */
+10101:    SCIP_SET*             set,                /**< global SCIP settings */
+10102:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+10103:    SCIP_EVENTFILTER*     eventfilter,        /**< global event filter */
+10104:    int                   newnrows            /**< new number of rows in the LP */
+10105:    )
+10106: {
+10107:    SCIP_ROW* row;
+10108:    int r;
+10109: 
+10110:    assert(lp != NULL);
+10111:    assert(0 <= newnrows && newnrows <= lp->nrows);
+10112: 
+10113:    SCIPsetDebugMsg(set, "shrinking LP from %d to %d rows\n", lp->nrows, newnrows);
+10114:    if( newnrows < lp->nrows )
+10115:    {
+10116:       for( r = lp->nrows-1; r >= newnrows; --r )
+10117:       {
+10118:          row = lp->rows[r];
+10119:          assert(row != NULL);
+10120:          assert(row->len == 0 || row->cols != NULL);
+10121:          assert(row->lppos == r);
+10122: 
+10123:          /* mark row to be removed from the LP */
+10124:          row->lppos = -1;
+10125:          row->lpdepth = -1;
+10126:          lp->nrows--;
+10127: 
+10128:          /* count removable rows */
+10129:          if( row->removable )
+10130:             lp->nremovablerows--;
+10131: 
+10132:          /* update row arrays of all linked columns */
+10133:          rowUpdateDelLP(row);
+10134: 
+10135:          SCIProwUnlock(lp->rows[r]);
+10136: 
+10137:          /* check, if row deletion events are tracked
+10138:           * if so, issue ROWDELETEDLP event
+10139:           */
+10140:          if( eventfilter->len > 0 && (eventfilter->eventmask & SCIP_EVENTTYPE_ROWDELETEDLP) != 0 )  /*lint !e587*/
+10141:          {
+10142:             SCIP_EVENT* event;
+10143: 
+10144:             SCIP_CALL( SCIPeventCreateRowDeletedLP(&event, blkmem, lp->rows[r]) );
+10145:             SCIP_CALL( SCIPeventqueueAdd(eventqueue, blkmem, set, NULL, NULL, NULL, eventfilter, &event) );
+10146:          }
+10147: 
+10148:          SCIP_CALL( SCIProwRelease(&lp->rows[r], blkmem, set, lp) );
+10149:       }
+10150:       assert(lp->nrows == newnrows);
+10151:       lp->lpifirstchgrow = MIN(lp->lpifirstchgrow, newnrows);
+10152: 
+10153:       /* mark the current LP unflushed */
+2970:       {
+2971:          /* mark the current solution invalid */
+2972:          lp->solved = FALSE;
+2973:          lp->primalfeasible = FALSE;
+2974:          lp->primalchecked = FALSE;
+2975:          lp->lpobjval = SCIP_INVALID;
+2976:          lp->lpsolstat = SCIP_LPSOLSTAT_NOTSOLVED;
+2977:       }
+2978:       lp->lpiobjlim = actualobjlim;
+2979:    }
+2980: 
+2981:    return SCIP_OKAY;
+2982: }
+2983: 
+2984: 
+2985: /** sets the feasibility tolerance of the LP solver */
+2986: static
+
+SOURCE prob.h c8cdaf6dcc5ec08e92278de753c8275b46bb6f960f47c1724c308db0298ece37
+489:    );
+490: 
+491: /** invalidates the dual bound */
+492: void SCIPprobInvalidateDualbound(
+493:    SCIP_PROB*            prob                /**< problem data */
+494:    );
+495: 
+496: /** returns the external value of the given internal objective value */
+497: SCIP_Real SCIPprobExternObjval(
+498:    SCIP_PROB*            transprob,          /**< tranformed problem data */
+499:    SCIP_PROB*            origprob,           /**< original problem data */
+500:    SCIP_SET*             set,                /**< global SCIP settings */
+501:    SCIP_Real             objval              /**< internal objective value */
+502:    );
+503: 
+504: /** computes the exact external value of the given internal objective value */
+505: void SCIPprobExternObjvalExact(
+506:    SCIP_PROB*            transprob,          /**< tranformed problem data */
+507:    SCIP_PROB*            origprob,           /**< original problem data */
+508:    SCIP_SET*             set,                /**< global SCIP settings */
+509:    SCIP_RATIONAL*        objval,             /**< internal objective value */
+510:    SCIP_RATIONAL*        objvalext           /**< store external objective value */
+511:    );
+512: 
+513: /** returns the internal value of the given external objective value */
+514: SCIP_Real SCIPprobInternObjval(
+515:    SCIP_PROB*            transprob,          /**< tranformed problem data */
+516:    SCIP_PROB*            origprob,           /**< original problem data */
+517:    SCIP_SET*             set,                /**< global SCIP settings */
+518:    SCIP_Real             objval              /**< external objective value */
+519:    );
+520: 
+521: /** returns the internal value of the given external objective value */
+522: void SCIPprobInternObjvalExact(
+523:    SCIP_PROB*            transprob,          /**< tranformed problem data */
+524:    SCIP_PROB*            origprob,           /**< original problem data */
+525:    SCIP_SET*             set,                /**< global SCIP settings */
+526:    SCIP_RATIONAL*        objval,             /**< internal objective value */
+527:    SCIP_RATIONAL*        objvalint           /**< store internal objective value */
+528:    );
+529: 
+530: /** returns variable of the problem with given name */
+531: SCIP_VAR* SCIPprobFindVar(
+583:    SCIP_PROB*            prob                /**< problem data */
+584:    );
+585: 
+586: /** returns TRUE iff all columns, i.e. every variable with non-empty column w.r.t. all ever created rows, are present
+587:  *  in the LP, and FALSE, if there are additional already existing columns, that may be added to the LP in pricing
+588:  */
+589: SCIP_Bool SCIPprobAllColsInLP(
+590:    SCIP_PROB*            prob,               /**< problem data */
+591:    SCIP_SET*             set,                /**< global SCIP settings */
+592:    SCIP_LP*              lp                  /**< current LP data */
+593:    );
+594: 
+595: /** gets limit on objective function in external space */
+596: SCIP_Real SCIPprobGetObjlim(
+597:    SCIP_PROB*            prob,               /**< problem data */
+598:    SCIP_SET*             set                 /**< global SCIP settings */
+599:    );
+715:  */
+716: 
+717: #define SCIPprobIsPermuted(prob)        ((prob)->permuted)
+718: #define SCIPprobMarkPermuted(prob)      ((prob)->permuted = TRUE)
+719: #define SCIPprobIsTransformed(prob)     ((prob)->transformed)
+720: #define SCIPprobIsObjIntegral(prob)     ((prob)->objisintegral)
+721: #define SCIPprobAllColsInLP(prob,set,lp) (SCIPlpGetNCols(lp) == (prob)->ncolvars && (set)->nactivepricers == 0)
+722: #define SCIPprobGetObjlim(prob,set)     \
+723:    ((prob)->objlim >= SCIP_INVALID ? (SCIP_Real)((prob)->objsense) * SCIPsetInfinity(set) : (prob)->objlim)
+724: #define SCIPprobGetData(prob)           ((prob)->probdata)
+725: #define SCIPprobGetName(prob)           ((prob)->name)
+
+SOURCE tree.h c17a98c1067bf676ddb8822cc6078b88c04359568466fb7cdcd4819d5ca69a41
+750: void SCIPtreeClearDiveBoundChanges(
+751:    SCIP_TREE*            tree                /**< branch and bound tree */
+752:    );
+753: 
+754: /** switches to probing mode and creates a probing root */
+755: SCIP_RETCODE SCIPtreeStartProbing(
+756:    SCIP_TREE*            tree,               /**< branch and bound tree */
+757:    BMS_BLKMEM*           blkmem,             /**< block memory */
+758:    SCIP_SET*             set,                /**< global SCIP settings */
+759:    SCIP_LP*              lp,                 /**< current LP data */
+760:    SCIP_RELAXATION*      relaxation,         /**< global relaxation data */
+761:    SCIP_PROB*            transprob,          /**< transformed problem after presolve */
+762:    SCIP_Bool             strongbranching     /**< is the probing mode used for strongbranching? */
+763:    );
+764: 
+765: /** creates a new probing child node in the probing path */
+766: SCIP_RETCODE SCIPtreeCreateProbingNode(
+786:    SCIP_LPINORMS**       lpinorms,           /**< pointer to LP pricing norms information */
+787:    SCIP_Bool             primalfeas,         /**< primal feasibility when LP state information was stored */
+788:    SCIP_Bool             dualfeas            /**< dual feasibility when LP state information was stored */
+789:    );
+790: 
+791: /** loads the LP state for the current probing node */
+792: SCIP_RETCODE SCIPtreeLoadProbingLPState(
+793:    SCIP_TREE*            tree,               /**< branch and bound tree */
+794:    BMS_BLKMEM*           blkmem,             /**< block memory buffers */
+795:    SCIP_SET*             set,                /**< global SCIP settings */
+796:    SCIP_PROB*            prob,               /**< problem data */
+797:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+798:    SCIP_LP*              lp                  /**< current LP data */
+799:    );
+800: 
+801: /** marks the probing node to have a solved LP relaxation */
+802: SCIP_RETCODE SCIPtreeMarkProbingNodeHasLP(
+803:    SCIP_TREE*            tree,               /**< branch and bound tree */
+804:    BMS_BLKMEM*           blkmem,             /**< block memory */
+805:    SCIP_LP*              lp                  /**< current LP data */
+806:    );
+807: 
+808: /** undoes all changes to the problem applied in probing up to the given probing depth;
+809:  *  the changes of the probing node of the given probing depth are the last ones that remain active;
+810:  *  changes that were applied before calling SCIPtreeCreateProbingNode() cannot be undone
+829: /** switches back from probing to normal operation mode, frees all nodes on the probing path, restores bounds of all
+830:  *  variables and restores active constraints arrays of focus node
+831:  */
+832: SCIP_RETCODE SCIPtreeEndProbing(
+833:    SCIP_TREE*            tree,               /**< branch and bound tree */
+834:    SCIP_REOPT*           reopt,              /**< reoptimization data structure */
+835:    BMS_BLKMEM*           blkmem,             /**< block memory buffers */
+836:    SCIP_SET*             set,                /**< global SCIP settings */
+837:    SCIP_MESSAGEHDLR*     messagehdlr,        /**< message handler */
+838:    SCIP_STAT*            stat,               /**< problem statistics */
+839:    SCIP_PROB*            transprob,          /**< transformed problem after presolve */
+840:    SCIP_PROB*            origprob,           /**< original problem */
+841:    SCIP_LP*              lp,                 /**< current LP data */
+842:    SCIP_RELAXATION*      relaxation,         /**< global relaxation data */
+843:    SCIP_PRIMAL*          primal,             /**< primal LP data */
+844:    SCIP_BRANCHCAND*      branchcand,         /**< branching candidate storage */
+845:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+846:    SCIP_EVENTFILTER*     eventfilter,        /**< global event filter */
+847:    SCIP_CLIQUETABLE*     cliquetable         /**< clique table data structure */
+848:    );
+849: 
+850: /** stores relaxation solution before diving or probing */
+851: SCIP_RETCODE SCIPtreeStoreRelaxSol(
+
+SOURCE scip_sol.h 7555bb44683b3c05f6b3d2104373c7a51cf4148cf6e0a9e37c0303805f59dea4
+815: 
+816: /** maps original space objective value into transformed objective value
+817:  *
+818:  *  @return transformed objective value
+819:  *
+820:  *  @pre This method can be called if SCIP is in one of the following stages:
+821:  *       - \ref SCIP_STAGE_TRANSFORMING
+822:  *       - \ref SCIP_STAGE_TRANSFORMED
+823:  *       - \ref SCIP_STAGE_INITPRESOLVE
+824:  *       - \ref SCIP_STAGE_PRESOLVING
+825:  *       - \ref SCIP_STAGE_EXITPRESOLVE
+826:  *       - \ref SCIP_STAGE_PRESOLVED
+827:  *       - \ref SCIP_STAGE_INITSOLVE
+828:  *       - \ref SCIP_STAGE_SOLVING
+829:  *       - \ref SCIP_STAGE_SOLVED
+830:  */
+831: SCIP_EXPORT
+832: SCIP_Real SCIPtransformObj(
+833:    SCIP*                 scip,               /**< SCIP data structure */
+834:    SCIP_Real             obj                 /**< original space objective value to transform */
+835:    );
+836: 
+837: /** maps transformed objective value into original space
+838:  *
+839:  *  @return objective value into original space
+840:  *
+841:  *  @pre This method can be called if SCIP is in one of the following stages:
+842:  *       - \ref SCIP_STAGE_TRANSFORMING
+843:  *       - \ref SCIP_STAGE_TRANSFORMED
+844:  *       - \ref SCIP_STAGE_INITPRESOLVE
+845:  *       - \ref SCIP_STAGE_PRESOLVING
+846:  *       - \ref SCIP_STAGE_EXITPRESOLVE
+847:  *       - \ref SCIP_STAGE_PRESOLVED
+848:  *       - \ref SCIP_STAGE_INITSOLVE
+849:  *       - \ref SCIP_STAGE_SOLVING
+850:  *       - \ref SCIP_STAGE_SOLVED
+851:  */
+852: SCIP_EXPORT
+853: SCIP_Real SCIPretransformObj(
+854:    SCIP*                 scip,               /**< SCIP data structure */
+855:    SCIP_Real             obj                 /**< transformed objective value to retransform in original space */
+856:    );
+857: 
+858: /** gets clock time, when this solution was found
+
+SOURCE scip_solvingstats.h 11366ace7e24697f4d4b5c60f456185796f7ef48ddabc3270d4d43f2d5418f5c
+1335: /** gets global cutoff bound in transformed problem: a sub problem with lower bound larger than the cutoff
+1336:  *  cannot contain a better feasible solution; usually, this bound is equal to the upper bound, but if the
+1337:  *  objective value is always integral, the cutoff bound is (nearly) one less than the upper bound;
+1338:  *  additionally, due to objective function domain propagation, the cutoff bound can be further reduced
+1339:  *
+1340:  *  @return global cutoff bound in transformed problem
+1341:  *
+1342:  *  @pre This method can be called if SCIP is in one of the following stages:
+1343:  *       - \ref SCIP_STAGE_TRANSFORMED
+1344:  *       - \ref SCIP_STAGE_INITPRESOLVE
+1345:  *       - \ref SCIP_STAGE_PRESOLVING
+1346:  *       - \ref SCIP_STAGE_EXITPRESOLVE
+1347:  *       - \ref SCIP_STAGE_PRESOLVED
+1348:  *       - \ref SCIP_STAGE_INITSOLVE
+1349:  *       - \ref SCIP_STAGE_SOLVING
+1350:  *       - \ref SCIP_STAGE_SOLVED
+1351:  *       - \ref SCIP_STAGE_EXITSOLVE
+1352:  */
+1353: SCIP_EXPORT
+1354: SCIP_Real SCIPgetCutoffbound(
+1355:    SCIP*                 scip                /**< SCIP data structure */
+1356:    );
+1357: 
+1358: /** gets global cutoff bound of exact transformed problem: a sub problem with lower bound larger than the cutoff
+1359:  *  cannot contain a better feasible solution; usually, this bound is equal to the upper bound, but if the
+1360:  *  objective value is always integral, the cutoff bound is (nearly) one less than the upper bound;
+1361:  *  additionally, due to objective function domain propagation, the cutoff bound can be further reduced
+1362:  *
+1363:  *  @return global cutoff bound in transformed problem
+1364:  *
+1365:  *  @pre This method can be called if SCIP is in one of the following stages:
+1366:  *       - \ref SCIP_STAGE_TRANSFORMED
+1367:  *       - \ref SCIP_STAGE_INITPRESOLVE
+1368:  *       - \ref SCIP_STAGE_PRESOLVING
+1369:  *       - \ref SCIP_STAGE_EXITPRESOLVE
+1370:  *       - \ref SCIP_STAGE_PRESOLVED
+1371:  *       - \ref SCIP_STAGE_INITSOLVE
+1372:  *       - \ref SCIP_STAGE_SOLVING
+1373:  *       - \ref SCIP_STAGE_SOLVED
+1374:  *       - \ref SCIP_STAGE_EXITSOLVE
+1375:  */
+1376: SCIP_EXPORT
+1377: SCIP_RATIONAL* SCIPgetCutoffboundExact(
+1378:    SCIP*                 scip                /**< SCIP data structure */
+1379:    );
+1380: 
+
+SOURCE scip_probing.h 23cdb33d5d69b3f1003659359acac21750a111bcf8c5fa583f61068161992985
+135:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+136:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+137:  *
+138:  *  @pre This method can be called if @p scip is in one of the following stages:
+139:  *       - \ref SCIP_STAGE_PRESOLVING
+140:  *       - \ref SCIP_STAGE_SOLVING
+141:  */
+142: SCIP_EXPORT
+143: SCIP_RETCODE SCIPbacktrackProbing(
+144:    SCIP*                 scip,               /**< SCIP data structure */
+145:    int                   probingdepth        /**< probing depth of the node in the probing path that should be reactivated */
+146:    );
+147: 
+148: /** quits probing and resets bounds and constraints to the focus node's environment
+149:  *
+150:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+151:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+152:  *
+153:  *  @pre This method can be called if @p scip is in one of the following stages:
+154:  *       - \ref SCIP_STAGE_PRESOLVING
+155:  *       - \ref SCIP_STAGE_SOLVING
+156:  */
+157: SCIP_EXPORT
+158: SCIP_RETCODE SCIPendProbing(
+159:    SCIP*                 scip                /**< SCIP data structure */
+160:    );
+161: 
+230:  *
+231:  *  @return \ref SCIP_OKAY is returned if everything worked. Otherwise a suitable error code is passed. See \ref
+232:  *          SCIP_Retcode "SCIP_RETCODE" for a complete list of error codes.
+233:  *
+234:  *  @pre This method can be called if @p scip is in one of the following stages:
+235:  *       - \ref SCIP_STAGE_PRESOLVING
+236:  *       - \ref SCIP_STAGE_SOLVING
+237:  *
+238:  *  @pre The variable needs to be a column variable.
+239:  */
+240: SCIP_EXPORT
+241: SCIP_RETCODE SCIPchgVarObjProbing(
+242:    SCIP*                 scip,               /**< SCIP data structure */
+243:    SCIP_VAR*             var,                /**< variable to change the objective for */
+244:    SCIP_Real             newobj              /**< new objective function value */
+245:    );
+246: 
+247: /** returns whether the objective function has changed during probing mode
+248:  *
+249:  *  @return \ref TRUE if objective has changed, \ref FALSE otherwise
+250:  *
+251:  *  @pre This method can be called if @p scip is in one of the following stages:
+252:  *       - \ref SCIP_STAGE_TRANSFORMED
+253:  *       - \ref SCIP_STAGE_INITPRESOLVE
+254:  *       - \ref SCIP_STAGE_PRESOLVING
+255:  *       - \ref SCIP_STAGE_EXITPRESOLVE
+256:  *       - \ref SCIP_STAGE_PRESOLVED
+
+SOURCE var.c ea0cb6bececbe35589c3f26f214fc8392d1199ccaa2266ee620b6f2328b38d60
+9584: 
+9585: /** adds value to objective value of variable */
+9586: SCIP_RETCODE SCIPvarAddObj(
+9587:    SCIP_VAR*             var,                /**< variable to change */
+9588:    BMS_BLKMEM*           blkmem,             /**< block memory */
+9589:    SCIP_SET*             set,                /**< global SCIP settings */
+9590:    SCIP_STAT*            stat,               /**< problem statistics */
+9591:    SCIP_PROB*            transprob,          /**< transformed problem data */
+9592:    SCIP_PROB*            origprob,           /**< original problem data */
+9593:    SCIP_PRIMAL*          primal,             /**< primal data */
+9594:    SCIP_TREE*            tree,               /**< branch and bound tree */
+9595:    SCIP_REOPT*           reopt,              /**< reoptimization data structure */
+9596:    SCIP_LP*              lp,                 /**< current LP data */
+9597:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+9598:    SCIP_EVENTFILTER*     eventfilter,        /**< global event filter */
+9599:    SCIP_Real             addobj              /**< additional objective value for variable */
+9600:    )
+9601: {
+9602:    assert(var != NULL);
+9603:    assert(set != NULL);
+9604:    assert(var->scip == set->scip);
+9605:    assert(set->stage < SCIP_STAGE_INITSOLVE);
+9606: 
+9607:    SCIPsetDebugMsg(set, "adding %g to objective value %g of <%s>\n", addobj, var->obj, var->name);
+9608: 
+9609:    if( !SCIPsetIsZero(set, addobj) )
+
+INDEX var.c domain undo
+1059: SCIP_RETCODE SCIPboundchgUndo(
+1640: SCIP_RETCODE SCIPdomchgUndo(

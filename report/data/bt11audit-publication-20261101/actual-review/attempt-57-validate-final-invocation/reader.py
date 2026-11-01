@@ -1,0 +1,4 @@
+import pathlib,json,sys,ast
+O=pathlib.Path.cwd();p=O/'seal-source-v2.py';assert p.is_file();source=p.read_text();ast.parse(source);assert "for a in sorted(p for p in O.glob('attempt-*') if p.is_dir()):" in source
+original=json.loads((O/'seal-invocation.json').read_text());assert pathlib.Path(original['argv'][0]).is_file();assert pathlib.Path(sys.executable).is_file()
+(O/'seal-invocation-v2-prevalidation.json').write_bytes((O/'seal-invocation-v2.json').read_bytes());meta=json.loads((O/'seal-invocation-v2.json').read_text());meta['argv']=[sys.executable,'-B',str(p)];meta['executable_validated_absolute']=True;(O/'seal-invocation-v2.json').write_text(json.dumps(meta,indent=2)+'\n');print('Validated actual executable',sys.executable,'fresh sealer syntax, paths and unique capture prefix. Original metadata retained.')

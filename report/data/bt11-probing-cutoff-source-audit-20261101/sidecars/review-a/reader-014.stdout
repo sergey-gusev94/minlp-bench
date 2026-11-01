@@ -1,0 +1,646 @@
+SOURCE primal.c SHA256 da6d2edde6c501a310fc3d78fef7a87e114829440bd1afe391785832528fa28b LINES 402 714
+402: SCIP_RETCODE primalSetUpperbound(
+403:    SCIP_PRIMAL*          primal,             /**< primal data */
+404:    BMS_BLKMEM*           blkmem,             /**< block memory */
+405:    SCIP_SET*             set,                /**< global SCIP settings */
+406:    SCIP_STAT*            stat,               /**< problem statistics data */
+407:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+408:    SCIP_EVENTFILTER*     eventfilter,        /**< global event filter */
+409:    SCIP_PROB*            prob,               /**< transformed problem after presolve */
+410:    SCIP_TREE*            tree,               /**< branch and bound tree */
+411:    SCIP_REOPT*           reopt,              /**< reoptimization data structure */
+412:    SCIP_LP*              lp,                 /**< current LP data */
+413:    SCIP_Real             upperbound          /**< new upper bound */
+414:    )
+415: {
+416:    SCIP_Real cutoffbound;
+417: 
+418:    assert(primal != NULL);
+419:    assert(stat != NULL);
+420:    assert(upperbound <= SCIPsetInfinity(set));
+421:    assert(upperbound <= primal->upperbound || stat->nnodes == 0);
+422: 
+423:    SCIPsetDebugMsg(set, "changing upper bound from %g to %g\n", primal->upperbound, upperbound);
+424: 
+425:    primal->upperbound = upperbound;
+426: 
+427:    /* if objective value is always integral, the cutoff bound can be reduced to nearly the previous integer number */
+428:    if( SCIPprobIsObjIntegral(prob) && !SCIPsetIsInfinity(set, upperbound) )
+429:    {
+430:       SCIP_Real delta;
+431: 
+432:       delta = SCIPsetCutoffbounddelta(set);
+433: 
+434:       cutoffbound = SCIPsetFeasCeil(set, upperbound) - (1.0 - delta);
+435:       cutoffbound = MIN(cutoffbound, upperbound); /* SCIPsetFeasCeil() can increase bound by almost 1.0 due to numerics
+436:                                                    * and very large upperbound value */
+437:    }
+438:    else
+439:       cutoffbound = upperbound;
+440: 
+441:    /* update cutoff bound */
+442:    if( cutoffbound < primal->cutoffbound )
+443:    {
+444:       SCIP_CALL( primalSetCutoffbound(primal, blkmem, set, stat, prob, eventqueue, eventfilter, tree, reopt, lp, cutoffbound) );
+445:    }
+446: 
+447:    /* update upper bound in visualization output */
+448:    if( SCIPtreeGetCurrentDepth(tree) >= 0 )
+449:    {
+450:       SCIPvisualUpperbound(stat->visual, set, stat, primal->upperbound);
+451:    }
+452: 
+453:    return SCIP_OKAY;
+454: }
+455: 
+456: /** sets upper bound in primal data and in LP solver */
+457: static
+458: SCIP_RETCODE primalSetUpperboundExact(
+459:    SCIP_PRIMAL*          primal,             /**< primal data */
+460:    BMS_BLKMEM*           blkmem,             /**< block memory */
+461:    SCIP_SET*             set,                /**< global SCIP settings */
+462:    SCIP_STAT*            stat,               /**< problem statistics data */
+463:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+464:    SCIP_EVENTFILTER*     eventfilter,        /**< global event filter */
+465:    SCIP_PROB*            prob,               /**< transformed problem after presolve */
+466:    SCIP_TREE*            tree,               /**< branch and bound tree */
+467:    SCIP_REOPT*           reopt,              /**< reoptimization data structure */
+468:    SCIP_LP*              lp,                 /**< current LP data */
+469:    SCIP_RATIONAL*        upperbound          /**< new upper bound */
+470:    )
+471: {
+472:    SCIP_RATIONAL* cutoffbound;
+473: 
+474:    assert(primal != NULL);
+475:    assert(stat != NULL);
+476:    assert(set->exact_enable);
+477:    assert(SCIPrationalIsLEReal(upperbound, SCIPsetInfinity(set)));
+478:    assert(SCIPrationalIsLEReal(upperbound, primal->upperbound) || stat->nnodes == 0);
+479: 
+480:    SCIPrationalDebugMessage("changing upper bound from %q to %q\n", primal->upperboundexact, upperbound);
+481: 
+482:    SCIP_CALL( SCIPrationalCreateBuffer(set->buffer, &cutoffbound) );
+483:    SCIPrationalSetRational(primal->upperboundexact, upperbound);
+484:    primal->upperbound = SCIPrationalRoundReal(primal->upperboundexact, SCIP_R_ROUND_UPWARDS);
+485: 
+486:    /* if objective value is always integral, the cutoff bound can be reduced to nearly the previous integer number */
+487:    if( SCIPprobIsObjIntegral(prob) && !SCIPrationalIsInfinity(upperbound) )
+488:    {
+489:       SCIP_Real delta;
+490: 
+491:       delta = SCIPsetCutoffbounddelta(set);
+492: 
+493:       SCIPrationalRoundInteger(cutoffbound, primal->upperboundexact, SCIP_R_ROUND_UPWARDS);
+494:       SCIPrationalDiffReal(cutoffbound, cutoffbound, 1.0);
+495:       SCIPrationalAddReal(cutoffbound, cutoffbound, delta);
+496:    }
+497:    else
+498:       SCIPrationalSetRational(cutoffbound, upperbound);
+499: 
+500:    /* update cutoff bound */
+501:    if( SCIPrationalIsLT(cutoffbound, primal->cutoffboundexact) )
+502:    {
+503:       SCIP_CALL( primalSetCutoffboundExact(primal, blkmem, set, stat, prob, eventqueue, eventfilter, tree, reopt, lp, cutoffbound) );
+504:    }
+505: 
+506:    /* update upper bound in visualization output */
+507:    if( SCIPtreeGetCurrentDepth(tree) >= 0 )
+508:    {
+509:       SCIPvisualUpperbound(stat->visual, set, stat, primal->upperbound);
+510:    }
+511: 
+512:    SCIPrationalFreeBuffer(set->buffer, &cutoffbound);
+513: 
+514:    return SCIP_OKAY;
+515: }
+516: 
+517: /** sets upper bound in primal data and in LP solver */
+518: SCIP_RETCODE SCIPprimalSetUpperbound(
+519:    SCIP_PRIMAL*          primal,             /**< primal data */
+520:    BMS_BLKMEM*           blkmem,             /**< block memory */
+521:    SCIP_SET*             set,                /**< global SCIP settings */
+522:    SCIP_STAT*            stat,               /**< problem statistics data */
+523:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+524:    SCIP_EVENTFILTER*     eventfilter,        /**< global event filter */
+525:    SCIP_PROB*            prob,               /**< transformed problem after presolve */
+526:    SCIP_TREE*            tree,               /**< branch and bound tree */
+527:    SCIP_REOPT*           reopt,              /**< reoptimization data structure */
+528:    SCIP_LP*              lp,                 /**< current LP data */
+529:    SCIP_Real             upperbound          /**< new upper bound */
+530:    )
+531: {
+532:    assert(primal != NULL);
+533:    assert(upperbound <= SCIPsetInfinity(set));
+534: 
+535:    if( upperbound < primal->upperbound )
+536:    {
+537:       /* update primal bound */
+538:       SCIP_CALL( primalSetUpperbound(primal, blkmem, set, stat, eventqueue, eventfilter, prob, tree, reopt, lp, upperbound) );
+539:    }
+540:    else if( upperbound > primal->upperbound )
+541:    {
+542:       SCIPerrorMessage("invalid increase in upper bound\n");
+543:       return SCIP_INVALIDDATA;
+544:    }
+545: 
+546:    return SCIP_OKAY;
+547: }
+548: 
+549: /** updates upper bound and cutoff bound in primal data after a tightening of the problem's objective limit */
+550: SCIP_RETCODE SCIPprimalUpdateObjlimit(
+551:    SCIP_PRIMAL*          primal,             /**< primal data */
+552:    BMS_BLKMEM*           blkmem,             /**< block memory */
+553:    SCIP_SET*             set,                /**< global SCIP settings */
+554:    SCIP_STAT*            stat,               /**< problem statistics data */
+555:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+556:    SCIP_EVENTFILTER*     eventfilter,        /**< global event filter */
+557:    SCIP_PROB*            transprob,          /**< transformed problem data */
+558:    SCIP_PROB*            origprob,           /**< original problem data */
+559:    SCIP_TREE*            tree,               /**< branch and bound tree */
+560:    SCIP_REOPT*           reopt,              /**< reoptimization data structure */
+561:    SCIP_LP*              lp                  /**< current LP data */
+562:    )
+563: {
+564:    SCIP_Real objlimit;
+565:    SCIP_Real inf;
+566: 
+567:    assert(primal != NULL);
+568: 
+569:    /* get internal objective limit */
+570:    objlimit = SCIPprobInternObjval(transprob, origprob, set, SCIPprobGetObjlim(origprob, set));
+571:    inf = SCIPsetInfinity(set);
+572:    objlimit = MIN(objlimit, inf);
+573: 
+574:    /* update the cutoff bound */
+575:    if( objlimit < primal->cutoffbound )
+576:    {
+577:       SCIP_CALL( primalSetCutoffbound(primal, blkmem, set, stat, transprob, eventqueue, eventfilter, tree, reopt, lp, objlimit) );
+578:    }
+579: 
+580:    /* set new upper bound (and decrease cutoff bound, if objective value is always integral) */
+581:    if( objlimit < primal->upperbound )
+582:    {
+583:       SCIP_CALL( primalSetUpperbound(primal, blkmem, set, stat, eventqueue, eventfilter, transprob, tree, reopt, lp, objlimit) );
+584:    }
+585: 
+586:    return SCIP_OKAY;
+587: }
+588: 
+589: /** recalculates upper bound and cutoff bound in primal data after a change of the problem's objective offset */
+590: SCIP_RETCODE SCIPprimalUpdateObjoffset(
+591:    SCIP_PRIMAL*          primal,             /**< primal data */
+592:    BMS_BLKMEM*           blkmem,             /**< block memory */
+593:    SCIP_SET*             set,                /**< global SCIP settings */
+594:    SCIP_STAT*            stat,               /**< problem statistics data */
+595:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+596:    SCIP_EVENTFILTER*     eventfilter,        /**< global event filter */
+597:    SCIP_PROB*            transprob,          /**< tranformed problem data */
+598:    SCIP_PROB*            origprob,           /**< original problem data */
+599:    SCIP_TREE*            tree,               /**< branch and bound tree */
+600:    SCIP_REOPT*           reopt,              /**< reoptimization data structure */
+601:    SCIP_LP*              lp                  /**< current LP data */
+602:    )
+603: {
+604:    SCIP_Real upperbound;
+605:    SCIP_Real inf;
+606: 
+607:    assert(primal != NULL);
+608:    assert(SCIPsetGetStage(set) <= SCIP_STAGE_PRESOLVED);
+609: 
+610:    /* recalculate internal objective limit */
+611:    upperbound = SCIPprobInternObjval(transprob, origprob, set, SCIPprobGetObjlim(origprob, set));
+612:    inf = SCIPsetInfinity(set);
+613:    upperbound = MIN(upperbound, inf);
+614: 
+615:    /* resort current primal solutions */
+616:    sortPrimalSols(primal, set, origprob, transprob);
+617: 
+618:    /* compare objective limit to currently best solution */
+619:    if( primal->nsols > 0 )
+620:    {
+621:       SCIP_Real obj;
+622: 
+623:       assert(SCIPsolIsOriginal(primal->sols[0]));
+624:       obj = SCIPsolGetObj(primal->sols[0], set, transprob, origprob);
+625: 
+626:       upperbound = MIN(upperbound, obj);
+627:    }
+628: 
+629:    /* invalidate old upper bound */
+630:    SCIP_CALL( primalSetUpperbound(primal, blkmem, set, stat, eventqueue, eventfilter, transprob, tree, reopt, lp, SCIPsetInfinity(set)) );
+631: 
+632:    /* reset the cutoff bound
+633:     *
+634:     * @note we might need to relax the bound since in presolving the objective correction of an
+635:     *       aggregation is still in progress
+636:     */
+637:    SCIP_CALL( primalSetCutoffbound(primal, blkmem, set, stat, transprob, eventqueue, eventfilter, tree, reopt, lp, upperbound) );
+638: 
+639:    /* set new upper bound (and decrease cutoff bound, if objective value is always integral) */
+640:    SCIP_CALL( primalSetUpperbound(primal, blkmem, set, stat, eventqueue, eventfilter, transprob, tree, reopt, lp, upperbound) );
+641: 
+642:    return SCIP_OKAY;
+643: }
+644: 
+645: /** recalculates upper bound and cutoff bound in primal data after a change of the problem's objective offset */
+646: SCIP_RETCODE SCIPprimalUpdateObjoffsetExact(
+647:    SCIP_PRIMAL*          primal,             /**< primal data */
+648:    BMS_BLKMEM*           blkmem,             /**< block memory */
+649:    SCIP_SET*             set,                /**< global SCIP settings */
+650:    SCIP_STAT*            stat,               /**< problem statistics data */
+651:    SCIP_EVENTQUEUE*      eventqueue,         /**< event queue */
+652:    SCIP_EVENTFILTER*     eventfilter,        /**< global event filter */
+653:    SCIP_PROB*            transprob,          /**< tranformed problem data */
+654:    SCIP_PROB*            origprob,           /**< original problem data */
+655:    SCIP_TREE*            tree,               /**< branch and bound tree */
+656:    SCIP_REOPT*           reopt,              /**< reoptimization data structure */
+657:    SCIP_LP*              lp                  /**< current LP data */
+658:    )
+659: {
+660:    SCIP_RATIONAL* upperbound;
+661:    SCIP_RATIONAL* tmp;
+662:    SCIP_RATIONAL* inf;
+663: 
+664:    assert(primal != NULL);
+665:    assert(SCIPsetGetStage(set) <= SCIP_STAGE_PRESOLVED);
+666: 
+667:    SCIP_CALL( SCIPrationalCreateBuffer(set->buffer, &tmp) );
+668:    SCIP_CALL( SCIPrationalCreateBuffer(set->buffer, &upperbound) );
+669:    SCIP_CALL( SCIPrationalCreateBuffer(set->buffer, &inf) );
+670: 
+671:    /* recalculate internal objective limit */
+672:    SCIPrationalSetReal(tmp, SCIPprobGetObjlim(origprob, set));
+673:    SCIPrationalSetInfinity(inf);
+674:    SCIPprobInternObjvalExact(transprob, origprob, set, tmp, upperbound);
+675: 
+676:    /* resort current primal solutions */
+677:    sortPrimalSols(primal, set, origprob, transprob);
+678: 
+679:    /* compare objective limit to currently best solution */
+680:    if( primal->nsols > 0 )
+681:    {
+682:       SCIP_RATIONAL* obj;
+683: 
+684:       SCIP_CALL( SCIPrationalCreateBuffer(set->buffer, &obj) );
+685: 
+686:       assert(SCIPsolIsOriginal(primal->sols[0]));
+687: 
+688:       if( !SCIPsolIsExact(primal->sols[0]) )
+689:          SCIPrationalSetReal(obj, SCIPsolGetObj(primal->sols[0], set, transprob, origprob));
+690:       else
+691:          SCIPsolGetObjExact(primal->sols[0], set, transprob, origprob, obj);
+692: 
+693:       SCIPrationalMin(upperbound, upperbound, obj);
+694: 
+695:       SCIPrationalFreeBuffer(set->buffer, &obj);
+696:    }
+697: 
+698:    /* invalidate old upper bound */
+699:    SCIP_CALL( primalSetUpperboundExact(primal, blkmem, set, stat, eventqueue, eventfilter, transprob, tree, reopt, lp, inf) );
+700: 
+701:    /* reset the cutoff bound
+702:     *
+703:     * @note we might need to relax the bound since in presolving the objective correction of an
+704:     *       aggregation is still in progress
+705:     */
+706:    SCIP_CALL( primalSetCutoffboundExact(primal, blkmem, set, stat, transprob, eventqueue, eventfilter, tree, reopt, lp, upperbound) );
+707: 
+708:    /* set new upper bound (and decrease cutoff bound, if objective value is always integral) */
+709:    SCIP_CALL( primalSetUpperboundExact(primal, blkmem, set, stat, eventqueue, eventfilter, transprob, tree, reopt, lp, upperbound) );
+710: 
+711:    SCIPrationalFreeBuffer(set->buffer, &inf);
+712:    SCIPrationalFreeBuffer(set->buffer, &upperbound);
+713:    SCIPrationalFreeBuffer(set->buffer, &tmp);
+714: 
+SOURCE primal.c SHA256 da6d2edde6c501a310fc3d78fef7a87e114829440bd1afe391785832528fa28b LINES 787 798
+787: SCIP_Bool SCIPprimalUpperboundIsSol(
+788:    SCIP_PRIMAL*          primal,             /**< primal data */
+789:    SCIP_SET*             set,                /**< global SCIP settings */
+790:    SCIP_PROB*            transprob,          /**< tranformed problem data */
+791:    SCIP_PROB*            origprob            /**< original problem data */
+792:    )
+793: {
+794:    assert(primal != NULL);
+795: 
+796:    return (primal->nsols > 0 && SCIPsetIsEQ(set, primal->upperbound, SCIPsolGetObj(primal->sols[0], set, transprob, origprob)));
+797: }
+798: 
+SOURCE lp.c SHA256 c231d694da85e2679e51c4611b73f51355d1129c65bb5dfa94dcfbae029e0ba9 LINES 822 945
+822: #define checkRowSqrnorm(row) /**/
+823: #define checkRowSumnorm(row) /**/
+824: #define checkRowObjprod(row) /**/
+825: #endif
+826: 
+827: /*
+828:  * Local methods for pseudo and loose objective values
+829:  */
+830: 
+831: /** recompute the pseudo solution value from scratch, if it was marked to be unreliable before
+832:  *
+833:  *  Safe version for use in exact SCIP.
+834:  */
+835: static
+836: void recomputeSafeLooseObjectiveValue(
+837:    SCIP_LP*              lp,                 /**< current LP data */
+838:    SCIP_SET*             set,                /**< global SCIP settings */
+839:    SCIP_PROB*            prob                /**< problem data */
+840:    )
+841: {
+842:    SCIP_VAR** vars;
+843:    SCIP_INTERVAL obj;
+844:    SCIP_INTERVAL bnd;
+845:    SCIP_INTERVAL res;
+846:    SCIP_INTERVAL prod;
+847:    int nvars;
+848:    int v;
+849: 
+850:    assert(lp != NULL);
+851:    assert(set != NULL);
+852:    assert(prob != NULL);
+853:    assert(set->exact_enable);
+854: 
+855:    vars = prob->vars;
+856:    nvars = prob->nvars;
+857: 
+858:    SCIPintervalSet(&res, 0.0);
+859: 
+860:    /* iterate over all variables in the problem */
+861:    for( v = 0; v < nvars; ++v )
+862:    {
+863:       if( SCIPvarGetStatus(vars[v]) == SCIP_VARSTATUS_LOOSE )
+864:       {
+865:          SCIPintervalSetRational(&obj, SCIPvarGetObjExact(vars[v]));
+866: 
+867:          /* we are only interested in variables with a finite impact, because the infinity counters should be correct */
+868:          if( obj.sup > 0 && !SCIPsetIsInfinity(set, -SCIPvarGetLbLocal(vars[v])) )
+869:          {
+870:             SCIPintervalSet(&bnd, SCIPvarGetLbLocal(vars[v]));
+871:             SCIPintervalMul(SCIPsetInfinity(set), &prod, obj, bnd);
+872:             SCIPintervalAdd(SCIPsetInfinity(set), &res, res, prod);
+873:          }
+874:          else if( obj.inf < 0 && !SCIPsetIsInfinity(set, SCIPvarGetUbLocal(vars[v])) )
+875:          {
+876:             SCIPintervalSet(&bnd, SCIPvarGetUbLocal(vars[v]));
+877:             SCIPintervalMul(SCIPsetInfinity(set), &prod, obj, bnd);
+878:             SCIPintervalAdd(SCIPsetInfinity(set), &res, res, prod);
+879:          }
+880:       }
+881:    }
+882: 
+883:    /* the recomputed value is reliable */
+884:    lp->looseobjval = SCIPintervalGetInf(res);
+885:    lp->rellooseobjval = lp->looseobjval;
+886:    lp->looseobjvalid = TRUE;
+887: }
+888: 
+889: /** recompute the loose objective value from scratch, if it was marked to be unreliable before */
+890: static
+891: void recomputeLooseObjectiveValue(
+892:    SCIP_LP*              lp,                 /**< current LP data */
+893:    SCIP_SET*             set,                /**< global SCIP settings */
+894:    SCIP_PROB*            prob                /**< problem data */
+895:    )
+896: {
+897:    SCIP_VAR** vars;
+898:    SCIP_Real obj;
+899:    int nvars;
+900:    int v;
+901: 
+902:    assert(lp != NULL);
+903:    assert(set != NULL);
+904:    assert(prob != NULL);
+905:    assert(!lp->looseobjvalid);
+906: 
+907:    vars = prob->vars;
+908:    nvars = prob->nvars;
+909:    lp->looseobjval = 0.0;
+910: 
+911:    if( set->exact_enable )
+912:    {
+913:       recomputeSafeLooseObjectiveValue(lp, set, prob);
+914:       return;
+915:    }
+916: 
+917:    /* iterate over all variables in the problem */
+918:    for( v = 0; v < nvars; ++v )
+919:    {
+920:       if( SCIPvarGetStatus(vars[v]) == SCIP_VARSTATUS_LOOSE )
+921:       {
+922:          obj = SCIPvarGetObj(vars[v]);
+923: 
+924:          /* we are only interested in variables with a finite impact, because the infinity counters should be correct */
+925:          if( SCIPsetIsPositive(set, obj) && !SCIPsetIsInfinity(set, -SCIPvarGetLbLocal(vars[v])) )
+926:             lp->looseobjval += obj * SCIPvarGetLbLocal(vars[v]);
+927:          else if( SCIPsetIsNegative(set, obj) && !SCIPsetIsInfinity(set, SCIPvarGetUbLocal(vars[v])) )
+928:             lp->looseobjval += obj * SCIPvarGetUbLocal(vars[v]);
+929:       }
+930:    }
+931: 
+932:    /* the recomputed value is reliable */
+933:    lp->rellooseobjval = lp->looseobjval;
+934:    lp->looseobjvalid = TRUE;
+935: }
+936: 
+937: /** recompute the pseudo solution value from scratch, if it was marked to be unreliable before
+938:  *
+939:  *  Safe version for use in exact SCIP.
+940:  */
+941: static
+942: void recomputeSafePseudoObjectiveValue(
+943:    SCIP_LP*              lp,                 /**< current LP data */
+944:    SCIP_SET*             set,                /**< global SCIP settings */
+945:    SCIP_PROB*            prob                /**< problem data */
+SOURCE lp.c SHA256 c231d694da85e2679e51c4611b73f51355d1129c65bb5dfa94dcfbae029e0ba9 LINES 2850 2986
+2850:    assert(lp != NULL);
+2851: 
+2852:    retcode = SCIPlpiGetRealpar(lp->lpi, lpparam, &lpivalue);
+2853: 
+2854:    /* ignore unknown parameter error */
+2855:    if( retcode == SCIP_PARAMETERUNKNOWN )
+2856:       return SCIP_OKAY;
+2857: 
+2858:    /* check value */
+2859:    assert(lpivalue == value); /*lint !e777*/
+2860: 
+2861:    return retcode;
+2862: }
+2863: #else
+2864: #define lpCheckIntpar(lp, lpparam, value) SCIP_OKAY
+2865: #define lpCheckBoolpar(lp, lpparam, value) SCIP_OKAY
+2866: #define lpCheckRealpar(lp, lpparam, value) SCIP_OKAY
+2867: #endif
+2868: 
+2869: /** should the objective limit of the LP solver be disabled */
+2870: #define lpCutoffDisabled(set, prob, lp) (set->lp_disablecutoff == 1 || (set->lp_disablecutoff == 2 && !SCIPprobAllColsInLP(prob, set, lp)))
+2871: 
+2872: /** sets the objective limit of the LP solver
+2873:  *
+2874:  *  Note that we are always minimizing.
+2875:  */
+2876: static
+2877: SCIP_RETCODE lpSetObjlim(
+2878:    SCIP_LP*              lp,                 /**< current LP data */
+2879:    SCIP_SET*             set,                /**< global SCIP settings */
+2880:    SCIP_PROB*            prob,               /**< problem data */
+2881:    SCIP_Real             objlim,             /**< new objective limit */
+2882:    SCIP_Bool*            success             /**< pointer to store whether the parameter was actually changed */
+2883:    )
+2884: {
+2885:    assert(lp != NULL);
+2886:    assert(set != NULL);
+2887:    assert(success != NULL);
+2888: 
+2889:    *success = FALSE;
+2890: 
+2891:    /* if the objective limit is disabled or SCIP infinity, make sure that the LP objective limit is deactivated by
+2892:     * setting it to the LP solver's infinity
+2893:     */
+2894:    if( lpCutoffDisabled(set, prob, lp) || SCIPsetIsInfinity(set, objlim) )
+2895:       objlim = SCIPlpiInfinity(lp->lpi);
+2896: 
+2897:    SCIP_CALL( lpCheckRealpar(lp, SCIP_LPPAR_OBJLIM, lp->lpiobjlim) );
+2898: 
+2899:    if( objlim != lp->lpiobjlim ) /*lint !e777*/
+2900:    {
+2901:       SCIP_CALL( lpSetRealpar(lp, SCIP_LPPAR_OBJLIM, objlim, success) );
+2902:       if( *success )
+2903:       {
+2904:          SCIP_Real actualobjlim;
+2905: 
+2906:          /* check whether the parameter was actually changed or already was at the boundary of the LP solver's parameter range */
+2907:          SCIP_CALL( SCIPlpiGetRealpar(lp->lpi, SCIP_LPPAR_OBJLIM, &actualobjlim) );
+2908:          if( actualobjlim != lp->lpiobjlim ) /*lint !e777*/
+2909:          {
+2910:             /* mark the current solution invalid */
+2911:             lp->solved = FALSE;
+2912:             lp->primalfeasible = FALSE;
+2913:             lp->primalchecked = FALSE;
+2914:             lp->lpobjval = SCIP_INVALID;
+2915:             lp->lpsolstat = SCIP_LPSOLSTAT_NOTSOLVED;
+2916:          }
+2917:          lp->lpiobjlim = actualobjlim;
+2918:       }
+2919:    }
+2920: 
+2921:    return SCIP_OKAY;
+2922: }
+2923: 
+2924: /** adjust the objective limit of the lp solver to make safe dual bounding possible
+2925:  *
+2926:  *  Note that we are always minimizing.
+2927:  */
+2928: static
+2929: SCIP_RETCODE lpAdjustObjlimForExactSolve(
+2930:    SCIP_LP*              lp,                 /**< current LP data */
+2931:    SCIP_SET*             set,                /**< global SCIP settings */
+2932:    SCIP_PROB*            prob,               /**< problem data */
+2933:    SCIP_STAT*            stat,               /**< problem statistics */
+2934:    SCIP_Bool*            success             /**< pointer to store whether the parameter was actually changed */
+2935:    )
+2936: {
+2937:    SCIP_Real adjustedobjlim;
+2938:    SCIP_Real avgboundingerror;
+2939: 
+2940:    assert(lp != NULL);
+2941:    assert(set != NULL);
+2942:    assert(success != NULL);
+2943: 
+2944:    *success = FALSE;
+2945: 
+2946:    /* we disabled the objective limit in the LP solver or we are not in exact solving mode */
+2947:    if( !set->exact_enable || lpCutoffDisabled(set, prob, lp) )
+2948:       return SCIP_OKAY;
+2949: 
+2950:    /* no need to adjust in infinity case */
+2951:    if( SCIPsetIsInfinity(set, lp->lpiobjlim) )
+2952:       return SCIP_OKAY;
+2953: 
+2954:    SCIP_CALL( lpCheckRealpar(lp, SCIP_LPPAR_OBJLIM, lp->lpiobjlim) );
+2955: 
+2956:    if( stat->nboundshift + stat->nprojshift + stat->nexlp == 0 )
+2957:       avgboundingerror = 1.0;
+2958:    else
+2959:       avgboundingerror = (stat->boundingerrorbs + stat->boundingerrorps + stat->boundingerrorexlp) / (stat->nboundshift + stat->nprojshift + stat->nexlp);
+2960:    adjustedobjlim = lp->lpiobjlim + MAX(avgboundingerror, 1e-6);
+2961: 
+2962:    SCIP_CALL( lpSetRealpar(lp, SCIP_LPPAR_OBJLIM, adjustedobjlim, success) );
+2963:    if( *success )
+2964:    {
+2965:       SCIP_Real actualobjlim;
+2966: 
+2967:       /* check whether the parameter was actually changed or already was at the boundary of the LP solver's parameter range */
+2968:       SCIP_CALL( SCIPlpiGetRealpar(lp->lpi, SCIP_LPPAR_OBJLIM, &actualobjlim) );
+2969:       if( actualobjlim != lp->lpiobjlim ) /*lint !e777*/
+2970:       {
+2971:          /* mark the current solution invalid */
+2972:          lp->solved = FALSE;
+2973:          lp->primalfeasible = FALSE;
+2974:          lp->primalchecked = FALSE;
+2975:          lp->lpobjval = SCIP_INVALID;
+2976:          lp->lpsolstat = SCIP_LPSOLSTAT_NOTSOLVED;
+2977:       }
+2978:       lp->lpiobjlim = actualobjlim;
+2979:    }
+2980: 
+2981:    return SCIP_OKAY;
+2982: }
+2983: 
+2984: 
+2985: /** sets the feasibility tolerance of the LP solver */
+2986: static
+SOURCE lp.c SHA256 c231d694da85e2679e51c4611b73f51355d1129c65bb5dfa94dcfbae029e0ba9 LINES 12013 12067
+12013:    assert(lp != NULL);
+12014:    assert(lp->flushed);
+12015:    assert(set != NULL);
+12016:    assert(stat != NULL);
+12017:    assert(lperror != NULL);
+12018:    assert(timelimit != NULL);
+12019: 
+12020:    *lperror = FALSE;
+12021: 
+12022:    /**@todo implement solving the LP when loose variables with infinite best bound are present; for this, we need to
+12023:     *       solve with deactivated objective limit in order to determine whether we are (a) infeasible or (b) feasible
+12024:     *       and hence unbounded; to handle case (b) we need to store an array of loose variables with best bound in
+12025:     *       SCIP_LP such that we can return a primal ray
+12026:     */
+12027:    if( lp->looseobjvalinf > 0 )
+12028:    {
+12029:       SCIPerrorMessage("cannot solve LP when loose variable with infinite best bound is present\n");
+12030:       return SCIP_ERROR;
+12031:    }
+12032: 
+12033:    /* check, whether we solve with a simplex algorithm */
+12034:    simplex = (lpalgo == SCIP_LPALGO_PRIMALSIMPLEX || lpalgo == SCIP_LPALGO_DUALSIMPLEX);
+12035: 
+12036:    /* check whether the iteration limit is a hard one */
+12037:    itlimishard = (itlim == harditlim);
+12038: 
+12039:    /* check whether solution polishing should be used */
+12040:    if( lp->lpihaspolishing && (set->lp_solutionpolishing == 2 || (set->lp_solutionpolishing == 1 && stat->nnodes == 1 && !lp->probing)
+12041:          || (set->lp_solutionpolishing == 3 && ((lp->probing && !lp->strongbranchprobing) || lp->diving))) )
+12042:    {
+12043:       usepolishing = TRUE;
+12044:       if( lp->updateintegrality )
+12045:       {
+12046:          SCIP_CALL( lpCopyIntegrality(lp, set) );
+12047:       }
+12048:    }
+12049:    else
+12050:       usepolishing = FALSE;
+12051: 
+12052:    /* solve with given settings (usually fast but imprecise) */
+12053:    if( SCIPsetIsInfinity(set, lp->cutoffbound) )
+12054:    {
+12055:       SCIP_CALL( lpSetObjlim(lp, set, prob, lp->cutoffbound, &success) );
+12056:    }
+12057:    else
+12058:    {
+12059:       SCIP_CALL( lpSetObjlim(lp, set, prob, lp->cutoffbound - getFiniteLooseObjval(lp, set, prob), &success) );
+12060:       SCIP_CALL( lpAdjustObjlimForExactSolve(lp, set, prob, stat, &success) );
+12061:    }
+12062:    SCIP_CALL( lpSetIterationLimit(lp, itlim) );
+12063:    SCIP_CALL( lpSetFeastol(lp, tightprimfeastol ? FEASTOLTIGHTFAC * lp->feastol : lp->feastol, &success) );
+12064:    SCIP_CALL( lpSetDualfeastol(lp, tightdualfeastol ? FEASTOLTIGHTFAC * SCIPsetDualfeastol(set) : SCIPsetDualfeastol(set),
+12065:          &success) );
+12066:    SCIP_CALL( lpSetBarrierconvtol(lp, (tightprimfeastol || tightdualfeastol) ? FEASTOLTIGHTFAC * SCIPsetBarrierconvtol(set)
+12067:          : SCIPsetBarrierconvtol(set), &success) );

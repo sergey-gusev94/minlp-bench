@@ -1,0 +1,9 @@
+The full bounded review is PASS, full_scope=true, with no required findings. review.md assesses all five contract groups, every E/C/H boundary, F01–F03, ownership/status/failure/economic/capture/cost and retained exceptions. N01 is a nonblocking documentation correction: SCIPflushRowExtensions also permits INITSOLVE; the paired addRowProbing entry remains SOLVING-only. No author bytes were changed.
+
+The subject manifest is f5341d95ec4d4e1bf81e9f0a98782cfe0d3f287b5390207f01e47d183b7217df; subject seal is 31b8d8241dc29334f13ba8a5c13f3a9ebc425dff57180a779c26528d6312b1c2. All 282 payloads, 11 input references, 18 complete captured immutable source objects and 102 selected range hashes authenticate. Semantic review used 78 focused source selections. The first four files retain bounded context roles; no whole-file or whole-codebase approval follows.
+
+F01 remains conditional source-only concern; F02/F03 remain contract caveats. The author reader-001 reconstruction, reader-002 lost un-emitted stdout and distinct successful reader-003 remain disclosed without historical retention PASS or waiver. Exact sources, failures, later reads and recovery bindings remain retained.
+
+Both protection checks passed: all 476 originals exact and unstaged; H clean at 255831890a6a446257916e8f9e2df039976a9456. Only this review-a directory was written. No children, native calls, builds, tests, shared writes, extra source crawl or report/publication work occurred. Cleanup freed zero bytes.
+
+The author audit is not adopted by this review. Production remains DEFER. ready_for_code=false; observer_ready=false; current_snapshot_acquired=false; native_numeric_transfer_qualified=false; actual_report_integration_reviewed=false; performance_qualified=false. ROOT owns adoption and every later source/report/observer/code/experiment/publication decision. Stop sealed.
