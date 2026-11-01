@@ -1,0 +1,3 @@
+# BT11 event bridge review A
+
+Your exclusive writable OUTPUT is this TASK.md's directory. Read ../EVENT-review-common.md completely and verify the launch-pinned hash. Perform the complete new bounded review independently, without reading the other new review's output. Emphasize event/variable/column ownership, mutation and error order, immediate/delayed queue/filter state, source assumptions, all ten histories and E02. Independently review the economic/numeric mode distinction, exact payload concern E01, complete capture delta and all retention/cost boundaries as well. This emphasis does not narrow full scope. No children, native calls, shared edits or readiness grant. Stop with a sealed complete review.

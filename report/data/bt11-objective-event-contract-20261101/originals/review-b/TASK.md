@@ -1,0 +1,3 @@
+# BT11 event bridge review B
+
+Your exclusive writable OUTPUT is this TASK.md's directory. Read ../EVENT-review-common.md completely and verify the launch-pinned hash. Perform the complete new bounded review independently, without reading the other new review's output. Emphasize exact versus floating payloads, coalescing/cancellation/no-op, narrow sufficient correspondence, callback/filter stability and E01. Independently review all queue/lifetime/status/error contracts, E02, all ten histories and the complete capture/retention/cost boundaries as well. This emphasis does not narrow full scope. No children, native calls, shared edits or readiness grant. Stop with a sealed complete review.
