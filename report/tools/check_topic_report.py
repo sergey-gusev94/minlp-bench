@@ -62,34 +62,274 @@ def uncomment(text):
                      for line in text.splitlines())
 
 
+
+def graph_namespace_scopes(text, inherited):
+    """Recognize the report's explicit grouped saved-command/prefix wrappers.
+
+    This is a bounded source check, not TeX expansion. Unsupported remappings
+    fail closed; a namespace must copy the command in the same explicit group.
+    """
+    commands = 'label|ref|pageref|eqref|autoref|hyperref|hypertarget|hyperlink'
+    # This reader models local groups, not global assignment state.
+    assert not re.search(r'\\global(?:defs)?(?![A-Za-z])', text), 'unsupported global namespace assignment'
+    declarations = [(m.start(), m.end(), m[1], m[2]) for m in re.finditer(
+        r'\\renewcommand\s*\{\\(' + commands + r')\}\s*\[([12])\]\s*\{', text)]
+    declarations.extend((m.start(), m.end(), m[1], '1') for m in re.finditer(
+        r'\\def\s*\\(' + commands + r')#1\s*\{', text))
+    declarations.sort()
+    # Only the explicit saved-command forms below have defined source-check
+    # semantics. Do not silently ignore another direct navigation redefinition.
+    changes = list(re.finditer(
+        r'\\(?:renewcommand|newcommand|providecommand)\s*\{?\\(?:' + commands + r')\b'
+        r'|\\(?:def|gdef|edef|xdef|let)\s*\\(?:' + commands + r')\b', text))
+    assert {m.start() for m in changes} == {d[0] for d in declarations}, (
+        'unsupported navigation redefinition', [m.group() for m in changes])
+    regions = []
+    emitted = []
+    if not declarations:
+        return regions, emitted, []
+    # Braces are inspected only to bound declarations/copies. Declarations
+    # must live directly in an explicit group, not an ordinary argument/group.
+    groups = []
+    stack = []
+    scopes = {}
+    for token in re.finditer(r'\\[A-Za-z]+|\\.|[{}]', text):
+        scopes[token.start()] = tuple(stack)
+        value = token.group()
+        if value in ('\\begingroup', '{'):
+            stack.append((token.start(), value))
+        elif value in ('\\endgroup', '}'):
+            expected = '\\begingroup' if value == '\\endgroup' else '{'
+            assert stack and stack[-1][1] == expected, 'unbalanced namespace group'
+            left, kind = stack.pop()
+            if kind == '\\begingroup':
+                groups.append((left, token.end()))
+    assert not stack, 'unbalanced namespace group'
+    bindings = []
+
+    def prefix_at(command, position):
+        prefix = inherited.get(command, '')
+        for start, end, name, value in regions:
+            if name == command and start <= position < end:
+                prefix = value
+        return prefix
+
+    def saved_prefix(alias, command, start, position):
+        scope = scopes[position]
+        copies = [match for match in re.finditer(
+            r'\\let\s*\\' + re.escape(alias) + r'\s*\\' + command + r'\b', text)
+            if start < match.start() < position and scopes[match.start()] == scope]
+        assert len(copies) == 1, ('unsupported namespace alias', command, alias)
+        copy_position = copies[0].start()
+        # A saved wrapper resolves its alias at use time. Reject every other
+        # direct assignment in its explicit group, even a temporary shadow.
+        assignments = list(re.finditer(
+            r'\\(?:let|futurelet|def|gdef|edef|xdef)\s*\\' + re.escape(alias) + r'\b'
+            r'|\\(?:renewcommand|newcommand|providecommand)\s*\{?\\'
+            + re.escape(alias) + r'\b', text[start:end]))
+        assert [start + match.start() for match in assignments] == [copy_position], (
+            'namespace alias rebound', alias)
+        assert not any(name == command and copy_position <= left < position
+                       for left, _, name, _ in regions), ('namespace alias changed', command)
+        prefix = prefix_at(command, copy_position)
+        assert prefix is not None, ('namespace copies disabled target', command)
+        bindings.append((copy_position, end, alias))
+        return prefix
+
+    for position, body_start, command, arity in declarations:
+        enclosing = [(left, right) for left, right in groups
+                     if left < position < right]
+        assert enclosing, ('ungrouped namespace', command)
+        start, end = max(enclosing)
+        assert scopes[position] and scopes[position][-1] == (start, '\\begingroup'), (
+            'unsupported brace namespace scope', command)
+        assert not any(name == command and left < end and right > position
+                       for left, right, name, _ in regions), ('overlapping namespace', command)
+        rest = text[body_start:]
+        # Existing DC03/DC06 wrappers emit the namespaced target at the label
+        # and suppress the body's original hypertarget, preserving its content.
+        compound = re.match(
+            r'\\([A-Za-z]+)\{([-A-Za-z0-9:]+)#1\}\{\}'
+            r'\\([A-Za-z]+)\{([-A-Za-z0-9:]+)#1\}\}', rest)
+        simple = re.match(r'\\([A-Za-z]+)\{([-A-Za-z0-9:]+)#1\}'
+                          + (r'\{#2\}' if arity == '2' else '') + r'\}', rest)
+        if command == 'label' and arity == '1' and compound:
+            assert compound[2] == compound[4], 'inconsistent label/target namespace'
+            prefix = saved_prefix(compound[3], command, start, position) + compound[4]
+            target = saved_prefix(compound[1], 'hypertarget', start, position) + compound[2]
+            emitted.append((position, end, target))
+        elif command == 'label' and arity == '1' and rest.startswith('}'):
+            # Archive wrappers omit labels when repeating an existing body.
+            prefix = None
+        elif command == 'hypertarget' and arity == '2' and rest.startswith('#2}'):
+            prefix = None
+        else:
+            assert simple and arity == ('2' if command in ('hypertarget', 'hyperlink') else '1'), (
+                'unsupported namespace remapping', command)
+            prefix = saved_prefix(simple[1], command, start, position) + simple[2]
+        regions.append((position, end, command, prefix))
+    return regions, emitted, bindings
+
+
 def include_graph(report, entry, read=None):
     visited = []
     texts = {}
     labels = Counter()
     refs = set()
+    targets = Counter()
 
-    def walk(path, stack=()):
+    def walk(path, stack=(), inherited=None, inherited_target=None, inherited_aliases=()):
         path = path.resolve()
         assert path not in stack, ('include cycle', entry, path)
         if read is None:
             assert path.is_file(), ('missing input', entry, path)
         text = uncomment(read(path.relative_to(report.parent).as_posix()).decode() if read else path.read_text())
+        # Literal global pdfpages overrides can suppress later label output.
+        # Their effects are outside the supported per-call option contract.
+        assert not re.search(r'\\includepdfset\b|\\setkeys\s*\{\s*pdfpages\s*\}', text), (
+            'unsupported imported-PDF global options', path)
         visited.append(path)
         texts[path] = text
-        # Count each expansion, not just each distinct file. Repeated inputs
-        # must not hide duplicate labels behind a path-keyed text cache.
-        labels.update(re.findall(r'\\label\s*\{([^}]+)\}', text))
-        refs.update(re.findall(r'\\(?:ref|pageref|eqref|autoref)\s*\{([^}]+)\}', text))
-        refs.update(re.findall(r'\\hyperref\s*\[([^]]+)\]', text))
-        for name in re.findall(r'\\(?:include|input)\s*\{([^}]+)\}', text):
-            target = report / name
+        inherited = inherited or {}
+        regions, emitted, bindings = graph_namespace_scopes(text, inherited)
+        assert inherited_target is None or not any(
+            name == 'label' and prefix is not None for _, _, name, prefix in regions), (
+            'nested compound label namespace', path)
+        # Inputs must not rebind any alias still used by an outer wrapper.
+        # A local restore/shadow is deliberately unsupported too.
+        for alias in inherited_aliases:
+            assert not re.search(
+                r'\\(?:let|futurelet|def|gdef|edef|xdef)\s*\\' + re.escape(alias) + r'\b'
+                r'|\\(?:renewcommand|newcommand|providecommand)\s*\{?\\'
+                + re.escape(alias) + r'\b', text), ('inherited namespace alias rebound', alias, path)
+
+        def prefix_at(command, position):
+            prefix = inherited.get(command, '')
+            for start, end, name, value in regions:
+                if name == command and start <= position < end:
+                    prefix = value
+            return prefix
+
+        def emit_label(name, position):
+            label_prefix = prefix_at('label', position)
+            if label_prefix is None:
+                return
+            labels[label_prefix + name] += 1
+            target = inherited_target
+            for start, end, prefix in emitted:
+                if start <= position < end:
+                    target = prefix
+            if target is not None:
+                targets[target + name] += 1
+
+        # Count each expansion, with only explicit guarded wrapper remappings.
+        # Keep raw source text for source/dependency identity checks.
+        for match in re.finditer(r'\\(label|ref|pageref|eqref|autoref|hypertarget|hyperlink)\s*\{([^}]+)\}', text):
+            command, name = match[1], match[2]
+            prefix = prefix_at(command, match.start())
+            # Saved amsmath eqref delegates to CURRENT ref, even when its
+            # own argument wrapper already adds a prefix.
+            if command == 'eqref':
+                prefix = prefix_at('ref', match.start()) + prefix
+            if prefix is None:
+                continue
+            name = prefix + name
+            if command == 'label':
+                emit_label(match[2], match.start())
+            elif command == 'hypertarget':
+                targets[name] += 1
+            elif command != 'hyperlink':
+                refs.add(name)
+        # Inspect every includepdf call. A braced title may contain literal
+        # brackets; closing ] ends options only outside braces. This bounded
+        # scan is for this option argument, not a general TeX/PDF parser.
+        for match in re.finditer(r'\\includepdf\b', text):
+            position = match.end()
+            while position < len(text) and text[position].isspace():
+                position += 1
+            if position == len(text) or text[position] != '[':
+                assert position < len(text) and text[position] == '{', (
+                    'unsupported imported-PDF call', path)
+                continue
+            start = position + 1
+            depth = 0
+            separators = [start - 1]
+            position = start
+            while position < len(text):
+                char = text[position]
+                if char == '\\':
+                    # The current imported-page style hook has no navigation
+                    # effect. Other option macros remain outside this bound.
+                    style = re.match(r'\\thispagestyle\{(?:empty|plain)\}', text[position:])
+                    assert style, ('unsupported imported-PDF options', path)
+                    position += style.end()
+                    continue
+                if char == '{':
+                    depth += 1
+                elif char == '}':
+                    depth -= 1
+                    assert depth >= 0, ('unsupported imported-PDF options', path)
+                elif char == ',' and depth == 0:
+                    separators.append(position)
+                elif char == ']' and depth == 0:
+                    break
+                position += 1
+            assert position < len(text), ('unsupported imported-PDF options', path)
+            assert re.match(r'\s*\{[^{}]+\}', text[position + 1:]), (
+                'unsupported imported-PDF call', path)
+            separators.append(position)
+            options = [text[left + 1:right].strip()
+                       for left, right in zip(separators, separators[1:])]
+            records = [option for option in options if re.match(r'addtotoc\s*=', option)]
+            if not records:
+                continue
+            assert len(records) == 1, ('unsupported imported-PDF label record', path)
+            # Admit only literal options whose output/label effects are known.
+            # In particular, survey keys can suppress output even when false.
+            passive = (
+                r'(?:scale\s*=\s*1|noautoscale\s*=\s*true|fitpaper\s*=\s*false'
+                r'|offset\s*=\s*0\s+0|link\s*=\s*true|linktodoc\s*=\s*true'
+                r'|linkname\s*=\s*[A-Za-z0-9_-]+'
+                r'|linkfilename\s*=\s*\{[A-Za-z0-9_./-]+\.pdf\}'
+                r'|pagecommand\s*=\s*\{(?:\\thispagestyle\{(?:empty|plain)\})?\})')
+            assert all(re.match(r'(?:pages|addtotoc)\s*=', option)
+                       or re.fullmatch(passive, option) for option in options), (
+                'unsupported imported-PDF label options', path)
+            record = re.fullmatch(
+                r'addtotoc\s*=\s*\{\s*([0-9]+)\s*,\s*[A-Za-z]+\s*,\s*[0-9]+\s*,'
+                r'\s*\{[^{}]*\}\s*,\s*([^,{}\s]+)\s*\}', records[0])
+            assert record, ('unsupported imported-PDF label record', path)
+            # Prove only record page 1 with all pages or the single first page.
+            # Other selections/records need evidence beyond this recognizer.
+            pages = [option for option in options if re.match(r'pages\s*=', option)]
+            assert len(pages) <= 1, ('unsupported imported-PDF page selection', path)
+            selected = pages[0].split('=', 1)[1].strip() if pages else '1'
+            assert record[1] == '1' and selected in ('-', '1', '{-}', '{1}'), (
+                'unsupported imported-PDF page selection', path)
+            emit_label(record[2], match.start())
+        for match in re.finditer(r'\\hyperref\s*\[([^]]+)\]', text):
+            refs.add(prefix_at('hyperref', match.start()) + match[1])
+        for match in re.finditer(r'\\(?:include|input)\s*\{([^}]+)\}', text):
+            target = report / match[1]
             if not target.suffix:
                 target = target.with_suffix('.tex')
-            walk(target, (*stack, path))
+            context = {command: prefix_at(command, match.start()) for command in
+                       ('label', 'ref', 'pageref', 'eqref', 'autoref', 'hyperref', 'hypertarget', 'hyperlink')}
+            # A target emitted by a parent's label definition remains active in
+            # inputs too; carry that exact form, not an inferred label policy.
+            target_prefix = inherited_target
+            for start, end, prefix in emitted:
+                if start <= match.start() < end:
+                    target_prefix = prefix
+            aliases = tuple(set(inherited_aliases) | {
+                alias for start, end, alias in bindings if start <= match.start() < end})
+            walk(target, (*stack, path), context, target_prefix, aliases)
 
     walk(report / entry)
     duplicates = {label: count for label, count in labels.items() if count != 1}
     assert not duplicates, ('duplicate labels', entry, duplicates)
+    duplicate_targets = {name: count for name, count in targets.items() if count != 1}
+    assert not duplicate_targets, ('duplicate hypertargets', entry, duplicate_targets)
     assert refs <= labels.keys(), ('undefined labels', entry, sorted(refs-labels.keys()))
     for path, text in texts.items():
         if path.parent == report / 'features':
