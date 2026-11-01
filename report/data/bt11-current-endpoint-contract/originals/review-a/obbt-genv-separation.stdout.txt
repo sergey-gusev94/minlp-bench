@@ -1,0 +1,323 @@
+505: 
+506:    if( propdata->normalize )
+507:    {
+508:       /* if the length of the domain is too large then the coefficient should be set to +/- 1.0 */
+509:       if( boundtype == SCIP_BOUNDTYPE_LOWER && SCIPisInfinity(scip, ub) )
+510:          return 1.0;
+511:       if( boundtype == SCIP_BOUNDTYPE_UPPER && SCIPisInfinity(scip, -lb) )
+512:          return -1.0;
+513: 
+514:       /* otherwise the coefficient is +/- 1.0 / ( ub - lb ) */
+515:       return boundtype == SCIP_BOUNDTYPE_LOWER ? 1.0 / (ub - lb) : -1.0 / (ub - lb);
+516:    }
+517:    else
+518:    {
+519:       return boundtype == SCIP_BOUNDTYPE_LOWER ? 1.0 : -1.0;
+520:    }
+521: }
+522: 
+523: /** creates a genvbound if the dual LP solution provides such information
+524:  *
+525:  *  Consider the problem
+526:  *
+527:  *     min { +/- x_i : obj * x <= z, lb <= Ax <= ub, l <= x <= u },
+528:  *
+529:  *  where z is the current cutoff bound. Let (mu, nu, gamma, alpha, beta) >= 0 be the optimal solution of the dual of
+530:  *  problem (P), where the variables correspond to the primal inequalities in the following way:
+531:  *
+532:  *           Ax >=  lb    <->   mu
+533:  *          -Ax >= -ub    <->   nu
+534:  *     -obj * x >=  -z    <->   gamma
+535:  *            x >=   l    <->   alpha
+536:  *           -x >=  -u    <->   beta
+537:  *
+538:  *  Fixing these multipliers, by weak duality, we obtain the inequality
+539:  *
+540:  *     +/- x_i >= lb*mu - ub*nu - z*gamma + l*alpha - u*beta
+541:  *
+542:  *  that holds for all primal feasible points x with objective value at least z. Setting
+543:  *
+544:  *     c = lb*mu - ub*nu, redcost_k = alpha_k - beta_k
+545:  *
+546:  *  we obtain the inequality
+547:  *
+548:  *     +/- x_i >= sum ( redcost_k * x_k ) + (-gamma) * cutoff_bound + c,
+549:  *
+550:  *  that holds for all primal feasible points with objective value at least cutoff_bound. Therefore, the latter
+551:  *  inequality can be added as a generalized variable bound.
+552:  */
+553: static
+554: SCIP_RETCODE createGenVBound(
+555:    SCIP*                 scip,               /**< SCIP data structure */
+556:    SCIP_PROPDATA*        propdata,           /**< data of the obbt propagator */
+557:    BOUND*                bound,              /**< bound of x_i */
+558:    SCIP_Bool*            found               /**< pointer to store if we have found a non-trivial genvbound */
+559:    )
+560: {
+561:    assert(scip != NULL);
+562:    assert(bound != NULL);
+563:    assert(propdata != NULL);
+564:    assert(propdata->genvboundprop != NULL);
+565:    assert(found != NULL);
+566: 
+567:    *found = FALSE;
+568: 
+569:    /* make sure we are in probing mode having an optimal LP solution */
+570:    assert(SCIPinProbing(scip));
+571: 
+572:    assert(SCIPgetLPSolstat(scip) == SCIP_LPSOLSTAT_OPTIMAL);
+573: 
+574:    /* only genvbounds created in the root node are globally valid
+575:     *
+576:     * note: depth changes to one if we use the probing mode to solve the obbt LPs
+577:     */
+578:    assert(SCIPgetDepth(scip) == 0 || (SCIPinProbing(scip) && SCIPgetDepth(scip) == 1));
+579: 
+580:    SCIPdebugMsg(scip, "      try to create a genvbound for <%s>...\n", SCIPvarGetName(bound->var));
+581: 
+582:    /* a genvbound with a multiplier for x_i would not help us */
+583:    if( SCIPisZero(scip, SCIPgetVarRedcost(scip, bound->var)) )
+584:    {
+585:       SCIP_VAR** vars;                          /* global variables array */
+586:       SCIP_VAR** genvboundvars;                 /* genvbound variables array */
+587: 
+588:       SCIP_VAR* xi;                             /* variable x_i */
+589: 
+590:       SCIP_Real* genvboundcoefs;                /* genvbound coefficients array */
+591: 
+592:       SCIP_Real gamma_dual;                     /* dual multiplier of objective cutoff */
+593: 
+594:       int k;                                    /* variable for indexing global variables array */
+595:       int ncoefs;                               /* number of nonzero coefficients in genvbound */
+596:       int nvars;                                /* number of global variables */
+597: 
+598:       /* set x_i */
+599:       xi = bound->var;
+600: 
+601:       /* get variable data */
+602:       SCIP_CALL( SCIPgetVarsData(scip, &vars, &nvars, NULL, NULL, NULL, NULL) );
+603: 
+604:       /* count nonzero coefficients in genvbound */
+605:       ncoefs = 0;
+606:       for( k = 0; k < nvars; k++ )
+607:       {
+608:          if( includeVarGenVBound(scip, vars[k]) )
+609:          {
+610:             assert(vars[k] != xi);
+611:             ncoefs++;
+612:          }
+613:       }
+614: 
+615:       /* get dual multiplier for the objective cutoff (set to zero if there is no) */
+616:       if( propdata->cutoffrow == NULL )
+617:       {
+618:          gamma_dual = 0.0;
+619:       }
+620:       else
+621:       {
+622:          assert(!SCIPisInfinity(scip, SCIPgetCutoffbound(scip)));
+623: 
+624:          /* note that the objective cutoff is of the form
+625:           *    -inf <= obj * x <= cutoff_bound
+626:           * but we want the positive dual multiplier!
+627:           */
+628:          gamma_dual = -SCIProwGetDualsol(propdata->cutoffrow);
+629: 
+630:          /* we need to treat gamma to be exactly 0 if it is below the dual feasibility tolerance, see #2914 */
+631:          if( EPSZ(gamma_dual, SCIPdualfeastol(scip)) )
+632:             gamma_dual = 0.0;
+633:       }
+634: 
+635:       /* we need at least one nonzero coefficient or a nonzero dual multiplier for the objective cutoff */
+636:       if( ncoefs > 0 || gamma_dual != 0.0 )
+637:       {
+638:          SCIP_Bool addgenvbound;                /* if everything is fine with the redcosts and the bounds, add the genvbound */
+639:          SCIP_Real c;                           /* helper variable to calculate constant term in genvbound */
+640:          int idx;                               /* variable for indexing genvbound's coefficients array */
+641: 
+642:          /* add the bound if the bool is still TRUE after the loop */
+643:          addgenvbound = TRUE;
+644: 
+645:          /* there should be no coefficient for x_i */
+646:          assert(SCIPisZero(scip, SCIPgetVarRedcost(scip, xi)));
+647: 
+648:          /* allocate memory for storing the genvbounds right-hand side variables and coefficients */
+649:          SCIP_CALL( SCIPallocBufferArray(scip, &(genvboundvars), ncoefs) );
+650:          SCIP_CALL( SCIPallocBufferArray(scip, &(genvboundcoefs), ncoefs) );
+651: 
+652:          /* set c = lb*mu - ub*nu - z*gamma + l*alpha - u*beta */
+653:          c = SCIPgetLPObjval(scip);
+654: 
+655:          /* subtract ( - z * gamma ) from c */
+656:          c += SCIPgetCutoffbound(scip) * gamma_dual;
+657: 
+658:          /* subtract ( l*alpha - u*beta ) from c and set the coefficients of the variables */
+659:          idx = 0;
+660:          for( k = 0; k < nvars; k++ )
+661:          {
+662:             SCIP_VAR* xk;
+663: 
+664:             xk = vars[k];
+665: 
+666:             if( includeVarGenVBound(scip, xk) )
+667:             {
+668:                SCIP_Real redcost;
+669: 
+670:                redcost = SCIPgetVarRedcost(scip, xk);
+671: 
+672:                assert(redcost != SCIP_INVALID); /*lint !e777 */
+673:                assert(xk != xi);
+674: 
+675:                /* in this case dont add a genvbound */
+676:                if( ( (redcost > SCIPdualfeastol(scip)) && SCIPisInfinity(scip, -SCIPvarGetLbLocal(xk)) ) ||
+677:                   ( (redcost < -SCIPdualfeastol(scip)) && SCIPisInfinity(scip, SCIPvarGetUbLocal(xk)) ) )
+678:                {
+679:                   addgenvbound = FALSE;
+680:                   break;
+681:                }
+682: 
+683:                /* store coefficients */
+684:                assert(idx < ncoefs);
+685:                genvboundvars[idx] = xk;
+686:                genvboundcoefs[idx] = redcost;
+687:                idx++;
+688: 
+689:                /* if redcost > 0, then redcost = alpha_k, otherwise redcost = - beta_k */
+690:                assert(redcost <= 0 || !SCIPisInfinity(scip, -SCIPvarGetLbLocal(xk)));
+691:                assert(redcost >= 0 || !SCIPisInfinity(scip, SCIPvarGetUbLocal(xk)));
+692:                c -= redcost > 0 ? redcost * SCIPvarGetLbLocal(xk) : redcost * SCIPvarGetUbLocal(xk);
+693:             }
+694:          }
+695: 
+696:          assert(!addgenvbound || idx == ncoefs);
+697: 
+698:          /* add genvbound */
+699:          if( addgenvbound && !SCIPisInfinity(scip, -c) )
+700:          {
+701: #ifndef NDEBUG
+702:             /* check whether the activity of the LVB in the optimal solution of the LP is equal to the LP objective value */
+703:             SCIP_Real activity = c - gamma_dual * SCIPgetCutoffbound(scip);
+704: 
+705:             for( k = 0; k < ncoefs; ++k )
+706:                activity += genvboundcoefs[k] * SCIPvarGetLPSol(genvboundvars[k]);
+707: 
+708:             SCIPdebugMsg(scip, "LVB activity = %g lpobj = %g\n", activity, SCIPgetLPObjval(scip));
+709:             assert(EPSZ(SCIPrelDiff(activity, SCIPgetLPObjval(scip)), 18.0 * SCIPdualfeastol(scip)));
+710: #endif
+711: 
+712:             SCIPdebugMsg(scip, "         adding genvbound\n");
+713:             SCIP_CALL( SCIPgenVBoundAdd(scip, propdata->genvboundprop, genvboundvars, xi, genvboundcoefs, ncoefs,
+714:                   gamma_dual < SCIPdualfeastol(scip) ? 0.0 : -gamma_dual, c, bound->boundtype) );
+715:             *found = TRUE;
+716:          }
+717: 
+718:          /* free arrays */
+719:          SCIPfreeBufferArray(scip, &genvboundcoefs);
+720:          SCIPfreeBufferArray(scip, &genvboundvars);
+721:       }
+722:       else
+723:       {
+724:          SCIPdebugMsg(scip, "         trivial genvbound, skipping\n");
+725:       }
+726:    }
+727:    else
+728:    {
+729:       SCIPdebugMsg(scip, "         found multiplier for <%s>: %g, skipping\n",
+730:          SCIPvarGetName(bound->var), SCIPgetVarRedcost(scip, bound->var));
+731:    }
+732: 
+733:    return SCIP_OKAY;
+734: }
+1722: SCIP_RETCODE applySeparation(
+1723:    SCIP*                 scip,               /**< SCIP data structure */
+1724:    SCIP_PROPDATA*        propdata,           /**< data of the obbt propagator */
+1725:    BOUND*                currbound,          /**< current bound */
+1726:    SCIP_Longint*         nleftiterations,    /**< number of left iterations (-1 for no limit) */
+1727:    SCIP_Bool*            success             /**< pointer to store if we have found a better bound */
+1728:    )
+1729: {
+1730:    SCIP_Bool inroot;
+1731:    int i;
+1732: 
+1733:    assert(nleftiterations != NULL);
+1734:    assert(success != NULL);
+1735:    assert(SCIPinProbing(scip));
+1736: 
+1737:    *success = FALSE;
+1738: 
+1739:    /* check if we are originally in the root node */
+1740:    inroot = SCIPgetDepth(scip) == 1;
+1741: 
+1742:    for( i = 0; i <= propdata->sepamaxiter; ++i )
+1743:    {
+1744:       SCIPdebug( SCIP_Longint nlpiter; )
+1745:       SCIP_Real oldval;
+1746:       SCIP_Bool cutoff;
+1747:       SCIP_Bool delayed;
+1748:       SCIP_Bool error;
+1749:       SCIP_Bool optimal;
+1750:       SCIP_Bool tightened;
+1751: 
+1752:       oldval = SCIPvarGetLPSol(currbound->var);
+1753: 
+1754:       /* find and store cuts to separate the current LP solution */
+1755:       SCIP_CALL( SCIPseparateSol(scip, NULL, inroot, TRUE, FALSE, &delayed, &cutoff) );
+1756:       SCIPdebugMsg(scip, "applySeparation() - ncuts = %d\n", SCIPgetNCuts(scip));
+1757: 
+1758:       /* leave if we did not found any cut */
+1759:       if( SCIPgetNCuts(scip) == 0 )
+1760:          break;
+1761: 
+1762:       /* apply cuts and resolve LP */
+1763:       SCIP_CALL( SCIPapplyCutsProbing(scip, &cutoff) );
+1764:       assert(SCIPgetNCuts(scip) == 0);
+1765:       SCIPdebug( nlpiter = SCIPgetNLPIterations(scip); )
+1766:       SCIP_CALL( solveLP(scip, (int) *nleftiterations, &error, &optimal) );
+1767:       SCIPdebug( nlpiter = SCIPgetNLPIterations(scip) - nlpiter; )
+1768:       SCIPdebug( SCIPdebugMsg(scip, "applySeparation() - optimal=%u error=%u lpiter=%" SCIP_LONGINT_FORMAT "\n", optimal, error, nlpiter); )
+1769:       SCIPdebugMsg(scip, "oldval = %e newval = %e\n", oldval, SCIPvarGetLPSol(currbound->var));
+1770: 
+1771:       /* leave if we did not solve the LP to optimality or an error occurred */
+1772:       if( error || !optimal )
+1773:          break;
+1774: 
+1775:       /* try to generate a genvbound */
+1776:       if( inroot && propdata->genvboundprop != NULL && propdata->genvbdsduringsepa )
+1777:       {
+1778:          SCIP_Bool found;
+1779:          SCIP_CALL( createGenVBound(scip, propdata, currbound, &found) );
+1780:          propdata->ngenvboundsprobing += found ? 1 : 0;
+1781:       }
+1782: 
+1783:       /* try to tight the variable bound */
+1784:       tightened = FALSE;
+1785:       if( !SCIPisEQ(scip, oldval, SCIPvarGetLPSol(currbound->var)) )
+1786:       {
+1787:          SCIP_CALL( tightenBoundProbing(scip, currbound, SCIPvarGetLPSol(currbound->var), &tightened) );
+1788:          SCIPdebugMsg(scip, "apply separation - tightened=%u oldval=%e newval=%e\n", tightened, oldval,
+1789:             SCIPvarGetLPSol(currbound->var));
+1790: 
+1791:          *success |= tightened;
+1792:       }
+1793: 
+1794:       /* leave the separation if we did not tighten the bound and proceed at least propdata->sepaminiter iterations */
+1795:       if( !tightened && i >= propdata->sepaminiter )
+1796:          break;
+1797:    }
+1798: 
+1799:    return SCIP_OKAY;
+1800: }
+1801: 
+1802: /** finds new variable bounds until no iterations left or all bounds have been checked */
+1803: static
+938: SCIP_Bool indicatorVarIsInteresting(
+1337:          if( !indicatorVarIsInteresting(scip, vars[i], (int)propdata->bounds[i]->nonconvex, (int)propdata->bounds[i]->indicator, propdata->indicatorthreshold) )
+2097:          oldlbs[bound->index] = SCIPvarGetLbLocal(bound->var);
+2098:          oldubs[bound->index] = SCIPvarGetUbLocal(bound->var);
+2224:             oldlb = oldlbs[bound->index];
+2225:             oldub = oldubs[bound->index];
+2951: SCIP_RETCODE initBounds(
+3029:          && indicatorVarIsInteresting(scip, vars[i], (propdata->onlynonconvexvars ? (int)nccount[i] : nlcount[i]), (propdata->indicators ? nindcount[i] : 0), propdata->indicatorthreshold) )
+3045:          propdata->bounds[bdidx]->index = bdidx;
+3060:          propdata->bounds[bdidx]->index = bdidx;
+3273:          SCIP_CALL( initBounds(scip, propdata) );

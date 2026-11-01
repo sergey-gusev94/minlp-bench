@@ -1,0 +1,113 @@
+3224: SCIP_DECL_PROPEXEC(propExecObbt)
+3225: {  /*lint --e{715}*/
+3226:    SCIP_PROPDATA* propdata;
+3227:    SCIP_Longint itlimit;
+3228: 
+3229:    assert(scip != NULL);
+3230:    assert(prop != NULL);
+3231: 
+3232:    SCIP_STRINGEQ( SCIPpropGetName(prop), PROP_NAME, SCIP_INVALIDCALL );
+3233: 
+3234:    *result = SCIP_DIDNOTRUN;
+3235: 
+3236:    /* do not run in: presolving, repropagation, probing mode, if no objective propagation is allowed  */
+3237:    if( SCIPgetStage(scip) != SCIP_STAGE_SOLVING || SCIPinRepropagation(scip) || SCIPinProbing(scip) || !SCIPallowWeakDualReds(scip) )
+3238:       return SCIP_OKAY;
+3239: 
+3240:    /* do not run propagator in a sub-SCIP */
+3241:    if( SCIPgetSubscipDepth(scip) > 0 )
+3242:       return SCIP_OKAY;
+3243: 
+3244:    /* get propagator data */
+3245:    propdata = SCIPpropGetData(prop);
+3246:    assert(propdata != NULL);
+3247: 
+3248:    /* only run for nonlinear problems, i.e., if NLP is constructed
+3249:     * or if indicator constraints exists and should be considered
+3250:     */
+3251:    if( !SCIPisNLPConstructed(scip)
+3252:       && (!propdata->indicators || SCIPfindConshdlr(scip, "indicator") == NULL || SCIPconshdlrGetNConss(SCIPfindConshdlr(scip, "indicator")) == 0) )
+3253:    {
+3254:       SCIPdebugMsg(scip, "NLP not constructed and no indicator constraints available, skipping obbt\n");
+3255:       return SCIP_OKAY;
+3256:    }
+3257: 
+3258:    /* only run if LP all columns are in the LP, i.e., the LP is a relaxation; e.g., do not run if pricers are active
+3259:     * since pricing is not performed in probing mode
+3260:     */
+3261:    if( !SCIPallColsInLP(scip) )
+3262:    {
+3263:       SCIPdebugMsg(scip, "not all columns in LP, skipping obbt\n");
+3264:       return SCIP_OKAY;
+3265:    }
+3266: 
+3267:    /* ensure that bounds are initialized */
+3268:    if( propdata->nbounds == -1 )
+3269:    {
+3270:       /* bounds must be initialized at root node */
+3271:       if( SCIPgetDepth(scip) == 0 )
+3272:       {
+3273:          SCIP_CALL( initBounds(scip, propdata) );
+3274:       }
+3275:       else
+3276:       {
+3277:          assert(!SCIPinProbing(scip));
+3278:          return SCIP_OKAY;
+3279:       }
+3280:    }
+3281:    assert(propdata->nbounds >= 0);
+3282: 
+3283:    /* do not run if there are no interesting bounds */
+3284:    /**@todo disable */
+3285:    if( propdata->nbounds <= 0 )
+3286:    {
+3287:       SCIPdebugMsg(scip, "there are no interesting bounds\n");
+3288:       return SCIP_OKAY;
+3289:    }
+3290: 
+3291:    /* only run once in a node != root */
+3292:    if( SCIPgetDepth(scip) > 0 && SCIPnodeGetNumber(SCIPgetCurrentNode(scip)) == propdata->lastnode )
+3293:    {
+3294:       return SCIP_OKAY;
+3295:    }
+3296: 
+3297:    SCIPdebugMsg(scip, "applying obbt for problem <%s> at depth %d\n", SCIPgetProbName(scip), SCIPgetDepth(scip));
+3298: 
+3299:    /* without an optimal LP solution we don't want to run; this may be because propagators with higher priority have
+3300:     * already found reductions or numerical troubles occurred during LP solving
+3301:     */
+3302:    if( SCIPgetLPSolstat(scip) != SCIP_LPSOLSTAT_OPTIMAL && SCIPgetLPSolstat(scip) != SCIP_LPSOLSTAT_UNBOUNDEDRAY )
+3303:    {
+3304:       SCIPdebugMsg(scip, "aborting since no optimal LP solution is at hand\n");
+3305:       return SCIP_OKAY;
+3306:    }
+3307: 
+3308:    /* compute iteration limit */
+3309:    if( propdata->itlimitfactor > 0.0 )
+3310:       itlimit = (SCIP_Longint) MAX(propdata->itlimitfactor * SCIPgetNRootLPIterations(scip),
+3311:          propdata->minitlimit); /*lint !e666*/
+3312:    else
+3313:       itlimit = -1;
+3314: 
+3315:    /* apply obbt */
+3316:    SCIP_CALL( applyObbt(scip, propdata, itlimit, result) );
+3317:    assert(*result != SCIP_DIDNOTRUN);
+3318: 
+3319:    /* compute globally inequalities for bilinear terms */
+3320:    if( propdata->createbilinineqs )
+3321:    {
+3322:       /* set LP iteration limit */
+3323:       if( propdata->itlimitbilin == 0L )
+3324:       {
+3325:          /* no iteration limit if itlimit < 0 or itlimitfactorbilin < 0 */
+3326:          propdata->itlimitbilin = (itlimit < 0 || propdata->itlimitfactorbilin < 0)
+3327:             ? -1L : (SCIP_Longint)(itlimit * propdata->itlimitfactorbilin);
+3328:       }
+3329: 
+3330:       SCIP_CALL( applyObbtBilinear(scip, propdata, itlimit, result) );
+3331:    }
+3332: 
+3333:    /* set current node as last node */
+3334:    propdata->lastnode = SCIPnodeGetNumber(SCIPgetCurrentNode(scip));
+3335: 
+3336:    return SCIP_OKAY;
