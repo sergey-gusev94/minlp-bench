@@ -1,0 +1,465 @@
+1804: SCIP_RETCODE findNewBounds(
+1805:    SCIP*                 scip,               /**< SCIP data structure */
+1806:    SCIP_PROPDATA*        propdata,           /**< data of the obbt propagator */
+1807:    SCIP_Longint*         nleftiterations,    /**< pointer to store the number of left iterations */
+1808:    SCIP_Bool             convexphase         /**< consider only convex variables? */
+1809:    )
+1810: {
+1811:    SCIP_Longint nolditerations;
+1812:    SCIP_Bool iterationsleft;
+1813:    BOUND* currbound;
+1814:    SCIP_Longint itlimit;
+1815:    int nextboundidx;
+1816: 
+1817:    assert(scip != NULL);
+1818:    assert(propdata != NULL);
+1819:    assert(nleftiterations != NULL);
+1820: 
+1821:    /* update the number of left iterations */
+1822:    nolditerations = SCIPgetNLPIterations(scip);
+1823:    itlimit = *nleftiterations;
+1824:    assert(*nleftiterations == getIterationsLeft(scip, nolditerations, itlimit));
+1825:    iterationsleft = (*nleftiterations == -1) || (*nleftiterations > 0);
+1826: 
+1827:    /* To improve the performance we sort the bound in such a way that the undone and
+1828:     * unfiltered bounds are at the end of propdata->bounds. We calculate and update
+1829:     * the position of the last unfiltered and undone bound in propdata->lastidx
+1830:     */
+1831:    if( !convexphase )
+1832:    {
+1833:       /* sort bounds */
+1834:       SCIP_CALL( sortBounds(scip, propdata) );
+1835: 
+1836:       /* if the first bound is filtered or done then there is no bound left */
+1837:       if( propdata->bounds[0]->done || propdata->bounds[0]->filtered )
+1838:       {
+1839:          SCIPdebugMsg(scip, "no unprocessed/unfiltered bound left\n");
+1840:          return SCIP_OKAY;
+1841:       }
+1842: 
+1843:       /* compute the last undone and unfiltered node */
+1844:       propdata->lastidx = 0;
+1845:       while( propdata->lastidx < propdata->nbounds - 1 && !propdata->bounds[propdata->lastidx]->done &&
+1846:             !propdata->bounds[propdata->lastidx]->filtered )
+1847:          ++propdata->lastidx;
+1848: 
+1849:       SCIPdebugMsg(scip, "lastidx = %d\n", propdata->lastidx);
+1850:    }
+1851: 
+1852:    /* find the first unprocessed bound */
+1853:    nextboundidx = nextBound(scip, propdata, convexphase);
+1854: 
+1855:    /* skip if there is no bound left */
+1856:    if( nextboundidx == -1 )
+1857:    {
+1858:       SCIPdebugMsg(scip, "no unprocessed/unfiltered bound left\n");
+1859:       return SCIP_OKAY;
+1860:    }
+1861: 
+1862:    currbound = propdata->bounds[nextboundidx];
+1863:    assert(!currbound->done && !currbound->filtered);
+1864: 
+1865:    /* main loop */
+1866:    while( iterationsleft &&  !SCIPisStopped(scip) )
+1867:    {
+1868:       SCIP_Bool optimal;
+1869:       SCIP_Bool error;
+1870:       int nfiltered;
+1871: 
+1872:       assert(currbound != NULL);
+1873:       assert(currbound->done == FALSE);
+1874:       assert(currbound->filtered == FALSE);
+1875: 
+1876:       /* do not visit currbound more than once */
+1877:       currbound->done = TRUE;
+1878:       exchangeBounds(propdata, nextboundidx);
+1879: 
+1880:       /* set objective for curr */
+1881:       SCIP_CALL( setObjProbing(scip, propdata, currbound, 1.0) );
+1882: 
+1883:       SCIPdebugMsg(scip, "before solving      Boundtype: %d , LB: %e , UB: %e\n",
+1884:          currbound->boundtype == SCIP_BOUNDTYPE_LOWER, SCIPvarGetLbLocal(currbound->var),
+1885:          SCIPvarGetUbLocal(currbound->var) );
+1886:       SCIPdebugMsg(scip, "before solving      var <%s>, LP value: %f\n",
+1887:          SCIPvarGetName(currbound->var), SCIPvarGetLPSol(currbound->var));
+1888: 
+1889:       SCIPdebugMsg(scip, "probing iterations before solve: %lld \n", SCIPgetNLPIterations(scip));
+1890: 
+1891:       propdata->nprobingiterations -= SCIPgetNLPIterations(scip);
+1892: 
+1893:       /* now solve the LP */
+1894:       SCIP_CALL( solveLP(scip, (int) *nleftiterations, &error, &optimal) );
+1895: 
+1896:       propdata->nprobingiterations += SCIPgetNLPIterations(scip);
+1897:       propdata->nsolvedbounds++;
+1898: 
+1899:       SCIPdebugMsg(scip, "probing iterations after solve: %lld \n", SCIPgetNLPIterations(scip));
+1900:       SCIPdebugMsg(scip, "OPT: %u ERROR: %u\n" , optimal, error);
+1901:       SCIPdebugMsg(scip, "after solving      Boundtype: %d , LB: %e , UB: %e\n",
+1902:          currbound->boundtype == SCIP_BOUNDTYPE_LOWER, SCIPvarGetLbLocal(currbound->var),
+1903:          SCIPvarGetUbLocal(currbound->var) );
+1904:       SCIPdebugMsg(scip, "after solving      var <%s>, LP value: %f\n",
+1905:          SCIPvarGetName(currbound->var), SCIPvarGetLPSol(currbound->var));
+1906: 
+1907:       /* update nleftiterations */
+1908:       *nleftiterations = getIterationsLeft(scip, nolditerations, itlimit);
+1909:       iterationsleft = (*nleftiterations == -1) || (*nleftiterations > 0);
+1910: 
+1911:       if( error )
+1912:       {
+1913:          SCIPdebugMsg(scip, "ERROR during LP solving\n");
+1914: 
+1915:          /* set the objective of currbound to zero to null the whole objective; otherwise the objective is wrong when
+1916:           * we call findNewBounds() for the convex phase
+1917:           */
+1918:          SCIP_CALL( SCIPchgVarObjProbing(scip, currbound->var, 0.0) );
+1919: 
+1920:          return SCIP_OKAY;
+1921:       }
+1922: 
+1923:       if( optimal )
+1924:       {
+1925:          SCIP_Bool success;
+1926: 
+1927:          currbound->newval = SCIPvarGetLPSol(currbound->var);
+1928:          currbound->found = TRUE;
+1929: 
+1930:          /* in root node we may want to create a genvbound (independent of tightening success) */
+1931:          if( (SCIPgetDepth(scip) == 0 || (SCIPinProbing(scip) && SCIPgetDepth(scip) == 1))
+1932:                && propdata->genvboundprop != NULL )
+1933:          {
+1934:             SCIP_Bool found;
+1935: 
+1936:             SCIP_CALL( createGenVBound(scip, propdata, currbound, &found) );
+1937: 
+1938:             if( found )
+1939:                propdata->ngenvboundsprobing += 1;
+1940:          }
+1941: 
+1942:          /* try to tighten bound in probing mode */
+1943:          success = FALSE;
+1944:          if( propdata->tightintboundsprobing && SCIPvarIsIntegral(currbound->var) )
+1945:          {
+1946:             SCIPdebugMsg(scip, "tightening bound %s = %e bounds: [%e, %e]\n", SCIPvarGetName(currbound->var),
+1947:                 currbound->newval, SCIPvarGetLbLocal(currbound->var), SCIPvarGetUbLocal(currbound->var) );
+1948:             SCIP_CALL( tightenBoundProbing(scip, currbound, currbound->newval, &success) );
+1949:             SCIPdebugMsg(scip, "tightening bound %s\n", success ? "successful" : "not successful");
+1950:          }
+1951:          else if( propdata->tightcontboundsprobing && !SCIPvarIsIntegral(currbound->var) )
+1952:          {
+1953:             SCIPdebugMsg(scip, "tightening bound %s = %e bounds: [%e, %e]\n", SCIPvarGetName(currbound->var),
+1954:                currbound->newval, SCIPvarGetLbLocal(currbound->var), SCIPvarGetUbLocal(currbound->var) );
+1955:             SCIP_CALL( tightenBoundProbing(scip, currbound, currbound->newval, &success) );
+1956:             SCIPdebugMsg(scip, "tightening bound %s\n", success ? "successful" : "not successful");
+1957:          }
+1958: 
+1959:          /* separate current OBBT LP solution */
+1960:          if( iterationsleft && propdata->separatesol )
+1961:          {
+1962:             propdata->nprobingiterations -= SCIPgetNLPIterations(scip);
+1963:             SCIP_CALL( applySeparation(scip, propdata, currbound, nleftiterations, &success) );
+1964:             propdata->nprobingiterations += SCIPgetNLPIterations(scip);
+1965: 
+1966:             /* remember best solution value after solving additional separations LPs */
+1967:             if( success )
+1968:             {
+1969: #ifndef NDEBUG
+1970:                SCIP_Real newval = SCIPvarGetLPSol(currbound->var);
+1971: 
+1972:                /* round new bound if the variable is integral */
+1973:                if( SCIPvarIsIntegral(currbound->var) )
+1974:                   newval = currbound->boundtype == SCIP_BOUNDTYPE_LOWER ?
+1975:                      SCIPceil(scip, newval) : SCIPfloor(scip, newval);
+1976: 
+1977:                assert((currbound->boundtype == SCIP_BOUNDTYPE_LOWER &&
+1978:                      SCIPisGT(scip, newval, currbound->newval))
+1979:                   || (currbound->boundtype == SCIP_BOUNDTYPE_UPPER &&
+1980:                      SCIPisLT(scip, newval, currbound->newval)));
+1981: #endif
+1982: 
+1983:                currbound->newval = SCIPvarGetLPSol(currbound->var);
+1984:             }
+1985:          }
+1986: 
+1987:          /* filter bound candidates by using the current LP solution */
+1988:          if( propdata->applytrivialfilter )
+1989:          {
+1990:             SCIP_CALL( filterExistingLP(scip, propdata, &nfiltered, currbound) );
+1991:             SCIPdebugMsg(scip, "filtered %d bounds via inspecting present LP solution\n", nfiltered);
+1992:             propdata->ntrivialfiltered += nfiltered;
+1993:          }
+1994: 
+1995:          propdata->propagatecounter += success ? 1 : 0;
+1996: 
+1997:          /* propagate if we have found enough bound tightenings */
+1998:          if( propdata->propagatefreq != 0 && propdata->propagatecounter >= propdata->propagatefreq )
+1999:          {
+2000:             SCIP_Longint ndomredsfound;
+2001:             SCIP_Bool cutoff;
+2002: 
+2003:             SCIP_CALL( SCIPpropagateProbing(scip, 0, &cutoff, &ndomredsfound) );
+2004:             SCIPdebugMsg(scip, "propagation - cutoff %u  ndomreds %" SCIP_LONGINT_FORMAT "\n", cutoff, ndomredsfound);
+2005: 
+2006:             propdata->npropagatedomreds += ndomredsfound;
+2007:             propdata->propagatecounter = 0;
+2008:          }
+2009:       }
+2010: 
+2011:       /* set objective to zero */
+2012:       SCIP_CALL( setObjProbing(scip, propdata, currbound, 0.0) );
+2013: 
+2014:       /* find the first unprocessed bound */
+2015:       nextboundidx = nextBound(scip, propdata, convexphase);
+2016: 
+2017:       /* check if there is no unprocessed and unfiltered node left */
+2018:       if( nextboundidx == -1 )
+2019:       {
+2020:          SCIPdebugMsg(scip, "NO unvisited/unfiltered bound left!\n");
+2021:          break;
+2022:       }
+2023: 
+2024:       currbound = propdata->bounds[nextboundidx];
+2025:       assert(!currbound->done && !currbound->filtered);
+2026:    }
+2027: 
+2028:    if( iterationsleft )
+2029:    {
+2030:       SCIPdebugMsg(scip, "still iterations left: %" SCIP_LONGINT_FORMAT "\n", *nleftiterations);
+2031:    }
+2032:    else
+2033:    {
+2034:       SCIPdebugMsg(scip, "no iterations left\n");
+2035:    }
+2036: 
+2037:    return SCIP_OKAY;
+2038: }
+2039: 
+2040: 
+2041: /** main function of obbt */
+2042: static
+2043: SCIP_RETCODE applyObbt(
+2044:    SCIP*                 scip,               /**< SCIP data structure */
+2045:    SCIP_PROPDATA*        propdata,           /**< data of the obbt propagator */
+2046:    SCIP_Longint          itlimit,            /**< LP iteration limit (-1: no limit) */
+2047:    SCIP_RESULT*          result              /**< result pointer */
+2048:    )
+2049: {
+2050:    SCIP_VAR** vars;
+2051:    SCIP_Real* oldlbs;
+2052:    SCIP_Real* oldubs;
+2053:    SCIP_Longint lastnpropagatedomreds;
+2054:    SCIP_Longint nleftiterations;
+2055:    SCIP_Real oldconditionlimit;
+2056:    SCIP_Real oldboundstreps;
+2057:    SCIP_Real olddualfeastol;
+2058:    SCIP_Bool hasconditionlimit;
+2059:    SCIP_Bool continuenode;
+2060:    SCIP_Bool boundleft;
+2061:    int oldpolishing;
+2062:    int nfiltered;
+2063:    int nvars;
+2064:    int i;
+2065: 
+2066:    assert(scip != NULL);
+2067:    assert(propdata != NULL);
+2068:    assert(itlimit == -1 || itlimit >= 0);
+2069: 
+2070:    SCIPdebugMsg(scip, "apply obbt\n");
+2071: 
+2072:    oldlbs = NULL;
+2073:    oldubs = NULL;
+2074:    lastnpropagatedomreds = propdata->npropagatedomreds;
+2075:    nleftiterations = itlimit;
+2076:    continuenode = SCIPnodeGetNumber(SCIPgetCurrentNode(scip)) == propdata->lastnode;
+2077:    propdata->lastidx = -1;
+2078:    boundleft = FALSE;
+2079:    *result = SCIP_DIDNOTFIND;
+2080: 
+2081:    /* store old variable bounds if we use propagation during obbt */
+2082:    if( propdata->propagatefreq > 0 )
+2083:    {
+2084:       SCIP_CALL( SCIPallocBufferArray(scip, &oldlbs, propdata->nbounds) );
+2085:       SCIP_CALL( SCIPallocBufferArray(scip, &oldubs, propdata->nbounds) );
+2086:    }
+2087: 
+2088:    /* reset bound data structure flags; fixed variables are marked as filtered */
+2089:    for( i = 0; i < propdata->nbounds; i++ )
+2090:    {
+2091:       BOUND* bound = propdata->bounds[i];
+2092:       bound->found = FALSE;
+2093: 
+2094:       /* store old variable bounds */
+2095:       if( oldlbs != NULL && oldubs != NULL )
+2096:       {
+2097:          oldlbs[bound->index] = SCIPvarGetLbLocal(bound->var);
+2098:          oldubs[bound->index] = SCIPvarGetUbLocal(bound->var);
+2099:       }
+2100: 
+2101:       /* reset 'done' and 'filtered' flag in a new B&B node */
+2102:       if( !continuenode )
+2103:       {
+2104:          bound->done = FALSE;
+2105:          bound->filtered = FALSE;
+2106:       }
+2107: 
+2108:       /* mark fixed variables as filtered */
+2109:       bound->filtered |= varIsFixedLocal(scip, bound->var);
+2110: 
+2111:       /* check for an unprocessed bound */
+2112:       if( !bound->filtered && !bound->done )
+2113:          boundleft = TRUE;
+2114:    }
+2115: 
+2116:    /* no bound left to check */
+2117:    if( !boundleft )
+2118:       goto TERMINATE;
+2119: 
+2120:    /* filter variables via inspecting present LP solution */
+2121:    if( propdata->applytrivialfilter && !continuenode )
+2122:    {
+2123:       SCIP_CALL( filterExistingLP(scip, propdata, &nfiltered, NULL) );
+2124:       SCIPdebugMsg(scip, "filtered %d bounds via inspecting present LP solution\n", nfiltered);
+2125:       propdata->ntrivialfiltered += nfiltered;
+2126:    }
+2127: 
+2128:    /* store old dualfeasibletol */
+2129:    olddualfeastol = SCIPdualfeastol(scip);
+2130: 
+2131:    /* start probing */
+2132:    SCIP_CALL( SCIPstartProbing(scip) );
+2133:    SCIPdebugMsg(scip, "start probing\n");
+2134: 
+2135:    /* tighten dual feastol */
+2136:    if( propdata->dualfeastol < olddualfeastol )
+2137:    {
+2138:       SCIP_CALL( SCIPchgDualfeastol(scip, propdata->dualfeastol) );
+2139:    }
+2140: 
+2141:    /* tighten condition limit */
+2142:    hasconditionlimit = (SCIPgetRealParam(scip, "lp/conditionlimit", &oldconditionlimit) == SCIP_OKAY);
+2143:    if( !hasconditionlimit )
+2144:    {
+2145:       SCIPwarningMessage(scip, "obbt propagator could not set condition limit in LP solver - running without\n");
+2146:    }
+2147:    else if( propdata->conditionlimit > 0.0 && (oldconditionlimit < 0.0 || propdata->conditionlimit < oldconditionlimit) )
+2148:    {
+2149:       SCIP_CALL( SCIPsetRealParam(scip, "lp/conditionlimit", propdata->conditionlimit) );
+2150:    }
+2151: 
+2152:    /* tighten relative bound improvement limit */
+2153:    SCIP_CALL( SCIPgetRealParam(scip, "numerics/boundstreps", &oldboundstreps) );
+2154:    if( !SCIPisEQ(scip, oldboundstreps, propdata->boundstreps) )
+2155:    {
+2156:      SCIP_CALL( SCIPsetRealParam(scip, "numerics/boundstreps", propdata->boundstreps) );
+2157:    }
+2158: 
+2159:    /* add objective cutoff */
+2160:    SCIP_CALL( addObjCutoff(scip, propdata) );
+2161: 
+2162:    /* deactivate LP polishing */
+2163:    SCIP_CALL( SCIPgetIntParam(scip, "lp/solutionpolishing", &oldpolishing) );
+2164:    SCIP_CALL( SCIPsetIntParam(scip, "lp/solutionpolishing", 0) );
+2165: 
+2166:    /* apply filtering */
+2167:    if( propdata->applyfilterrounds )
+2168:    {
+2169:       SCIP_CALL( filterBounds(scip, propdata, nleftiterations) );
+2170:    }
+2171: 
+2172:    /* set objective coefficients to zero */
+2173:    vars = SCIPgetVars(scip);
+2174:    nvars = SCIPgetNVars(scip);
+2175:    for( i = 0; i < nvars; ++i )
+2176:    {
+2177:       /* note that it is not possible to change the objective of non-column variables during probing; we have to take
+2178:        * care of the objective contribution of loose variables in createGenVBound()
+2179:        */
+2180:       if( SCIPvarGetObj(vars[i]) != 0.0 && SCIPvarGetStatus(vars[i]) == SCIP_VARSTATUS_COLUMN )
+2181:       {
+2182:          SCIP_CALL( SCIPchgVarObjProbing(scip, vars[i], 0.0) );
+2183:       }
+2184:    }
+2185: 
+2186:    /* find new bounds for the variables */
+2187:    SCIP_CALL( findNewBounds(scip, propdata, &nleftiterations, FALSE) );
+2188: 
+2189:    if( nleftiterations > 0 || itlimit < 0 )
+2190:    {
+2191:       SCIP_CALL( findNewBounds(scip, propdata, &nleftiterations, TRUE) );
+2192:    }
+2193: 
+2194:    /* reset dual feastol and condition limit */
+2195:    SCIP_CALL( SCIPchgDualfeastol(scip, olddualfeastol) );
+2196:    if( hasconditionlimit )
+2197:    {
+2198:       SCIP_CALL( SCIPsetRealParam(scip, "lp/conditionlimit", oldconditionlimit) );
+2199:    }
+2200: 
+2201:    /* update bound->newval if we have learned additional bound tightenings during SCIPpropagateProbing() */
+2202:    if( oldlbs != NULL && oldubs != NULL && propdata->npropagatedomreds - lastnpropagatedomreds > 0 )
+2203:    {
+2204:       assert(propdata->propagatefreq > 0);
+2205:       for( i = 0; i < propdata->nbounds; ++i )
+2206:       {
+2207:          BOUND* bound = propdata->bounds[i];
+2208: 
+2209:          /* it might be the case that a bound found by the additional propagation is better than the bound found after solving an OBBT
+2210:           * LP
+2211:           */
+2212:          if( bound->found )
+2213:          {
+2214:             if( bound->boundtype == SCIP_BOUNDTYPE_LOWER )
+2215:                bound->newval = MAX(bound->newval, SCIPvarGetLbLocal(bound->var)); /*lint !e666*/
+2216:             else
+2217:                bound->newval = MIN(bound->newval, SCIPvarGetUbLocal(bound->var)); /*lint !e666*/
+2218:          }
+2219:          else
+2220:          {
+2221:             SCIP_Real oldlb;
+2222:             SCIP_Real oldub;
+2223: 
+2224:             oldlb = oldlbs[bound->index];
+2225:             oldub = oldubs[bound->index];
+2226: 
+2227:             if( bound->boundtype == SCIP_BOUNDTYPE_LOWER && SCIPisLbBetter(scip, SCIPvarGetLbLocal(bound->var), oldlb, oldub) )
+2228:             {
+2229:                SCIPdebugMsg(scip, "tighter lower bound due to propagation: %d - %e -> %e\n", i, oldlb, SCIPvarGetLbLocal(bound->var));
+2230:                bound->newval = SCIPvarGetLbLocal(bound->var);
+2231:                bound->found = TRUE;
+2232:             }
+2233: 
+2234:             if( bound->boundtype == SCIP_BOUNDTYPE_UPPER && SCIPisUbBetter(scip, SCIPvarGetUbLocal(bound->var), oldlb, oldub) )
+2235:             {
+2236:                SCIPdebugMsg(scip, "tighter upper bound due to propagation: %d - %e -> %e\n", i, oldub, SCIPvarGetUbLocal(bound->var));
+2237:                bound->newval = SCIPvarGetUbLocal(bound->var);
+2238:                bound->found = TRUE;
+2239:             }
+2240:          }
+2241:       }
+2242:    }
+2243: 
+2244:    /* reset relative bound improvement limit */
+2245:    SCIP_CALL( SCIPsetRealParam(scip, "numerics/boundstreps", oldboundstreps) );
+2246: 
+2247:    /* reset original LP polishing setting */
+2248:    SCIP_CALL( SCIPsetIntParam(scip, "lp/solutionpolishing", oldpolishing) );
+2249: 
+2250:    /* end probing */
+2251:    SCIP_CALL( SCIPendProbing(scip) );
+2252:    SCIPdebugMsg(scip, "end probing!\n");
+2253: 
+2254:    /* release cutoff row if there is one */
+2255:    if( propdata->cutoffrow != NULL )
+2256:    {
+2257:       assert(!SCIProwIsInLP(propdata->cutoffrow));
+2258:       SCIP_CALL( SCIPreleaseRow(scip, &(propdata->cutoffrow)) );
+2259:    }
+2260: 
+2261:    /* apply buffered bound changes */
+2262:    SCIP_CALL( applyBoundChgs(scip, propdata, result) );
+2263: 
+2264: TERMINATE:
+2265:    SCIPfreeBufferArrayNull(scip, &oldubs);
+2266:    SCIPfreeBufferArrayNull(scip, &oldlbs);
+2267: 
+2268:    return SCIP_OKAY;

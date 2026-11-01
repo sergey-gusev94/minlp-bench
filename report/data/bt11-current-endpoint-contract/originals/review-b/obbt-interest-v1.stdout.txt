@@ -1,0 +1,171 @@
+760: 
+761: /** helper function to return a corner of the domain of two variables */
+762: static
+763: void getCorner(
+764:    SCIP_VAR*             x,                  /**< first variable */
+765:    SCIP_VAR*             y,                  /**< second variable */
+766:    CORNER                corner,             /**< corner */
+767:    SCIP_Real*            px,                 /**< buffer to store point for x */
+768:    SCIP_Real*            py                  /**< buffer to store point for y */
+769:    )
+770: {
+771:    assert(x != NULL);
+772:    assert(y != NULL);
+773:    assert(px != NULL);
+774:    assert(py != NULL);
+775: 
+776:    switch( corner )
+777:    {
+778:       case LEFTBOTTOM:
+779:          *px = SCIPvarGetLbGlobal(x);
+780:          *py = SCIPvarGetLbGlobal(y);
+781:          break;
+782:       case RIGHTBOTTOM:
+783:          *px = SCIPvarGetUbGlobal(x);
+784:          *py = SCIPvarGetLbGlobal(y);
+785:          break;
+786:       case LEFTTOP:
+787:          *px = SCIPvarGetLbGlobal(x);
+788:          *py = SCIPvarGetUbGlobal(y);
+789:          break;
+790:       case RIGHTTOP:
+791:          *px = SCIPvarGetUbGlobal(x);
+792:          *py = SCIPvarGetUbGlobal(y);
+793:          break;
+794:       case FILTERED:
+795:          SCIPABORT();
+796:    }
+797: }
+798: 
+799: /** helper function to return the two end points of a diagonal */
+800: static
+801: void getCorners(
+802:    SCIP_VAR*             x,                  /**< first variable */
+803:    SCIP_VAR*             y,                  /**< second variable */
+804:    CORNER                corner,             /**< corner */
+805:    SCIP_Real*            xs,                 /**< buffer to store start point for x */
+806:    SCIP_Real*            ys,                 /**< buffer to store start point for y */
+807:    SCIP_Real*            xt,                 /**< buffer to store end point for x */
+808:    SCIP_Real*            yt                  /**< buffer to store end point for y */
+809:    )
+810: {
+811:    assert(x != NULL);
+812:    assert(y != NULL);
+813:    assert(xs != NULL);
+814:    assert(ys != NULL);
+815:    assert(xt != NULL);
+816:    assert(yt != NULL);
+817: 
+818:    /* get end point */
+819:    getCorner(x,y, corner, xt, yt);
+820: 
+821:    /* get start point */
+822:    switch( corner )
+823:    {
+824:       case LEFTBOTTOM:
+825:          getCorner(x,y, RIGHTTOP, xs, ys);
+826:          break;
+827:       case RIGHTBOTTOM:
+828:          getCorner(x,y, LEFTTOP, xs, ys);
+829:          break;
+830:       case LEFTTOP:
+831:          getCorner(x,y, RIGHTBOTTOM, xs, ys);
+832:          break;
+833:       case RIGHTTOP:
+834:          getCorner(x,y, LEFTBOTTOM, xs, ys);
+835:          break;
+836:       case FILTERED:
+837:          SCIPABORT();
+838:    }
+839: }
+840: 
+841: /** returns the first variable of a bilinear bound */
+842: static
+843: SCIP_VAR* bilinboundGetX(
+844:    BILINBOUND*           bilinbound          /**< bilinear bound */
+845:    )
+846: {
+847:    assert(bilinbound->expr != NULL);
+848:    assert(SCIPexprGetNChildren(bilinbound->expr) == 2);
+849: 
+850:    return SCIPgetExprAuxVarNonlinear(SCIPexprGetChildren(bilinbound->expr)[0]);
+851: }
+852: 
+853: /** returns the second variable of a bilinear bound */
+854: static
+855: SCIP_VAR* bilinboundGetY(
+856:    BILINBOUND*           bilinbound          /**< bilinear bound */
+857:    )
+858: {
+859:    assert(bilinbound->expr != NULL);
+860:    assert(SCIPexprGetNChildren(bilinbound->expr) == 2);
+861: 
+862:    return SCIPgetExprAuxVarNonlinear(SCIPexprGetChildren(bilinbound->expr)[1]);
+863: }
+864: 
+865: /** returns the negative locks of the expression in a bilinear bound */
+866: static
+867: int bilinboundGetLocksNeg(
+868:    BILINBOUND*           bilinbound          /**< bilinear bound */
+869:    )
+870: {
+871:    assert(bilinbound->expr != NULL);
+872: 
+873:    return SCIPgetExprNLocksNegNonlinear(bilinbound->expr);
+874: }
+875: 
+876: /** returns the positive locks of the expression in a bilinear bound */
+877: static
+878: int bilinboundGetLocksPos(
+879:    BILINBOUND*           bilinbound          /**< bilinear bound */
+880:    )
+881: {
+882:    assert(bilinbound->expr != NULL);
+883: 
+884:    return SCIPgetExprNLocksPosNonlinear(bilinbound->expr);
+885: }
+886: 
+887: /** computes the score of a bilinear term bound */
+888: static
+889: SCIP_Real bilinboundGetScore(
+890:    SCIP*                 scip,               /**< SCIP data structure */
+891:    SCIP_RANDNUMGEN*      randnumgen,         /**< random number generator */
+892:    BILINBOUND*           bilinbound          /**< bilinear bound */
+893:    )
+894: {
+895:    SCIP_VAR* x = bilinboundGetX(bilinbound);
+896:    SCIP_VAR* y = bilinboundGetY(bilinbound);
+897:    SCIP_Real lbx = SCIPvarGetLbLocal(x);
+898:    SCIP_Real ubx = SCIPvarGetUbLocal(x);
+899:    SCIP_Real lby = SCIPvarGetLbLocal(y);
+900:    SCIP_Real uby = SCIPvarGetUbLocal(y);
+901:    SCIP_Real score;
+902: 
+903:    assert(scip != NULL);
+904:    assert(randnumgen != NULL);
+905:    assert(bilinbound != NULL);
+906: 
+907:    /* consider how often a bilinear term is present in the problem */
+908:    score = bilinboundGetLocksNeg(bilinbound) + bilinboundGetLocksPos(bilinbound);
+909: 
+910:    /* penalize small variable domains; TODO tune the factor in the logarithm, maybe add a parameter for it */
+911:    if( ubx - lbx < 0.5 )
+912:       score += log(2.0*(ubx-lbx) + SCIPepsilon(scip));
+913:    if( uby - lby < 0.5 )
+914:       score += log(2.0*(uby-lby) + SCIPepsilon(scip));
+915: 
+916:    /* consider interiority of variables in the LP solution */
+917:    if( SCIPgetLPSolstat(scip) == SCIP_LPSOLSTAT_OPTIMAL )
+918:    {
+919:       SCIP_Real solx = SCIPvarGetLPSol(x);
+920:       SCIP_Real soly = SCIPvarGetLPSol(y);
+921:       SCIP_Real interiorityx = MIN(solx-lbx, ubx-solx) / MAX(ubx-lbx, SCIPepsilon(scip)); /*lint !e666*/
+922:       SCIP_Real interiorityy = MIN(soly-lby, uby-soly) / MAX(uby-lby, SCIPepsilon(scip)); /*lint !e666*/
+923: 
+924:       score += interiorityx + interiorityy;
+925:    }
+926: 
+927:    /* randomize score */
+928:    score *= 1.0 + SCIPrandomGetReal(randnumgen, -SCIPepsilon(scip), SCIPepsilon(scip));
+929: 
+930:    return score;
