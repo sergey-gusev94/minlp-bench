@@ -14,6 +14,8 @@ from collections import Counter
 from pathlib import Path
 
 HISTORICAL_COMMIT = '8e5d98d82bf4d466caff7554a9fce2cf8d4eb734'
+# ROOT-approved published engineering archive; registries retain HISTORICAL_COMMIT.
+ENGINEERING_ARCHIVE_COMMIT = '13bc9a5487e4f7cfbbd802aa0918472f772d649f'
 REGISTRIES = (
     'report/data/campaign-execution/topic-map.json',
     'report/data/campaign-execution/current-source-chapters.json',
@@ -70,8 +72,8 @@ def bound(root, ref):
     return json.loads(bound_bytes(root, ref))
 
 
-def git_bytes(root, path):
-    return subprocess.check_output(['git', '-C', str(root), 'show', HISTORICAL_COMMIT + ':' + path])
+def git_bytes(root, path, commit=HISTORICAL_COMMIT):
+    return subprocess.check_output(['git', '-C', str(root), 'show', commit + ':' + path])
 
 
 def ledger_bytes(data):
@@ -281,17 +283,31 @@ def source_dependencies(root, topic, feature, graph):
     return visited - layers
 
 
-def check_graphs(campaign, graphs):
+def check_graphs(campaign, graphs, *, archive_checkpoints=None):
+    # Existing captured fixtures/callers keep their explicit historical context.
+    # Only these two source-approved archive contexts are supported, never HEAD
+    # or a checkpoint supplied by serialized campaign metadata.
+    if archive_checkpoints is None:
+        archive_checkpoints = {'heuristics': HISTORICAL_COMMIT, 'engineering': HISTORICAL_COMMIT}
+    require(isinstance(archive_checkpoints, dict)
+            and set(archive_checkpoints) == {'heuristics', 'engineering'}
+            and archive_checkpoints['heuristics'] == HISTORICAL_COMMIT
+            and archive_checkpoints['engineering'] in (HISTORICAL_COMMIT, ENGINEERING_ARCHIVE_COMMIT),
+            'unapproved archive checkpoints')
+    require(set(graphs) == {'main', 'heuristics', 'engineering'}, 'complete document graphs')
     root = campaign['root']
     mapping = campaign['mapping']
     for document, graph in graphs.items():
         chapters = [p for p in graph['visited'] if p.parent == root / 'report/topics']
         require(chapters == [path_in(root, t['chapter']) for t in mapping['topics'] if t['document'] == document], 'complete chapter membership/order')
         if document != 'main':
-            # Archive PDFs AND every expanded archive input remain frozen.
-            for path in {*graph['visited'], root / 'report' / (document + '.pdf')}:
+            # Exact roots/parents fix the reachable input set; no membership skip.
+            paths = {*graph['visited'], root / 'report' / (document + '.tex'),
+                     root / 'report' / (document + '.pdf')}
+            for path in sorted(paths):
                 name = path.relative_to(root).as_posix()
-                require(path.read_bytes() == git_bytes(root, name), 'immutable archive: ' + name)
+                require(path.read_bytes() == git_bytes(root, name, archive_checkpoints[document]),
+                        'immutable archive: ' + name)
     for topic in campaign['new_topics']:
         check_topic_graph(root, topic, campaign['accepted_receipts'],
                           campaign.get('first_graphs', {}).get(topic['id'], graphs))

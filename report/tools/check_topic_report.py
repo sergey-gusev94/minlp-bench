@@ -17,6 +17,14 @@ from pathlib import Path
 from measured_extension import load_campaign, check_graphs
 
 
+# Explicit ROOT-approved archive context for the current CLI; historical API
+# callers retain check()'s default. This is source authority, not report input.
+ARCHIVE_CHECKPOINTS = {
+    'heuristics': '8e5d98d82bf4d466caff7554a9fce2cf8d4eb734',
+    'engineering': '13bc9a5487e4f7cfbbd802aa0918472f772d649f',
+}
+
+
 AUTHORIZATION_SHA256 = '680957cf30190640248804956a8caed02cc1e8d8cccaa7094613de4b2921003e'
 BEFORE_MAP_SHA256 = '1b257760ee866bf2c74a0307c443388c1a21972b8107ffa486ff6b6a0cd36a15'
 BEFORE_COMMIT = '91e1327976801ff37c1e7ede469759226ed0e2a4'
@@ -355,7 +363,7 @@ def load_bound(root, descriptor):
     return load(path)
 
 
-def check(report, scope_before=None, scope_decision=None, scope_map=None):
+def check(report, scope_before=None, scope_decision=None, scope_map=None, *, archive_checkpoints=None):
     if not __debug__:
         raise RuntimeError('Run this checker without Python optimization; its assertions are required.')
     campaign = load_campaign(report)
@@ -489,7 +497,7 @@ def check(report, scope_before=None, scope_decision=None, scope_map=None):
         assert sum(t['document'] == document for t, _ in features.values()) == expected['solver_features']
 
     graphs = {document: include_graph(report, document+'.tex') for document in DOCUMENT_COUNTS}
-    current = check_graphs(campaign, graphs)
+    current = check_graphs(campaign, graphs, archive_checkpoints=archive_checkpoints)
     label_union = set().union(*(g['labels'] for g in graphs.values()))
     assert set(before['main_labels']) <= label_union, 'lost original labels'
     for document, graph in graphs.items():
@@ -646,7 +654,8 @@ def main():
     parser.add_argument('--scope-map', type=Path,
                         help='independent before-scope-map.json (default: sibling of the pre-scope report directory)')
     args = parser.parse_args()
-    result = check(args.report.resolve(), args.scope_before, args.scope_decision, args.scope_map)
+    result = check(args.report.resolve(), args.scope_before, args.scope_decision, args.scope_map,
+                   archive_checkpoints=ARCHIVE_CHECKPOINTS)
     text = json.dumps(result, indent=2)+'\n'
     if args.out:
         args.out.write_text(text)
