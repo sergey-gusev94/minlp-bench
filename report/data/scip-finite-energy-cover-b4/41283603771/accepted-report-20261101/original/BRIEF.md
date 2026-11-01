@@ -1,0 +1,9 @@
+PRIVATE PRELIMINARY_UNACCEPTED. The finite-energy-cover intake for run41283603771 is complete as an author packet and stops sealed. No official DATA/SOURCE/math vote or ROOT judgment is supplied.
+
+Numerical ON predicate: false. Provisional recommendation: OFF; no override. Full finishes are 796 to 795 with no gains. The sole loss, pedigree_ex485, is borderline (>55 s), and its cause is unknown. CSV full/common SGM ratios are 0.999583330265863 / 0.9988208851364091. Both original cohort cases retain zero objective/bound and 0.03 s, with nodes 1 to 0; cohort CSV ratio is 1.0.
+
+All 3218 records, 1609 pairs, 27353 CSV cells, full summary, complete report and 1609 candidate progress entries reconcile. Reused BASE equals accepted self41243606306 under all three golden hashes and genuine freeze receipt. Integer parse=2 and exact key serialization derive e8e8b327e3606675. No original artifact was downloaded again.
+
+All 738 positive raw costs remain; none exceeds five seconds and no severe case exists. Paired limits retain 96 directional adverse names and 128 strictly adverse gap names; mean dual-reference gap worsens. Four wrong flags, seven errors and six watchdog kills per arm remain unchanged in identity, without waivers. Original tails, null/zero/absence distinctions and all scope denominators are retained.
+
+Read REPORT.md, MECHANISM.md, report-component.tex, component.pdf, analysis/, supplement/, inputs/, recovery.json, coverage.json and the cycle-free manifest/seal. Current source/build facts compose complete prior SOURCE coverage, both F2 closures and 51 generated CMake groups; their reuse/ownership/platform limitations remain. All frozen theory/report bodies are byte-exact. The guarded PRIVATE actual-report proposal is unapplied. Two official DATA reviews and ROOT judgment remain. Defaults OFF, SCIP b4 frozen, Discopt practical hold; no source/report/ref/PR change or solver execution occurred.
