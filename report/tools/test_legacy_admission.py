@@ -31,7 +31,11 @@ class LegacyAdmissionTests(unittest.TestCase):
             cls.before_campaign = history.load_history(cls.report)
             old_source = next(s for s in cls.before_campaign['source']['features']
                               if s['solver'] == 'scip' and s['feature'] == 'boolean-lowreach')
-            history.frozen_legacy_layers(cls.root, old_source, history.Snapshot(cls.root, history.LEGACY_CHECKPOINT_COMMIT))
+            origin = history.Snapshot(cls.root, history.LEGACY_CHECKPOINT_COMMIT)
+            old_feature = next(f for t in origin.json(history.v1.REGISTRIES[0])['topics']
+                               for f in t['features'] if f['id'] == 'scip-boolean-lowreach')
+            history.frozen_legacy_layers(cls.root, old_source, origin,
+                                         history.legacy_source_layers(old_source, old_feature))
             prior = cls.before_campaign['current_decisions']['scip-boolean-lowreach']
             ext.bound(cls.root, {'path': prior['root_receipt'], 'sha256': prior['root_receipt_sha256']})
         cls.baseline_pin = history.BASELINE_SHA256
