@@ -459,9 +459,10 @@ def frozen_legacy_layers(root, src, origin):
 
 def validate_legacy(root, chain, origin, topic, feature, src, record, row, entry,
                     receipt, ledger_index, baseline_indices, ledger):
-    """First released b4 legacy comparison; receipts are ROOT-normalized facts.
+    """First released b4 frozen comparison; receipts are ROOT-normalized facts.
 
-    Historical layers remain live and frozen. This path appends evidence and
+    Checkpoint layers remain live and frozen, including measured-extension layers.
+    This path appends evidence and
     projects advice; it cannot revise old science or admit another source epoch.
     """
     fid = feature['id']
@@ -628,12 +629,23 @@ def load_history(report):
     for chain in chains:
         v1.require(set(chain) == {'feature', 'origin_commit', 'events', 'current'} and chain['events'], 'successor chain fields')
         fid = chain['feature']
-        if fid not in features:
+        # A released corrected-baseline comparison may keep every report layer
+        # frozen even when the feature first entered through the extension map.
+        # Reuse the strict released/frozen-source contract in that case. Initial
+        # baseline extension successors retain their existing v1 path.
+        first_entry = chain['events'][0]
+        frozen_extension = (fid in features
+                            and chain['origin_commit'] == LEGACY_CHECKPOINT_COMMIT
+                            and first_entry['kind'] == 'source'
+                            and matrix[event_positions[first_entry['acceptance']['path']][0]]['baseline']
+                            != v1.BASELINES[features[fid][1]['solver']])
+        if fid not in features or frozen_extension:
             if legacy_origin is None:
                 legacy_origin = legacy_checkpoint(root, history)
             historical = {f['id']: (t, f) for t in campaign['historical'][0]['topics'] for f in t['features']}
-            v1.require(fid in historical, 'unknown legacy feature')
-            topic, feature = historical[fid]
+            known = historical | features
+            v1.require(fid in known, 'unknown frozen feature')
+            topic, feature = known[fid]
             v1.require(set(chain['events'][0]) == {'acceptance', 'source', 'kind', 'snapshot_commit'}, 'legacy event fields')
             entry = chain['events'][0]
             receipt = v1.bound(root, entry['acceptance'])
