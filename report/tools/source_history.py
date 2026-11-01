@@ -17,7 +17,7 @@ DESCRIPTOR = 'report/data/source-history/revisions.json'
 # None means no successor is authorized. Root must install and pin an exact
 # descriptor after reviewing migration and DATA. There is no CLI/env override.
 INTERLEAVING_COMMIT = '3dbdf186668e3c7b9817c269116f9a3c5b1e0b79'
-HISTORY_SHA256 = 'a56805ca8d6f3831eda60ff7539f719596f5557d45f5aee25451d8e2cb3aed5e'
+HISTORY_SHA256 = '23a6f97d085c995a22c4cedc1474a09341d5f686a81a96ce10c991bc719af893'
 # Independent from feature/DATA history. ROOT installs this pin only after
 # checking actual move/freeze receipts. Tooling alone authorizes no baseline event.
 BASELINE_DESCRIPTOR = 'report/data/source-history/baseline-events.json'
@@ -378,7 +378,7 @@ LEGACY_RELEASES = 'report/data/scip-b4-actual-freeze-20261031/six-publication-di
 # Later releases use a separate ROOT-reviewed pin. The frozen six stay exact.
 LATER_LEGACY_RELEASES = {
     'path': 'report/data/source-history/later-legacy-releases.json',
-    'sha256': '6b7dd046f8441b5689a813aaf3f1fabf1ba1f28c8cdbb90b5a7b5e6020b52800',
+    'sha256': 'f454c8869742fcef6bf8c45552e569635ad7b5828d55001a1e86482c0ce2bedf',
 }
 
 
