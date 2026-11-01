@@ -1,0 +1,11 @@
+# Report fidelity and scope
+
+The private component preserves the implementation owner's scientific leaf byte for byte. Its new owner/context states final PR34/head3af/base9e4, the authenticated -6@(1,4) result and exact worker record, focused 75-at-0a0b plus one final affected pass, 28 native passes, 15 invocations and 14 Model calls, two existing final SOURCE passes, numerical global authority, restrictive grammar and platform limits. Runtime descriptor, wheel and loaded-native SHA256 values are explicit. No new solver call or source/DATA review vote is added.
+
+The existing diagonal-theory and combined9e4 bodies remain unchanged, including their old checkpoint statements. The new context explains their chronology and clarifies that the leaf's reused actual-report coverage does not review this component's integration. Baseline, broader activation, DATA and performance gates remain held. The independent coverage/theory siblings supply no results to this frozen component.
+
+The report retains each repaired finding (pre-allocation row reservation, physical matrix rows after pins, and public normalization/full-tuple consistency), the initially mismatched offset fixture, failed reviewer cancellation hypothesis, superseded votes, SBOM and other administrative assertions. Existing broader/suspended-suite limits and incomplete intermediate-retention history are retained. No whole-report review is claimed.
+
+The original manifest indexes 124 records, five of which are wheels. The single archive embeds the 119 light packet payloads, all original manifest records, ready/seal/release bindings and nine exact changed Git blobs. All seven heavy bindings and the full external runtime inventory remain external. Recovery records identify every path and hash. Archive readback and fresh source/runtime/protected-file binding checks pass.
+
+The standalone PDF uses the exact current engineering preamble, contains only this new component, compiles in two passes, and has three pages. All extracted text was read and every page was visually inspected; no clipping, missing glyphs, overfull/underfull boxes or reference warnings were found. This is an author fidelity/layout check. Actual shared-report integration and independent affected-report review remain pending.
