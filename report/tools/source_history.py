@@ -1,4 +1,4 @@
-"""Explicit successors for first-admitted extension features; no DATA is inferred.
+"""Pinned source history for extension successors and first released b4 legacy events.
 
 The independent pin approves the complete chain and its current selection. v1
 continues to own first admissions; its registries retain their original meaning.
@@ -357,7 +357,11 @@ def validate_positions(history, tranche, positions, matrix_start, ledger_start, 
         v1.require(p['acceptance'] == ref, 'physical successor acceptance')
         found[ref['path']] = (p['matrix_index'], p['ledger_index'])
     initial = {p['feature']: (p['matrix_index'], p['ledger_index']) for p in first}
+    # Legacy chains start in the immutable historical matrix, not the tranche.
+    legacy_ids = {r['feature'] for r in matrix[:matrix_start]}
     for chain in history['chains']:
+        if chain['feature'] in legacy_ids:
+            initial[chain['feature']] = (-1, -1)
         v1.require(chain['feature'] in initial, 'successor requires a first-admitted extension feature')
         previous = initial[chain['feature']]
         for e in chain['events']:
@@ -365,6 +369,171 @@ def validate_positions(history, tranche, positions, matrix_start, ledger_start, 
             v1.require(current[0] > previous[0] and current[1] > previous[1], 'forward or out-of-order predecessor')
             previous = current
     return [(p['matrix_index'], p['ledger_index']) for p in first], found
+
+
+# This checkpoint seals the actual 69-record/82-row state including b4 freeze.
+# Only the six already released first legacy comparisons can use this path.
+LEGACY_CHECKPOINT_COMMIT = 'b93753a46fe0f4ea0bc9d5338bed83bf2f8c0418'
+LEGACY_RELEASES = 'report/data/scip-b4-actual-freeze-20261031/six-publication-dispatch-receipts.json'
+
+
+def legacy_checkpoint(root, history):
+    old = Snapshot(root, LEGACY_CHECKPOINT_COMMIT)
+    for name in v1.REGISTRIES[:2]:
+        v1.require(v1.path_in(root, name).read_bytes() == old(name), 'legacy registry changed')
+    prefix = old.json(v1.REGISTRIES[2])
+    matrix = json.loads(v1.path_in(root, v1.REGISTRIES[2]).read_bytes())
+    v1.require(matrix[:len(prefix)] == prefix, 'legacy matrix prefix changed')
+    v1.require(v1.path_in(root, v1.REGISTRIES[3]).read_bytes().startswith(old(v1.REGISTRIES[3])),
+               'legacy ledger byte prefix changed')
+    accepted = old.json(DESCRIPTOR)
+    v1.require(history['schema'] == 3 and history['positions'][:len(accepted['positions'])] == accepted['positions']
+               and history['chains'][:len(accepted['chains'])] == accepted['chains'],
+               'legacy published history changed')
+    v1.require(v1.path_in(root, BASELINE_DESCRIPTOR).read_bytes() == old(BASELINE_DESCRIPTOR)
+               and v1.path_in(root, v1.DESCRIPTOR).read_bytes() == old(v1.DESCRIPTOR),
+               'legacy frozen authority changed')
+    return old
+
+
+
+def frozen_legacy_layers(root, src, origin):
+    """Preserve the exact legacy include closure without changing graph policy."""
+    from check_topic_report import uncomment
+    visited = set()
+    def walk(name):
+        if name in visited:
+            return
+        visited.add(name)
+        data = origin(name)
+        v1.require(v1.path_in(root, name).read_bytes() == data, 'legacy frozen transitive source')
+        for child in re.findall(r'\\(?:input|include)\s*\{([^}]+)\}', uncomment(data.decode())):
+            walk('report/' + (child if Path(child).suffix else child + '.tex'))
+    for key in v1.LAYERS:
+        walk(src[key])
+
+
+def validate_legacy(root, chain, origin, topic, feature, src, record, row, entry,
+                    receipt, ledger_index, baseline_indices, ledger):
+    """First released b4 legacy comparison; receipts are ROOT-normalized facts.
+
+    Historical layers remain live and frozen. This path appends evidence and
+    projects advice; it cannot revise old science or admit another source epoch.
+    """
+    fid = feature['id']
+    v1.require(chain['origin_commit'] == LEGACY_CHECKPOINT_COMMIT
+               and len(chain['events']) == 1 and entry['kind'] == 'source'
+               and entry['snapshot_commit'] is None and chain['current'] == entry['acceptance'],
+               'first legacy source event only')
+    releases = origin.json(LEGACY_RELEASES)
+    release = next((r for r in releases if 'scip-' + r['feature'] == fid), None)
+    v1.require(release is not None and record['candidate'] == release['published_head']
+               and record['run'] == release['run_id'] and src['pr'] == release['PR'], 'legacy exact release')
+    prior = next(r for r in reversed(origin.json(v1.REGISTRIES[2])) if r['feature'] == fid)
+    v1.require(receipt['predecessor'] == {'path': prior['root_receipt'], 'sha256': prior['root_receipt_sha256']}
+               and receipt['revision_kind'] == 'source' and record['candidate'] != prior['candidate'],
+               'legacy predecessor')
+    v1.bound(root, receipt['predecessor'])
+    identity = {k: record[k] for k in ('solver', 'feature', 'candidate', 'baseline', 'run', 'candidate_options')}
+    identity['pr'] = src['pr']
+    source_identity = {k: v for k, v in identity.items() if k != 'run'}
+    v1.require(record['solver'] == feature['solver'] == 'scip'
+               and receipt.get('schema') == 1 and receipt.get('status') == 'ACCEPTED'
+               and all(receipt.get(k) == v for k, v in identity.items()), 'legacy acceptance identity')
+    context = receipt['measurement_context']
+    q = v1.bound(root, receipt['qualification'])
+    v1.require(q.get('status') == 'QUALIFIED' and q.get('default_enabled') is False
+               and q.get('branch') == 'feat/' + feature['feature']
+               and q.get('base_ref') == 'baseline/corrected-20261031'
+               and all(q.get(k) == v for k, v in source_identity.items())
+               and q.get('cohort') == context['cohort'], 'legacy source qualification')
+    # Resolve the last actual baseline event physically before this feature row.
+    frozen_entries = origin.json(BASELINE_DESCRIPTOR)['events']
+    preceding = [e for e in frozen_entries if e['ledger_index'] < ledger_index
+                 and ledger[e['ledger_index']]['solver'] == record['solver']]
+    v1.require(preceding and preceding[-1]['ledger_index'] in baseline_indices
+               and ledger[preceding[-1]['ledger_index']]['outcome'] == 'frozen'
+               and context['freeze'] == preceding[-1]['receipt'], 'legacy prior actual freeze')
+    freeze = v1.bound(root, context['freeze'])
+    v1.require(record['baseline'] == freeze['commit'], 'legacy frozen baseline source')
+    workflow = v1.bound(root, context['workflow'])
+    v1.require(str(workflow.get('id')) == record['run'] and workflow.get('status') == 'completed'
+               and workflow.get('conclusion') == 'success' and workflow.get('event') == 'workflow_dispatch'
+               and workflow.get('head_sha') == freeze['profile']['bench_commit']
+               and workflow.get('head_branch') == release['request']['ref'], 'legacy completed runner identity')
+    started, finished = utc_record(workflow['run_started_at']), utc_record(workflow['updated_at'])
+    v1.require(utc_record(freeze['recorded_UTC']) <= started <= finished
+               <= utc_record(receipt['accepted_UTC']) and row['date'] == utc_record(receipt['accepted_UTC']).date().isoformat(),
+               'legacy freeze/run/acceptance UTC order')
+    v1.require(record['merged'] is False and record['branch_switch_default'] == 'off'
+               and receipt['merged'] is False and receipt['default_enabled'] is False, 'legacy no merge/default changes')
+    v1.require(record['accepted_recommendation'] in ('on', 'off') and record['numerical_default'] in ('on', 'off')
+               and record['judgment_override'] == (record['accepted_recommendation'] != record['numerical_default'])
+               and record['judgment_reason'].strip() and receipt['correctness_passed'] is True
+               and (record['accepted_recommendation'] != 'on' or receipt['losses_explained'] is True), 'legacy judgment gate')
+    v1.require(record['root_receipt'] == entry['acceptance']['path']
+               and record['root_receipt_sha256'] == entry['acceptance']['sha256'], 'legacy receipt link')
+    for key, value in {'topic_sha256': topic, 'feature_map_sha256': feature, 'source_sha256': src,
+                       'record_sha256': {k: v for k, v in record.items() if k not in ('root_receipt', 'root_receipt_sha256')},
+                       'ledger_sha256': row}.items():
+        v1.require(receipt[key] == v1.object_hash(value), 'legacy content binding: ' + key)
+    old_source = next(s for s in origin.json(v1.REGISTRIES[1])['features']
+                      if s['solver'] + '-' + s['feature'] == fid)
+    source_keys = ('solver', 'feature', 'pr', 'topic', 'document', 'topic_label', 'implementation_labels',
+                   *v1.LAYERS, *(k + '_sha256' for k in v1.LAYERS))
+    v1.require(src == dict({k: old_source[k] for k in source_keys}, candidate=record['candidate']),
+               'legacy source record projection')
+    for key in v1.LAYERS:
+        v1.require(v1.digest(v1.path_in(root, src[key]).read_bytes()) == src[key + '_sha256'],
+                   'legacy frozen source layer')
+    frozen_legacy_layers(root, src, origin)
+    v1.require(record['chapter'] == topic['chapter'] and record['chapter_label'] == topic['chapter_label']
+               and row['solver'] == record['solver'] and row['name'] == feature['feature'] and row['kind'] == 'feature'
+               and row['outcome'] == record['accepted_recommendation'] and row['commit'] == record['candidate']
+               and row['baseline'] == record['baseline'] and row['pr'] == src['pr']
+               and row['runs'].split() == record['runs'] == [record['run']]
+               and row['chapter'] == topic['chapter'].removeprefix('report/'), 'legacy ledger correspondence')
+    v1.validate_measurement(root, 'scip', record, receipt, identity)
+    run = v1.bound(root, receipt['evidence']['run.json'])
+    v1.require(v1.object_hash({k: run.get(k) for k in freeze['profile']}) == v1.object_hash(freeze['profile'])
+               and record['candidate_options'] == prior['candidate_options'], 'legacy profile/options')
+    own = v1.bound(root, freeze['evidence']['own-base.json'])
+    expected_origin = {'run': own['run_directory'], 'measured': own['measured']}
+    v1.require(run.get('base_reused_from') == expected_origin, 'legacy own BASE origin')
+    base_match = v1.bound(root, context['base_match'])
+    noise = v1.bound(root, context['noise'])
+    v1.bound_bytes(root, context['cohort'])
+    canonical = own['canonical_BASE']
+    hashes = {k: canonical[k] for k in ('BASE_canonical_raw_sha256', 'BASE_reference_CSV_sha256')}
+    v1.require(base_match.get('identity') == identity and base_match.get('evidence') == receipt['evidence']
+               and base_match.get('own_base') == freeze['evidence']['own-base.json']
+               and base_match.get('canonical_BASE') == hashes, 'legacy own BASE match')
+    v1.require(noise.get('identity') == identity and noise.get('evidence') == receipt['evidence']
+               and noise.get('self_noise') == freeze['evidence']['self-noise.json']
+               and noise.get('cohort') == context['cohort'], 'legacy cohort noise')
+    sources = [v1.bound(root, ref) for ref in receipt['source_reviews']]
+    v1.require(len(sources) == 2 and len({r['reviewer_id'] for r in sources}) == 2
+               and {r['original']['sha256'] for r in sources} == {r['sha256'] for r in release['SOURCE_reviews']}
+               and all(r.get('complete') is True and r.get('scope') == 'complete-candidate-SOURCE'
+                       and r.get('verdict') == 'PASS' and r.get('identity') == source_identity
+                       and r.get('cohort') == context['cohort'] for r in sources), 'legacy two exact SOURCE reviews')
+    data = [v1.bound(root, ref) for ref in receipt['data_reviews']]
+    v1.require(len({r['original']['sha256'] for r in data}) == 2
+               and all(r.get('complete') is True and r.get('scope') == 'complete-new-run-DATA'
+                       and r.get('measurement_context') == context for r in data), 'legacy two complete new DATA reviews')
+    for review in sources + data:
+        v1.require(type(review.get('reviewer_id')) is str and review['reviewer_id'].strip(), 'legacy reviewer identity')
+        v1.bound_bytes(root, review['original'])
+    v1.require(all(finished <= utc_record(r['completed_UTC']) <= utc_record(receipt['accepted_UTC']) for r in data),
+               'legacy new DATA chronology')
+    authority = v1.bound(root, receipt['root_authority'])
+    v1.require(authority.get('status') == 'ROOT_ACCEPTS_NEW_RUN_ACCURACY_AND_JUDGMENT'
+               and authority.get('accuracy_accepted') is True and authority.get('identity') == identity
+               and authority.get('measurement_context') == context and authority.get('evidence') == receipt['evidence']
+               and authority.get('source_reviews') == receipt['source_reviews']
+               and authority.get('data_reviews') == receipt['data_reviews']
+               and authority.get('record_sha256') == receipt['record_sha256']
+               and authority.get('accepted_UTC') == receipt['accepted_UTC'], 'legacy explicit ROOT authority')
 
 
 def load_history(report):
@@ -412,10 +581,31 @@ def load_history(report):
             for key in v1.LAYERS:
                 name = topic[key] if key in ('chapter', 'theory', 'discussion') else f[key]
                 owned[name] = (topic['id'] if key in ('chapter', 'theory', 'discussion') else f['id'], key)
+    legacy_origin = None
     for chain in chains:
         v1.require(set(chain) == {'feature', 'origin_commit', 'events', 'current'} and chain['events'], 'successor chain fields')
         fid = chain['feature']
-        v1.require(fid in features, 'successor requires a first-admitted extension feature')
+        if fid not in features:
+            if legacy_origin is None:
+                legacy_origin = legacy_checkpoint(root, history)
+            historical = {f['id']: (t, f) for t in campaign['historical'][0]['topics'] for f in t['features']}
+            v1.require(fid in historical, 'unknown legacy feature')
+            topic, feature = historical[fid]
+            v1.require(set(chain['events'][0]) == {'acceptance', 'source', 'kind', 'snapshot_commit'}, 'legacy event fields')
+            entry = chain['events'][0]
+            receipt = v1.bound(root, entry['acceptance'])
+            src = v1.bound(root, entry['source'])
+            index, ledger_index = event_positions[entry['acceptance']['path']]
+            record, row = matrix[index], ledger[ledger_index]
+            v1.require(record['feature'] == fid and v1.object_hash(row) not in event_hashes,
+                       'duplicate legacy event or feature mismatch')
+            v1.require(str(record['run']) not in {str(r['run']) for r in matrix[:index]}, 'legacy unused measurement')
+            validate_legacy(root, chain, legacy_origin, topic, feature, src, record, row, entry,
+                            receipt, ledger_index, baseline_indices, ledger)
+            current[fid], source_current[fid] = record, src
+            event_hashes.add(v1.object_hash(row))
+            measurements.add((fid, record['candidate'], str(record['run'])))
+            continue
         topic, feature = features[fid]
         v1.require(len(topic['features']) == 1, 'successor topic must have one solver feature')
         origin = frozen[fid]
