@@ -441,7 +441,20 @@ def legacy_checkpoint(root, history):
 
 
 
-def frozen_legacy_layers(root, src, origin):
+def legacy_source_layers(source, feature):
+    """Use exactly the layer schema recorded at the immutable checkpoint."""
+    layers = tuple(key for key in v1.LAYERS if key in source)
+    required = set(v1.LAYERS) - {'provenance'}
+    v1.require(required <= set(layers)
+               and all(key + '_sha256' in source for key in layers)
+               and ('provenance' in source) == ('provenance_sha256' in source)
+               and ('provenance' in source) == (feature.get('provenance') is not None)
+               and source.get('provenance') == feature.get('provenance'),
+               'legacy frozen layer schema')
+    return layers
+
+
+def frozen_legacy_layers(root, src, origin, layers):
     """Preserve the exact legacy include closure without changing graph policy."""
     from check_topic_report import uncomment
     visited = set()
@@ -453,7 +466,7 @@ def frozen_legacy_layers(root, src, origin):
         v1.require(v1.path_in(root, name).read_bytes() == data, 'legacy frozen transitive source')
         for child in re.findall(r'\\(?:input|include)\s*\{([^}]+)\}', uncomment(data.decode())):
             walk('report/' + (child if Path(child).suffix else child + '.tex'))
-    for key in v1.LAYERS:
+    for key in layers:
         walk(src[key])
 
 
@@ -523,14 +536,15 @@ def validate_legacy(root, chain, origin, topic, feature, src, record, row, entry
         v1.require(receipt[key] == v1.object_hash(value), 'legacy content binding: ' + key)
     old_source = next(s for s in origin.json(v1.REGISTRIES[1])['features']
                       if s['solver'] + '-' + s['feature'] == fid)
+    layers = legacy_source_layers(old_source, feature)
     source_keys = ('solver', 'feature', 'pr', 'topic', 'document', 'topic_label', 'implementation_labels',
-                   *v1.LAYERS, *(k + '_sha256' for k in v1.LAYERS))
+                   *layers, *(k + '_sha256' for k in layers))
     v1.require(src == dict({k: old_source[k] for k in source_keys}, candidate=record['candidate']),
                'legacy source record projection')
-    for key in v1.LAYERS:
+    for key in layers:
         v1.require(v1.digest(v1.path_in(root, src[key]).read_bytes()) == src[key + '_sha256'],
                    'legacy frozen source layer')
-    frozen_legacy_layers(root, src, origin)
+    frozen_legacy_layers(root, src, origin, layers)
     v1.require(record['chapter'] == topic['chapter'] and record['chapter_label'] == topic['chapter_label']
                and row['solver'] == record['solver'] and row['name'] == feature['feature'] and row['kind'] == 'feature'
                and row['outcome'] == record['accepted_recommendation'] and row['commit'] == record['candidate']
