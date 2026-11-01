@@ -17,7 +17,7 @@ DESCRIPTOR = 'report/data/source-history/revisions.json'
 # None means no successor is authorized. Root must install and pin an exact
 # descriptor after reviewing migration and DATA. There is no CLI/env override.
 INTERLEAVING_COMMIT = '3dbdf186668e3c7b9817c269116f9a3c5b1e0b79'
-HISTORY_SHA256 = '94b1d2d7184f204a5cfce15de0f9028364da6e887e75aa05e0fff4e877d2f26e'
+HISTORY_SHA256 = '285539d96b688496288f077d203f0277b7d7b562f1a6d47206a01cb0aeccdea0'
 # Independent from feature/DATA history. ROOT installs this pin only after
 # checking actual move/freeze receipts. Tooling alone authorizes no baseline event.
 BASELINE_DESCRIPTOR = 'report/data/source-history/baseline-events.json'
