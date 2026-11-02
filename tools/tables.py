@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools.decide import mismatch  # noqa: E402
-from tools.metrics import decide, is_paired, latest_decisions, read_list, read_rows, value  # noqa: E402
+from tools.metrics import decide, done, is_paired, latest_decisions, read_list, read_rows, value  # noqa: E402
 
 SOLVERS = ("scip", "discopt")
 FEATURE_TO_TOPIC = {("scip", "boolean-lowreach"): "boolean-exact", ("scip", "shared-scalar-cubic-cuts"): "shared-scalar-graphs"}
@@ -48,9 +48,9 @@ def table(columns, rows, spec=None):
             "\\bottomrule\n\\end{tabular}\n\\end{adjustbox}\n")
 
 
-def small_long_table(columns, rows, spec=None):
+def small_long_table(columns, rows, spec=None, column_gap=3):
     """A long table in small type, for many columns."""
-    return "{\\footnotesize\\setlength{\\tabcolsep}{3pt}\n" + long_table(columns, rows, spec) + "}\n"
+    return f"{{\\footnotesize\\setlength{{\\tabcolsep}}{{{column_gap}pt}}\n" + long_table(columns, rows, spec) + "}\n"
 
 
 def long_table(columns, rows, spec=None):
@@ -107,6 +107,10 @@ def number(v, digits=3):
     return None if v is None else f"{v:.{digits}f}"
 
 
+def finished(rows, arm):
+    return sum(done(r, arm) for r in rows)
+
+
 def judge(found, affected, solver, noise, feature_class):
     """The default rule on all limits of the current runs together."""
     limits = sorted(found)
@@ -128,21 +132,40 @@ def results_table(found, affected, solver, noise, feature_class):
     deterministic = solver == "scip"
     per_limit = []
     for tl in limits:
-        result = decide([(found[tl][2], tl)], affected, feature_class, noise, deterministic, feature=feature)
+        run_id, run, run_rows = found[tl]
+        result = decide([(run_rows, tl)], affected, feature_class, noise, deterministic, feature=feature)
         key = f"{tl:g}"
         a, out = result["affected"].get(key), result["outside"][key]
-        a = a or {"instances": 0, "clear_gains": {"counted": []}, "clear_losses": {"counted": []}, "better": [], "worse": []}
+        paired = [r for r in run_rows if is_paired(r)]
+        names = {r["instance"] for r in paired} if feature_class == "B" else set(affected)
+        in_a = [r for r in paired if r["instance"] in names]
+        on_full = run.get("set") == "full"
+        on_a = lambda get: get(a) if a else None  # noqa: E731
+        outside_count = lambda name: len(out[name]) if out["instances"] else None  # noqa: E731
         per_limit.append([
-            found[tl][0], a["instances"], len(a["clear_gains"]["counted"]), len(a["clear_losses"]["counted"]),
-            number(a.get("sgm_finished")), number(a.get("node_ratio")), number(a.get("lp_ratio")),
-            len(a["better"]), len(a["worse"]), number(a.get("pdi_ratio")),
-            len(out["identity_differs"]), number(out["sgm_finished"]), number(out["gate_fraction"], 5),
+            run_id, run.get("workers"),
+            finished(paired, "base") if on_full else None, finished(paired, "cand") if on_full else None,
+            len(in_a), on_a(lambda _: finished(in_a, "base")), on_a(lambda _: finished(in_a, "cand")),
+            on_a(lambda m: m["finished_by_both"]),
+            on_a(lambda m: len(m["clear_gains"]["counted"])), on_a(lambda m: len(m["clear_losses"]["counted"])),
+            on_a(lambda m: number(m["sgm_finished"])), on_a(lambda m: number(m["seconds_saved"], 2)),
+            on_a(lambda m: number(m["node_ratio"])), on_a(lambda m: number(m["lp_ratio"])),
+            on_a(lambda m: len(m["better"])), on_a(lambda m: len(m["worse"])), on_a(lambda m: number(m["pdi_ratio"])),
+            out["instances"], outside_count("clear_gains"), outside_count("clear_losses"),
+            outside_count("better"), outside_count("worse"),
+            len(out["identity_differs"]) if deterministic else None,  # the rule uses no identity check for Discopt
+            number(out["sgm_finished"]), number(out["gate_fraction"], 5),
             len(result["correctness"]["new_wrong"]) + len(result["correctness"]["new_errors"])
             + len(result["correctness"]["disagreements"]),
         ])
-    labels = ["Run", "Instances in A", "Clear gains", "Clear losses", "SGM ratio, finished by both", "Node ratio",
-              "LP-iteration ratio", "Materially better", "Materially worse", "Primal-dual integral ratio",
-              "Identity differences", "SGM ratio outside A", "Gate share of solve time", "Correctness problems"]
+    labels = ["Run", "Workers", "Finished on full, base", "Finished on full, candidate",
+              "Instances in A", "Finished on A, base", "Finished on A, candidate", "Finished by both on A",
+              "Clear gains on A", "Clear losses on A", "SGM ratio on A, finished by both",
+              "Seconds saved on A, finished by both", "Node ratio on A", "LP-iteration ratio on A",
+              "Materially better on A", "Materially worse on A", "Primal-dual integral ratio on A",
+              "Instances outside A", "Clear gains outside A", "Clear losses outside A",
+              "Materially better outside A", "Materially worse outside A",
+              "Identity differences outside A", "SGM ratio outside A", "Gate share of solve time", "Correctness problems"]
     rows = [[label] + [col[i] for col in per_limit] for i, label in enumerate(labels)]
     combined = judge(found, affected, solver, noise, feature_class)
     stored = [f"{tl:g} s" for tl in limits if found[tl][1].get("base_reused_from")]
@@ -206,16 +229,17 @@ def meta_table(topic_meta, solver):
 
 def topic_chapter(topic, topic_meta):
     """The chapter of a topic: the same structure for every topic."""
+    solvers = [solver for solver in SOLVERS if solver in (topic_meta.get("solvers") or {})]
     lines = [f"\\chapter{{{tex(topic_meta.get('title', topic))}}}", f"\\label{{ch:{topic}}}", f"\\input{{topics/{topic}/method}}",
              "\\section{Results}"]
-    for solver in SOLVERS:
-        if solver in (topic_meta.get("solvers") or {}):
-            stem = f"generated/{topic}-{solver}"
-            lines += [f"\\subsection{{{SOLVER_NAMES[solver]}}}", f"\\input{{{stem}-meta}}",
-                      "\\subsubsection*{Results}", f"\\input{{{stem}-results}}",
-                      "\\subsubsection*{Affected instances}", f"\\input{{{stem}-affected}}",
-                      "\\subsubsection*{History}", f"\\input{{{stem}-history}}"]
-    lines.append(f"\\input{{topics/{topic}/decision}}")
+    for solver in solvers:
+        stem = f"generated/{topic}-{solver}"
+        lines += [f"\\subsection{{{SOLVER_NAMES[solver]}}}", f"\\input{{{stem}-meta}}",
+                  "\\subsubsection*{Results}", f"\\input{{{stem}-results}}",
+                  "\\subsubsection*{Affected instances}", f"\\input{{{stem}-affected}}"]
+    lines += [f"\\input{{topics/{topic}/decision}}", "\\section{History}"]
+    for solver in solvers:
+        lines += [f"\\subsection*{{{SOLVER_NAMES[solver]}}}", f"\\input{{generated/{topic}-{solver}-history}}"]
     return "\n".join(lines) + "\n"
 
 
@@ -236,12 +260,12 @@ def baseline_table(solver, ledger, data):
             both = lambda *names: tuple(sum(classes[n][i] for n in names) for i in (0, 1))  # noqa: E731
             sgm = summary.get("sgm") or [None, None]
             rows.append([row["date"], row["outcome"], "self" if arms["base"]["sha"] == arms["cand"]["sha"] else "old vs new",
-                         run_id, f"{run['time_limit']:g} s", "/".join(map(str, both("solved", "unverified"))),
+                         run_id, f"{run['time_limit']:g} s", run.get("workers"), "/".join(map(str, both("solved", "unverified"))),
                          "/".join(map(str, both("limit"))), "/".join(map(str, both("wrong"))), "/".join(map(str, both("error"))),
                          len(summary.get("gained") or []), len(summary.get("lost") or []),
                          f"{sgm[1] / sgm[0]:.3f}" if sgm[0] else None])
-    return table(["Date", "Event", "Arms", "Run", "Limit", "Finished", "At limit", "Wrong", "Errors", "Gained", "Lost", "SGM ratio"], rows,
-                 "lllllrrrrrrr")
+    return table(["Date", "Event", "Arms", "Run", "Limit", "Workers", "Finished", "At limit", "Wrong", "Errors", "Gained", "Lost",
+                  "SGM ratio"], rows, "lllllrrrrrrrr")
 
 
 def noise_table(report_dir):
@@ -283,17 +307,23 @@ def generate(report_dir, sets_dir):
                 Path(f"{stem}-results.tex").write_text(results_table(found, affected, s, noise, feature_class))
                 Path(f"{stem}-affected.tex").write_text(affected_table(found, affected))
                 result = judge(found, affected, s, noise, feature_class)
-                summary.append([topic, feature_class, result["outcome"], row["outcome"], result["totals"]["clear_gains"],
-                                result["totals"]["clear_losses"], dates.get((s, row["baseline"])), found[max(found)][0]])
+                outside = result["outside"].values()
+                summary.append([topic, feature_class, result["outcome"], row["outcome"],
+                                result["totals"]["clear_gains"] if result["affected"] else None,
+                                result["totals"]["clear_losses"] if result["affected"] else None,
+                                sum(len(m["clear_gains"]) for m in outside), sum(len(m["clear_losses"]) for m in outside),
+                                dates.get((s, row["baseline"])), found[max(found)][0]])
             else:
                 text = "\\noindent No run data for the current decision.\n"
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
-                summary.append([topic, None, None, row["outcome"], None, None, dates.get((s, row["baseline"])), None])
+                summary.append([topic, None, None, row["outcome"], None, None, None, None, dates.get((s, row["baseline"])), None])
             earlier = [r for r in ledger if (r["solver"], r["name"]) == (s, feature) and r != row]
             Path(f"{stem}-history.tex").write_text(history_table(earlier, dates))
         (out / f"summary-{solver}.tex").write_text(small_long_table(
-            ["Topic", "Class", "Default", "Decision", "Clear gains", "Clear losses", "Baseline of", "Run"], summary, "lcllrrll"))
+            ["Topic", "Class", "Default", "Decision"] + [f"\\shortstack{{Clear\\\\{kind}\\\\{where}}}" for where in ("on A", "outside A")
+                                                       for kind in ("gains", "losses")] + ["\\shortstack{Baseline\\\\of}", "Run"],
+            summary, "@{}lcllrrrrll@{}", column_gap=2))
         (out / f"baseline-{solver}.tex").write_text(baseline_table(solver, ledger, report_dir / "data"))
     for meta_path in sorted((report_dir / "topics").glob("*/meta.json")):
         topic_meta = json.loads(meta_path.read_text())

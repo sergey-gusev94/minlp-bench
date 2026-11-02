@@ -301,6 +301,7 @@ def outside_metrics(rows, time_limit, noise_values, idle=()):
     differs = [r["instance"] for r in identity
                if any(b != c for b, c in (pairs_of([r], "nodes") + pairs_of([r], "lp_iterations")))]
     exempt = noise_values["nondeterministic"]
+    changes = [(r["instance"], material_change(r)) for r in rows if both_limit(r)]
     seconds = [v for v in (value(r, "cand", "feat_seconds") for r in rows) if v is not None]
     total = sum(v for v in (value(r, "cand", "time") for r in rows) if v is not None)
     return {
@@ -311,8 +312,11 @@ def outside_metrics(rows, time_limit, noise_values, idle=()):
         "identity_exempt": sorted(n for n in differs if n in exempt),
         "sgm_all": sgm_ratio(all_times, shift), "sgm_finished": sgm_ratio(times, shift),
         "band_finished": band(noise_values["s"], len(times)),
+        "clear_gains": split_gains([r for r in rows if clear(r, "cand", time_limit) and not done(r, "base")],
+                                   noise_values["flaky"])["counted"],
         "clear_losses": names_of(r for r in rows if clear(r, "base", time_limit) and not done(r, "cand")
                                  and r["instance"] not in noise_values["flaky"]),
+        "better": sorted(n for n, c in changes if c > 0), "worse": sorted(n for n, c in changes if c < 0),
         "gate_max_seconds": max(seconds) if seconds else None,
         "gate_total_seconds": sum(seconds) if seconds else None,
         "gate_fraction": sum(seconds) / total if seconds and total else None,

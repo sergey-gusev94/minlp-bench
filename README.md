@@ -24,9 +24,9 @@ steps in [PROTOCOL.md](PROTOCOL.md#3-baselines).
 | [scip-dev](https://github.com/sergey-gusev94/scip-dev) | `8e21ec6c8aba0fbaad6469140cf486dc58b15584` | `b4a481d944097755c652877421d4d40ba043f3fa` |
 | [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | `c974c4ac0511ef088040b65756f99c33996f1aa6` | `8740242d1688072bd9b444cc106a5b2370ccad86`, upstream `main` at the merge of [#1998](https://github.com/jkitchin/discopt/pull/1998) |
 
-The next Discopt baseline is on the branch `baseline/epoch2`: upstream `main` at
-`a2e3b46d79352af93e1633ec00374f706b9dbab7` plus two fixes, ending at
-`539ce60c49fda8ab24d39972a5c0737a1924de96`. The tags do not point to it yet.
+The branch `baseline/epoch2` of discopt-dev holds upstream `main` at
+`a2e3b46d79352af93e1633ec00374f706b9dbab7` plus fixes for [#2090](https://github.com/jkitchin/discopt/issues/2090) and [#2091](https://github.com/jkitchin/discopt/issues/2091), ending at
+`539ce60c49fda8ab24d39972a5c0737a1924de96`. The tags do not point to it.
 
 Solver bugs found in the work are reported upstream:
 
