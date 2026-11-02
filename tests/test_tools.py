@@ -509,7 +509,9 @@ class TablesTest(unittest.TestCase):
             self.assertIn("Showing 40 of 45", affected)
             self.assertIn(r"inst\_0", affected)
             self.assertNotIn(r"inst\_9", affected)  # names sort as text, so inst_5 to inst_9 are cut
-            self.assertIn("bbbbbbbb", (out / "boolean-exact-scip-history.tex").read_text())
+            history = (out / "boolean-exact-scip-history.tex").read_text()
+            self.assertIn("bbbbbbbb", history)
+            self.assertNotIn("aaaaaaaa", history)  # the current decision is not its own history
             self.assertIn("No run data", (out / "no-data-scip-results.tex").read_text())
             self.assertIn("no-data", (out / "summary-scip.tex").read_text())
             self.assertIn("aaaaaaaa", (out / "run-index.tex").read_text())

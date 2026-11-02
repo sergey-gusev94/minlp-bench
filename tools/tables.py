@@ -174,7 +174,7 @@ def generate(report_dir, sets_dir):
                 text = "\\noindent No run data for the current decision.\n"
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
-            earlier = [r for r in ledger if (r["solver"], r["name"]) == (s, feature) and r is not row]
+            earlier = [r for r in ledger if (r["solver"], r["name"]) == (s, feature) and r != row]
             Path(f"{stem}-history.tex").write_text(table(
                 ["Baseline", "Runs", "Outcome"],
                 [[r["baseline"][:8], " ".join(r["runs"].split()), r["outcome"]] for r in earlier]) if earlier
