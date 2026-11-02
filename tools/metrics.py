@@ -296,7 +296,7 @@ def triage(rows, time_limit, reference_rows=None, longer_run=False):
     """Class each A instance and say whether a 600 s run on all of A is worth queueing.
 
     promising: an arm finished after 11/12 of the limit; or both arms time out, the
-    feature acted or its activity is unknown, and the dual side moved materially.
+    feature acted or its activity is unknown, and the dual side improved materially.
     final: other instances with a finished or failed arm. never-acted: both time out
     and the feature is known not to have acted. no-movement: the other cases.
     `reference_rows` is a 600 s self-comparison of the baseline.
@@ -308,7 +308,7 @@ def triage(rows, time_limit, reference_rows=None, longer_run=False):
             return "final"
         if acted(r) is False:
             return "never-acted"
-        return "promising" if material_change(r) != 0 else "no-movement"
+        return "promising" if material_change(r) > 0 else "no-movement"
 
     classes = {r["instance"]: class_of(r) for r in rows}
     solved_by_reference = {r["instance"] for r in reference_rows or () if is_paired(r) and done(r, "base")}
@@ -459,13 +459,13 @@ def decide(runs, affected, feature_class, noise=None, deterministic=False, refer
     pdi_known = [m["pdi_ratio"] for m in A.values() if m["pdi_ratio"] is not None]
     if not pdi_known and better >= 3:
         notes.append("primal-dual integral unknown: the progress route uses the material counts only")
-    routes = {"clear gains": gains - losses >= 3 if feature_class == "B" else gains >= 1, "speed": speed,
-              "progress": better >= 3 and all(p <= SPEED_GOAL for p in pdi_known)}
-    route_met = any(routes.values())
     expected = sum(math.ceil(noise_by_limit[tl]["r"] * m["unfinished"]) for tl, m in A.items())
-    if routes["progress"] and better <= expected:
+    if better >= 3 and better <= expected:
         notes.append(f"the {better} materially better instances are within noise: self-comparisons give "
                      f"about {expected} material changes among this many unfinished instances")
+    routes = {"clear gains": gains - losses >= 3 if feature_class == "B" else gains >= 1, "speed": speed,
+              "progress": better >= 3 and better > expected and all(p <= SPEED_GOAL for p in pdi_known)}
+    route_met = any(routes.values())
     harm_check = worse <= max(better / 3, allowance)
     if not harm_check:
         reasons.append(f"{worse} materially worse unfinished instances against {better} better (noise allows {allowance})")

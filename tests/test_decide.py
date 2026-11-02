@@ -294,11 +294,11 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual(result["outcome"], "on")
         self.assertTrue(any("material counts only" in n for n in result["notes"]))
 
-    def test_a_better_count_within_noise_is_noted_and_does_not_change_the_outcome(self):
+    def test_a_better_count_within_noise_gives_no_benefit(self):
         rows = self.rows(3) + [row(f"u{i}", limit(80.0), limit(80.0), ref=100.0) for i in range(17)]
         result = self.decide(rows, noise=noise(r=0.2))  # ceil(0.2 * 20) = 4
-        self.assertEqual(result["outcome"], "on")
-        self.assertEqual(result["benefit_routes"], ["progress"])
+        self.assertEqual(result["outcome"], "off")
+        self.assertEqual(result["benefit_routes"], [])
         self.assertTrue(any("within noise" in n for n in result["notes"]))
 
     def test_two_better_are_not_enough(self):
@@ -436,7 +436,7 @@ class TriageTest(unittest.TestCase):
                 row("gained", limit(80.0), {"time": 20.0}), row("late", {"time": 58.0}, {"time": 20.0}),
                 row("late_gain", limit(80.0), {"time": 58.0})]
         self.assertEqual(triage(rows, 60.0)["classes"], {
-            "done": "final", "up": "promising", "flat": "no-movement", "down": "promising", "idle": "never-acted",
+            "done": "final", "up": "promising", "flat": "no-movement", "down": "no-movement", "idle": "never-acted",
             "unknown": "promising", "gained": "final", "late": "promising", "late_gain": "promising"})
 
     def test_three_promising_instances_trigger_the_long_run(self):
