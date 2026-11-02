@@ -1,610 +1,441 @@
 # Development protocol
 
-This document describes how solver improvements (features) for SCIP and
-discopt are developed, measured against a frozen baseline, decided on and
-reported. The harness itself is described in [README.md](README.md); this
-document refers to it rather than repeating it.
+This document gives the rules for developing solver improvements for SCIP and
+discopt, measuring them against a frozen baseline, deciding on them and
+reporting them. [README.md](README.md) describes the harness and the current
+baselines. [report/decisions.csv](report/decisions.csv) records decisions.
+This document holds rules only, never current status.
 
-The main report covers mathematical developments intended to make the
-solvers faster: proved optima or bounds, valid inequalities,
-optimum-preserving reductions and exact reformulations, followed by solver
-evaluation of those mathematical methods. State each method's
-assumptions and solver-specific numerical contract. Do not present uncertain
-theory as an established result.
+The goal is to solve more problems in less time. The main report covers
+mathematical developments that serve this goal: proved bounds, valid
+inequalities, optimum-preserving reductions and exact reformulations, each
+evaluated in the solvers. Incumbent-only heuristics, backend integration and
+engineering work are out of scope for the main report. An untrusted proposal is
+acceptable only when a complete independent check establishes its mathematical
+claim; interrupted or rejected checks must leave the ordinary solver valid.
 
-Incumbent-only heuristic search and repair, backend integration, unused-work
-removal and implementation-specific work-refusal optimizations are outside
-the main scope. Preserve their existing arguments, implementations and
-measurements in [heuristics.tex](report/heuristics.tex) or
-[engineering.tex](report/engineering.tex), as applicable. They do not count
-as active developments in the main report. The explicit engineering scope
-decision is [data/engineering-scope/scope-decision.json](report/data/engineering-scope/scope-decision.json).
-Its three scope exclusions preserve the original ON/OFF performance events
-and append separate not-merged ledger events. Publish the archive before
-closing the corresponding PRs as not planned; retain the source branches.
-
-Classify a method by the authority for its published conclusion, rather than
-its callback or function name. An untrusted proposal is acceptable only when
-a complete independent check establishes the claimed mathematical
-consequence under the stated numerical contract. Failure or interrupted work
-must leave the ordinary solver valid and must not publish an unsupported
-consequence. Such a proposal does not itself supply proof authority.
+A feature that accepts or excludes points by testing rows must agree with the solver's
+feasibility tolerance. A row test has three outcomes: satisfied exactly, the point may be
+accepted; violated by more than the tolerance, the point may be excluded; anything in
+between, the whole attempt refuses and changes nothing. Exact tests on stored decimal data
+otherwise exclude points the solver accepts.
 
 ## 1. Where things live
 
 | Place | Contents |
 | --- | --- |
-| minlp-bench (this repository) | the harness ([README.md](README.md)), this protocol, the report ([report/](report/)) and the decisions ledger ([report/decisions.csv](report/decisions.csv)) |
-| minlp-notes (separate repository) | scratch area: exploration, theory drafts, prototypes |
-| scip-dev, discopt-dev | solver code: feature branches, pull requests, the solvers' own tests |
-
-Earlier reports and studies in minlp-notes (for example `solver_improvements/`
-and the `research-*` folders, such as `research-20261026-bound-tightening/`)
-are a source of ideas only. Nothing from them enters the report unless it is
-re-derived or re-measured under this protocol.
+| minlp-bench (this repository) | the harness, this protocol, the report and the decisions ledger |
+| minlp-notes | scratch area: exploration, theory drafts, prototypes, ideas. Nothing from it counts until it is re-derived or re-measured here. |
+| scip-dev, discopt-dev | solver forks: feature branches, pull requests, the solvers' own tests |
 
 GitHub Actions are disabled in the solver repositories, so their tests run
-locally.
+locally. [AGENTS.md](AGENTS.md) has the working rules for agents: workspace,
+disk and Git habits.
 
-Server runs are kept to what a decision needs: normally the one decision run
-per pull request (section 3). A repeat or an additional run, for example a
-longer time limit on a custom `sets/<name>.txt`, is made when it is needed,
-and the chapter records why. Agents start server runs and merge pull requests
-with the user's approval, which can be given in advance as an instruction,
-for example to carry a feature through its checks and decision and merge it.
+## 2. Fixed execution profile
 
-## 2. Baselines
+These settings do not change:
 
-Each solver repository has two tags, described in the table in
-[README.md](README.md#solver-repositories-and-baselines): `official`, the
-official commit the work starts from, which never moves, and `baseline`, the
-reference every feature is measured against. The user decides when a
-baseline moves and when it is frozen. A baseline is frozen by a ledger row
-with `outcome=frozen` that names its completed, reviewed self-comparison.
+- One self-hosted runner, so one job at a time.
+- **24 workers per job**, automatic CPU placement, single-threaded solves. SCIP
+  has a 16000 MB memory limit per solve.
+- **Side-by-side runs:** every run solves both arms, base and candidate,
+  interleaved in the same job. Base results are never reused from an earlier
+  run, because drift between runs is larger than the effects we measure.
 
-### When the baseline moves
+Planned runs go into the queue file and the dispatcher submits them one at a
+time ([tools/README.md](tools/README.md)). This matters because GitHub cancels
+a job that waits more than 24 hours for the runner. GitHub `concurrency` groups
+must not be used as a queue, since they drop waiting jobs. Queue a run as soon
+as it qualifies: no report, review of results or other topic comes between
+"passed its local checks and diff review" and "queued". A failed artifact upload
+after successful solves is recovered through an artifact-only path; the benchmark
+is not rerun for it.
 
-A frozen baseline moves to correct a wrong-answer bug or a bug in a code
-path that a feature or its full experiment can reach. Before future SCIP
-comparisons, include reviewed fixes for known experiment-affecting solver
-defects. A feature's own admission guard does not prove that shared reader,
-expression, presolve, LP or fallback paths avoid a defect. Review these paths
-rather than deferring a relevant fix on that assumption.
+## 3. Baselines
 
-Fixes are reported upstream. Performance-only upstream bugs, such as
-time-limit overruns that both arms share, do not alone justify a move.
-Distinguish repaired source defects from unresolved numerical symptoms and
-unsupported capabilities. State remaining limitations; do not claim that a
-finite review proves the solver globally bug-free.
+Each solver repository has two tags. `official` is a pinned upstream commit.
+`baseline` is `official` plus one commit per fix, the reference every feature is
+measured against. `main` is `baseline` plus the merged ON features. The current
+commits are in the table in [README.md](README.md).
 
-### How the baseline moves
+A baseline is **frozen** by a ledger row (`kind=baseline`, `outcome=frozen`) that
+names its 60 s self-comparison. No decision run for a solver starts before its
+baseline is frozen. After a tag moves, clones need `git fetch --tags --force`, and
+a branch's base is checked to contain `baseline` before queueing.
 
-1. Preserve the old annotated tag object, baseline commit, feature heads,
-   review receipts, run artifacts and decisions. Review the exact combined
-   correction and its regression evidence before naming a candidate for a
-   baseline comparison. Two independent whole-source reviewers, including
-   GPT gpt-6.1-sol, must approve the production and test changes. Bind local
-   qualification and relevant build configurations to that exact source.
-2. Audit the full instance set and all relevant feature PRs for the complete
-   fix set. Separate static semantic exposure, execution of changed code and
-   measured performance. Record a source-bound impact and action matrix,
-   including uncertainties and any justified exemption. A feature need not
-   edit the fixed file to be affected by shared-core behavior. No literal
-   touched-file test substitutes for this review.
-3. Run `full` at 60 s with the explicit old baseline commit as base and the
-   exact qualified corrected source as candidate. Use the recorded execution
-   profile and empty options. Reuse a matching old base if available; do not
-   use `fresh_base` for this old-to-fixed comparison. Review all results,
-   correctness flags, losses, slowdowns and quality changes.
-4. After that comparison is reviewed and the user authorizes the exact
-   transition, move the annotated `baseline` tag. Add the actual `moved`
-   ledger event, naming the old and new commits, reason and comparison run.
-   Preserve the old tag object and evidence. Do not record a planned move as
-   an accomplished event.
-5. Run the new baseline's self-comparison as specified below. Once its
-   artifacts, source, profile and outcomes are reviewed, add the `frozen`
-   event naming that run and update the baseline tables in the harness and
-   report. No future SCIP feature comparison starts before this source-bound
-   freeze.
-6. Rebase and requalify the feature branches required by the impact plan.
-   Bind each new head, reviews, local checks, options and declared cohort
-   before its new decision run. Keep rerun roots and artifacts in new
-   baseline-epoch paths; never overwrite the old canonical judgment files.
+### When a baseline moves
 
-The SCIP `baseline` tag now names allocation/ownership correction
-`b4a481d944097755c652877421d4d40ba043f3fa` through annotated object
-`94246651ae80fcfcb631fc4b68049caf3f1d30c7`. The new holding branch is
-`baseline/corrected-20261031`; the older `baseline/corrected-20261028`
-remains at AB5. Mandatory fresh self-comparison `41243606306` completed;
-its two complete official DATA reviews passed, ROOT accepted its own BASE/noise/outcomes and real chronology, and the actual receipt, ledger, descriptor and independent pin record b4 frozen. Six exact qualified feature comparisons are queued; all remain unmeasured.
-Solver `main` remains at `a767087e2e1cc3908eb4fbb9581b2336a9a4529b` because
-the user prohibits merges. No baseline or feature PR is merged, and a tag
-update or isolated feature comparison establishes no integration result.
+Only for:
 
-The six released SCIP feature PRs now target `baseline/corrected-20261031`, with exact prepared heads and feature-only diffs against b4. Other retained AB5 PRs preserve their old target. Continuing requalified PRs must use the matching source holding branch.
-Verify the selected holding branch's remote head against the approved
-source at every publication. Publishing a holding branch does not itself
-move the baseline tag or approve a benchmark dispatch.
+1. a wrong answer on the benchmark set (every wrong result in either arm of any
+   run is investigated, and a wrong result of the base is a trigger), or
+2. a bug in a code path a feature needs.
 
-After the tag moves, every clone must run `git fetch --tags --force` before
-branching or rebasing. Each PR description records its exact baseline and
-candidate commits. Historical decisions remain evidence for their measured
-source, not automatic recommendations for a corrected source. Rerun the
-comparisons required by the approved impact plan and explain the new
-judgments while preserving the earlier ledger events and adverse evidence.
+Other fixes, such as bugs seen only on constructed models or robustness
+fixes that change no result, are collected and applied together at the next
+move. Performance-only upstream bugs do not justify a move. Tracking upstream is
+not a reason to move; a planned move to a new upstream commit needs a stated
+reason.
+
+### How a baseline moves
+
+1. Prepare the new `baseline`: one commit per fix, each with a regression test.
+   Reviews as in section 7.
+2. Run `full` at 60 s with the old baseline as base and the new one as candidate,
+   unless step 4 reruns everything anyway.
+3. Tag the old state `epoch<N>/official` and `epoch<N>/baseline`, move the tags and
+   set `main` to the new `baseline`. Run the 60 s self-comparison and add the `moved`
+   and `frozen` ledger rows. Queue the 600 s self-comparison next.
+4. Decide what to rerun:
+
+   | Old-to-new comparison | Rerun |
+   | --- | --- |
+   | nothing changed | nothing; decisions carry over with a ledger note |
+   | some results changed | features whose A or activation overlaps the changed instances, or that directly call a changed function |
+   | widespread changes (over 5% of `full`, or the SGM outside the band), or a new upstream commit | all features worth keeping (ON features and those flagged inconclusive), as one batch, ON features first |
+
+   A result **changed** if its class differs, or (SCIP) nodes or LP iterations differ
+   on instances both arms finish, or the dual gap moved materially. Times alone do
+   not count.
+
+   A rerun is mechanical: rebase onto the new baseline, the feature's own tests, queue.
+   New reviews are needed only when the rebase had conflicts. OFF features are not
+   ported.
+5. Re-merge the features that stay ON under section 6.
 
 ### Self-comparison
 
-Every new solver-source baseline needs one self-comparison: `base` and
-`candidate` both `baseline`, `set=full`, `time_limit=60`, `fresh_base`.
-Both arms actually run the same build. This run supplies the new source's
-noise reference and cached BASE for later decisions. Review the actual
-metadata and outcomes before freezing it. Do not set `fresh_base` in feature
-decision runs, which reuse matching base results.
+Every baseline gets two self-comparisons, with `base` and `candidate` both
+`baseline`:
 
-The old-to-fixed comparison and the new self-comparison have different
-roles. Neither a historical-noise flag nor a worker/placement exemption can
-bridge a different solver baseline SHA. New-source feature analyses name the
-new source-bound self-comparison explicitly.
+- `full` at 60 s: freezes the baseline and is the noise reference for 60 s runs.
+- `full` at 600 s: the noise reference for 600 s runs, and the headroom reference
+  that shows which instances are solvable within 600 s. Until it finishes, the 60 s
+  data serve for headroom and the 600 s trigger uses only the 60 s signals.
+
+`tools/noise.py` computes `report/noise/<solver>.json` from them (section 5). Single
+self-comparisons are provisional estimates; add control runs if a decision hinges on
+the noise level.
 
 ### Harness changes
 
-Changing only worker count or CPU placement does not require an additional
-self-comparison or freeze. Both settings are part of the cache key, so stored
-base results are reused only when they match. This exception concerns the
-execution profile, not a change of solver source.
+A change to how solves run, to the build recipe or to the parsers that produce
+measured values is made between features and is followed by a new 60 s
+self-comparison. Changes that only touch reporting, the report or documentation
+need no new run.
 
-The cache key does not cover every other aspect of how `bench.py` runs a
-solve. Other harness changes that alter how solves run, the build recipe or
-the SCIP log parser are therefore made only between features. Each is
-followed by a new self-comparison with `fresh_base`, which also replaces the
-stored base results, and a ledger row (`outcome=frozen`, the harness commit
-in the note).
+### Upstream bug reports
 
-Record each run's `bench_commit`, worker count, CPU placement and build
-recipe. Earlier pinned results and their noise references retain their
-recorded roles; changing workers or placement does not rewrite them or move
-solver tags. Already submitted runs keep their recorded settings.
+Every solver bug found during the work (wrong answer, crash, hang) is reported to
+the upstream project, whether or not it affects the benchmark.
 
-The calculator normally requires matching profiles. For the user-approved
-comparison with a historical noise reference on the same solver baseline,
-explicitly use `--historical-noise-reference`; it records both profiles and
-their differences. Only worker count, CPU placement and the explicitly
-reviewed recipe difference may differ. Historical noise is context, not a
-current-profile variability estimate or proof of current base identity.
-Solver baseline, instance set, time, options, host, memory and shift checks
-remain mandatory. This does not exempt other substantive build, execution or
-parser changes from the self-comparison rule above.
+- Before reporting, reproduce it on current upstream `main` and search existing
+  issues. One bug per issue.
+- A report contains a minimal reproducer (a small model or a public MINLPLib
+  instance, and the exact command), the expected and actual results, the upstream
+  commit and platform, and optionally the likely cause and a suggested fix.
+- Reports are neutral. They do not mention this repository, the solver forks,
+  branches, pull requests, run IDs, feature names, internal paths or this
+  campaign.
+- Posting needs the user's approval, which can be given in advance. A patch is
+  offered upstream only if it is small, and only with the user's approval.
+- The issue link is recorded next to the fix in [README.md](README.md) and in the
+  report's baseline section.
 
-Audits of older artifacts read the harness Git object named by the measured
-`bench_commit`, not whichever `bench.py` is currently checked out. Raw CPU
-identifiers can be null in the automatic epoch; historical pinned audits
-remain applicable to their original records.
+## 4. Topic and feature lifecycle
 
-The user requested two supplementary baseline controls per solver, four
-logical slots in total, separated by intervening developments. Each compares
-its frozen baseline with itself on `full` at 60 s, using 24 workers,
-automatic placement, empty options and no `fresh_base`. The cached BASE
-stays fixed; each control CAND is a fresh later observation. Exact reviewed
-authority may reschedule a slot per solver without adding a slot or
-releasing another hold. Preserve the original plan and its separate
-supersession or scheduling records.
+A **topic** is one mathematical idea. A **feature** is its implementation in one
+solver: one branch, one pull request. Each topic is independent. Theory, code and
+write-up of a topic never wait for another topic, for the report build or for a
+baseline; only decision runs need a frozen baseline.
 
-SCIP controls must use the corrected baseline and its new self BASE origin.
-That self-comparison executes two arms; two later control CANDs give four
-fresh arms across three dedicated workflows. Repeated cached BASE copies
-count once. Discopt's unchanged-source first normal BASE plus its two
-control CANDs give three fresh observations. Record source IDs, actual
-windows, intervening features and workload mix. Controls add context; they
-do not replace noise references, add feature-decision events or
-automatically rescore old outcomes. Retain all adverse evidence.
+```
+headroom screen → theory → (SCIP ∥ discopt implementation) → local checks
+→ 60 s screen (+ 600 s on A if triggered) → decision → chapter → merge or close
+```
 
-Queue all already-qualified independent work that can run under the approved
-source and execution profile. Do not limit the queue to a small buffer or
-wait for model availability, final performance judgment or report/PDF work.
-Use qualified work from the unaffected solver during another solver's source
-hold. Preserve and review data in parallel; required data reviews still
-precede accepted or published decisions.
+1. **Headroom screen.** How many slow or unsolved baseline instances have this
+   structure, from the best reference available? What is the time ceiling? Prefer
+   ideas aimed at where the baseline actually loses time, and drop an idea whose
+   ceiling cannot matter. Don't wait for a reference that isn't ready; use what
+   exists.
+2. **Theory.** Write the final mathematics in `report/topics/<topic>/method.tex`,
+   with assumptions and the numerical contract. Reviews as in section 7.
+3. **Implementation.** Branch `feat/<name>` from the `baseline` tag. Code is written
+   cleanly, not copied from prototypes. The behaviour
+   sits behind a switch, default off: a SCIP parameter, or a discopt environment
+   variable `DISCOPT_*`. With the switch off, the code does nothing beyond reading
+   the switch. The feature reports its activity: as a named SCIP plugin, whose
+   statistics the harness reads, or with marker lines. Each is a line of its own in the
+   solver's output, exactly in this form, with `<name>` free of spaces and `<float>` a
+   non-negative number: `[feature] name=<name> applicable=<0|1> acted=<0|1> seconds=<float>`.
+4. **Declare, in the pull request, before any run:**
+   - the class (section 5) and the gate;
+   - the affected set A, defined by structure, merged into minlp-bench as
+     `sets/affected/<solver>-<name>.txt` before queueing;
+   - the exact `cand_opts`.
 
-The four requested supplementary control slots are complete. Preserve their
-actual execution boundaries and source/profile/BASE bindings in the
-[execution and control records](report/baselines/execution-and-controls.tex).
-Do not assume FIFO among queued jobs. The completed SCIP control-boundary
-sequence creates no outstanding scheduling dependency or additional run.
+   An empty A gives `off` with no run. If the feature acts on no A instance, fix the
+   gate or A before deciding. A changes only for a structural reason, in a commit,
+   followed by a new run. Do not merge `main` into a feature branch before its
+   decision run.
+5. **Local checks.**
+   - Unit and regression tests, committed.
+   - A few instances showing the feature activates and the answers are correct,
+     with the exact `cand_opts`.
+   - Off-check: baseline and branch with the feature off must reproduce status,
+     objective, bound and nodes (and LP iterations for SCIP) in a timing-independent
+     setting. SCIP: single-threaded with a node limit and a non-binding time limit.
+     discopt: `DISCOPT_DETERMINISTIC=1`, `DISCOPT_MILP_CONCURRENT_CROSS=0`, a node limit
+     and a non-binding time limit. An instance that doesn't reproduce between two solves
+     of the same build is not usable.
+   - Local runs support no timing claims.
+6. **Review** of the diff (section 7).
+7. **Decision runs** (section 5), then **decide** (section 5), **write the
+   chapter** (section 8) and **merge or close** (section 6).
 
-Known correctness, source, profile or provenance issues hold affected work.
-New-source comparison, tag move, fresh self-comparison and freeze gates
-remain mandatory. Scheduling adds no experiment, control slot, source
-approval, merge or default change.
+Fix concrete bugs and repeat the run; do not force a gain through speculative
+variants. Changes meant to leave the search unchanged (refactors, data structures) with no
+possible switch follow the same steps. The off-check compares the branch as is, and
+the run uses no options; they are class B, and SCIP must also keep nodes and LP
+iterations identical.
 
-A failed artifact upload after successful solves is an administrative
-recovery problem, not another measurement or a solver failure. Recover the
-original files through an approved artifact-only path. Do not rerun a whole
-benchmark job merely to export its output: that could execute missing
-solves or replace original metadata and cache provenance. Keep both the
-measurement ID and the recovery-workflow ID with distinct roles.
+## 5. Measuring and deciding
 
-### Current status
+### Feature classes
 
-| Solver | Current `baseline` tag commit | Operational status | Self-comparison |
-| --- | --- | --- | --- |
-| SCIP | `b4a481d944097755c652877421d4d40ba043f3fa`, annotated object `94246651ae80fcfcb631fc4b68049caf3f1d30c7` | Frozen after two complete official DATA PASS receipts and ROOT source/profile/outcome/own-BASE/noise acceptance. Holding branch `baseline/corrected-20261031` points to b4. | Completed fresh [run `41243606306`](https://github.com/sergey-gusev94/minlp-bench/actions/runs/41243606306); [actual frozen receipt and release evidence](report/data/scip-b4-actual-freeze-20261031/README.md). |
-| discopt | `8740242d1688072bd9b444cc106a5b2370ccad86` | Old baseline retained; new production feature comparisons remain held pending practical recovery of the correction. | Historical self `40441271447` remains source-bound evidence, not a correctness endorsement or release of the practical hold. |
+| Class | What it is | Judged on |
+| --- | --- | --- |
+| **G** | a cheap exact gate, then an action | the affected set A. Outside A: identity and negligible gate time. |
+| **C** | a costly gate or detection | the trade-off on all of `full`: gate time on every instance against gains on A. A work budget on the gate often turns C into G. |
+| **B** | a broad action with no gate | all of `full` with noise-aware thresholds: A = `full`. |
 
-The [published ROOT transition record](report/chapters/evidence/scip-b4-baseline-transition-20261031.tex)
-and its [actual moved receipt](report/data/scip-baseline-transition-b4a481d9/actual-moved-receipt.json)
-govern the current SCIP source. The move followed reviewed correction source
-and accepted old-to-fixed comparison `41167673425`; it is not a speed result.
-The mandatory new self completed. Its [complete evidence](report/data/scip-baseline-corrected-b4a481d9/README.md) retains the exact artifact, original ZIP/logs, own BASE, source-bound noise and adverse results. Two complete independent DATA reviews passed, ROOT accepted the recorded outcomes/limits, own BASE, descriptive noise and real self-after-move chronology, and the actual receipt/ledger/descriptor/pin now record the freeze. The prior preliminary PDF and changed bound inputs are preserved for both DATA reviews. The six exact requalified feature heads are published and queued; their new-source performance remains UNMEASURED. Queued identity is not DATA acceptance.
+### Runs
 
-Dispatch uses `bench/measurement-25583189` at measured harness `255831890a6a446257916e8f9e2df039976a9456`, full/60s/16000MB/24 workers/automatic CPUs/shift 1, empty BASE options, exact candidate option and `fresh_base=false`. Report-only `main` merges do not change that execution pin or qualify new runtime files.
-Solver `main` and runtime defaults remain unchanged. Six exact feature PR heads are now published against b4; all solver PRs remain unmerged.
+| Run | When |
+| --- | --- |
+| `full`, 60 s | every baseline (self-comparison) and every feature: a screen for correctness, errors, activation, identity and overhead |
+| `full`, 600 s | once per baseline (self-comparison), right after freezing |
+| A, 600 s | when the triage below triggers it |
+| `main` vs `baseline`, `full`, 60 s | after every 5 ON merges; catches interactions |
+| `baseline` vs `main`, `full`, 600 s | at the end of the campaign |
 
-Old AB5 self `40779254550`, its noise, raw DATA and controls `40817702688`
-and `40876751066` remain preserved only for their old source and profile.
-They cannot supply b4's BASE origin or noise reference. Their four inherited
-wrong-class flags, seven errors per arm, five BASE versus six CAND kills,
-`acopf_caseactivsg70k_qcqp` wall increase, 61 adverse paired-limit quality
-cases, control losses, adverse quality and watchdog/startup risks retain their
-original evidence and unknown causes. Local baseline LP errors/timeouts and
-historical provenance gaps are not waived. No global correctness, causal
-performance explanation or automatic rescore follows from DATA acceptance.
+**No run has a time limit above 600 s without the user's approval.** When 600 s
+data are inconclusive, the ledger note says `inconclusive-600s`, the chapter says
+what a longer run might show, and the decision stands on the 600 s evidence.
 
-The [immutable prior status block](https://github.com/sergey-gusev94/minlp-bench/blob/0fd23af7dcd271a5c9aac4b4121fabed2994548d/PROTOCOL.md#L229-L295)
-preserves every earlier detail, including its historical totals and no-rerun
-statements. The [AB5 baseline history](report/baselines/frozen-references.tex),
-[execution and controls](report/baselines/execution-and-controls.tex), and
-[earlier failed sources](report/baselines/history/failed-820.tex) retain the
-source/profile/BASE, timing, cache, failure and adverse-result boundaries.
-The former naive host `run.finished` value is not relabeled UTC or promoted
-to b4 provenance. Reused BASE artifacts still require exact source, profile,
-origin and raw/CSV identity checks under the unchanged protocol.
+Run a decision with `tools/dispatch.py add` using `set=full`, `time_limit=60`,
+`feature`, `affected` and `cand_opts`. The run produces `report.md` with the A and
+outside-A sections. Copy the data right away with `tools/collect.py`; artifacts
+expire.
 
-All 23 continuing SCIP implementations require plan-specific new-source
-qualification and measurements under the
-[source-impact/action plan](report/data/more-corrected-preparations-20261031/transition-inputs.json)
-before b4 performance advice. Six priority preparations are locally complete:
-grid counts, Boolean low-reach, integer energy, binary aliases, integer
-quadratic and reflection rescue. Their
-[local preparation chapter](report/chapters/scip-corrected-feature-preparation-20261031.tex)
-records bounded evidence and limits. The additional
-[JC04 ordinary-build pilot](report/chapters/evidence/jc04-ordinary-build-context-20261031.tex)
-fixes local build applicability; it remains unmeasured, with the old OFF
-decision and all adverse evidence retained. Local SOURCE, runtime and
-activation checks do not authorize benchmark dispatch or transfer historical
-ON advice to b4. All prepared features remain default OFF. Their exact author leaves retain `dispatch=false` at the preparation checkpoint. ROOT's accepted self/freeze, publication and final revalidation are now recorded for the six queued heads; performance remains unmeasured.
-New-source comparisons and reviewed DATA/outcome decisions remain required
-for new-source performance advice.
+### Triage of the 60 s run on A
 
-The [current report inventory](report/chapters/development-status.tex) is the
-canonical source for measured topics, implementation assessments and
-source-specific ON/OFF counts. Historical accepted judgments remain bound to
-their own source, baseline and settings. No count, measurement, recommendation,
-DATA judgment or default changes in this operational prose correction. The
-Discopt practical hold remains separate from SOURCE acceptance of its correction
-modules and from Model activation. Isolated results do not qualify combined
-features or authorize integration experiments. All existing protocol gates,
-including prospective cohorts, local OFF checks, independent reviews and
-baseline controls, continue to apply.
+`tools/decide.py` classifies each A instance:
 
-## 3. Feature lifecycle
+| Situation | Class | Action |
+| --- | --- | --- |
+| Solved in both arms, or a clear gain or loss | final | judged at 60 s |
+| Finished after 11/12 of the limit in either arm | promising | counts toward the 600 s trigger |
+| Both time out, feature acted, gap or dual bound improved materially | promising | counts toward the 600 s trigger |
+| Both time out, feature acted, nothing improved | no-movement | no long run |
+| Feature never acted | never-acted | belongs to the identity check |
 
-One feature is one pull request in one solver repository. Grouping related
-features in a topic chapter (section 6) does not combine their pull requests,
-checks, decision runs or decisions.
+Queue the 600 s run on all of A when at least 3 instances (or all of A, if smaller) are
+promising, or when the feature acted on an A instance that times out at 60 s and the
+baseline's 600 s reference solves it.
 
-1. **Explore** in minlp-notes.
-2. **Implement** cleanly on a branch `feat/<name>` created from the
-   `baseline` tag. The code is written and reviewed from scratch, not copied
-   from prototypes. The new behaviour sits behind a switch whose default on
-   the branch is off: a SCIP parameter, or a discopt environment variable
-   (`DISCOPT_*`). The harness passes discopt options only as environment
-   variables, so a Python option (for example a `SolverTuning` field) may
-   expose the switch as well, but the decision run uses the environment
-   variable. With the switch off, the feature code does nothing beyond
-   reading its switch, and the off-check below gives results identical to
-   the baseline.
-3. **Check locally.** Agents have no server access, so these checks are their
-   feedback:
-   - unit or regression tests for the new code, committed in the pull
-     request;
-   - a few target instances showing that the feature activates and that the
-     answers are correct, run with the exact `cand_opts` string planned for
-     the decision run, so that a misspelled option shows up as a feature that
-     does not activate;
-   - the off-check: build the baseline and the branch locally and solve a
-     handful of instances with both, the feature off, in a setting where the
-     result does not depend on timing:
-     - SCIP: single-threaded as the harness runs it (`lp/threads = 1`,
-       `parallel/maxnthreads = 1`), with a node limit (`limits/nodes`) and a
-       time limit that does not bind;
-     - discopt: deterministic mode (`deterministic=True` in `Model.solve`, or
-       `DISCOPT_DETERMINISTIC=1`), `DISCOPT_MILP_CONCURRENT_CROSS=0` as the
-       harness sets it, a node limit (`max_nodes`) and a time limit that does
-       not bind. A node limit alone is not enough, because discopt carves
-       wall-clock sub-budgets inside a node. Deterministic mode removes most
-       of them, but some timing dependence remains (the docstring of
-       `SolverTuning.deterministic` lists what it does not cover), so a solve
-       reproduces only if no time budget binds.
+### Metrics
 
-     Status, objective, bound and node count must be identical (for SCIP also
-     the LP iterations). An instance that does not reproduce between two
-     solves of the same build is not usable for the off-check.
+`tools/decide.py` computes these from `instances.csv`. They are computed per time
+limit and never mixed. `full` at 60 s supplies correctness and outside-A evidence. On
+A, an instance is judged at the longest limit it ran.
 
-   Record the commands and outcomes in the pull request description. Local
-   runs support no timing claims.
-4. **Review.** Two independent reviewers review the pull request before any
-   server run; one of them is GPT gpt-6.1-sol.
-5. **Declare the affected subset** in the pull request description before
-   the decision run: the instances the feature is expected to change, defined
-   by structure (for example families or constraint types), not by which
-   instances improved.
-6. **Decision run.** One run of the Benchmark workflow:
+1. **Correctness.** Every wrong result in either arm is investigated; an unresolved
+   flag blocks merging. Wrong results attributed to the MINLPLib reference (see
+   [README.md](README.md#how-results-are-judged)) do not block. Both arms finishing with
+   objectives that differ beyond tolerance counts as a wrong result until investigated.
+   Errors are counted.
+2. **Completions on A.** Clear gains and clear losses. Clear means finished within 11/12
+   of the time limit (55 s at 60 s, 550 s at 600 s) and the instance is not on the flaky
+   list. When activity is known, a gain counts only if the feature acted on the instance
+   in the candidate; a loss counts either way.
+3. **Speed on A.** SGM time ratio on instances both arms finish, with a shift of 1 s at
+   60 s and 10 s at 600 s. Node and LP-iteration ratios support it, since they have no
+   timing noise. For small A, the per-instance table and seconds saved say more than an
+   SGM.
+4. **Progress on A.** For instances neither arm finishes, the dual gap to the reference.
+   A change is material when it is at least 10% of the base gap and at least 0.005. With
+   a zero reference, a sign change or no reference, material means a dual-bound change of
+   at least 0.005·max(1, |reference or base bound|). The dual side counts more than
+   incumbents, which vary with luck.
+5. **Primal-dual integral on all of A,** as an SGM ratio. It covers solved and unsolved
+   instances in one number. Where a solver doesn't provide it, it is unknown.
+6. **Outside A.** SCIP identity: on instances outside A, and A instances where the feature
+   did not act, that both arms finish, nodes and LP iterations must be equal, except
+   instances that already differ in the self-comparison. A difference means the gate leaks, which is a bug. Discopt identity is
+   checked locally, since discopt has wall-clock sub-budgets; on the server, the SGM
+   outside A within the band stands in for it. Gate overhead comes from the solver's
+   statistics or marker lines.
 
-   | Input | Value |
-   | --- | --- |
-   | `solver` | `scip` or `discopt` |
-   | `candidate` | `feat/<name>` |
-   | `base` | `baseline` |
-   | `set` | `full` |
-   | `time_limit` | `60` |
-   | `cand_opts` | the setting that switches the feature on |
-   | everything else | default (no `base_opts`, no `fresh_base`, 24 workers, `cpus` blank for automatic placement) |
+**Noise.** `report/noise/<solver>.json` holds, per time limit: `s`, the standard deviation
+of per-instance shifted log time ratios in self-comparisons; `r`, the rate of material
+changes among both-timeout instances; the flaky list (instances whose class differs
+between identical arms or that finish after 11/12 of the limit in one arm); and the
+instances that are not reproducible between arms. For a subset S, the band is
+**max(0.01, 2s/√|S|)**. A change inside the band means nothing.
 
-   Stored base results are reused only if the base commit, build recipe, base
-   options, instance list, time limit, workers, CPU placement, memory limit
-   and host match (and, for SCIP, the version of the log parser), so the defaults above
-   matter. With reuse, only the candidate is solved. Earlier runs with 48
-   pinned workers took roughly 20–25 minutes for SCIP and 25–30 minutes for
-   discopt; worker count, CPU placement and competing server load can change
-   these times.
+**Empty or unavailable metrics.** A safety or harm condition on an empty or unavailable
+metric passes, and the output says so. A benefit condition on one fails.
 
-   The topic chapter reports two views of this solver's run, both from its
-   `instances.csv` (section 6):
-   - `full` shows side effects: new wrong results, and losses or overhead on
-     instances the feature should not change. A feature that targets few
-     instances cannot show an improvement here.
-   - The declared affected subset shows the effect: a table with every
-     affected instance (class, time, final gap and nodes of both arms), and
-     totals and shifted geometric means only when the subset is large enough
-     for them to mean something.
+### Default rule
 
-   The chapter or its linked supporting sections list every run used, its
-   role, and superseded runs with the reason; their data are retained.
-7. **Copy the run data** into the report right away (section 6), because
-   artifacts expire.
-8. **Decide** (section 4), **document** (section 6), and **merge or close**
-   (section 5).
+The default outcome is `on` when all of these hold.
 
-### Investigation and revision
+- **Safe.**
+  - No new wrong result and no new errors.
+  - No clear loss outside A, in any class.
+  - Class G: SCIP identity holds outside A (discopt: SGM outside A within the band), and
+    gate overhead is negligible (at most 0.1 s on any instance and 0.1% of total solve
+    time).
+  - Class C and B: finished-by-both SGM outside A within the band. Class C's gate cost is
+    part of this.
+- **No harm where we finish.**
+  - Class G and C: no clear loss on A. Class B: clear losses at most a third of clear
+    gains.
+  - SGM on finished-by-both A instances at most 1 + band.
+  - No slowdown over 2× that costs more than 1/12 of the limit, unless explained in the
+    chapter.
+- **A benefit**, any one of:
+  - at least one clear gain on A (class B: net clear gains of at least 3);
+  - SGM on finished-by-both A instances at most min(0.95, 1 − band);
+  - at least 3 materially better unfinished A instances, more than the noise allows
+    (⌈r·|U|⌉, with U the unfinished A instances), and a primal-dual integral ratio at most
+    0.95 when known.
+- **No hidden harm.** On every benefit route: materially worse unfinished A instances at
+  most max(better/3, ⌈r·|U|⌉), and a primal-dual integral ratio at most 1 + band when known.
 
-Investigate missing expected speedups and regressions against the method's
-expected effect, implementation and activation evidence. Fix concrete bugs
-and make substantial improvements supported by a diagnosis; do not force a
-gain through speculative variants. If the cause remains unknown, state what
-was checked and what is unresolved.
+Otherwise a correct feature defaults to `off`. A new wrong result attributed to the feature
+gives `fail-correctness`: it is not merged until fixed, and the fix needs a new run.
 
-After a source revision, renew the two independent reviews and the applicable
-local tests, exact-options activation checks and off-checks above. Repeat the
-decision run when the revision affects the code on which decision evidence
-depends. Preserve earlier runs, data and decisions in the report's supporting
-sections (section 6).
+The rule gives a default, not the decision. The decision is a short written judgement in
+the chapter, which can differ for reasons the rule does not capture (how general the
+structure is, maintenance cost, an important instance). When it differs from the default,
+the chapter says why.
 
-### Changes without a switch
+A feature that helps a few instances and harms nothing is ON.
 
-Some changes are meant to leave the search unchanged and only make it
-faster: refactors, data structures, caching. When a switch is impossible for
-such a change, it gets no switch. The off-check then compares the baseline
-with the branch as is and must give identical results. The decision run uses
-no options and is judged like any feature: the correctness gate, and classes
-and times compared with the self-comparison. Objectives of solves stopped at a
-limit vary between identical runs, so identical objectives are not required on
-the server. The outcome is merged (ledger outcome `on`, note "no switch") or
-not merged.
-
-## 4. Decision rules
-
-The rules below are fixed before looking at the decision run. They give a
-default outcome, not the decision. The decision is a judgement, explained in
-the chapter whatever the rules give: why this outcome is right for this
-feature, including anything the rules do not capture, such as gains or losses
-concentrated in one family, an important instance lost, better bounds on
-instances neither arm solves, memory use, or the cost of maintaining the
-code. Such considerations can change the decision either way; when the
-decision differs from the default outcome, the chapter says so and why.
-
-### Reading the decision run
-
-The results are read in this order.
-
-1. **Correctness gate.** Every wrong result in either arm is investigated. A
-   new wrong result is a wrong result of the candidate that the investigation
-   attributes to the solver. Wrong results attributed to the MINLPLib
-   reference or the check tolerance, as documented in
-   [README.md](README.md#how-results-are-judged), are recorded in the chapter
-   and do not block. A feature with new wrong results is not merged, not even
-   switched off, until it is fixed; the fix needs a repeat run.
-2. **Solved instances.** The net gain on `full`: instances finished only by
-   the candidate minus instances finished only by the base. On the declared
-   affected subset, instance by instance. An instance finished after 55 s in
-   either arm is borderline: a flip there is noted, not counted as a clear
-   gain or loss.
-3. **Time.** The ratio of shifted geometric means, candidate over base, on
-   `full` over all instances (unfinished solves counted at the time limit),
-   and over the instances finished by both arms, which measures speed alone.
-   The same ratios on the declared affected subset when it is large enough
-   for them to mean something.
-4. **Instances neither arm finishes.** The counts of better and worse
-   incumbents and bounds, from the report's section on solves stopped at a
-   limit.
-
-The number of solved instances comes before time because the shifted
-geometric mean undervalues newly solved instances (an unsolved instance
-already counts as 60 s) and, with a 1 s shift, gives sub-second instances
-much weight.
-
-Shifted geometric means of a subset are computed from `instances.csv` the
-same way `bench.py` computes them for the whole set: with a shift of 1 s,
-taking each solve's time if its class is `solved` or `unverified` and the time
-limit otherwise. (`instances.csv` rounds times to 0.01 s.)
-
-**Losses.** Every instance lost, and every slowdown of more than 2× that costs
-more than 5 s, is explained in the chapter. An unexplained loss blocks `on` and
-is investigated.
-
-### Default outcome
-
-The default outcome is `on` when the correctness gate passes, every loss is
-explained, and either
-
-- the net gain in solved instances on `full` is positive and the ratio on
-  `full` over all instances is at most 1.01, or
-- the net gain is not negative and the ratio over all instances is at most
-  0.98 on `full` or on the declared affected subset, while the ratio on `full`
-  stays at most 1.01.
-
-Otherwise a correct feature defaults to `off`.
-
-Scale: in the self-comparisons, where both arms run the same build in one
-run, no instance changed class and the ratios moved by at most 0.001. A
-decision run reuses base results from an earlier run, and the variation
-between runs has not been measured, so the thresholds are modest; they may
-be revised for later decisions when it is known.
+### Outcomes
 
 | Outcome | When | Code | Report |
 | --- | --- | --- | --- |
-| Merged, on by default (`on`) | correct, and the judgement finds a real improvement with every loss explained | merged into `main`; the default is flipped to on in the pull request before merging, so the merged code and setting are the ones measured | full chapter |
-| Merged, off by default (`off`) | correct, but the judgement does not find it should be on | merged into `main` behind its switch | full chapter, including the instances it helps |
-| Not merged (`not-merged`) | correct, but it helps nothing and only costs time, or it is large, invasive code for no benefit | branch kept and tagged `rejected/<name>`; pull request closed with a link to the chapter | full chapter as a negative result |
-| Withdrawn (`withdrawn`) | the idea itself is wrong (for example, a derivation fails) | branch tagged `withdrawn/<name>`; pull request closed | no chapter; one ledger row with the reason |
+| `on` | decided on | merged into `main` with the default flipped to on | chapter |
+| `off` | correct, no benefit shown | not merged; branch tagged `off/<name>`, PR closed with a link to the chapter | chapter |
+| `withdrawn` | the idea itself is wrong | branch tagged `withdrawn/<name>`, PR closed | one ledger row with the reason |
+| `fail-correctness` | a new wrong result attributed to the feature | not merged until fixed; the fix needs a new run | one ledger row until fixed |
 
-An implementation bug is not a reason to withdraw: it is fixed and the
-decision run is repeated. Not merging should be rare; merging off by default
-is the normal outcome for a correct feature that does not win.
+Older ledger rows may also say `not-merged`.
 
-## 5. Branches and merging
+An implementation bug is fixed and the run repeated; it is not a reason to withdraw.
 
-- Feature branches start from `baseline`, so every comparison isolates one
-  feature against the same reference and reuses the stored base results.
-- The six newly published SCIP candidates target `baseline/corrected-20261031`; retained AB5 feature PRs still target `baseline/corrected-20261028`. Discopt
-  feature PRs target `main`. Both repositories remain unmerged in this
-  campaign, and ON advice does not flip branch defaults. Any later integration
-  must use the tested corrected source and needs separate user authorization.
-- Conflicts are resolved at merge time. When a conflict is resolved, the
-  affected local tests and the off-check are repeated on the merge result
-  (with the feature off, it must reproduce `main` before the merge), and the
-  resolution edits are reviewed. This needs no server run.
-- No combined-feature or `main` integration jobs are authorized in this
-  no-merge campaign. If the user later authorizes integration, compare
-  `baseline` with the resulting `main` on `full` at 60 s and at 600 s with
-  `fresh_base`. Those runs would measure exactly the features merged on by
-  default; separate feature results establish no additive or combined benefit.
+## 6. Merging
 
-## 6. Report
+- Feature branches start from `baseline`, and runs compare against `baseline`. PRs
+  target `main`.
+- Update a branch by merging `main` into it, not by rebasing, so the measured commit
+  stays in history. Merge PRs with a merge commit, never squash.
+- Flip the default to on in a separate commit before merging.
+- **Equivalence check** before merging: on a sample of A (up to 5 instances), `main` plus
+  this feature with earlier ON features switched off must reproduce the measured
+  candidate (status, objective, bound, nodes, and LP iterations for SCIP) in the
+  timing-independent setting of section 4. Interactions with earlier features are
+  measured by the periodic `main` comparison.
+- **Conflicts.**
+  - None: merge after the solver's tests pass on the merge result.
+  - Mechanical (for example, adjacent lines in a plugin list): resolve, run the
+    tests and the equivalence check, one reviewer checks the resolution.
+  - Semantic (the resolution needs a design choice, or the equivalence check
+    fails): stop and ask the user. The usual answer is to adapt the later feature on
+    `main` and repeat its decision run with `main` as base.
+- Agents merge on their own when the default rule gives `on`, the judgement agrees,
+  and there is no conflict or only a mechanical one. They ask the user when the
+  judgement overrides the default in favour of `on`, on a semantic conflict, or when
+  the periodic `main` comparison shows a regression.
 
-The report is [report/main.tex](report/main.tex), with the compiled
-`report/main.pdf` committed; [report/README.md](report/README.md) describes
-how to build it. Organize it by mathematical topic, with shared theory and
-separate evidence for each solver, rather than separate SCIP and discopt
-chapters for the same topic. Every feature that is merged on, merged off or
-not merged is covered in its topic chapter, written from
-[report/features/TEMPLATE.tex](report/features/TEMPLATE.tex):
+## 7. Reviews
 
-1. shared mathematical theory and the conditions under which it holds;
-2. a plain explanation of what the method does, why it should speed up the
-   solve, and which problem structures it targets;
-3. solver-specific implementations and checks: pull requests, branches,
-   commits, switches, local test commands and outcomes, exact-options
-   activation checks and off-checks;
-4. solver-specific results and decisions: the runs used for the current
-   decision, baseline commits, settings, declared affected subsets, tables
-   built from the copied data, default outcomes, judgments and limitations;
-5. a joint discussion of the measured results and acceptance differences,
-   including known causes, missing expected speedups, regressions and
-   unresolved causes;
-6. supporting sections or appendices preserving all used and superseded
-   run provenance and data links, the reasons for revisions and supersession,
-   and the append-only decision history.
+Reviews are proportional and independent.
 
-Share only theory that applies to the implementations being discussed.
-State solver-specific mathematical variants, numerical contracts and
-ownership assumptions explicitly. When variants have different assumptions or
-algorithms, give their derivations separately within the topic. Compare the
-solvers' results without adding isolated gains or claiming combined
-performance without integration evidence (section 5).
+- **Important work** (harness, protocol, baselines, solver fixes, feature code and ports,
+  report mathematics) gets one Opus review and one GPT gpt-6.1-sol review.
+- A **mechanical merge resolution** gets one review.
+- A reviewer sees the diff and what it affects. There are no whole-report reviews and no
+  review of results before a decision: `tools/decide.py` computes the numbers and the
+  author writes the judgement.
+- Cleanups and mechanical reruns need no review.
 
-When a method is revised, make the main exposition self-contained around the
-final method, its evidence and current decision. Keep the development history
-and obsolete versions in linked supporting sections or appendices, with enough
-detail to trace every measurement and earlier decision. They must remain
-available without dominating the explanation of the final method.
+## 8. Report
 
-When work is removed from scope, preserve its source, measurements and
-decision history in the separate archival document, with links from the
-scope record and ledger. Keep earlier ledger events unchanged and append the
-scope decision. A pull request closed as not planned because its method is
-outside scope is recorded as `not-merged`, with the scope reason stated
-explicitly. This does not withdraw a sound derivation or reinterpret an
-earlier performance decision. Report closure as completed only after remote
-verification.
+The report is [report/main.tex](report/main.tex); `make report` in `report/` generates
+the tables and builds `report/build/main.pdf`, which is not committed. It shows the
+current state:
+
+1. a summary table per solver;
+2. methods: the harness, this rule and the measured noise;
+3. one short section per baseline;
+4. one chapter per measured topic;
+5. a run index appendix, the only place with commit IDs.
+
+Unmeasured theory is in the separate roadmap document, [report/roadmap.tex](report/roadmap.tex).
+
+Each topic lives in `report/topics/<topic>/` and has the same structure:
+
+1. **What the method does and why it should help.**
+2. **Mathematics:** the final version, with assumptions and the numerical contract.
+3. **Per solver:** PR, switch, class and gate, with the generated results table and
+   affected-instance table.
+4. **Decision:** the default outcome, the decision and the reasons, including possible
+   reasons when there was no gain.
+5. **History:** a generated table, one row per earlier run.
+
+Chapters are rewritten to their final state and never appended to. History goes in
+the ledger and the generated history table, not in prose. Tables are generated, never
+typed. Prose has no hashes, receipts or process narrative.
 
 ### Run data
 
-After each decision run (and each baseline run), download the artifact with
-`gh run download <run-id> -R sergey-gusev94/minlp-bench` and copy
-`summary.json`, `instances.csv`, `report.md` and `run.json` into
-`report/data/<name>/<run-id>/` right away, because GitHub deletes artifacts
-after their retention period. `results.jsonl` stays in the artifact and on the
-server.
-
-The artifact does not contain the solvers' output, so it does not show where
-a feature activated. If a chapter needs that evidence, the user extracts it
-from the solver output on the server, under
-`~/minlp-bench-data/runs/<run-id>-<solver>-<set>/work/`, and it is stored as
-`activated.txt` (one instance per line) next to the copied data, with a note
-in the chapter on how it was obtained.
+For each decision or baseline run, `tools/collect.py <run-id> <solver>-<name>` copies
+`summary.json`, `instances.csv`, `run.json` and `report.md` into
+`report/data/<solver>-<name>/<run-id>/`. Nothing else goes under `report/data/`;
+`tools/check_repo.py` enforces this and a 5 MB limit per file. `results.jsonl` stays in
+the artifact and on the server. Solver output stays on the server under
+`~/minlp-bench-data/runs/<run-id>-<solver>-<set>/work/`.
 
 ### Ledger
 
-[report/decisions.csv](report/decisions.csv) has one row per decision or
-baseline event. It starts with the baselines in place when this protocol was
-adopted; their earlier history is in [README.md](README.md) and the git log.
-Append a new row when a decision changes; retain earlier events and their
-order. Current summaries use the latest decision for each (`solver`, `name`)
-pair within the active document scope. Archived work retains its earlier
-performance decision separately from its later scope disposition and is not
-counted as an active recommendation. Several solver or feature rows may
-point to the same topic chapter.
-
-A chapter-path migration may update the `chapter` references while all other
-ledger fields and the row order remain unchanged, including earlier outcomes,
-runs, commits and baseline commits. Preserve an immutable pre-migration ledger
-snapshot and a receipt mapping old chapter paths to new ones. Legacy chapter
-files need not remain solely to preserve their old paths.
+[report/decisions.csv](report/decisions.csv) has one row per decision or baseline event.
+Rows are appended, never edited. A later row for the same feature replaces the earlier
+decision.
 
 | Column | Contents |
 | --- | --- |
 | `date` | date of the decision or event (YYYY-MM-DD) |
 | `solver` | `scip` or `discopt` |
 | `kind` | `feature` or `baseline` |
-| `name` | feature name (`<name>` of `feat/<name>`), or `<solver>-baseline` |
+| `name` | feature name, or `<solver>-baseline` |
 | `pr` | pull request URL; empty for baseline rows |
-| `commit` | feature: the measured commit; `moved`: the new baseline commit; `frozen`: the frozen baseline commit |
+| `commit` | feature: the measured commit; `moved`, `frozen`: the new baseline commit |
 | `baseline` | feature: the baseline commit it was measured on; `moved`: the previous baseline commit; `frozen`: empty |
 | `runs` | run IDs, space separated, in chronological order |
-| `outcome` | `on`, `off`, `not-merged`, `withdrawn` (features); `moved`, `frozen` (baselines) |
-| `chapter` | topic chapter file, relative to `report/`; may be shared by several solver or feature rows; empty for withdrawn features |
-| `note` | reason or remark |
+| `outcome` | `on`, `off`, `not-merged`, `withdrawn`, `fail-correctness` (features); `moved`, `frozen` (baselines) |
+| `chapter` | chapter folder, relative to `report/`; empty for withdrawn features |
+| `note` | one plain sentence: the reason, the default if it differs, `inconclusive-600s` if flagged |
 
 ### Limitations stated in the report
 
-- `dev` and `full` have both been seen during development, so there is no
-  held-out set.
-- Each arm is solved once per run.
-- With reuse, the base was measured in an earlier run, not side by side with
-  the candidate. The self-comparison measures variation between arms solved
-  side by side in one run, not between runs.
-- Interactions between features are measured only by the final comparison of
-  `baseline` with `main`, and only for features merged on by default.
-  Features merged off by default are tested only alone against the baseline;
-  their combinations are untested.
+- `full` has been seen during development, so there is no held-out set.
+- Each arm is solved once per run; replicates are made only for close calls.
+- Interactions between features are measured only by the periodic and final
+  comparisons of `main` with `baseline`.
+- Other users' jobs can run on the server and affect wall-clock times of both arms.
