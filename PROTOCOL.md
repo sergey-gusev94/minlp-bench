@@ -408,7 +408,7 @@ typed. Prose has no hashes, receipts or process narrative.
 For each decision or baseline run, `tools/collect.py <run-id> <solver>-<name>` copies
 `summary.json`, `instances.csv`, `run.json` and `report.md` into
 `report/data/<solver>-<name>/<run-id>/`. Nothing else goes under `report/data/`;
-`tools/check_repo.py` enforces this and a 5 MB limit per file. `results.jsonl` stays in
+`tools/check_repo.py`, run locally before every PR, checks this and a 5 MB limit per file. `results.jsonl` stays in
 the artifact and on the server. Solver output stays on the server under
 `~/minlp-bench-data/runs/<run-id>-<solver>-<set>/work/`.
 
