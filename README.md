@@ -327,9 +327,8 @@ python3 bench.py run --solver scip --base baseline --cand my-feature --set smoke
 python3 bench.py report ~/minlp-bench-data/runs/<run>
 ```
 
-The harness is tested with `python3 -m pytest tests -q`, which the Check workflow also runs,
-along with `tools/check_repo.py`, on pull requests and on pushes to `main`. That workflow runs on
-GitHub's own machines, never on the benchmark runner, and it does not start a benchmark.
+Checks run locally; this repository has no CI job for them. Before opening or merging a pull
+request, run `python3 -m pytest tests -q` and `python3 tools/check_repo.py`.
 
 ## Numerical restoration theory checkpoint (31 October 2026)
 
