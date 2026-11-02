@@ -1,7 +1,0 @@
-Retained attempts and limitations:
-- Initial file probes found no AGENTS.md at report/Discopt root or tested ancestors; applied the AGENTS instructions in the task and read the full report PROTOCOL.
-- A read-only git identity probe on baseline/src failed: that immutable build source is an export, not a Git checkout. Source identity was instead verified file-by-file against frozen Git blobs and the prior qualified receipt.
-- Initial Ruff 0.16.0 format check requested a one-line test return. Applied it, then checked final files with repository-pinned Ruff 0.14.6 in the private environment. Production code was unaffected.
-- The deliberately restored frozen seed function failed 10 of 32 new cases; all stdout is in legacy-negative-control.log. It passed 22 cases, including unchanged normal behavior and already-expired deadlines. This is a negative regression control, not a baseline experiment or full-source baseline execution.
-- Initial isolated tests emitted pytest's unknown timeout config warning because immutable baseline dependencies lack pytest-timeout. No package was installed into that environment. This warning remains visible in raw logs.
-- The focused suite first had 111 passes, one missing-JAX failure and 14 slow deselections. Added JAX and pytest-timeout only to the private environment; the failed evaluator-cache test then passed. Raw first attempt and targeted rerun remain separate.

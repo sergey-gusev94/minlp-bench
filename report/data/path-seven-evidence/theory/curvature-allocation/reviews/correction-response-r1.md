@@ -1,5 +1,0 @@
-# IM04 R1 correction response
-
-Both independent reviewers A and B identified the same literal threshold-tie exposition issue against manifest 50493bef12292b66b437402afe852ea760d532279231e9500d17f2e1e2a22f73. The old sentence said earlier patterns could not attain the active budget. When H_c=B, pattern c-1 attains its lower endpoint with its outlier at the bound and represents the same allocation multiset as selected pattern c. Count selection and objective certificates are unchanged.
-
-Both development.md and report.tex now restrict the nonattainment claim to earlier pattern interiors and explicitly retain shared endpoints as duplicate representations. The initial complete authored documents, manifest, PDF and readback are preserved in round1-preimage/. The standalone report is rebuilt. Both ongoing fresh independent whole-packet reviewers will bind the identical corrected final manifest only after reviewing the complete corrected exposition, all checkers, source/evidence, numerical and improvement contents. No development code or evidence claims were changed for this correction.

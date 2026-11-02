@@ -1,4 +1,0 @@
-Task SHA256 verified before work: bd72512316483dbe733fb82f1ef35c2de88eb779a94b6d1a5926d512ba4e7532.
-Output path absent (ls exit 2), then exclusively created. No applicable ancestor AGENTS files at /, /home, /home/sgusev, repo, minlp-bench, work, campaign root, theory root; notes AGENTS retained.
-Initial broad filename discovery accidentally included many unrelated archive paths and tool output truncated; no conclusions from it. Subsequent analysis uses explicit scoped files. The physical stdout from these initial exploratory tool calls was not saved; this account records that limitation. They ran read-only ls/rg/cat/sha256sum, no archived code.
-Immutable objects both answered commit with git cat-file -t. Only exact git object source reads; no solver worktree file reads. No archive programs imported or run.

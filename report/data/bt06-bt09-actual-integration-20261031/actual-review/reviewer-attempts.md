@@ -1,5 +1,0 @@
-The first fresh normalization helper kept two standalone blank lines before the extracted BT06 scientific body. It failed the exact-body assertion. I preserved that helper and failure, inspected the literal source prefix and corrected extraction to begin after the complete `\maketitle` line, as declared by the proposal. The exact normalized body then matches; no source text changed.
-
-The second helper incorrectly counted BT09’s synthetic `authority/` parent container as an original directory. The actual inventory records the released TASK file there but makes no original-parent-directory claim. Exact-set comparison differed only by that container. I preserved the helper/failure and separately recognized this single synthetic container. The complete physical and metadata audit then passed. Neither error is a packet defect, a passed earlier check or scientific evidence.
-
-No archived scientific, checker, producer, recovery or native program was imported or executed. All arithmetic was freshly written for bounded transcription checks. PDF extraction/raster/contact-sheet tools were used only for the selected frozen actual pages.

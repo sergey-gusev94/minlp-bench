@@ -1,7 +1,0 @@
-The stable seven-family mathematical body and baseline mathematical overview pass this bounded report-fidelity review. I found no remaining material equation, domain or qualification mismatch with the approved 15634418 records.
-
-The review preserves the weak implied-integrality contract, ordinary versus signed-power domains, signed exponent support, entropy's closed zero endpoint versus strict ulogu conversion, domain-only zero carriers and their consumers, exact-model versus tolerance-aware cleanup bounds, and the custom-plugin limitation. The four newly explicit F4 examples match the four named retained CIP texts; none was executed.
-
-The seven-family body SHA-256 is `f02a8ae2f156bdcc3320cdc4887d906f3df3b71c4305184ee2520350b2b83532`. The baseline mathematical overview SHA-256 is `7f1f10e94cb135419d32bda9333140b69ca9c61b2a782687ee5bdc7aa6c955c6`. The mathematical/numerical scope fragment SHA-256 is `7d79431fc0f9942c8afc0643fe54ea9264bf8468fc8cfe2c961dc30567bfd2c4`. Exact anchors and per-family bindings are in assembled-method-fidelity-review.json.
-
-This is not whole-file or source approval. The evolving 82044840 test-only amendment, its exact-head approvals and qualification/publication metadata remain separate rebinds. The 156 production proof approvals are preserved; no final 820 approval, baseline transition, benchmark result or independent requalification is inferred. No source/kernel review, tests, builds, probes, solves, raw corpus/benchmark scans or shared edits were performed.

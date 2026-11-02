@@ -1,9 +1,0 @@
-Append the one object in `master-record-draft.json` to the existing master array, and append only the data row from `ledger-row-draft.csv` to the existing ledger. Paths in the mapping are proposed portable destinations; this task copied nothing into the report worktree.
-
-This is the first native concave-cardinality measured event. Current source, measured source and published source are all `7b1a3bc2fc14372cd54f6e56e0709d9967d29a6a`; OFF agrees with the numerical default. Use run 40822530083, own AB5 self 40779254550 and descriptive control 40817702688 in the accepted role order.
-
-Retain all 1,609 original coverage rows. Full and coverage are identical observations, and the outside view is empty with null means and ratios. The meaningful-affected flag is false so the same observation is not displayed as independent targeted evidence. Its affected ratio remains valid and equals the full ratio; only outside metrics are empty or null. Neither full-set coverage nor historical local census establishes runtime activation or inactivity.
-
-Retain both inside-coverage proof losses, six elapsed costs, all 299 adverse cases / 314 directions, and the new 25k watchdog risk. Preserve the initial UNRESOLVED mechanical screen separately from later individual saved-record dispositions; the rejected pre-presolve startup point was not an accepted final incumbent. No control or inherited-kill waiver applies. Publication authority is this method's strong-dual permission plus original/live complete checked witness for Boolean coordinate fixings only.
-
-After the one append: 48 master records, 56 ledger rows, 40 latest main-document features (13 ON / 27 OFF). Filter document==main to exclude archived functional-repair, while retaining measured e304 aggregate OFF despite separately pending a61 performance. The 10 measured AB5 features are 4 ON / 6 OFF; the 8 native topics with historical-source advice awaiting AB5 repeats remain 1 ON / 7 OFF.

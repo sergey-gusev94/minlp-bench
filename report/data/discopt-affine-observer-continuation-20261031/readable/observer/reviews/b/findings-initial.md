@@ -1,7 +1,0 @@
-This is an interim review of the new diagnostic only, before a final target or observer/probe acquisitions.
-
-1. Add `n_orig <= n_cols` before indexing the original source box. The author reports this guard and additional basis checks are now present; final source will be checked.
-2. Preserve pending original node work before a successful probe replaces `node`, and charge attempted probe work exactly once. In the initial source, `diagnostic_probe_root` adds the next LP's work globally, replaces `node`, and the outer checkpoint adds that replacement's work again. The resulting pivot delta is `2*new-old`, not `new`, unless the counts coincide. Undecided attempts must also remain paid.
-3. Bind each acquisition to its exact pre-execution source/diff and built-object manifest, beyond the existing observer-program and extension hashes. Preserve the failed observer build's source identity as well as its log.
-
-The restricted integer/dyadic square expansion itself is sound for authenticated distinct graph owners. Its numerator bounds make all published coefficients and RHS exact binary64 values with zero conversion reserve. Its nonpositive square coefficients in `<=` form satisfy the final upward-square recession condition. Finite current-query interval checking is conservative. Center quantization and the magnitude bound can refuse useful rows; they confer no completeness or performance claim.

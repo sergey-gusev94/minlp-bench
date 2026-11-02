@@ -1,1 +1,0 @@
-The first finalizer stopped before any shared write because it used output_manifest_sha256 for the actual-review seal. That seal uses manifest_sha256. ROOT inspected its concrete schema, preserved the exact failed script/log and corrected the field. No source/PDF/science or review bytes changed. Subsequent apply guards remained absent and exact.

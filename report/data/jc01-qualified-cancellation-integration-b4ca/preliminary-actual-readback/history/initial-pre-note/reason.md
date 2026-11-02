@@ -1,1 +1,0 @@
-ROOT added one current-context paragraph after the first visual inspection, then rebuilt the final PDF. This directory retains the initial subject and the in-flight audit that correctly noticed its change. Final byte authentication and page-image continuity are recorded separately.

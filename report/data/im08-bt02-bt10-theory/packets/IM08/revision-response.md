@@ -1,7 +1,0 @@
-# Response to complete r1 reviews
-
-Reviewer A identified one material cost-scope gap: saying a row is affine after substitution does not bound the work or size of a general polynomial expansion. Reviewer B passed the original packet. Both original complete reviews and receipts are preserved without alteration under reviews/a-r1 and reviews/b-r1, bound to payload manifest 04e34d0fc83eac9aa19a6de2cabdc4c4e7342cf65077d6ffaa4b2ef4b28a0310.
-
-The quantified first algorithm now checks private substitution bottom-up with only constant/affine forms. Multiplication needs a constant operand and division a nonzero constant denominator. Constant power-fact work is charged separately. The original product equations become affine when their activity operand is fixed first. Arbitrary nonlinear intermediate cancellation is refused, even if final affinity could be proved by a more expensive method. The theorem remains valid; this is an explicit sufficient admission restriction and cost correction.
-
-check_exact.py enforces this restriction and adds a refusal test for (z*z-z*z)+b1<=1. Normal and optimized receipts were regenerated and static packet validation rerun. development.md and report.tex carry the same scope and cost qualification; counterexamples.md retains the limitation. Two fresh independent complete corrected-packet reviews are required. The original mathematical/source-cost conclusion is unchanged: both solver gates false, ready_for_code=false, report_integration_pending=true.

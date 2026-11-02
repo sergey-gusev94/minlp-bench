@@ -1,3 +1,0 @@
-The initial read-only inventory found 1,809 frozen ROOT-integration regular files and four literal links. Across the ten input roots it found surviving reconstruction copies, regular source/custody records and literal links. The largest observed regular file is 25,461,792 bytes, below the 32 MiB publication limit. No source tree is excluded.
-
-The task hash matched. Existing programs, including scripts inside reconstructed source trees, remain inert data. The running actual-review outputs were not inspected. A fresh packaging exception, if any, is retained separately without overwriting a candidate capture. This preservation does not repair any historical retention loss or extend any original source/runtime or heavy-capture claim.

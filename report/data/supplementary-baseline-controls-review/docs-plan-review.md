@@ -1,7 +1,0 @@
-The supplementary baseline-control documentation and saved authorization packet pass this focused review with no findings. The reviewed worktree parent is `37742c8b947cefdaf4cbe6dffd2d5461e8d3a4da`; exact file hashes are in `docs-plan-review.json`.
-
-The text accurately describes four controls in two scheduling windows, the active first hold and the absence of control dispatch or results in the saved checkpoint. It distinguishes three fresh 24-worker observations per solver from three dedicated workflows across the original 48-worker and new 24-worker profiles. Cached BASE copies count once. The older SCIP diagnostic remains separate.
-
-The original BASE/feature-CAND work mix differs from the baseline-CAND controls. The text preserves that limitation and makes no distribution, unique-cause, noise-refresh, retrospective-rescore or feature-decision claim. The copied origin metadata match the report artifacts, with own measured BASE arms, no reuse, harness 255, 24 workers and automatic placement. No old 48-worker CSV-identity requirement is imposed.
-
-The decision ledger, master matrix, topic map, source map, all 65 main method bodies and heuristic archive are byte-identical to the parent. The independent packet check confirms all 15 indexed file hashes, the authorization/review bindings and four exact contracts. No operational probes, solver tests, raw classification, metric replay, source/proof review or remote action was performed. Operational approval remains the scope of the retained root and peer receipts.

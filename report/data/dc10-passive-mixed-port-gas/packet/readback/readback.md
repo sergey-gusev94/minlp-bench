@@ -1,7 +1,0 @@
-# Complete standalone PDF readback
-
-The final standalone PDF has 10 pages. `pdftotext -layout` produced `report-ready.txt`, which was read completely (520 lines in the initial layout, 530 in the first frozen review target and 532 in the final corrected layout). All ten 1100-pixel page renders `page-01.png` through `page-10.png` were opened and visually inspected, including equations (1)--(8), both proofs, the split improvement table, and the separate source/cost dispositions. Text, mathematical signs, margins and table continuations are legible; no content is clipped. The final page has only the shared-gates paragraph and page number; this is harmless whitespace. No user-facing chart or data visualization is claimed.
-
-The first LaTeX pass layout had two 11.1423pt overfull lines in repeated long disposition identifiers. The prose was simplified before the final target. Final LaTeX logs contain no overfull/underfull box warning or compile error. Text extraction separates radical glyph positions, so math was checked on page images rather than inferred solely from plain-text radical order. This is rendering validation, not mathematical proof or solver execution.
-
-After the canonical-ID refusal repair, all ten regenerated page images were opened again and checked completely. Only the input-contract sentence and final fixture count changed in the report; the proofs and solver source/cost dispositions did not change. No final compile warning or clipping was observed.

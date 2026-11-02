@@ -1,3 +1,0 @@
-The first metadata discovery mistakenly printed every content-manifest entry rather than its schema; tool output was truncated. No scientific conclusion relies on that output. The later own metadata pass checked every hash/size without printing members. A small exploratory read initially treated source-map.triples as a list; it is a root-keyed dictionary. That KeyError changed no input. The corrected read confirmed the recorded keys and selected existing fixed21 export. No saved producer/checker, solver, build or remote operation ran.
-
-Input-read scope distinguishes complete narrative/whole-separator reading from relevant owning API/predecessor excerpts and full-byte custody. No complete proof re-audit of every retained source or payload is claimed.

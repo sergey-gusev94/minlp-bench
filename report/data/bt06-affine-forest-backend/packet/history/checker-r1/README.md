@@ -1,1 +1,0 @@
-Reconstructed exact prior checker bytes by reversing the later primitive-query/input-save additions. The preceding corrected-chain execution output was identical to logs/checker-final.log. This is preservation, not a rerun or a new review.
