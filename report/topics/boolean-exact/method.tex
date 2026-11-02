@@ -1,0 +1,239 @@
+\section{What the method does and why it should help}
+
+A Boolean polynomial can have many assignments that affect the remaining variables
+in the same way. Exact optimization can keep one least-cost entry for each relevant
+boundary assignment and later reconstruct a full optimizer. The table size then depends
+on the size of that boundary, not on the number of all assignments. Spatial
+branch-and-bound has no such shortcut and may enumerate a large tree.
+
+Two exact methods use this idea. Discopt applies strict reductions to quadratic objectives
+and then runs general variable elimination. SCIP converts an integral polynomial of degree
+at most four to parity terms, removes complement symmetries, and runs a dynamic program
+over a sliding window of variables. Both should help on pure Boolean objectives with a
+small elimination width or a narrow interaction window, such as the
+\texttt{autocorr\_\allowbreak bern}, \texttt{sporttournament} and \texttt{hadamard} families, and in
+Discopt also sparse quadratic \texttt{graphpart} models. They do nothing when the width is
+large or when the model has other structure. Neither is a general constrained Boolean optimizer.
+
+\section{Mathematics}
+
+\subsection{Common setting}
+
+The problem is to minimize a multilinear polynomial $f$ on a Boolean cube
+$\{0,1\}^n$. Replacing $x_i^k$ by $x_i$ for $k\geq1$ is valid there, and maximization
+is handled by negating $f$. Fixed coordinates are substituted first.
+
+Let $m=\min_{x\in\{0,1\}^n}f(x)$. If a constrained feasible set lies in the cube, then
+$m$ is a lower bound on its minimum. If a cube optimizer is also feasible, it is a
+constrained optimum. If it is infeasible, nothing follows: a different tied cube
+optimizer might be feasible, so this is not a proof of infeasibility.
+
+\subsection{Discopt: strict quadratic reductions}
+
+Multiplying by a common positive denominator gives integer costs with the same
+minimizers. Take a quadratic objective
+\[
+ F(x)=c+\sum_i a_ix_i+\sum_{i<j}q_{ij}x_ix_j,\qquad q_{ji}=q_{ij}.
+\]
+With $s_i=2x_i-1$, direct expansion gives
+\[
+ 4F(x)=K+\sum_i H_is_i+\sum_{i<j}J_{ij}s_is_j,\qquad
+ H_i=2a_i+\sum_{j\neq i}q_{ij},\quad J_{ij}=q_{ij},
+\]
+where $K=4c+2\sum_ia_i+\sum_{i<j}q_{ij}$.
+
+\begin{proposition}\label{boolean-exact:prop-spin}
+Every minimizer of $F$ on the cube satisfies the following.
+\begin{enumerate}
+\item If $|H_i|>\sum_{j\neq i}|J_{ij}|$, then $s_i=-\operatorname{sign}(H_i)$.
+\item If $|J_{ij}|>|H_i|+\sum_{k\neq i,j}|J_{ik}|$, then
+ $s_i=-\operatorname{sign}(J_{ij})s_j$.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+Flipping $s_i$ changes $4F$ by
+$-2s_i\bigl(H_i+\sum_{j\neq i}J_{ij}s_j\bigr)$. In case~1, if $s_i=\operatorname{sign}(H_i)$,
+this change is at most $-2|H_i|+2\sum_j|J_{ij}|<0$. In case~2, if
+$s_i=\operatorname{sign}(J_{ij})s_j$, the change is at most
+$2|H_i|-2|J_{ij}|+2\sum_{k\neq i,j}|J_{ik}|<0$. In both cases a point that violates the
+claim is not a minimizer. Equality in a test gives no conclusion.
+\end{proof}
+
+The conclusions translate to $x_i=0$, $x_i=1$, $x_i=x_j$ and $x_i=1-x_j$. Substituting one
+of them gives a quadratic polynomial with the same minimum, so the tests can be repeated on
+the result, and reversing the recorded substitutions recovers an optimizer. These
+implications hold for minimizers over the whole cube. They must not be imposed on a model
+with side constraints, and the implementation never does so.
+
+\subsection{Discopt: complete variable elimination}
+
+Represent each monomial as a factor on its variables, equal to its coefficient when all
+those bits are one and zero otherwise. To eliminate $x_i$, gather all factors containing
+$x_i$, let $S$ be their other variables, and replace them by the table
+\[
+ h(x_S)=\min_{b\in\{0,1\}}\ \sum_{\phi\ni x_i}\phi(b,x_S).
+\]
+The remaining factors do not depend on $x_i$, so for every assignment of the remaining
+variables this is exactly minimization over $x_i$. By induction, the constant left after
+all eliminations is the cube minimum.
+
+Keeping a minimizing bit for each table entry and reversing the elimination order rebuilds an
+assignment that attains the constant. The implementation evaluates the initial polynomial at
+this assignment and requires equality. The order is deterministic minimum degree: it changes
+table sizes only, not correctness. With frontier widths $w_t$, the work is
+$O\bigl(\sum_t 2^{w_t}\phi_t\bigr)$ up to scope lookups, where $\phi_t$ is the number of factors gathered
+at step $t$, and the tables hold $\sum_t 2^{w_t}$ entries.
+
+\subsection{SCIP: parity form}
+
+This method takes an integral multilinear $f(x)=\sum_Mb_M\prod_{i\in M}x_i$ of degree
+$d\leq4$. Put $D=2^d$ and $\chi_S(x)=(-1)^{\sum_{i\in S}x_i}$. Substituting
+$x_i=(1-\chi_{\{i\}})/2$ gives
+\[
+ Df(x)=\sum_Sw_S\chi_S(x),\qquad
+ w_S=(-1)^{|S|}\sum_{M\supseteq S}b_M2^{d-|M|},
+\]
+with integer $w_S$. Since $\chi_S=1-2\bigoplus_{i\in S}x_i$, this reads
+\[
+ Df(x)=C+\sum_{S\neq\emptyset}A_S\bigoplus_{i\in S}x_i,\qquad
+ C=\sum_Sw_S=Db_\emptyset,\quad A_S=-2w_S .
+\]
+
+\subsection{SCIP: complement quotient}
+
+Complementing all bits multiplies $\chi_S$ by $(-1)^{|S|}$. The characters are
+linearly independent, so $f$ is invariant under this complement exactly when
+$w_S=0$ for all odd $|S|$. The method requires this exact test and refuses otherwise.
+
+Use $g=2$ gauges if every $S$ with $w_S\neq0$ has an even number of indices in the even
+positions (and so also in the odd positions); otherwise use $g=1$. For $0\leq i<n-g$ put
+$y_i=x_i\oplus x_{i+g}$.
+
+\begin{proposition}\label{boolean-exact:prop-quotient}
+Each parity term of $x$ is a parity term of $y$, and
+$\min_xf(x)$ equals the minimum of the resulting polynomial over $y\in\{0,1\}^{n-g}$. If $S$ has
+inclusive span at most $W$, its image has span at most $W-g$.
+\end{proposition}
+
+\begin{proof}
+Within each residue class modulo $g$, the indices of $S$ are even in number, so they can be
+paired consecutively. For a pair $\ell<u$,
+$x_\ell\oplus x_u=\bigoplus_{j=\ell,\ell+g,\dots,u-g}y_j$. The chains of different pairs are
+disjoint, so the term becomes one parity term of $y$, with indices between $\min S$ and
+$\max S-g$. Conversely, every $y$ extends to $x$ by choosing the last $g$ bits (the anchors)
+and solving backwards. Changing an anchor complements a whole residue class, and this leaves
+every term unchanged. So all $2^g$ extensions have the same value, and zero anchors suffice.
+\end{proof}
+
+\subsection{SCIP: window dynamic program}
+
+Let $q=n-g$ and let $w\geq2$ be a window covering every quotient term. Assign each term to its
+largest position $t$. For the window ending at $t$, let $a_t[M]$ be the coefficient at local
+support mask $M$, and let $B_t=\sum_Ma_t[M]$. A Walsh--Hadamard transform gives
+\[
+ H_t[v]=\sum_Ma_t[M](-1)^{\operatorname{parity}(M\wedge v)},\qquad
+ G_t[v]=\tfrac12\bigl(B_t-H_t[v]\bigr).
+\]
+The numerator is even term by term, and $G_t[v]$ is the exact total cost of the terms at $t$.
+A state is the previous $w-1$ quotient bits, with zero padding for negative positions. Start
+with $V_0(0)=0$ and every other state at $+\infty$. With $v=(s,b)$ the window formed by state
+$s$ and new bit $b$, update
+\[
+ V_{t+1}(\operatorname{tail}(s,b))\leftarrow
+ \min\bigl\{V_{t+1}(\operatorname{tail}(s,b)),\ V_t(s)+G_t[(s,b)]\bigr\},
+\]
+where tail discards the oldest bit.
+
+\begin{theorem}\label{boolean-exact:thm-dp}
+$C+\min_sV_q(s)=D\min_{x}f(x)$, and predecessor records reconstruct an optimizer.
+\end{theorem}
+
+\begin{proof}
+Each term is charged once, at its largest position, and depends only on bits in its window.
+So no later term depends on a bit older than the retained state. By induction, each finite
+$V_t(s)$ is the least charged cost over prefixes ending in $s$. At $t=q$ every term is
+charged, which gives the minimum of the quotient, and
+Proposition~\ref{boolean-exact:prop-quotient} carries it to the cube. Predecessors yield an
+optimal $y$, and zero anchors yield $x$.
+\end{proof}
+
+With $T$ quotient terms, the method takes $O(qw2^w+Tw)$ integer operations and
+$O(q2^{w-1}+2^w+T)$ storage including the predecessor records.
+
+\subsection{SCIP: from the cube to the row}
+
+The model has one row $L\leq p(x)+\alpha z\leq U$, with $L\leq U$, and a continuous carrier $z$
+that is the only variable with an objective coefficient $\gamma$; here
+$\alpha,\gamma\in\{-1,1\}$ and $x$ is a full binary box. Let $\sigma=U$ if $\gamma\alpha<0$ and
+$\sigma=L$ otherwise; this side must be finite.
+
+\begin{proposition}\label{boolean-exact:prop-row}
+Every feasible point satisfies $\gamma z\geq f(x):=\gamma\alpha(\sigma-p(x))$, so
+$\gamma z\geq m=\min_xf$. If $x^*$ attains $m$ and $z^*=\gamma m$, then
+$p(x^*)+\alpha z^*=\sigma$, so $(x^*,z^*)$ satisfies the row.
+\end{proposition}
+
+\begin{proof}
+If $\gamma\alpha>0$, the side $p+\alpha z\geq L$ gives $\alpha z\geq L-p$, and multiplying by
+$\gamma\alpha=1$ and using $\alpha^2=1$ gives $\gamma z\geq L-p$. If $\gamma\alpha<0$, the side
+$p+\alpha z\leq U$ gives $\alpha z\leq U-p$, and multiplying by $\gamma\alpha=-1$ gives
+$\gamma z\geq-(U-p)$. Both are the claimed inequality. For the attainer,
+$\alpha z^*=\alpha\gamma m=\alpha\gamma\cdot\gamma\alpha(\sigma-p(x^*))=\sigma-p(x^*)$. The
+unused side holds because $L\leq U$.
+\end{proof}
+
+The bound on $z$ follows from the row and holds for all feasible points, so no dual
+argument is involved and the Boolean variables stay free.
+
+\subsection{Discopt: a general carrier}\label{boolean-exact:carrier}
+
+Discopt admits a free continuous $z$ that occurs only in an objective $kz+c_0$ and, linearly,
+in one row $az+r(x)\mathrel{\square}b$, with $a,k\neq0$ and $\square$ one of $\leq$, $\geq$ or $=$.
+Let $\theta=1$ for minimization and $\theta=-1$ for maximization, and put $\rho=\theta k/a\neq0$. The
+row must bind in the improving direction: it must be $\geq$ or $=$ if $\rho>0$, and $\leq$ or $=$ if
+$\rho<0$. For fixed $x$, the value $w=az+r(x)$ determines $z$, and $\theta kz=\rho(w-r(x))$ has slope
+$\rho$ in $w$, so the unique fiber optimum is $w=b$. The reduced objective on the cube is
+$c_0+(k/a)(b-r(x))$, and $z_*(x)=(b-r(x))/a$ attains it.
+
+\subsection{Numerical contract}
+
+Discopt uses exact integers after scaling, with coefficients limited to 512 bits. It returns a
+result only if the objective and the point are exactly representable in binary64.
+
+SCIP uses checked 64-bit integers. Each source coefficient must be an integer of magnitude below
+$2^{46}$, and $B=\sum_M|b_M|$ must be below $2^{46}$. A monomial of degree $r$ adds at most
+$2D(1-2^{-r})|b_M|$ to $\sum_{S\neq\emptyset}|A_S|$, and $C=Db_\emptyset$, so
+\[
+ |C|+\sum_{S\neq\emptyset}|A_S|\leq2DB<2^{51}.
+\]
+Every path cost and transform value is bounded by this sum, and the local numerators
+$B_t-H_t[v]$ stay below $2^{52}$. Checked operations refuse before any overflow. The infinity
+marker $2^{52}$ is never added to a cost. The final value is an integer within the exact range
+of binary64. The dynamic program result must divide exactly by $D$ and must equal the initial
+polynomial evaluated at the reconstructed point. An interrupted run yields nothing.
+
+\section{Implementation}
+
+\paragraph{SCIP (\texttt{boolean-lowreach}).} The presolver \texttt{booleanlowreach} is switched
+on by \texttt{presolving/\allowbreak booleanlowreach/\allowbreak enabled}. It runs once, and only in a directly installed
+plugin at sub-SCIP depth zero. The gate reads the live model: exactly one nonlinear row, 2--120
+binaries with full bounds, one unit carrier as above, no fixed or aggregated variables, no cliques,
+implications, variable bounds, domain holes, pricers or Benders decompositions. The polynomial must
+have integer data, degree at most four, natural reach at most 16, the complement symmetry and
+quotient width at most 15. Work is estimated in advance as $q2^w(w+3)$ and capped at 30 million,
+with 8~MiB of arrays. The action requires the attaining carrier value to lie within the carrier's
+current bounds, checks the point against both the current and the original model, submits it,
+and tightens the carrier bound. It does not fix the Boolean variables.
+
+\paragraph{Discopt (\texttt{boolean-exact}).} The module \texttt{solvers/\allowbreak boolean\_\allowbreak exact.py} is
+switched on by \texttt{DISCOPT\_\allowbreak BOOLEAN\_\allowbreak EXACT=1} and runs before the ordinary solve on the default
+route. The gate requires all variables to be Boolean, apart from at most one free continuous scalar
+that occurs linearly in the objective and in a sole binding row, as in
+Section~\ref{boolean-exact:carrier}. The grammar is scalar polynomials,
+with all operands visited before cancellation. Limits are 512 coordinates, 40,000 terms, 512-bit
+coefficients, frontier width 16, 300,000 table entries, two million work units, and the smaller of
+half a second and 5\% of the time limit. The action solves the cube problem and evaluates every
+original row exactly at the attainer. If the attainer violates a row, the method declines, with no
+infeasibility claim. Otherwise it returns a complete result with zero nodes. The model is never
+changed.

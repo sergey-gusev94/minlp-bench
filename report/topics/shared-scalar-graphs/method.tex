@@ -1,0 +1,96 @@
+\section{What the method does and why it should help}
+Some models define a square and a cube of the same bounded variable through explicit
+equalities, $v=x^2$ and $t=x^3$. Water-network models with pipe flows are a typical
+case. The solver usually relaxes each of these on its own in terms of $x$. That can
+leave combinations of $v$ and $t$ that no value of $x$ produces.
+
+The method adds a two-column linear row in $v$ and $t$ at the root, using the bounds of
+$x$. It adds no column. A violated row removes the current LP point, which can raise
+the root bound and reduce later LP or tree work. It should help on models with such
+equality pairs where the square and cube columns reach the LP. It costs a source scan
+and one extra row with its reoptimization.
+
+\section{Mathematics}
+\subsection{Valid rows}
+\begin{theorem}\label{shared-scalar-graphs:thm:valid}
+If $v=x^2$, $t=x^3$ and $a\le x\le b$ for real $a,b$, then
+\[
+ av-t\le0,\qquad t-bv\le0.
+\]
+\end{theorem}
+\begin{proof}
+$t-av=(x-a)x^2\ge0$ and $bv-t=(b-x)x^2\ge0$, since $x^2\ge0$. No sign assumption on
+$a$, $b$ or $x$ is used, so the bounds may be negative or cross zero.
+\end{proof}
+
+\paragraph{The rows are not implied by separate envelopes.}
+Let $x\in[0,1]$. The point $(x,v,t)=(\tfrac12,\tfrac14,\tfrac12)$ satisfies the square
+envelope $x^2\le v\le x$ and the cube envelope $x^3\le t\le x$, yet $t-bv=\tfrac14>0$.
+
+\paragraph{The equalities are needed.}
+With only $t\ge x^3$, the point $x=v=0$, $t=1$ satisfies the premises for $x\in[0,1]$
+and violates $t-bv\le0$. So a one-sided auxiliary variable of the nonlinear relaxation
+cannot in general be used as $t$ or $v$. The method reads the rows of the original model, where the
+relation is an enforced equality.
+
+\paragraph{Renamed carriers.}
+If the original model has the literal equality $u-v=0$, then $u$ can replace $v$ in the
+theorem. This lets the rows reach LP columns when presolve has kept only an alias of
+the original carrier. General affine or aggregated relations are not used, because
+presolve aggregation records can round coefficients.
+
+\subsection{Recognition and separation}
+\paragraph{Source scan, once per transformed problem.}
+Scan the original constraints in linear time and collect:
+\begin{itemize}
+\item \emph{power equalities} $\pm(x^p-y)=0$ with $p\in\{2,3\}$ and a variable base;
+\item \emph{unit equalities} $\pm(u-w)=0$.
+\end{itemize}
+Each must be original, global, nonmodifiable, enforced and checked, with sides and
+constant exactly zero and unit coefficients exactly opposite. A \emph{triple} is a
+square and a cube equality on the same base with distinct carriers, where the declared
+bounds of $x$ are finite, satisfy $a<b$, have magnitude at most $10^6$, and, if
+nonzero, magnitude at least $10^{-6}$.
+
+\paragraph{Separation, at a root LP.}
+The pass needs an optimal LP and no pending cuts. For each triple, re-read the source
+rows and check the bounds. Find the LP columns of $x,v,t$, each directly or through a
+walk over unit equalities visiting at most 32 variables, and require them to be
+distinct. Consider both rows, except that a row with a zero endpoint is skipped because
+it is just a bound on $t$. Build each remaining row, and require that it is applicable,
+efficacious by SCIP's root threshold, new in the cut pool and not already in the LP.
+Add the row with the highest efficacy. At most one row is added per solve.
+
+\paragraph{Complexity.}
+The scan is linear in the number of original constraints, limited to 20000 constraints
+and variables. Matching is limited to 1024 power equalities and 256 triples. Exceeding either limit
+discards all triples, and the separator does nothing.
+A unit-equality walk is limited to 1024 unit equalities and 32 visited variables. Each
+solve has at most 64 calls and 64 nonzero row candidates, and a budget of $10^6$ abstract
+work units, all under the solve's time limit.
+
+\subsection{Numerical contract}
+A stored binary64 endpoint is an exact real number, and the theorem is applied to that
+number. The coefficient of $v$ is a copy or negation of it, the coefficient of $t$ is
+$\pm1$, and the right-hand side is zero. There is no arithmetic, scaling or cleanup, so
+no rounding enters the row. After construction, the row is read back. It must have
+exactly the two columns and coefficients, zero constant and right-hand side, an infinite
+left-hand side, and global, nonmodifiable status. Otherwise it is refused.
+
+On a build declared to use IEEE binary64 arithmetic, with the standard rounding mode and
+no flush-to-zero, an outward-rounded floating-point screen skips rows that cannot pass the
+efficacy threshold or beat the current best. A skip only avoids work. Any unsupported
+case builds the row and uses SCIP's own checks.
+
+Validity holds for exactly feasible points of the stored model. A point that is feasible
+only within solver tolerances has no such guarantee.
+
+\section{Implementation}
+\paragraph{SCIP.}
+The plugin is the separator \texttt{sharedscalar} (\texttt{src/scip/sepa\_sharedscalar.c}),
+a delayed separator that runs only at the root. The switch is
+\texttt{separating/sharedscalar/enabled=TRUE}. The gate is the source scan when the
+transformed problem is initialized. If there is no triple, every later call returns at
+once. Otherwise each root call checks the LP state, re-reads the source rows and tests the
+rows at the LP point. The action adds one global, removable row. Copies of the problem
+inside sub-SCIPs do not inherit this data.

@@ -1,0 +1,131 @@
+\section{What the method does and why it should help}
+The nuclear reload models choose fuel placement over several burn steps, and maximize the
+reactor eigenvalue $\lambda_T$ at the last step. The eigenvalue appears in products with
+the flux variables. Without a good upper bound on it, the relaxations of those products and
+the bound on the objective are weak.
+
+The method recognizes this structure from the model's own rows and computes a finite
+upper bound $U$ on $\lambda_T$ with a single sparse calculation. It then applies the bound
+$\lambda_T\le U$ during presolve. This gives the objective floor $-U$ and tighter
+relaxations of products that involve $\lambda_T$, which should prune the tree earlier. It
+gives no incumbent or reload pattern. It only applies to models that match the structure
+exactly, and costs one bounded recognition on all others.
+
+\section{Mathematics}
+\subsection{Assumptions}
+The method applies to a model that minimizes exactly $-\lambda_T$, with zero offset and unit
+scale, and that contains the following rows for nodes $i=1,\dots,N$, $N\ge2$, and times
+$t=0,\dots,T$, $T\ge1$:
+\begin{align}
+ k_{i,t+1}&=k_{it}-a\phi_{it}k_{it}, \label{nuclear-root-bounds:eq:burn}\\
+ \lambda_t\phi_{it}&=\sum_jG_{ij}\phi_{jt}k_{jt}, \label{nuclear-root-bounds:eq:eig}\\
+ \sum_iV_i\phi_{it}k_{it}&=1, \label{nuclear-root-bounds:eq:norm}\\
+ \phi_{it}k_{it}&\le c_{it}, \label{nuclear-root-bounds:eq:peak}
+\end{align}
+with $a>0$, $V_i>0$, $G\ge0$ and $c_{it}\ge0$. The variables $k$, $\phi$, $\lambda$ have
+nonnegative lower bounds. The selectors are integer with domain $\{0,1\}$. Let $F$ be a set
+of fresh fuel types and $H$ a set of other types. The reload rows are
+\begin{align}
+ k_{i0}&=K\sum_{f\in F}y_{if}+\sum_{h\in H}y_{ih}\kappa_h,\qquad K>0, \label{nuclear-root-bounds:eq:reload}\\
+ \sum_{\tau\in F\cup H}y_{i\tau}&=1,\qquad \sum_iV_iy_{i\tau}=1\quad(\tau\in F\cup H), \label{nuclear-root-bounds:eq:types}\\
+ \kappa_h&=\sum_iV_iy_{i,\pi(h)}k_{iT}, \label{nuclear-root-bounds:eq:avg}
+\end{align}
+where $\pi(h)\in F\cup H$ is the predecessor type and following $\pi$ from any $h$
+reaches $F$. The model may have other rows and variables. They can only shrink the
+feasible set, so they do not affect the proof.
+
+\subsection{The bound}
+\begin{lemma}\label{nuclear-root-bounds:lem:cap}
+At every feasible point, $0\le k_{it}\le K$ for all $i,t$.
+\end{lemma}
+\begin{proof}
+By~\eqref{nuclear-root-bounds:eq:burn} and nonnegativity, $k_{i,t+1}\le k_{it}$. So it
+suffices to bound $k_{i0}$. By~\eqref{nuclear-root-bounds:eq:types} each node selects exactly
+one type, so $k_{i0}=K$ if the type is fresh and $k_{i0}=\kappa_h$ if it is $h$.
+In~\eqref{nuclear-root-bounds:eq:avg} the weights $V_iy_{i,\pi(h)}$ are nonnegative and sum
+to one, so $\kappa_h$ is a convex combination of $k_{iT}\ge0$ over the nodes that select
+$\pi(h)$. Hence $\kappa_h\ge0$, without any declared domain for $\kappa_h$. Those nodes have
+$k_{iT}\le k_{i0}$, which is $K$ if $\pi(h)\in F$ and $\kappa_{\pi(h)}$ otherwise. Induction
+along $\pi$ gives $\kappa_h\le K$.
+\end{proof}
+
+\begin{theorem}\label{nuclear-root-bounds:thm:bound}
+Let $c_i=c_{iT}$ and $A_j=\sum_iV_iKG_{ij}$. For every real $\beta$, every feasible point
+satisfies
+\[
+ \lambda_T\le D(\beta):=\beta+\sum_ic_i\max(0,\ A_i-\beta V_i).
+\]
+\end{theorem}
+\begin{proof}
+Let $p_i=\phi_{iT}k_{iT}$. By~\eqref{nuclear-root-bounds:eq:norm}
+and~\eqref{nuclear-root-bounds:eq:peak}, $V^{\mathsf T}p=1$ and $0\le p\le c$. By
+Lemma~\ref{nuclear-root-bounds:lem:cap}, $p_i\le K\phi_{iT}$. Multiply each
+equation~\eqref{nuclear-root-bounds:eq:eig} at time $T$ by $V_iK$ and sum over $i$. Since
+$\lambda_T\ge0$,
+\[
+ \lambda_T=\lambda_T\sum_iV_ip_i\le\lambda_T\sum_iV_iK\phi_{iT}=\sum_jA_jp_j=A^{\mathsf T}p.
+\]
+Finally $A^{\mathsf T}p=\beta V^{\mathsf T}p+\sum_i(A_i-\beta V_i)p_i\le D(\beta)$, because
+$0\le p\le c$.
+\end{proof}
+
+The minimum of $D$ over $\beta$ is the dual of the continuous knapsack
+$\max\{A^{\mathsf T}p:V^{\mathsf T}p=1,\ 0\le p\le c\}$, so any $\beta$ gives a valid bound
+and a good one gives the knapsack value. The implementation does not optimize $\beta$. It
+uses the fixed value $\beta=\texttt{0x1.3333333333333p+0}\approx1.2$, which needs no sorting
+or division. A poor $\beta$ on another model only gives a weak bound.
+
+\subsection{Algorithm}
+\begin{enumerate}
+\item Check the objective, the sizes and the row and variable status. Refuse on the first failure.
+\item Expand every original row into a sorted polynomial of degree at most two with exact
+ dyadic coefficients. Linear rows, values, variables, sums, products and squares are
+ supported. Any other row form refuses. Constants move to the sides.
+\item Build a lookup table of exact row signatures and an incidence list of linear terms.
+\item Discover the roles without using names or positions. Burn rows give the chains $k_{it}$
+ and fluxes $\phi_{it}$. Peaking rows confirm the fluxes and give $c_{iT}$. The normalization
+ and eigenvalue rows give $V$, $G$ and $\lambda_t$ at time $0$. These rows are then
+ reconstructed for all other times and looked up by signature, so $V$ and $G$ must be the
+ same at every time. The objective variable must be $\lambda_T$.
+\item Check the reload, node, type and average rows, including the common $K$, the type
+ partition and the acyclic predecessor map. Any ambiguity, shared role or cycle refuses.
+\item Compute $U=D(\beta)$ in directed interval arithmetic.
+\item After the transformation, if the original $\lambda_T$ maps to an active transformed
+ variable with unit scale and zero offset, tighten its global upper bound to $U$ when $U$
+ is below the current bound. No original bound changes.
+\end{enumerate}
+Refusal has no effect on the solve.
+
+\paragraph{Complexity.}
+The bound itself costs $O(\operatorname{nnz}(G)+N)$ interval operations. Recognition is
+limited to 1024 variables and rows, 64 terms per polynomial, 1024 children per expression,
+expression depth 64, 20000 expression visits and 1024 matrix entries. All steps share one
+budget of $2\cdot10^6$ abstract work units and the solve's time limit. The fixed working
+memory is about 4 MB.
+
+\subsection{Numerical contract}
+Recognition compares exact values. Each stored binary64 coefficient is a dyadic number
+with sign, odd mantissa of at most 120 bits and exponent in $[-4096,4096]$. Sums and
+products are guarded before they are formed, and any overflow refuses. Equality of
+normalized dyadics is structural.
+
+The bound uses SCIP's directed interval arithmetic. An input enters an interval only if it
+is exactly a binary64 number, which is checked by decoding it again. Every intermediate
+result must be finite and within $\pm10^{20}$, and the positive part is applied to both
+interval ends. The bound is the upper end of the final interval, which therefore encloses
+the exact $D(\beta)$ for the stored data. The code requires binary64 with SSE2, gradual
+underflow, no flush-to-zero and no fast-math, and it restores the rounding mode on every
+exit. If any of these fails, it refuses.
+
+The theorem holds for exactly feasible points of the stored model. A point that satisfies
+the rows only within solver tolerances can exceed $U$ slightly, and it has no guarantee.
+
+\section{Implementation}
+\paragraph{SCIP.}
+The plugin is the presolver \texttt{nuclear} (\texttt{src/scip/presol\_nuclear.c}), with a
+small hook in \texttt{SCIPpresolve} (\texttt{src/scip/scip\_solve.c}). The switch is
+\texttt{presolving/nuclear/enabled=TRUE}. The gate runs in the problem stage, just before
+the transformation, and is the recognition above on the original model. If it refuses, nothing
+else happens. If it succeeds, the bound and variable are stored across the transformation, and
+the presolver's first call applies the global upper bound. Forms other than direct integer
+selectors with the rows above, such as copied selectors, are refused.

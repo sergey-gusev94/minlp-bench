@@ -5,10 +5,14 @@ From report/decisions.csv and the runs in report/data/<solver>-<feature>/<run-id
 - <topic>-<solver>-results.tex: metrics of the current decision run at 60 s and 600 s;
 - <topic>-<solver>-history.tex: one row per earlier ledger row;
 - <topic>-<solver>-affected.tex: A instance by instance, at most 40 rows;
+- <topic>-<solver>-meta.tex: pull request, switch, class and gate from the topic's meta.json;
+- topic-<topic>.tex: the topic's chapter around its method, tables and decision;
 - summary-<solver>.tex: the current decisions;
-- run-index.tex: every run with its commits.
+- baseline-<solver>.tex: the runs of the solver's baseline rows;
+- noise.tex: the measured noise of each solver;
+- run-index.tex: every run with its commits, the only table with commit IDs.
 
-The tables need the LaTeX packages booktabs and longtable.
+The tables need the LaTeX packages adjustbox, booktabs and longtable.
 """
 import csv
 import json
@@ -19,10 +23,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools.decide import mismatch  # noqa: E402
-from tools.metrics import decide, is_paired, latest_decisions, read_list, read_rows  # noqa: E402
+from tools.metrics import decide, is_paired, latest_decisions, read_list, read_rows, value  # noqa: E402
 
 SOLVERS = ("scip", "discopt")
 FEATURE_TO_TOPIC = {("scip", "boolean-lowreach"): "boolean-exact", ("scip", "shared-scalar-cubic-cuts"): "shared-scalar-graphs"}
+SOLVER_NAMES = {"scip": "SCIP", "discopt": "Discopt"}
 AFFECTED_ROWS = 40
 CURRENT_OUTCOMES = ("on", "off", "fail-correctness")
 
@@ -30,20 +35,28 @@ CURRENT_OUTCOMES = ("on", "off", "fail-correctness")
 def tex(value):
     """A value as LaTeX text."""
     text = "--" if value in (None, "") else str(value)
-    return re.sub(r"([&%$#_{}])", r"\\\1", text)
+    special = {"\\": r"\textbackslash{}", "^": r"\textasciicircum{}", "~": r"\textasciitilde{}"}
+    return re.sub(r"[&%$#_{}\\^~]", lambda m: special.get(m.group(), "\\" + m.group()), text)
 
 
 def table(columns, rows, spec=None):
-    head = " & ".join(columns) + " \\\\"
+    """A table no wider than the page. Without columns it has no header."""
+    head = " & ".join(columns) + " \\\\\n\\midrule\n" if columns else ""
     body = "\n".join(" & ".join(tex(c) for c in row) + " \\\\" for row in rows)
-    return (f"\\begin{{tabular}}{{{spec or 'l' * len(columns)}}}\n\\toprule\n{head}\n\\midrule\n{body}\n"
-            "\\bottomrule\n\\end{tabular}\n")
+    return ("\\begin{adjustbox}{max width=\\textwidth,center}\n"
+            f"\\begin{{tabular}}{{{spec or 'l' * len(columns)}}}\n\\toprule\n{head}{body}\n"
+            "\\bottomrule\n\\end{tabular}\n\\end{adjustbox}\n")
 
 
-def long_table(columns, rows):
+def small_long_table(columns, rows, spec=None):
+    """A long table in small type, for many columns."""
+    return "{\\footnotesize\\setlength{\\tabcolsep}{3pt}\n" + long_table(columns, rows, spec) + "}\n"
+
+
+def long_table(columns, rows, spec=None):
     head = " & ".join(columns) + " \\\\"
     body = "\n".join(" & ".join(tex(c) for c in row) + " \\\\" for row in rows)
-    return (f"\\begin{{longtable}}{{{'l' * len(columns)}}}\n\\toprule\n{head}\n\\midrule\n\\endhead\n{body}\n"
+    return (f"\\begin{{longtable}}{{{spec or 'l' * len(columns)}}}\n\\toprule\n{head}\n\\midrule\n\\endhead\n{body}\n"
             "\\bottomrule\n\\end{longtable}\n")
 
 
@@ -94,6 +107,13 @@ def number(v, digits=3):
     return None if v is None else f"{v:.{digits}f}"
 
 
+def judge(found, affected, solver, noise, feature_class):
+    """The default rule on all limits of the current runs together."""
+    limits = sorted(found)
+    return decide([(found[tl][2], tl) for tl in limits], affected, feature_class, noise, solver == "scip",
+                  feature=found[limits[0]][1].get("feature"))
+
+
 def results_table(found, affected, solver, noise, feature_class):
     """Metric rows with one column per time limit, then the outcome from all limits together.
 
@@ -124,26 +144,118 @@ def results_table(found, affected, solver, noise, feature_class):
               "LP-iteration ratio", "Materially better", "Materially worse", "Primal-dual integral ratio",
               "Identity differences", "SGM ratio outside A", "Gate share of solve time", "Correctness problems"]
     rows = [[label] + [col[i] for col in per_limit] for i, label in enumerate(labels)]
-    combined = decide([(found[tl][2], tl) for tl in limits], affected, feature_class, noise, deterministic, feature=feature)
+    combined = judge(found, affected, solver, noise, feature_class)
+    stored = [f"{tl:g} s" for tl in limits if found[tl][1].get("base_reused_from")]
+    note = f" The base arm at {', '.join(stored)} comes from stored results of an earlier run." if stored else ""
     return (table(["Metric"] + [f"{tl:g} s" for tl in limits], rows, "l" + "r" * len(limits))
-            + f"\n\\noindent Default outcome for class {tex(feature_class)}, from all limits: {tex(combined['outcome'])}.\n")
+            + f"\n\\noindent Default outcome for class {tex(feature_class)}, from all limits: {tex(combined['outcome'])}.{note}\n")
+
+
+def change_size(row):
+    """How much an instance moved: a changed class first, then the time difference."""
+    times = [value(row, arm, "time") for arm in ("base", "cand")]
+    return row.get("base_class") != row.get("cand_class"), abs(times[0] - times[1]) if None not in times else 0.0
 
 
 def affected_table(found, affected):
-    """A's instances at the longest limit they ran, capped to a fixed number of rows."""
+    """A's instances at the longest limit they ran. Above the cap, the ones that moved most, in name order."""
+    if not affected:
+        return "\\noindent No affected list is declared for this feature.\n"
     limits = sorted(found, reverse=True)
-    rows, names = [], sorted(set(affected))
+    paired, names = [], sorted(set(affected))
     for name in names:
         for tl in limits:
             r = next((x for x in found[tl][2] if x["instance"] == name and is_paired(x)), None)
             if r:
-                rows.append([name, f"{tl:g}"] + [r.get(f"{arm}_{k}") for arm in ("base", "cand")
-                                                 for k in ("class", "time", "gap", "nodes")])
+                paired.append((tl, r))
                 break
-    columns = ["Instance", "Limit", "Base class", "Base time", "Base gap", "Base nodes",
-               "Cand. class", "Cand. time", "Cand. gap", "Cand. nodes"]
-    note = f"\n\\noindent Showing {AFFECTED_ROWS} of {len(rows)} instances.\n" if len(rows) > AFFECTED_ROWS else ""
-    return table(columns, rows[:AFFECTED_ROWS], "ll" + "lrrr" * 2) + note
+    kept = sorted(paired, key=lambda item: change_size(item[1]), reverse=True)[:AFFECTED_ROWS]
+    kept = sorted(kept, key=lambda item: item[1]["instance"])
+    rows = [[r["instance"], f"{tl:g}"] + [r.get(f"{arm}_{k}") for arm in ("base", "cand") for k in ("class", "time", "gap", "nodes")]
+            for tl, r in kept]
+    columns = ["Instance", "Limit", "Base class", "Time", "Gap", "Nodes", "Cand. class", "Time", "Gap", "Nodes"]
+    note = (f"\n\\noindent Showing {AFFECTED_ROWS} of {len(paired)} instances: those that changed most.\n"
+            if len(paired) > AFFECTED_ROWS else "")
+    return small_long_table(columns, rows, "ll" + "lrrr" * 2) + note
+
+
+def baseline_dates(ledger):
+    """{(solver, commit): the date of the ledger row that made it a baseline}."""
+    dates = {}
+    for row in ledger:
+        if row["kind"] == "baseline":
+            dates.setdefault((row["solver"], row["commit"]), row["date"])
+    return dates
+
+
+def history_table(earlier, dates):
+    """One row per earlier ledger row. Baselines are named by date: commit IDs stay in the run index."""
+    if not earlier:
+        return "\\noindent No earlier decisions.\n"
+    rows = [[r["date"], dates.get((r["solver"], r["baseline"])), " ".join(r["runs"].split()), r["outcome"]] for r in earlier]
+    return table(["Date", "Baseline of", "Runs", "Outcome"], rows, "llp{7.5cm}l")
+
+
+def meta_table(topic_meta, solver):
+    """The declaration of one solver's feature: a key-value table, as the values are long sentences."""
+    m = topic_meta["solvers"][solver]
+    rows = [["Feature", m.get("feature")], ["Pull request", f"{solver}-dev #{m.get('pr')}"],
+            ["Switch", m.get("cand_opts")], ["Class", m.get("class")], ["Gate", m.get("gate")]]
+    return table(None, rows, "lp{0.78\\textwidth}")
+
+
+def topic_chapter(topic, topic_meta):
+    """The chapter of a topic: the same structure for every topic."""
+    lines = [f"\\chapter{{{tex(topic_meta.get('title', topic))}}}", f"\\label{{ch:{topic}}}", f"\\input{{topics/{topic}/method}}",
+             "\\section{Results}"]
+    for solver in SOLVERS:
+        if solver in (topic_meta.get("solvers") or {}):
+            stem = f"generated/{topic}-{solver}"
+            lines += [f"\\subsection{{{SOLVER_NAMES[solver]}}}", f"\\input{{{stem}-meta}}",
+                      "\\subsubsection*{Results}", f"\\input{{{stem}-results}}",
+                      "\\subsubsection*{Affected instances}", f"\\input{{{stem}-affected}}",
+                      "\\subsubsection*{History}", f"\\input{{{stem}-history}}"]
+    lines.append(f"\\input{{topics/{topic}/decision}}")
+    return "\n".join(lines) + "\n"
+
+
+def baseline_table(solver, ledger, data):
+    """One row per run of the solver's baseline rows, from its summary.json."""
+    rows = []
+    for row in ledger:
+        if row["kind"] != "baseline" or row["solver"] != solver:
+            continue
+        for run_id in row["runs"].split():
+            run_dir = Path(data) / f"{solver}-baseline" / run_id
+            if not (run_dir / "summary.json").exists():
+                continue
+            summary = json.loads((run_dir / "summary.json").read_text())
+            run = json.loads((run_dir / "run.json").read_text())
+            arms = run["arms"]
+            classes = summary["classes"]
+            both = lambda *names: tuple(sum(classes[n][i] for n in names) for i in (0, 1))  # noqa: E731
+            sgm = summary.get("sgm") or [None, None]
+            rows.append([row["date"], row["outcome"], "self" if arms["base"]["sha"] == arms["cand"]["sha"] else "old vs new",
+                         run_id, f"{run['time_limit']:g} s", "/".join(map(str, both("solved", "unverified"))),
+                         "/".join(map(str, both("limit"))), "/".join(map(str, both("wrong"))), "/".join(map(str, both("error"))),
+                         len(summary.get("gained") or []), len(summary.get("lost") or []),
+                         f"{sgm[1] / sgm[0]:.3f}" if sgm[0] else None])
+    return table(["Date", "Event", "Arms", "Run", "Limit", "Finished", "At limit", "Wrong", "Errors", "Gained", "Lost", "SGM ratio"], rows,
+                 "lllllrrrrrrr")
+
+
+def noise_table(report_dir):
+    """The noise values of every solver and limit, then the flaky instances by name."""
+    rows, lists = [], []
+    for solver in SOLVERS:
+        path = Path(report_dir) / "noise" / f"{solver}.json"
+        if path.exists():
+            for limit, v in json.loads(path.read_text())["limits"].items():
+                rows.append([SOLVER_NAMES[solver], f"{limit} s", len(v["runs"]), f"{v['s']:.4f}", f"{v['r']:.4f}",
+                             len(v["flaky"]), len(v["nondeterministic"])])
+                lists.append(f"\\noindent\\textbf{{{SOLVER_NAMES[solver]}, {limit} s, flaky:}} {tex(', '.join(v['flaky']) or 'none')}.\n")
+    return (table(["Solver", "Limit", "Runs", "$s$", "$r$", "Flaky", "Not reproducible"], rows, "llrrrrr") + "\n"
+            + "\n".join(lists))
 
 
 def generate(report_dir, sets_dir):
@@ -154,13 +266,13 @@ def generate(report_dir, sets_dir):
     ledger_text = (report_dir / "decisions.csv").read_text()
     ledger = list(csv.DictReader(ledger_text.splitlines()))
     latest = {(row["solver"], row["name"]): row for row in latest_decisions(ledger_text, CURRENT_OUTCOMES)}
+    dates = baseline_dates(ledger)
     for solver in SOLVERS:
         summary = []
-        for (s, feature), row in sorted(latest.items()):
+        for (s, feature), row in sorted(latest.items(), key=lambda item: FEATURE_TO_TOPIC.get(item[0], item[0][1])):
             if s != solver:
                 continue
             topic = FEATURE_TO_TOPIC.get((s, feature), feature)
-            summary.append([topic, feature, row["outcome"], row["runs"].split()[-1] if row["runs"] else ""])
             noise_path = report_dir / "noise" / f"{s}.json"
             noise = json.loads(noise_path.read_text()) if noise_path.exists() else None
             affected = affected_of(row, sets_dir)
@@ -170,22 +282,34 @@ def generate(report_dir, sets_dir):
                 feature_class = declared_class(report_dir, topic, s, feature, affected)
                 Path(f"{stem}-results.tex").write_text(results_table(found, affected, s, noise, feature_class))
                 Path(f"{stem}-affected.tex").write_text(affected_table(found, affected))
+                result = judge(found, affected, s, noise, feature_class)
+                summary.append([topic, feature_class, result["outcome"], row["outcome"], result["totals"]["clear_gains"],
+                                result["totals"]["clear_losses"], dates.get((s, row["baseline"])), found[max(found)][0]])
             else:
                 text = "\\noindent No run data for the current decision.\n"
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
+                summary.append([topic, None, None, row["outcome"], None, None, dates.get((s, row["baseline"])), None])
             earlier = [r for r in ledger if (r["solver"], r["name"]) == (s, feature) and r != row]
-            Path(f"{stem}-history.tex").write_text(table(
-                ["Baseline", "Runs", "Outcome"],
-                [[r["baseline"][:8], " ".join(r["runs"].split()), r["outcome"]] for r in earlier]) if earlier
-                else "\\noindent No earlier decisions.\n")
-        (out / f"summary-{solver}.tex").write_text(long_table(["Topic", "Feature", "Decision", "Run"], summary))
+            Path(f"{stem}-history.tex").write_text(history_table(earlier, dates))
+        (out / f"summary-{solver}.tex").write_text(small_long_table(
+            ["Topic", "Class", "Default", "Decision", "Clear gains", "Clear losses", "Baseline of", "Run"], summary, "lcllrrll"))
+        (out / f"baseline-{solver}.tex").write_text(baseline_table(solver, ledger, report_dir / "data"))
+    for meta_path in sorted((report_dir / "topics").glob("*/meta.json")):
+        topic_meta = json.loads(meta_path.read_text())
+        topic = meta_path.parent.name
+        (out / f"topic-{topic}.tex").write_text(topic_chapter(topic, topic_meta))
+        for solver in topic_meta.get("solvers") or {}:
+            (out / f"{topic}-{solver}-meta.tex").write_text(meta_table(topic_meta, solver))
+    (out / "noise.tex").write_text(noise_table(report_dir))
     index = []
     for (name, run_id), (run, _) in sorted(runs.items(), key=lambda item: item[0][1]):
         arms = run.get("arms") or {}
-        index.append([run_id, name, run.get("set"), run.get("time_limit"),
+        index.append([run_id, name, run.get("set"), f"{run.get('time_limit'):g}", run.get("workers"),
+                      "stored" if run.get("base_reused_from") else "same run",
                       (arms.get("base") or {}).get("sha", "")[:8], (arms.get("cand") or {}).get("sha", "")[:8]])
-    (out / "run-index.tex").write_text(long_table(["Run", "Name", "Set", "Limit (s)", "Base", "Candidate"], index))
+    (out / "run-index.tex").write_text(small_long_table(
+        ["Run", "Name", "Set", "Limit (s)", "Workers", "Base arm", "Base", "Candidate"], index))
 
 
 if __name__ == "__main__":

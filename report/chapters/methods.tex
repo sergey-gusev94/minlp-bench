@@ -1,0 +1,89 @@
+\chapter{Methods}
+\label{ch:methods}
+
+\section{MINLPLib and the test set}
+
+MINLPLib is a public library of mixed-integer nonlinear programming instances, collected from applications and the research literature. For most instances it lists a best known feasible value and a best known bound, which we use as the reference for checking results. Our test set, \texttt{full}, consists of all 1609 instances available in the \texttt{.nl} format.
+
+\section{The harness}
+
+The harness, \texttt{bench.py} in the repository, builds two commits of one solver, solves every instance of a test set with both and compares the results. The two builds are the \emph{arms} of the run: the \emph{base}, normally the baseline, and the \emph{candidate}, which has the feature switched on through a solver parameter or an environment variable.
+
+All runs share one fixed profile. One server runs one job at a time, with 24 workers and one solver thread per solve. SCIP has a memory limit of 16000~MB per solve. A solve is killed at 1.5 times the time limit plus 30~s. The standard time limit is 60~s, and no run exceeds 600~s.
+
+\paragraph{Side-by-side comparison.} Each run solves both arms in the same job, with the two solves of an instance queued next to each other in random order. Results of an earlier run are never reused, because the drift between two runs, about 1.4\% in shifted geometric mean time, is larger than many effects we want to measure. Other users' jobs can load the server, but side-by-side solves see that load together.
+
+\paragraph{Judging one solve.} The harness classifies each solve against the MINLPLib reference before it compares any times:
+\begin{itemize}
+\item \emph{wrong}: the solver claims infeasibility although a feasible point is known, reports a bound that cuts off a known feasible value, reports a solution better than its proven bound, or claims optimality with a worse value than the known one. The tolerance is $10^{-6}$ absolute plus $10^{-4}$ relative.
+\item \emph{solved}: the solver claims optimality or infeasibility, consistent with the reference. \emph{Unverified} is the same claim when MINLPLib has no reference. Both count as \emph{finished}.
+\item \emph{limit}: the solve stopped at a time, memory or node limit, or was killed.
+\item \emph{error}: the solver crashed or produced no result.
+\end{itemize}
+The check uses objective values and bounds only. Two arms that finish with objectives differing beyond the tolerance count as a correctness problem even when both pass the check. A few reference values are themselves known to be imprecise; \texttt{README.md} lists them.
+
+\section{Feature classes and the affected set}
+
+Before any run, each feature declares a class, its gate and its \emph{affected set} $A$: the instances that have its structure, listed by name.
+\begin{itemize}
+\item \textbf{Class G} has a cheap exact gate followed by an action. It is judged on $A$. Outside $A$ it must not change anything: in SCIP, node counts must be identical on instances both arms finish, and gate time must be negligible.
+\item \textbf{Class C} has a costly gate. It is judged by the trade-off between the gate's cost on every instance and the gains on $A$.
+\item \textbf{Class B} has no gate. It is judged on the whole set, so $A$ is all of \texttt{full}.
+\end{itemize}
+An empty $A$ means the feature found nothing to act on, and its default is off.
+
+\section{Metrics}
+
+\emph{Clear} means that the arm finished within $11/12$ of the time limit (55~s at 60~s) and the instance is not on the flaky list. A \emph{clear gain} is an instance the candidate finishes clearly and the base does not, and a \emph{clear loss} is the reverse. The metrics, in order of weight, are:
+\begin{enumerate}
+\item \textbf{Correctness:} new wrong results, new errors and disagreements between the arms.
+\item \textbf{Completions on $A$:} clear gains and clear losses.
+\item \textbf{Speed on $A$:} the ratio of shifted geometric means of time on instances both arms finish, with a shift of 1~s at 60~s and 10~s at 600~s, written SGM below. Node and LP-iteration ratios support it, since they have no timing noise. For a small $A$, the instance table says more than the ratio.
+\item \textbf{Progress on $A$:} on instances neither arm finishes, the change in dual gap to the reference. A change is \emph{material} when it is at least 10\% of the base gap and at least 0.005.
+\item \textbf{Primal-dual integral on $A$,} which covers finished and unfinished instances in one number. It is only known for runs that record it.
+\item \textbf{Outside $A$:} the identity check, the SGM ratio and the gate overhead.
+\end{enumerate}
+
+\section{The default rule}
+
+The default outcome is \emph{on} when all of the following hold.
+\begin{itemize}
+\item \textbf{Safe.} There is no new wrong result or error and no clear loss outside $A$. For class G, identity holds outside $A$ (in Discopt, whose wall-clock sub-budgets rule out identity, the SGM outside $A$ stays within the noise band) and the gate costs at most 0.1~s on any instance and 0.1\% of total time. For classes C and B, the SGM outside $A$ stays within the band.
+\item \textbf{No harm where we finish.} Classes G and C have no clear loss on $A$, and class B has clear losses of at most a third of its clear gains. The SGM on instances of $A$ both arms finish is at most $1+\text{band}$. No instance slows down more than twofold at a cost of over $1/12$ of the limit, unless the chapter explains it.
+\item \textbf{A benefit,} any one of: at least one clear gain on $A$ (class B: at least three net); an SGM on finished instances of $A$ of at most $\min(0.95,\,1-\text{band})$; or at least three materially better unfinished instances of $A$, more than noise allows, with a primal-dual integral ratio of at most 0.95 when it is known.
+\item \textbf{No hidden harm.} On every benefit route, materially worse unfinished instances number at most a third of the better ones or what noise allows, whichever is larger, and the primal-dual integral ratio is at most $1+\text{band}$ when it is known.
+\end{itemize}
+Otherwise a correct feature defaults to off. A condition on an empty or unknown metric passes when it is about safety or harm, and fails when it is about benefit.
+
+The rule gives a default, not the decision. The decision is a short written judgement, which can differ for reasons the rule does not capture, such as how general the structure is. When it differs, the topic's chapter says why. A feature that helps a few instances and harms nothing is on.
+
+\section{Measured noise}
+\label{sec:methods-noise}
+
+A \emph{self-comparison} runs the baseline against itself, so every difference between its arms is noise. From these runs we compute $s$, the standard deviation of the per-instance shifted log time ratios, and $r$, the rate of material changes among instances neither arm finishes. An instance is \emph{flaky} if its class differs between identical arms or if it finishes after $11/12$ of the limit in one arm. It is \emph{not reproducible} if both arms finish it with different node or LP-iteration counts. For a subset $S$ of instances, the \emph{band} is $\max(0.01,\,2s/\sqrt{|S|})$, and a change inside the band means nothing.
+
+\input{generated/noise}
+
+The SCIP values come from one self-comparison and the Discopt values from one self-comparison and two controls, all at 60~s. They are provisional, and they will be recomputed from side-by-side self-comparisons of the new baselines at both limits.
+
+\section{Reading a topic's results}
+
+Each topic's chapter has a small table with the feature's pull request, switch, class and gate, followed by three generated tables for each solver.
+\begin{itemize}
+\item The \emph{results} table shows the metrics above for each time limit, and the default outcome. A dash means the metric is unknown or undefined. A count of zero instances in $A$ means that no affected list is declared; the table's outside-$A$ row then covers the whole set.
+\item The \emph{affected} table lists $A$ instance by instance, at the longest limit each ran. For large sets it shows the 40 instances that changed most: those with a different class first, then those with the largest time difference.
+\item The \emph{history} table has one row per earlier decision on the feature, with the date of the baseline it was measured on.
+\end{itemize}
+
+\section{Limitations}
+\label{sec:methods-limitations}
+
+\begin{itemize}
+\item \textbf{Stored base results.} Almost all feature runs in this report were made before side-by-side runs became the only mode: the base arm comes from stored results of an earlier run, as the note below each results table and the run index show. Drift between the two runs affects every time ratio, and it can produce gains and losses near the limit with no change in the search. For this reason we report node counts next to times and name the instances lost near the limit. Reruns replace these results.
+\item \textbf{Missing fields in older runs.} These runs did not record LP iterations, the primal-dual integral or feature activity. Those rows are dashes, and a clear gain cannot be checked against the feature's activity.
+\item \textbf{No long runs yet.} All runs in this report use the 60~s limit. Instances that a feature improves but does not finish within 60~s are not yet measured at 600~s.
+\item \textbf{No held-out set.} \texttt{full} has been seen during development, so there is no independent test.
+\item \textbf{One solve per arm.} Each arm is solved once per run. Replicates are made only for close calls.
+\item \textbf{Interactions.} Interactions between features are measured only by the periodic and final comparisons of the merged solver with the baseline. Each chapter shows one feature alone.
+\item \textbf{Server load.} Other users' jobs can run on the server and affect the wall-clock times of both arms.
+\end{itemize}

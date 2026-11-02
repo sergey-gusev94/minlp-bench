@@ -1,0 +1,135 @@
+\section{What the method does and why it should help}
+
+Integrality can make a quadratic row impossible even when its continuous relaxation is
+feasible. The method splits the row into nonnegative squares, one per cross term, and
+one-variable remainders, and minimizes each remainder over the integers. If the resulting lower
+bound exceeds the upper side of the row, the row has no integer solution and the whole model is
+infeasible. The proof needs only that one row. It should help on models such as the
+\texttt{ball\_\allowbreak mk4} family, where a branch-and-bound search must otherwise exhaust a large box while
+the relaxation stays feasible. On other models it finds nothing and changes nothing.
+
+\section{Mathematics}
+
+\subsection{Setting}
+
+Consider a single quadratic polynomial with exact coefficients,
+\[
+ q(x)=c+\sum_i(a_ix_i^2+b_ix_i)+\sum_{i<j}d_{ij}x_ix_j,\qquad x_i\in\mathbb{Z},
+\]
+in which every variable with a nonzero term is integer. Note that $d_{ij}$ is the coefficient of the
+monomial, not an entry of a symmetric matrix.
+
+\subsection{Graph-square decomposition}
+
+For each $d_{ij}\neq0$, put $w_{ij}=|d_{ij}|/2$ and $s_{ij}=\operatorname{sign}(d_{ij})$, with
+$w_{ji}=w_{ij}$ and absent weights equal to zero, and define the \emph{residual curvature}
+\[
+ r_i=a_i-\sum_{j\neq i}w_{ij}.
+\]
+
+\begin{lemma}\label{integer-energy:lem-identity}
+For all $x$,
+\[
+ q(x)=\sum_{i<j:\,d_{ij}\neq0}w_{ij}(x_i+s_{ij}x_j)^2+c+\sum_i(r_ix_i^2+b_ix_i).
+\]
+\end{lemma}
+
+\begin{proof}
+Each square contributes $w_{ij}$ to the two diagonal coefficients and
+$2w_{ij}s_{ij}=d_{ij}$ to the cross coefficient. Subtracting the incident weights from $a_i$ leaves
+$r_i$.
+\end{proof}
+
+\begin{theorem}\label{integer-energy:thm-bound}
+Suppose $r_i\geq0$ for all $i$. Let $D_i\subseteq\mathbb{Z}$ contain all allowed values of $x_i$, and
+suppose each minimum below is finite and attained. Then every allowed integer point satisfies
+\[
+ q(x)\geq L_D:=c+\sum_i\min_{t\in D_i}(r_it^2+b_it).
+\]
+\end{theorem}
+
+\begin{proof}
+The squares in Lemma~\ref{integer-energy:lem-identity} are nonnegative, and each remainder is at least
+its own minimum. The domains may be larger than the true feasible values, which only weakens the bound.
+\end{proof}
+
+\begin{theorem}\label{integer-energy:thm-row}
+If a model imposes $q(x)\leq u$ and $L_D>u$, the model is infeasible. A side $q(x)\geq\ell$ is treated
+by applying this to $-q(x)\leq-\ell$, and an equality may use either direction.
+\end{theorem}
+
+The conclusion holds regardless of the objective and the other rows, since extra constraints can only shrink
+the feasible set. It gives only infeasibility: no optimum, no point, no fixing and no objective bound.
+
+\subsection{One-variable minima}
+
+The two solvers use different domains $D_i$ for the same identity, so they can admit different rows and find
+different bounds.
+
+\emph{All integers.} Here $D_i=\mathbb{Z}$, and bounds are ignored. If $r_i>0$, let
+$k_i=\lfloor-b_i/(2r_i)\rfloor$; the minimum is attained at $k_i$ or $k_i+1$, by the identity below. If
+$r_i=b_i=0$, the term contributes zero. If $r_i=0$ and $b_i\neq0$, or if $r_i<0$, there is no finite bound of
+this form, and the method refuses, even when model bounds would provide one.
+
+\emph{Bounded integers.} Here $D_i=\{t\in\mathbb{Z}:\lceil\ell_i\rceil\leq t\leq\lfloor u_i\rfloor\}$ from the
+declared bounds. If $r_i>0$, the floor and ceiling of the vertex $v_i=-b_i/(2r_i)$, each clamped to the
+interval, contain a minimizer. If $r_i=0$ and $b_i\neq0$, the finite endpoint in the improving direction is the
+minimizer, and a missing endpoint causes refusal. An empty interval or a negative $r_i$ also causes refusal.
+
+Both rules follow from
+\[
+ r_it^2+b_it=r_i(t-v_i)^2-\frac{b_i^2}{4r_i},
+\]
+since the integer closest to $v_i$ within the domain minimizes the squared distance.
+
+\subsection{Where the strength comes from}
+
+For $\rho>0$ and $t\in\mathbb{Z}$, the expression $\rho t(t-1)$ is nonnegative, because $t\leq0$ or $t\geq1$, whereas its
+continuous minimum is $-\rho/4$. Remainders of this form together with squares can contradict a row side that
+the continuous relaxation satisfies.
+
+For example, \texttt{ball\_\allowbreak mk4\_\allowbreak 15} has 30 integer variables and the single row $q(x)\leq-1$, with
+\[
+ q(x)=98\sum_{i=0}^{29}x_i(x_i-1)+2\sum_{(i,j)\in M}(x_i-x_j)^2,\qquad
+ M=\{(0,29),(1,2),(3,4),\dots,(27,28)\}.
+\]
+The 15 pairs cover each variable once. Expanding gives $a_i=100$, $b_i=-98$ and $d_{ij}=-4$ on $M$, so $w_{ij}=2$ and
+$r_i=98$. Each remainder $98t^2-98t$ has integer minimum zero, so $L_{\mathbb{Z}}=0>-1$ and the row is impossible; the
+declared bounds $x_i\geq-100$ are not needed. The continuous relaxation does not see this: $x_i=\tfrac12$ gives
+$q=-735$.
+
+\subsection{Algorithm and complexity}
+
+For each eligible row: expand the polynomial, compute the $r_i$, and evaluate one remainder per variable. With $T$ terms and
+$n$ variables in the row, this is $O(T+n)$ exact operations after expansion, with at most two evaluations per variable.
+The first impossible row ends the scan.
+
+\subsection{Numerical contract}
+
+No rounded matrix or floating-point decomposition enters the proof. A floating-point row side is read as its exact stored
+value. The contradiction must also clear a safety margin, so that a row that is impossible only within the solvers'
+feasibility tolerance is left to the ordinary solver.
+
+SCIP uses bounded dyadic numbers $n2^e$ with $|n|\leq2^{60}$ and $|e|\leq4096$. Each stored binary64 value converts exactly,
+and each operation is checked. A value out of range causes refusal, never rounding. The margin is $L_{\mathbb{Z}}-u>$ the
+exact stored current feasibility tolerance. Because a live row can differ from the original one, the contradiction must be
+proved independently for the original and the live row, each from its own expression and sides.
+
+Discopt uses exact rationals, with numerators and denominators of at most 256 bits. For a row normalized to $q(x)\leq0$, the
+margin is $L_D>$ the exact stored value of $10^{-6}$.
+
+\section{Implementation}
+
+\paragraph{SCIP.} The presolver \texttt{integerenergy}, switched on by \texttt{presolving/\allowbreak integerenergy/\allowbreak enabled}, runs
+once, in the first round. It has no copy guard: when the setting is copied, it also runs in sub-SCIPs on their own rows. The gate scans original nonlinear
+rows of models with at most 1024 original rows. A row is used when it and its live counterpart are checked, enforced, not
+modifiable and not deleted, the live one is active and enabled, every variable is explicitly binary or integer in both forms, the expression uses
+only constants, sums, products and actual squares, and all operands are visited before cancellation. Each row capture has at most 128 variables,
+4096 terms and depth 64, and all rows share a budget of 50,000 work units. The action declares infeasibility (a cutoff). It
+submits no point and fixes nothing.
+
+\paragraph{Discopt.} The module \texttt{\_\allowbreak relax/\allowbreak integer\_\allowbreak energy.py}, switched on by \texttt{DISCOPT\_\allowbreak INTEGER\_\allowbreak ENERGY=1}, runs
+before tightening and reformulation on the default route. The gate scans every ordinary row of models with at most 2048 rows and
+4096 scalar variables, using the bounded-integer rule on the original declared bounds. It accepts constants, scalar variables,
+scalar array indexing, sums, products, negation, division by a nonzero constant, and powers one and two. Budgets are 8192 terms and 100,000 work
+units, shared over the scan. The action returns a complete infeasible result with zero nodes and leaves the model unchanged.
