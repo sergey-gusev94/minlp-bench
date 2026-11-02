@@ -68,6 +68,13 @@ class ClearCompletionTest(unittest.TestCase):
         self.assertEqual(result["outcome"], "off")
         self.assertEqual(result["affected"]["60"]["clear_gains"]["flaky"], [FLAKY])
 
+    def test_a_clear_loss_counts_even_where_the_feature_did_not_act(self):
+        lost = row("lost", {"time": 20.0}, limit(9.0, acted=0))
+        result = run([GAIN, lost], ("gain", "lost"))
+        self.assertEqual(result["affected"]["60"]["clear_losses"]["counted"], ["lost"])
+        self.assertFalse(result["no_harm"])
+        self.assertEqual(result["outcome"], "off")
+
     def test_completions_count_only_where_the_feature_acted_when_that_is_known(self):
         idle = row("idle", limit(9.0), {"time": 20.0, "acted": 0})
         working = row("working", cand={"acted": 1})
@@ -105,6 +112,25 @@ class CorrectnessTest(unittest.TestCase):
     def test_objectives_within_the_tolerance_agree(self):
         close = row("close", cand={"obj": 10.0 + 1e-6})
         self.assertEqual(run([GAIN, close])["correctness"]["disagreements"], [])
+
+    def test_a_wrong_result_or_error_counts_when_the_other_arm_is_missing(self):
+        for cls, key in (("wrong", "new_wrong"), ("error", "new_errors")):
+            with self.subTest(cls=cls):
+                half = {"instance": "half", "base_class": "missing", "cand_class": cls, "cand_time": 1.0}
+                result = run([GAIN, half])
+                self.assertEqual(result["outcome"], "fail-correctness")
+                self.assertEqual(result["correctness"][key], ["half"])
+                self.assertEqual(result["unpaired"], ["half"])
+
+    def test_a_base_wrong_result_with_the_candidate_missing_is_listed_for_investigation(self):
+        half = {"instance": "half", "base_class": "wrong", "base_time": 1.0, "cand_class": "missing"}
+        result = run([GAIN, half])
+        self.assertEqual(result["outcome"], "on")
+        self.assertEqual(result["correctness"]["wrong_either"], ["half"])
+
+    def test_errors_are_counted_per_arm(self):
+        result = run([GAIN, row("x", {"cls": "error"}, {"cls": "error"})])
+        self.assertEqual(result["correctness"]["errors"], [1, 1])
 
     def test_a_failure_outside_a_also_fails(self):
         self.assertEqual(run([GAIN, row("x", cand={"cls": "error"})], ("gain",))["outcome"], "fail-correctness")
@@ -179,6 +205,48 @@ class IdentityTest(unittest.TestCase):
         self.assertEqual(run([GAIN, other], deterministic=False)["outcome"], "on")
         slow = row("other", {"time": 10.0}, {"time": 20.0, "nodes": 101})
         self.assertEqual(run([GAIN, slow], deterministic=False)["outcome"], "off")
+
+    def test_a_clear_loss_outside_a_fails_safe_for_every_class_and_solver(self):
+        lost = row("lost", {"time": 20.0}, limit(9.0))
+        for cls, deterministic in (("G", True), ("G", False), ("C", True), ("C", False)):
+            with self.subTest(cls=cls, deterministic=deterministic):
+                result = run([GAIN, lost], ("gain",), cls, deterministic=deterministic)
+                self.assertFalse(result["safe"])
+                self.assertEqual(result["outcome"], "off")
+                self.assertTrue(any("clear loss outside A" in r for r in result["reasons"]))
+
+    def test_a_flaky_clear_loss_outside_a_does_not_fail(self):
+        lost = row(FLAKY, {"time": 20.0}, limit(9.0))
+        self.assertEqual(run([GAIN, lost], ("gain",), noise=noise(flaky=[FLAKY]))["outcome"], "on")
+
+    def test_identity_also_covers_a_rows_where_the_feature_did_not_act(self):
+        idle = row("idle", cand={"nodes": 101, "acted": 0})
+        result = run([GAIN, idle, QUIET], ("gain", "idle"))
+        self.assertFalse(result["safe"])
+        self.assertEqual(result["outside"]["60"]["identity_differs"], ["idle"])
+
+    def test_identity_on_idle_a_rows_runs_with_nothing_outside_a(self):
+        idle = row("idle", cand={"nodes": 101, "acted": 0})
+        self.assertFalse(run([GAIN, idle], ("gain", "idle"))["safe"])
+
+    def test_a_rows_where_the_feature_acted_may_differ(self):
+        working = row("working", cand={"nodes": 50, "acted": 1})
+        self.assertEqual(run([GAIN, working, QUIET], ("gain", "working"))["outside"]["60"]["identity_differs"], [])
+
+    def test_a_named_feature_that_matched_no_solve_fails_class_g(self):
+        result = run([GAIN, QUIET], feature="wrong-name")
+        self.assertFalse(result["safe"])
+        self.assertEqual(result["outcome"], "off")
+        self.assertTrue(any("wrong-name" in r for r in result["reasons"]))
+
+    def test_a_named_feature_that_matched_a_solve_passes(self):
+        seen = row("quiet", {"seconds": 0.0}, {"seconds": 0.0})
+        self.assertEqual(run([GAIN, seen], feature="gate")["outcome"], "on")
+
+    def test_an_unmatched_feature_is_a_note_for_other_classes(self):
+        result = run([GAIN, QUIET], cls="C", feature="wrong-name")
+        self.assertEqual(result["outcome"], "on")
+        self.assertTrue(any("wrong-name" in n for n in result["notes"]))
 
     def test_gate_overhead_above_the_limits_blocks(self):
         for seconds in (0.2, 0.05):  # 0.2 s on one instance; 0.05 s of 10 s is 0.5% of solve time

@@ -3,8 +3,8 @@
 
     recount.py [--ref archive/pre-cleanup]
 
-For the latest on/off decision of each solver and feature in report/decisions.csv
-(a feature whose latest row is not-merged is left out), it reads the decision run and
+For each solver and feature whose latest row in report/decisions.csv says on or off
+(a later not-merged or withdrawn row replaces the decision), it reads the decision run and
 the declared affected list from the archive and writes report/recount/recount.csv and
 sets/affected/<solver>-<feature>.txt. Without a declared list, A is empty and the
 feature counts as class B. The ledger is not changed.
@@ -19,20 +19,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from tools.metrics import decide, load_noise, read_list, read_rows  # noqa: E402
+from tools.metrics import decide, latest_decisions, load_noise, read_list, read_rows  # noqa: E402
 
 COLUMNS = ("solver", "feature", "run", "class_assumption", "old_decision", "new_default", "inconclusive_600s", "changed",
            "affected_size", "clear_gains", "clear_losses", "sgm_finished_A", "better", "worse", "benefit_routes", "identity_differs",
            "sgm_finished_outside", "new_wrong", "new_errors", "disagreements", "reasons")
-
-
-def latest_decisions(ledger_text):
-    """The latest row per (solver, feature) among on, off and not-merged, without the not-merged ones."""
-    latest = {}
-    for row in csv.DictReader(ledger_text.splitlines()):
-        if row["kind"] == "feature" and row["outcome"] in ("on", "off", "not-merged"):
-            latest[row["solver"], row["name"]] = row
-    return [row for row in latest.values() if row["outcome"] != "not-merged"]
 
 
 def pick_affected(paths, commit):
@@ -100,7 +91,7 @@ def main():
     output = []
     lists = ROOT / "sets/affected"
     lists.mkdir(parents=True, exist_ok=True)
-    for row in sorted(latest_decisions(show("report/decisions.csv")), key=lambda r: (r["solver"], r["name"])):
+    for row in sorted(latest_decisions(show("report/decisions.csv"), ("on", "off")), key=lambda r: (r["solver"], r["name"])):
         run_id, path, run = decision_run(row)
         if run_id is None:
             print(f"no decision run for {row['solver']} {row['name']}: {row['runs']}", file=sys.stderr)

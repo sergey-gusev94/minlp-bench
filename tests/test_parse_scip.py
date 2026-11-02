@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -69,6 +70,12 @@ class FinalStatisticsTest(unittest.TestCase):
         self.assertIsNotNone(self.rec["bound"])
         self.assertIsNotNone(self.rec["nodes"])
 
+    def test_nodes_are_the_total_over_restarts(self):
+        restarted = "SCIP Status        : problem is solved [optimal solution found]\n" \
+                    "Solving Nodes      : 7 (total of 900 nodes in 2 runs)\n"
+        self.assertEqual(parse_scip(restarted)["nodes"], 900.0)
+        self.assertEqual(parse_scip(restarted.replace(" (total of 900 nodes in 2 runs)", ""))["nodes"], 7.0)
+
     def test_lp_iterations_add_the_disjoint_rows(self):
         # dual LP 817 + diving/probing LP 359; other rows of this log are zero.
         self.assertEqual(self.rec["lp_iterations"], 817 + 359)
@@ -118,6 +125,13 @@ class FinalStatisticsTest(unittest.TestCase):
 
 
 class FeatureMarkerTest(unittest.TestCase):
+    def test_the_format_in_the_protocol_is_the_one_the_parser_reads(self):
+        protocol = (Path(__file__).parent.parent / "PROTOCOL.md").read_text()
+        documented = re.search(r"`(\[feature\][^`]*)`", protocol).group(1)
+        line = (documented.replace("<name>", "gate").replace("<0|1>", "1", 1).replace("<0|1>", "0")
+                .replace("<float>", "0.5"))
+        self.assertEqual(parse_features(line + "\n"), {"gate": {"applicable": 1, "acted": 0, "seconds": 0.5}})
+
     def test_lines_aggregate_per_name(self):
         text = ("output\n"
                 "[feature] name=gate applicable=1 acted=0 seconds=0.25\n"

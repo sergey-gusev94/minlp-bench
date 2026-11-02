@@ -32,6 +32,21 @@ def load_run(path, solver=None, time_limit=None):
             "solver": solver, "run": run}
 
 
+def declaration(run):
+    """What a run declares: solver, commits, options, feature and affected set."""
+    arms = run.get("arms") or {}
+    return {"solver": run.get("solver"), "feature": run.get("feature") or None,
+            "affected set": sorted((run.get("affected") or {}).get("instances") or ()),
+            **{f"{arm} commit": (arms.get(arm) or {}).get("sha") for arm in ("base", "cand")},
+            **{f"{arm} options": (arms.get(arm) or {}).get("opts") or {} for arm in ("base", "cand")}}
+
+
+def mismatch(runs):
+    """Which declarations differ between runs (dicts of run.json), which cannot then be judged together."""
+    first, *others = [declaration(run) for run in runs]
+    return sorted({key for other in others for key in first if first[key] != other[key]})
+
+
 def format_result(result, deterministic):
     flag = " inconclusive-600s" if result["inconclusive_600s"] else ""
     lines = [f"Default outcome: {result['outcome']}{flag} (class {result['class']})", ""]
@@ -76,9 +91,9 @@ def main():
         sys.exit(f"several runs at one time limit: {limits}; metrics are never mixed")
     if len({r["solver"] for r in runs}) > 1:
         sys.exit("these runs are of different solvers")
-    commits = {tuple(r["run"]["arms"][arm]["sha"] for arm in ("base", "cand")) for r in runs if r["run"].get("arms")}
-    if len(commits) > 1:
-        sys.exit(f"these runs measured different commits: {sorted(commits)}")
+    different = mismatch([r["run"] for r in runs])
+    if different:
+        sys.exit(f"these runs differ in {', '.join(different)}, so they cannot be judged together")
 
     if a.affected:
         affected = read_list(Path(a.affected).read_text())
@@ -87,7 +102,7 @@ def main():
     deterministic = a.solver_deterministic or runs[0]["solver"] == "scip"
     reference = load_run(a.reference, a.solver, 600)["rows"] if a.reference else None
     result = decide([(r["rows"], r["time_limit"]) for r in runs], affected, a.feature_class,
-                    load_noise(a.noise), deterministic, reference)
+                    load_noise(a.noise), deterministic, reference, runs[0]["run"].get("feature"))
     print(json.dumps(result, indent=1) if a.json else format_result(result, deterministic))
 
 

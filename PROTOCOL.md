@@ -161,8 +161,9 @@ headroom screen → theory → (SCIP ∥ discopt implementation) → local check
    sits behind a switch, default off: a SCIP parameter, or a discopt environment
    variable `DISCOPT_*`. With the switch off, the code does nothing beyond reading
    the switch. The feature reports its activity: as a named SCIP plugin, whose
-   statistics the harness reads, or with marker lines
-   `[feature] name=<name> applicable=<0|1> acted=<0|1> seconds=<s>`.
+   statistics the harness reads, or with marker lines. Each is a line of its own in the
+   solver's output, exactly in this form, with `<name>` free of spaces and `<float>` a
+   non-negative number: `[feature] name=<name> applicable=<0|1> acted=<0|1> seconds=<float>`.
 4. **Declare, in the pull request, before any run:**
    - the class (section 5) and the gate;
    - the affected set A, defined by structure, merged into minlp-bench as

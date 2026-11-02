@@ -62,6 +62,7 @@ class SideBySideRunTest(unittest.TestCase):
             "HOME": self.home, "DATA": data,
             "load_set": mock.Mock(side_effect=lists.__getitem__),
             "resolve": mock.Mock(return_value="a" * 40),
+            "recipe": mock.Mock(return_value="recipe-1"),
             "build": mock.Mock(return_value=Path("/build")),
             "git": mock.Mock(return_value="harness-commit"),
             "solve": mock.Mock(side_effect=lambda task, run: {**task, "wall": 0.0, "status": "optimal"}),
@@ -71,10 +72,11 @@ class SideBySideRunTest(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def run_harness(self, out, workers=2, time_limit=60, solver="scip", affected=None, feature=None, set_name="test"):
+    def run_harness(self, out, workers=2, time_limit=60, solver="scip", affected=None, feature=None, set_name="test",
+                    memory_mb=16000, cand_opt=()):
         args = argparse.Namespace(solver=solver, set=set_name, base="baseline", cand="candidate",
-                                  time_limit=time_limit, memory_mb=16000, workers=workers, base_opt=[], cand_opt=[],
-                                  out=str(out), feature=feature, affected=affected)
+                                  time_limit=time_limit, memory_mb=memory_mb, workers=workers, base_opt=[],
+                                  cand_opt=list(cand_opt), out=str(out), feature=feature, affected=affected)
         with redirect_stdout(StringIO()):
             bench.run_bench(args)
         records = [json.loads(line) for line in (Path(out) / "results.jsonl").read_text().splitlines()]
@@ -113,15 +115,84 @@ class SideBySideRunTest(unittest.TestCase):
         run, _ = self.run_harness("relative")
         self.assertEqual(Path(run["dir"]), (self.home / "relative").resolve())
 
-    def test_resume_keeps_records_and_rejects_changed_workers(self):
+    def test_resume_keeps_the_records_and_the_original_metadata(self):
         out = self.home / "a"
-        _, records = self.run_harness(out)
+        first, records = self.run_harness(out)
         bench.solve.reset_mock()
-        self.run_harness(out)
+        second, again = self.run_harness(out)
         bench.solve.assert_not_called()
-        with self.assertRaisesRegex(SystemExit, "workers differ"):
-            self.run_harness(out, workers=1)
-        self.assertEqual([json.loads(line) for line in (out / "results.jsonl").read_text().splitlines()], records)
+        self.assertEqual(again, records)
+        for key in ("started", "host", "platform", "instances", "recipe", "bench_commit"):
+            self.assertEqual(second[key], first[key], key)
+
+    def test_resume_stops_when_any_setting_differs(self):
+        out = self.home / "a"
+        self.run_harness(out)
+        before = (out / "run.json").read_text()
+        lists = dict(time_limit=600), dict(workers=1), dict(memory_mb=8000), dict(solver="discopt"), dict(feature="gate"), \
+            dict(affected="scip-x"), dict(cand_opt=["k=v"]), dict(set_name="affected/scip-x")
+        for changed in lists:
+            with self.subTest(changed=changed), self.assertRaisesRegex(SystemExit, "differ from the existing run"):
+                self.run_harness(out, **changed)
+        for patch, message in ((dict(resolve=mock.Mock(return_value="b" * 40)), "base commit, cand commit"),
+                               (dict(recipe=mock.Mock(return_value="recipe-2")), "recipe"),
+                               (dict(git=mock.Mock(return_value="other-commit")), "bench_commit")):
+            with self.subTest(patch=sorted(patch)), mock.patch.multiple(bench, **patch), \
+                    self.assertRaisesRegex(SystemExit, message):
+                self.run_harness(out)
+        self.assertEqual((out / "run.json").read_text(), before)
+
+    def test_resume_stops_before_any_build(self):
+        out = self.home / "a"
+        self.run_harness(out)
+        bench.build.reset_mock()
+        with self.assertRaises(SystemExit):
+            self.run_harness(out, time_limit=600)
+        bench.build.assert_not_called()
+
+    def test_options_must_be_key_value(self):
+        with self.assertRaisesRegex(SystemExit, "key=value"):
+            self.run_harness(self.home / "a", cand_opt=["novalue"])
+        bench.build.assert_not_called()
+
+    def test_an_exception_in_a_solve_becomes_an_error_result_and_the_run_goes_on(self):
+        def solve(task, run):
+            if task["name"] == "case":
+                raise OSError("cannot start")
+            return {**task, "wall": 0.0, "status": "optimal"}
+        bench.solve.side_effect = solve
+        _, records = self.run_harness(self.home / "a", workers=1)
+        self.assertEqual(len(records), 4)
+        failed = [r for r in records if r["name"] == "case"]
+        self.assertEqual({r["status"] for r in failed}, {"error"})
+        self.assertIn("cannot start", failed[0]["error"])
+        self.assertEqual({r["status"] for r in records if r["name"] == "other"}, {"optimal"})
+
+    def test_resume_drops_a_truncated_last_line_and_new_records_stay_readable(self):
+        out = self.home / "a"
+        self.run_harness(out)
+        lines = (out / "results.jsonl").read_text().splitlines()
+        (out / "results.jsonl").write_text("\n".join(lines[:3]) + "\n" + lines[3][:10])
+        _, records = self.run_harness(out)
+        self.assertEqual(len(records), 4)
+        for line in (out / "results.jsonl").read_text().splitlines():
+            json.loads(line)
+
+    def test_a_complete_last_line_without_a_newline_is_kept(self):
+        out = self.home / "a"
+        self.run_harness(out)
+        text = (out / "results.jsonl").read_text()
+        (out / "results.jsonl").write_text(text.rstrip("\n"))
+        bench.solve.reset_mock()
+        _, records = self.run_harness(out)
+        bench.solve.assert_not_called()
+        self.assertEqual(len(records), 4)
+
+    def test_a_broken_line_in_the_middle_still_stops(self):
+        path = self.home / "results.jsonl"
+        path.write_text('{"a": 1}\nbroken\n{"a": 2}\n')
+        with self.assertRaises(json.JSONDecodeError):
+            bench.read_results(path)
 
     def test_resume_solves_only_what_is_missing(self):
         out = self.home / "a"
@@ -170,6 +241,43 @@ class ReportTest(unittest.TestCase):
         self.assertIn("2 requested instances lack a result", text)
         self.assertIn("| half | cand |", text)
         self.assertIn(",missing,", next(line for line in table.splitlines() if line.startswith("half,")))
+
+    def test_a_wrong_result_stays_known_when_the_other_arm_is_missing(self):
+        summary, text, _ = self.report([self.rec("half", "cand", obj=5.0)], instances=["half"])
+        self.assertEqual(summary["wrong"], ["half"])
+        self.assertEqual(summary["names"], 0)
+        self.assertIn("| half | missing | wrong:", text)
+
+    def test_a_report_with_no_paired_instance_says_n_a(self):
+        summary, text, _ = self.report([self.rec("both", "base")], instances=["both"])
+        self.assertEqual((summary["names"], summary["sgm"]), (0, [None, None]))
+        self.assertIn("n/a", text)
+
+    def test_a_report_of_a_run_with_no_records_at_all_is_written(self):
+        summary, _, _ = self.report([], instances=["both"])
+        self.assertEqual(summary["unpaired"], {"both": ["base", "cand"]})
+
+    def test_the_report_tolerates_a_truncated_last_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = {"solver": "scip", "set": "test", "time_limit": 60, "workers": 1, "host": "h",
+                   "arms": {a: {"ref": a, "sha": "0" * 10, "opts": {}} for a in ("base", "cand")}}
+            Path(d, "run.json").write_text(json.dumps(run))
+            lines = [json.dumps(self.rec("both", arm)) for arm in ("base", "cand")]
+            Path(d, "results.jsonl").write_text(lines[0] + "\n" + lines[1] + "\n" + lines[0][:15])
+            with mock.patch.object(bench, "reference", return_value=self.REF), redirect_stdout(StringIO()):
+                bench.report(d)
+            self.assertEqual(json.loads(Path(d, "summary.json").read_text())["names"], 1)
+
+    def test_a_feature_name_that_matches_no_solve_is_reported(self):
+        records = [self.rec("both", arm) for arm in ("base", "cand")]
+        summary, text, _ = self.report(records, feature="wrong-name")
+        self.assertIs(summary["feature_matched"], False)
+        self.assertIn("No solve matched the feature name `wrong-name`", text)
+        records[1]["plugins"] = {"pathcuts": {"time": 0.1, "calls": 1, "changes": 0}}
+        summary, text, _ = self.report(records, feature="pathcuts")
+        self.assertIs(summary["feature_matched"], True)
+        self.assertNotIn("No solve matched", text)
+        self.assertIsNone(self.report(records)[0]["feature_matched"])
 
     def test_arms_that_finish_with_different_objectives_are_flagged_without_a_reference(self):
         summary, text, _ = self.report([self.rec("free", "base", 5.0), self.rec("free", "cand", 6.0),

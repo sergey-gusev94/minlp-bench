@@ -56,9 +56,10 @@ Workflow inputs:
 | `candidate`, `base` | branch, tag or commit of the solver repository; `base` defaults to `baseline` |
 | `set` | a list in `sets/`, or `affected/<name>` for `sets/affected/<name>.txt` |
 | `time_limit` | seconds per solve |
-| `base_opts`, `cand_opts` | per-arm options, as space-separated `K=V` pairs |
-| `feature` | optional: the feature's marker name or SCIP plugin name |
+| `base_opts`, `cand_opts` | per-arm options, as space-separated `key=value` pairs |
+| `feature` | optional: the name in the feature's marker lines or of its SCIP plugin, which can differ from the feature's own name |
 | `affected` | optional: the name of a list `sets/affected/<name>.txt` |
+| `token` | set by the dispatcher; it only labels the run so the dispatcher can find it |
 
 Options are environment variables for discopt (for example
 `DISCOPT_NATIVE_LP=highs`) and SCIP parameters for SCIP (for example
@@ -74,8 +75,11 @@ run is queued, even though the feature's pull request is in a solver repository.
 Every run solves **both arms side by side**: each instance is solved by both builds
 in one job, with the two solves next to each other in a random order. Base results
 are never reused, because drift between runs is larger than the effects measured.
-An unfinished output directory resumes with its finished solves kept, and it must
-use the same worker count.
+An unfinished output directory resumes with its finished solves and its original
+metadata kept. It stops unless the solver, set, instances, time limit, memory limit,
+workers, commits, options, feature, affected set, build recipe and harness commit all match.
+A truncated last line in `results.jsonl` is dropped, and an exception while starting a
+solve is recorded as an error result for that solve.
 
 The workflow always uses 24 workers, with automatic CPU placement and no pinning.
 Solves are single-threaded. SCIP has a 16000 MB memory limit per solve; discopt has
@@ -104,7 +108,8 @@ server also keeps every solver's full output under
 `~/minlp-bench-data/runs/<run>/work/<instance>.<base|cand>/`.
 
 A requested instance without a record in both arms is listed as unpaired in the report and
-in `summary.json`, marked `missing` in `instances.csv` and left out of every comparison.
+in `summary.json`, marked `missing` in `instances.csv` and left out of every comparison. A
+wrong result or error on the arm it does have still counts.
 
 ### Per-solve data
 

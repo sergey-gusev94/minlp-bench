@@ -87,6 +87,19 @@ def read_rows(text):
     return list(csv.DictReader(io.StringIO(text)))
 
 
+def latest_decisions(ledger_text, outcomes):
+    """The latest ledger row per (solver, feature), kept if its outcome is in `outcomes`.
+
+    A later row replaces the earlier decision whatever it says, so a feature whose latest
+    row is, for example, not-merged has no current decision.
+    """
+    latest = {}
+    for row in csv.DictReader(io.StringIO(ledger_text)):
+        if row["kind"] == "feature":
+            latest[row["solver"], row["name"]] = row
+    return [row for row in latest.values() if row["outcome"] in outcomes]
+
+
 def read_list(text):
     """Instance names from a list file: one per line, # starts a comment."""
     names = (line.split("#")[0].strip() for line in text.splitlines())
@@ -102,7 +115,7 @@ def is_paired(row):
 
 
 def done(row, arm):
-    return row[f"{arm}_class"] in FINISHED
+    return row.get(f"{arm}_class") in FINISHED
 
 
 def clear(row, arm, time_limit):
@@ -208,29 +221,40 @@ def material_change(row):
 # ---------------------------------------------------------------- metrics of a population
 
 def correctness(rows):
-    """Correctness over paired rows, including answers the arms disagree on.
+    """Correctness over all rows, on the arms each row has.
 
-    Two finished arms with objectives that differ beyond the tolerance cannot both be
-    right, even when both pass `classify` or MINLPLib has no reference. A wrong result
-    in either arm is listed for investigation; only new ones decide the outcome.
+    A wrong result or error counts even when the other arm is missing, and it counts as
+    new then, since nothing shows the base shares it. Two finished arms with objectives
+    that differ beyond the tolerance cannot both be right, even when both pass `classify`
+    or MINLPLib has no reference. A wrong result in either arm is listed for investigation.
     """
+    cls = lambda r, arm: r.get(f"{arm}_class")
     return {
-        "wrong_either": names_of(r for r in rows if "wrong" in (r["base_class"], r["cand_class"])),
-        "errors": [sum(r[f"{arm}_class"] == "error" for r in rows) for arm in ("base", "cand")],
-        "new_wrong": names_of(r for r in rows if r["cand_class"] == "wrong" and r["base_class"] != "wrong"),
-        "new_errors": names_of(r for r in rows if r["cand_class"] == "error" and r["base_class"] != "error"),
+        "wrong_either": names_of(r for r in rows if "wrong" in (cls(r, "base"), cls(r, "cand"))),
+        "errors": [sum(cls(r, arm) == "error" for r in rows) for arm in ("base", "cand")],
+        "new_wrong": names_of(r for r in rows if cls(r, "cand") == "wrong" and cls(r, "base") != "wrong"),
+        "new_errors": names_of(r for r in rows if cls(r, "cand") == "error" and cls(r, "base") != "error"),
         "disagreements": names_of(r for r in rows if done(r, "base") and done(r, "cand")
                                   and compare(value(r, "base", "objective"), value(r, "cand", "objective")) != 0),
     }
 
 
-def split_completions(rows, flaky):
-    """Clear gains or losses: those that count, those on the flaky list, those where
-    the feature is known not to have acted in the candidate."""
+def split_gains(rows, flaky):
+    """Clear gains: those that count, those on the flaky list, those where the feature is
+    known not to have acted in the candidate, which it cannot take credit for."""
     names = {"counted": [], "flaky": [], "inactive": []}
     for r in rows:
         key = "flaky" if r["instance"] in flaky else "inactive" if acted(r) is False else "counted"
         names[key].append(r["instance"])
+    return {k: sorted(v) for k, v in names.items()}
+
+
+def split_losses(rows, flaky):
+    """Clear losses: those that count and those on the flaky list. A loss counts whether or
+    not the feature acted: a completion lost where it did nothing is still lost."""
+    names = {"counted": [], "flaky": []}
+    for r in rows:
+        names["flaky" if r["instance"] in flaky else "counted"].append(r["instance"])
     return {k: sorted(v) for k, v in names.items()}
 
 
@@ -246,8 +270,8 @@ def affected_metrics(rows, time_limit, noise_values):
     return {
         "time_limit": time_limit, "shift": shift, "instances": len(rows),
         "finished_by_both": len(both), "unfinished": len(unfinished),
-        "clear_gains": split_completions([r for r in rows if clear(r, "cand", time_limit) and not done(r, "base")], flaky),
-        "clear_losses": split_completions([r for r in rows if clear(r, "base", time_limit) and not done(r, "cand")], flaky),
+        "clear_gains": split_gains([r for r in rows if clear(r, "cand", time_limit) and not done(r, "base")], flaky),
+        "clear_losses": split_losses([r for r in rows if clear(r, "base", time_limit) and not done(r, "cand")], flaky),
         "borderline_gains": names_of(r for r in rows if late(r, "cand", time_limit) and not done(r, "base")),
         "borderline_losses": names_of(r for r in rows if late(r, "base", time_limit) and not done(r, "cand")),
         "sgm_finished": sgm_ratio(times, shift), "band_finished": band(s, len(times)),
@@ -263,21 +287,26 @@ def affected_metrics(rows, time_limit, noise_values):
     }
 
 
-def outside_metrics(rows, time_limit, noise_values):
-    """Metrics of the paired rows outside A at this time limit."""
+def outside_metrics(rows, time_limit, noise_values, idle=()):
+    """Metrics of the paired rows outside A at this time limit.
+
+    `idle` holds the A rows where the feature is known not to have acted. They must be
+    identical too, so they join the identity check and nothing else.
+    """
     shift = shift_for(time_limit)
     both = [r for r in rows if done(r, "base") and done(r, "cand")]
     times = pairs_of(both, "time")
+    identity = both + [r for r in idle if done(r, "base") and done(r, "cand")]
     all_times = [tuple(value(r, arm, "time") if done(r, arm) else time_limit for arm in ("base", "cand")) for r in rows]
-    differs = [r["instance"] for r in both
+    differs = [r["instance"] for r in identity
                if any(b != c for b, c in (pairs_of([r], "nodes") + pairs_of([r], "lp_iterations")))]
     exempt = noise_values["nondeterministic"]
     seconds = [v for v in (value(r, "cand", "feat_seconds") for r in rows) if v is not None]
     total = sum(v for v in (value(r, "cand", "time") for r in rows) if v is not None)
     return {
         "time_limit": time_limit, "instances": len(rows), "finished_by_both": len(both),
-        "identity_compared": len(pairs_of(both, "nodes")),
-        "identity_basis": "nodes and LP iterations" if pairs_of(both, "lp_iterations") else "nodes",
+        "identity_compared": len(pairs_of(identity, "nodes")),
+        "identity_basis": "nodes and LP iterations" if pairs_of(identity, "lp_iterations") else "nodes",
         "identity_differs": sorted(n for n in differs if n not in exempt),
         "identity_exempt": sorted(n for n in differs if n in exempt),
         "sgm_all": sgm_ratio(all_times, shift), "sgm_finished": sgm_ratio(times, shift),
@@ -325,13 +354,14 @@ def within(ratio, limit):
     return ratio is None or ratio <= limit
 
 
-def decide(runs, affected, feature_class, noise=None, deterministic=False, reference_rows=None):
+def decide(runs, affected, feature_class, noise=None, deterministic=False, reference_rows=None, feature=None):
     """The default outcome from one or more runs of one feature.
 
     `runs` is a list of (rows, time_limit) with distinct limits. For each limit the
     outside-A and correctness metrics come from its own rows, and an A instance
     counts only at the longest limit it ran. A harm or safety condition on an empty
     or unknown population passes, with a note; a benefit condition on one fails.
+    `feature` is the name the runs declared for the feature's markers or plugin.
     """
     runs = sorted(runs, key=lambda run: run[1])
     paired = {tl: [r for r in rows if is_paired(r)] for rows, tl in runs}
@@ -344,11 +374,15 @@ def decide(runs, affected, feature_class, noise=None, deterministic=False, refer
         remaining -= {r["instance"] for r in judged[tl]}
     noise_by_limit = {tl: noise_at(noise, tl) for tl in paired}
     A = {tl: affected_metrics(judged[tl], tl, noise_by_limit[tl]) for tl in paired if judged[tl]}
-    outside = {tl: outside_metrics([r for r in paired[tl] if r["instance"] not in names], tl, noise_by_limit[tl])
+    outside = {tl: outside_metrics([r for r in paired[tl] if r["instance"] not in names], tl, noise_by_limit[tl],
+                                   [r for r in paired[tl] if r["instance"] in names and acted(r) is False])
                for tl in paired}
     full = {tl: outside_metrics(paired[tl], tl, noise_by_limit[tl]) for tl in paired}
-    problems = {key: sorted({n for rows in paired.values() for n in correctness(rows)[key]})
+    # On all rows, not only the paired ones: a wrong result stays known when the other arm is missing.
+    checks = [correctness(rows) for rows, _ in runs]
+    problems = {key: sorted({n for check in checks for n in check[key]})
                 for key in ("new_wrong", "new_errors", "disagreements", "wrong_either")}
+    problems["errors"] = [sum(check["errors"][i] for check in checks) for i in (0, 1)]
 
     reasons, notes = [], []
     if unpaired:
@@ -402,22 +436,24 @@ def decide(runs, affected, feature_class, noise=None, deterministic=False, refer
     for tl, m in outside.items():
         at = f"at {tl:g} s"
         if not m["instances"]:
-            notes.append(f"no instances outside A {at}: outside-A conditions pass")
-            continue
-        sgm_ok = within(m["sgm_finished"], 1 + m["band_finished"])
-        if m["sgm_finished"] is None:
+            notes.append(f"no instances outside A {at}: the outside-A conditions on them pass")
+        elif m["sgm_finished"] is None:
             notes.append(f"no finished-by-both instances outside A {at}: the SGM condition passes")
         if feature_class == "G" and deterministic:
             if m["identity_differs"]:
                 safe = False
-                reasons.append(f"identity fails outside A {at} on {m['identity_basis']}: {', '.join(m['identity_differs'])}")
+                reasons.append(f"identity fails {at} on {m['identity_basis']}, outside A or where the feature did not "
+                               f"act: {', '.join(m['identity_differs'])}")
             elif m["identity_compared"]:
                 notes.append(f"identity {at} checked on {m['identity_basis']}")
             else:
                 notes.append(f"identity {at} has no instance to compare: it passes")
-        elif not sgm_ok:
+        elif not within(m["sgm_finished"], 1 + m["band_finished"]):
             safe = False
             reasons.append(f"finished-by-both SGM outside A {at} is {m['sgm_finished']:.3f}, above 1 + {m['band_finished']:.3f}")
+        if m["clear_losses"]:
+            safe = False
+            reasons.append(f"clear loss outside A {at}: {', '.join(m['clear_losses'])}")
         if feature_class == "G":
             if m["gate_max_seconds"] is None:
                 notes.append(f"gate overhead {at} is unknown: it does not block")
@@ -425,9 +461,14 @@ def decide(runs, affected, feature_class, noise=None, deterministic=False, refer
                 safe = False
                 reasons.append(f"gate overhead {at}: at most {m['gate_max_seconds']:.3f} s on an instance, "
                                f"{m['gate_fraction']:.4%} of solve time")
-        elif m["clear_losses"]:
+    if feature and not any(value(r, arm, "feat_seconds") is not None for rows, _ in runs for r in rows
+                           for arm in ("base", "cand")):
+        message = f"no solve matched the feature name {feature!r}, so the gate and activity are unmeasured"
+        if feature_class == "G":
             safe = False
-            reasons.append(f"clear loss outside A {at}: {', '.join(m['clear_losses'])}")
+            reasons.append(f"{message}; name its SCIP plugin or marker")
+        else:
+            notes.append(message)
 
     # No harm where we finish
     no_harm = True
@@ -496,7 +537,7 @@ def ratio_text(v):
 def completions_text(c):
     return f"{len(c['counted'])} ({', '.join(c['counted']) or 'none'})" + "".join(
         f"; {label}: {', '.join(c[key])}" for key, label in (("flaky", "flaky, not counted"), ("inactive", "feature did not act, not counted"))
-        if c[key])
+        if c.get(key))
 
 
 def affected_lines(m):
@@ -544,6 +585,7 @@ def affected_sections(rows, affected, time_limit, solver, noise=None):
     if absent:
         lines.append(f"- Without a paired result in this run: {', '.join(absent)}")
     lines.append("\n### Outside A\n")
-    lines += outside_lines(outside_metrics([r for r in paired if r["instance"] not in names], time_limit, values),
+    lines += outside_lines(outside_metrics([r for r in paired if r["instance"] not in names], time_limit, values,
+                                           [r for r in paired if r["instance"] in names and acted(r) is False]),
                            solver == "scip")
     return lines

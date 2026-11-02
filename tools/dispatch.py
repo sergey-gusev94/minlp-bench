@@ -2,7 +2,7 @@
 """A queue of benchmark runs, submitted one at a time.
 
     dispatch.py add --name N --solver S --candidate REF --set SET --time-limit T
-                    [--base REF] [--base-opts K=V...] [--cand-opts K=V...]
+                    [--base REF] [--base-opts "key=value ..."] [--cand-opts "key=value ..."]
                     [--feature F] [--affected LIST]
     dispatch.py once       the scheduled tick
     dispatch.py status     a table of the queue
@@ -23,12 +23,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 REPO = "sergey-gusev94/minlp-bench"
 QUEUE = Path(os.environ.get("MINLP_QUEUE", "~/minlp-queue/queue.jsonl")).expanduser()
 FIND_RUN_ATTEMPTS, FIND_RUN_WAIT = 5, 3.0  # seconds; GitHub lists a new run after a moment
-LOST_AFTER = 1800.0  # seconds without a run on GitHub before a submission counts as failed
+LOST_AFTER = 1800.0  # seconds without a run on GitHub before a submission counts as lost
 
 
 def gh(*args):
@@ -63,7 +64,7 @@ def lock(path, wait):
 
 def workflow_runs():
     runs = json.loads(gh("run", "list", "-R", REPO, "--workflow", "bench.yml", "--limit", "100",
-                         "--json", "databaseId,status,conclusion,event"))
+                         "--json", "databaseId,status,conclusion,event,displayTitle"))
     return {r["databaseId"]: r for r in runs}
 
 
@@ -75,22 +76,37 @@ def update(entries, runs, now):
         if e["status"] != "submitted":
             continue
         if e.get("run_id") is None:
+            # Only a run labelled with this entry's token: another dispatch can also have started.
             new = [i for i, r in runs.items() if i > e["after_run_id"] and r["event"] == "workflow_dispatch"
-                   and i not in claimed]
+                   and i not in claimed and e["token"] in r.get("displayTitle", "")]
             if new:
                 e["run_id"] = min(new)
                 claimed.add(e["run_id"])
+                e.pop("ambiguous", None)
                 changed = True
             elif now - e["submitted_at"] > LOST_AFTER:
-                e["status"] = "failed"
-                e["error"] = "no run appeared on GitHub"
+                if e.get("ambiguous"):  # GitHub never had it, so submitting again cannot run it twice
+                    for key in ("ambiguous", "token", "after_run_id", "submitted_at"):
+                        e.pop(key, None)
+                    e["status"] = "pending"
+                else:
+                    e["status"] = "failed"
+                    e["error"] = "GitHub accepted the submission, but no run appeared"
                 changed = True
                 continue
             else:
                 continue
         run = runs.get(e["run_id"])
-        if run is None:  # older than the list
-            run = json.loads(gh("run", "view", str(e["run_id"]), "-R", REPO, "--json", "status,conclusion"))
+        if run is None:  # older than the list, or deleted
+            try:
+                run = json.loads(gh("run", "view", str(e["run_id"]), "-R", REPO, "--json", "status,conclusion"))
+            except subprocess.CalledProcessError as error:
+                if "HTTP 404" not in (error.stderr or ""):
+                    raise
+                e["status"] = "failed"
+                e["error"] = "the run was deleted"
+                changed = True
+                continue
         if run["status"] == "completed":
             e["status"] = "done" if run["conclusion"] == "success" else "failed"
             e["conclusion"] = run["conclusion"]
@@ -100,11 +116,9 @@ def update(entries, runs, now):
 
 def submit(entry):
     args = ["workflow", "run", "bench.yml", "-R", REPO, "--ref", "main"]
-    fields = {"solver": "solver", "candidate": "candidate", "base": "base", "set": "set", "time_limit": "time_limit",
-              "base_opts": "base_opts", "cand_opts": "cand_opts", "feature": "feature", "affected": "affected"}
-    for key, field in fields.items():
-        if entry.get(key) not in (None, ""):
-            args += ["-f", f"{field}={entry[key]}"]
+    for field in ("solver", "candidate", "base", "set", "time_limit", "base_opts", "cand_opts", "feature", "affected", "token"):
+        if entry.get(field) not in (None, ""):
+            args += ["-f", f"{field}={entry[field]}"]
     gh(*args)
 
 
@@ -125,20 +139,22 @@ def once(path=QUEUE, sleep=time.sleep, clock=time.time):
         entry = next((e for e in entries if e["status"] == "pending"), None)
         if entry is None:
             return
-        # Recorded before the call: a crash here must not submit the entry twice.
-        entry.update(status="submitted", after_run_id=max(runs, default=0), submitted_at=clock())
+        # Recorded before the call and ambiguous until gh answers: after a crash or a timeout GitHub may
+        # have the run. Later ticks look for it, and only then can the entry go back to pending.
+        entry.update(status="submitted", token=f"q{entry['id']}-{uuid.uuid4().hex[:8]}", ambiguous=True,
+                     after_run_id=max(runs, default=0), submitted_at=clock())
         write_queue(path, entries)
         try:
             submit(entry)
         except subprocess.SubprocessError as error:
             text = getattr(error, "stderr", "") or str(error)
-            if re.search(r"HTTP 4(00|04|22)", text):  # GitHub rejects this entry; retrying cannot help
+            if re.search(r"HTTP 4(00|04|22)", text):  # GitHub rejected it, so no run exists
                 entry.update(status="failed", error=text.strip()[-500:])
-            else:  # for example the network: try again at the next tick
-                entry["status"] = "pending"
-            write_queue(path, entries)
+                write_queue(path, entries)
             print(f"entry {entry['id']}: submission failed: {text.strip()}", file=sys.stderr)
             return
+        entry.pop("ambiguous")
+        write_queue(path, entries)
         for _ in range(FIND_RUN_ATTEMPTS):
             sleep(FIND_RUN_WAIT)
             if update(entries, workflow_runs(), clock()):
@@ -160,6 +176,9 @@ def on_main(path):
 
 
 def add(a, path=QUEUE):
+    bad = [item for item in (a.base_opts + " " + a.cand_opts).split() if "=" not in item]
+    if bad:
+        sys.exit(f"options must be key=value, not {bad}")
     wanted = [f"sets/{a.set}.txt"] + ([f"sets/affected/{a.affected}.txt"] if a.affected else [])
     absent = [f for f in wanted if not on_main(f)]
     if absent:
@@ -193,9 +212,9 @@ def main():
     p.add_argument("--base", default="baseline")
     p.add_argument("--set", required=True, help="a list in sets/, or affected/NAME")
     p.add_argument("--time-limit", required=True)
-    p.add_argument("--base-opts", default="")
-    p.add_argument("--cand-opts", default="")
-    p.add_argument("--feature", default="")
+    p.add_argument("--base-opts", default="", help="space-separated key=value pairs")
+    p.add_argument("--cand-opts", default="", help="space-separated key=value pairs")
+    p.add_argument("--feature", default="", help="the name in the feature's marker lines or of its SCIP plugin")
     p.add_argument("--affected", default="", help="name of a list in sets/affected/")
     sub.add_parser("once")
     sub.add_parser("status")

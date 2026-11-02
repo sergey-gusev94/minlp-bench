@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Write report/noise/<solver>.json from self-comparisons and same-source controls.
 
+The time limits of the given runs are replaced in the file; other limits are kept.
+
     noise.py RUN_DIR... [--solver S] [--time-limit T] [--note TEXT] [--out FILE]
 
 For each time limit:
@@ -73,7 +75,14 @@ def main():
               for tl, runs in sorted(by_limit.items())}
     out = Path(a.out or ROOT / "report/noise" / f"{solver}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
-    document = {"solver": solver, **({"note": a.note} if a.note else {}), "limits": limits}
+    # Limits not measured by these runs stay as they are.
+    existing = json.loads(out.read_text()) if out.exists() else {}
+    if existing.get("solver", solver) != solver:
+        sys.exit(f"{out} holds noise of {existing['solver']}, not of {solver}")
+    limits = {**existing.get("limits", {}), **limits}
+    limits = {key: limits[key] for key in sorted(limits, key=float)}
+    note = a.note or existing.get("note")
+    document = {"solver": solver, **({"note": note} if note else {}), "limits": limits}
     out.write_text(json.dumps(document, indent=1) + "\n")
     print(f"wrote {out}")
 

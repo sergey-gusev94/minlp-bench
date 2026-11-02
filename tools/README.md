@@ -24,7 +24,9 @@ python3 tools/decide.py report/data/scip-x/<run60> report/data/scip-x/<run600> \
 
 Metrics are computed per time limit and never mixed. Correctness and the outside-A
 metrics come from each run's own rows, and an instance of A is judged at the longest
-limit it ran. A comes from the list stored in `run.json` unless `--affected` is given.
+limit it ran. A comes from the list stored in `run.json` unless `--affected` is given. The
+runs must have the same solver, commits, options, feature and affected set, or `decide.py`
+refuses them, so queue the 600 s run with the same `--feature`, `--affected` and options.
 `--reference` is the baseline's 600 s self-comparison, which the triage of the 60 s run uses.
 
 ## Affected lists
@@ -44,11 +46,17 @@ The list is copied into `run.json`, so a run stays readable after the list chang
 ## Queue
 
 ```sh
-python3 tools/dispatch.py add --name scip-x --solver scip --candidate feat/x --set full \
-  --time-limit 60 --feature x --affected scip-x --cand-opts "misc/x=TRUE"
+python3 tools/dispatch.py add --name scip-quadratic-path-cuts --solver scip --candidate feat/quadratic-path-cuts \
+  --set full --time-limit 60 --feature pathcuts --affected scip-quadratic-path-cuts \
+  --cand-opts "separating/pathcuts/enabled=TRUE"
 python3 tools/dispatch.py status
 python3 tools/dispatch.py once
 ```
+
+`--feature` is **the name in the feature's marker lines or of its SCIP plugin**, not the
+feature's own name: here the feature is `quadratic-path-cuts` and its plugin is `pathcuts`.
+If no solve matches the name, the report says so and class G fails Safe, since the gate is
+then unmeasured. `--base-opts` and `--cand-opts` are space-separated `key=value` pairs.
 
 The queue file is `~/minlp-queue/queue.jsonl` (env `MINLP_QUEUE`). `once` closes finished entries
 and submits the next pending one only when no Benchmark run is queued or in progress, because
@@ -56,9 +64,16 @@ GitHub cancels a job that waits more than 24 hours for the runner. It does not c
 run `collect.py` when an entry is done. Overlapping invocations are harmless: a lock file makes a
 second tick exit, and the queue file is replaced in one step.
 
+Each submission carries a unique token in the `token` workflow input, which only labels the run
+through its `run-name`. The dispatcher attaches an entry only to a run with its token, so a
+dispatch by someone else is never claimed.
+
 An entry whose submission GitHub rejects (HTTP 400, 404 or 422) becomes `failed`, with the error in
-the entry. After a network failure it stays `pending`. A submission with no run on GitHub after 30
-minutes becomes `failed`; check the Actions page before queueing it again.
+the entry. After any other failure, such as a timeout, GitHub may have the run anyway: the entry stays
+`submitted`, the queue waits, and later ticks look for the run. If none appears within 30 minutes the
+entry goes back to `pending`. If GitHub accepted a submission and no run appears within 30 minutes,
+the entry becomes `failed`; check the Actions page before queueing it again. An entry whose run was
+deleted becomes `failed`.
 
 ### Installing the tick
 

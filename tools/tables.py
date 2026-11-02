@@ -18,11 +18,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from tools.metrics import is_paired, read_list, read_rows, decide  # noqa: E402
+from tools.decide import mismatch  # noqa: E402
+from tools.metrics import decide, is_paired, latest_decisions, read_list, read_rows  # noqa: E402
 
 SOLVERS = ("scip", "discopt")
 FEATURE_TO_TOPIC = {("scip", "boolean-lowreach"): "boolean-exact", ("scip", "shared-scalar-cubic-cuts"): "shared-scalar-graphs"}
 AFFECTED_ROWS = 40
+CURRENT_OUTCOMES = ("on", "off", "fail-correctness")
 
 
 def tex(value):
@@ -72,16 +74,41 @@ def affected_of(row, sets_dir):
     return read_list(path.read_text()) if path.exists() else []
 
 
+def declared_class(report_dir, topic, solver, feature, affected):
+    """The class in the topic's meta.json, else the recount's assumption, else G with a list and B without."""
+    meta = Path(report_dir) / "topics" / topic / "meta.json"
+    declared = ((json.loads(meta.read_text()).get("solvers") or {}).get(solver) or {}).get("class") if meta.exists() else None
+    if declared:
+        if declared not in ("G", "C", "B"):
+            sys.exit(f"{meta}: class must be G, C or B, not {declared!r}")
+        return declared
+    recount = Path(report_dir) / "recount/recount.csv"
+    if recount.exists():
+        for row in csv.DictReader(recount.read_text().splitlines()):
+            if (row["solver"], row["feature"]) == (solver, feature):
+                return row["class_assumption"]
+    return "G" if affected else "B"
+
+
 def number(v, digits=3):
     return None if v is None else f"{v:.{digits}f}"
 
 
-def results_table(found, affected, solver, noise):
-    """Metric rows with one column per time limit, each computed on its own run alone."""
+def results_table(found, affected, solver, noise, feature_class):
+    """Metric rows with one column per time limit, then the outcome from all limits together.
+
+    Each column shows its run's metrics alone, so that the limits can be compared. The
+    outcome judges each A instance at the longest limit it ran.
+    """
     limits = [tl for tl in (60.0, 600.0) if tl in found]
+    different = mismatch([found[tl][1] for tl in limits]) if limits else []
+    if different:
+        return f"\\noindent The runs differ in {tex(', '.join(different))}, so they are not judged together.\n"
+    feature = found[limits[0]][1].get("feature") if limits else None
+    deterministic = solver == "scip"
     per_limit = []
     for tl in limits:
-        result = decide([(found[tl][2], tl)], affected, "G" if affected else "B", noise, solver == "scip")
+        result = decide([(found[tl][2], tl)], affected, feature_class, noise, deterministic, feature=feature)
         key = f"{tl:g}"
         a, out = result["affected"].get(key), result["outside"][key]
         a = a or {"instances": 0, "clear_gains": {"counted": []}, "clear_losses": {"counted": []}, "better": [], "worse": []}
@@ -92,14 +119,14 @@ def results_table(found, affected, solver, noise):
             len(out["identity_differs"]), number(out["sgm_finished"]), number(out["gate_fraction"], 5),
             len(result["correctness"]["new_wrong"]) + len(result["correctness"]["new_errors"])
             + len(result["correctness"]["disagreements"]),
-            result["outcome"],
         ])
     labels = ["Run", "Instances in A", "Clear gains", "Clear losses", "SGM ratio, finished by both", "Node ratio",
               "LP-iteration ratio", "Materially better", "Materially worse", "Primal-dual integral ratio",
-              "Identity differences outside A", "SGM ratio outside A", "Gate share of solve time",
-              "Correctness problems", "Default outcome"]
+              "Identity differences", "SGM ratio outside A", "Gate share of solve time", "Correctness problems"]
     rows = [[label] + [col[i] for col in per_limit] for i, label in enumerate(labels)]
-    return table(["Metric"] + [f"{tl:g} s" for tl in limits], rows, "l" + "r" * len(limits))
+    combined = decide([(found[tl][2], tl) for tl in limits], affected, feature_class, noise, deterministic, feature=feature)
+    return (table(["Metric"] + [f"{tl:g} s" for tl in limits], rows, "l" + "r" * len(limits))
+            + f"\n\\noindent Default outcome for class {tex(feature_class)}, from all limits: {tex(combined['outcome'])}.\n")
 
 
 def affected_table(found, affected):
@@ -124,11 +151,9 @@ def generate(report_dir, sets_dir):
     out = report_dir / "generated"
     out.mkdir(parents=True, exist_ok=True)
     runs = load_runs(report_dir / "data")
-    ledger = list(csv.DictReader((report_dir / "decisions.csv").read_text().splitlines()))
-    latest = {}
-    for row in ledger:
-        if row["kind"] == "feature" and row["outcome"] != "not-merged":
-            latest[row["solver"], row["name"]] = row
+    ledger_text = (report_dir / "decisions.csv").read_text()
+    ledger = list(csv.DictReader(ledger_text.splitlines()))
+    latest = {(row["solver"], row["name"]): row for row in latest_decisions(ledger_text, CURRENT_OUTCOMES)}
     for solver in SOLVERS:
         summary = []
         for (s, feature), row in sorted(latest.items()):
@@ -142,7 +167,8 @@ def generate(report_dir, sets_dir):
             found = current_runs(row, runs)
             stem = out / f"{topic}-{s}"
             if found:
-                Path(f"{stem}-results.tex").write_text(results_table(found, affected, s, noise))
+                feature_class = declared_class(report_dir, topic, s, feature, affected)
+                Path(f"{stem}-results.tex").write_text(results_table(found, affected, s, noise, feature_class))
                 Path(f"{stem}-affected.tex").write_text(affected_table(found, affected))
             else:
                 text = "\\noindent No run data for the current decision.\n"

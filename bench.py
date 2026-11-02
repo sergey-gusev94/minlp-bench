@@ -5,13 +5,13 @@
     bench.py build  --solver discopt|scip --ref REF
     bench.py run    --solver discopt|scip --base REF --cand REF --set NAME
                     [--time-limit S] [--workers N] [--out DIR]
-                    [--base-opt K=V ...] [--cand-opt K=V ...]
+                    [--base-opt key=value ...] [--cand-opt key=value ...]
                     [--feature NAME] [--affected NAME]
     bench.py report RUN_DIR
 
 Each instance is solved once by the base build and once by the candidate
 build, side by side and interleaved in the same run. An existing output directory
-resumes: finished solves are kept. Solvers run with one thread and a hard
+resumes if its settings match: finished solves are kept. Solvers run with one thread and a hard
 wall-clock kill. Every result is checked against the MINLPLib reference bounds
 before timing is compared; see `classify`.
 
@@ -44,6 +44,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import zipfile
 from pathlib import Path
 
@@ -80,6 +81,9 @@ MINLPLIB_URL = "https://www.minlplib.org/"
 # instable" and "(at root node)" are subsets of other rows, so they are left out.
 SCIP_LP_ROWS = ("primal LP", "dual LP", "lex dual LP", "barrier LP", "diving/probing LP",
                 "strong branching", "conflict analysis")
+# What must match for a run to resume in an existing output directory.
+RESUME_FIELDS = ("solver", "set", "instances", "time_limit", "memory_mb", "workers", "feature", "affected", "recipe",
+                 "bench_commit")
 SCIP_NAME_WIDTH = 17  # SCIP's statistics tables cut plugin names to this width
 FEATURE_LINE = re.compile(r"^\[feature\] name=(\S+) applicable=([01]) acted=([01]) "
                           r"seconds=((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)[ \t]*\r?$", re.M)
@@ -326,8 +330,11 @@ def parse_scip(text):
         status = {"optimal solution found": "optimal", "infeasible": "infeasible",
                   "unbounded": "unbounded", "infeasible or unbounded": "inf_or_unbd",
                   "time limit reached": "time_limit", "memory limit reached": "memory_limit"}.get(s, s)
+    # After restarts the line reads "Solving Nodes : 7 (total of 900 nodes in 2 runs)": 7 is the last run alone.
+    total_nodes = re.search(r"^Solving Nodes\s*:.*\(total of (\d+) nodes", text, re.M)
     rec = {"status": status, "objective": number("Primal Bound"), "bound": number("Dual Bound"),
-           "nodes": number("Solving Nodes"), "solver_time": number(r"Solving Time \(sec\)")}
+           "nodes": float(total_nodes.group(1)) if total_nodes else number("Solving Nodes"),
+           "solver_time": number(r"Solving Time \(sec\)")}
     lp = scip_table(text, "LP")
     iterations = [fnum(lp[row][2]) for row in SCIP_LP_ROWS if len(lp.get(row, ())) > 2]
     rec["lp_iterations"] = sum(iterations) if len(iterations) == len(SCIP_LP_ROWS) and None not in iterations else None
@@ -355,6 +362,35 @@ def parse_scip(text):
     return rec
 
 
+def parse_opts(items):
+    """Options given as key=value."""
+    bad = [item for item in items if "=" not in item]
+    if bad:
+        sys.exit(f"options must be key=value, not {bad}")
+    return dict(item.split("=", 1) for item in items)
+
+
+def resume_fields(run):
+    """The settings of a run that decide whether its results can be continued."""
+    arms = run.get("arms") or {}
+    return {**{key: run.get(key) for key in RESUME_FIELDS},
+            **{f"{arm} commit": (arms.get(arm) or {}).get("sha") for arm in ("base", "cand")},
+            **{f"{arm} options": (arms.get(arm) or {}).get("opts") for arm in ("base", "cand")}}
+
+
+def read_results(path):
+    """The records in results.jsonl. A truncated last line, from a killed job, is ignored."""
+    lines = path.read_text().splitlines() if path.exists() else []
+    records = []
+    for i, line in enumerate(lines):
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            if i < len(lines) - 1:
+                raise
+    return records
+
+
 def run_bench(a):
     if a.workers < 1:
         sys.exit("workers must be at least 1")
@@ -364,29 +400,33 @@ def run_bench(a):
     if missing:
         sys.exit(f"missing instances (run `bench.py fetch`?): {missing[:5]}")
     shas = {"base": resolve(a.solver, a.base), "cand": resolve(a.solver, a.cand)}
-    opts = {"base": dict(kv.split("=", 1) for kv in a.base_opt),
-            "cand": dict(kv.split("=", 1) for kv in a.cand_opt)}
+    opts = {"base": parse_opts(a.base_opt), "cand": parse_opts(a.cand_opt)}
 
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     # Absolute, because each solver runs in its own working directory.
     out = Path(a.out or HOME / "runs" / f"{stamp}-{a.solver}-{a.set.replace('/', '-')}").resolve()
     out.mkdir(parents=True, exist_ok=True)
-    if (out / "run.json").exists():
-        previous = json.loads((out / "run.json").read_text())
-        if previous["workers"] != a.workers:
-            sys.exit(f"{out}: workers differ from the existing run; use a new output directory")
-    builds = {arm: str(build(a.solver, shas[arm])) for arm in ("base", "cand")}
     run = {
         "solver": a.solver, "set": a.set, "instances": names, "time_limit": a.time_limit,
         "memory_mb": a.memory_mb if a.solver == "scip" else None,  # only SCIP has a memory limit
         "workers": a.workers, "dir": str(out), "shift": shift_for(a.time_limit),
         "feature": a.feature, "affected": {"name": a.affected, "instances": affected} if a.affected else None,
-        "arms": {arm: {"ref": ref, "sha": shas[arm], "build": builds[arm], "opts": opts[arm]}
+        "arms": {arm: {"ref": ref, "sha": shas[arm], "opts": opts[arm]}
                  for arm, ref in (("base", a.base), ("cand", a.cand))},
+        "recipe": recipe(a.solver),
         "scip_deps": str(HOME / "conda/scip-deps"), "host": socket.gethostname(),
         "platform": platform.platform(), "bench_commit": git("-C", str(ROOT), "rev-parse", "HEAD"),
         "started": datetime.datetime.now().isoformat(),
     }
+    if (out / "run.json").exists():
+        previous = json.loads((out / "run.json").read_text())
+        old, new = resume_fields(previous), resume_fields(run)
+        changed = [key for key in new if old[key] != new[key]]
+        if changed:
+            sys.exit(f"{out}: {', '.join(changed)} differ from the existing run; use a new output directory")
+        run = {**previous, "dir": str(out)}  # the original metadata stands
+    for arm in ("base", "cand"):
+        run["arms"][arm]["build"] = str(build(a.solver, shas[arm]))
     (out / "run.json").write_text(json.dumps(run, indent=1))
 
     results = out / "results.jsonl"
@@ -399,11 +439,13 @@ def run_bench(a):
     for n in order:
         rng.shuffle(arms)
         tasks += [{"name": n, "arm": arm} for arm in arms]
-    done = set()
+    # Rewritten so that new records cannot join a truncated last line.
+    finished = read_results(results)
     if results.exists():
-        for line in results.read_text().splitlines():
-            r = json.loads(line)
-            done.add((r["name"], r["arm"]))
+        temporary = out / "results.jsonl.tmp"
+        temporary.write_text("".join(json.dumps(r) + "\n" for r in finished))
+        os.replace(temporary, results)
+    done = {(r["name"], r["arm"]) for r in finished}
     todo = queue.Queue()
     for t in tasks:
         if (t["name"], t["arm"]) not in done:
@@ -416,7 +458,12 @@ def run_bench(a):
                 t = todo.get_nowait()
             except queue.Empty:
                 return
-            rec = solve(t, run)
+            try:
+                rec = solve(t, run)
+            except Exception as error:  # one failed launch must not stop this worker's other solves
+                rec = {"name": t["name"], "arm": t["arm"], "wall": 0.0, "rc": None, "killed": False, "status": "error",
+                       "objective": None, "bound": None, "nodes": None, "lp_iterations": None, "root_bound": None,
+                       "pdi": None, "features": {}, "error": repr(error), "output_tail": traceback.format_exc()[-3000:]}
             with lock:
                 with open(results, "a") as f:
                     f.write(json.dumps(rec) + "\n")
@@ -502,8 +549,7 @@ def report(out):
     shift = shift_for(tl)
     feature = run.get("feature")
     recs = {}
-    for line in (out / "results.jsonl").read_text().splitlines():
-        r = json.loads(line)
+    for r in read_results(out / "results.jsonl"):
         r["class"] = classify(r, ref.get(r["name"], {}))
         recs[(r["name"], r["arm"])] = r
     # Every requested instance needs both arms. The others stay in the record, marked as
@@ -533,7 +579,9 @@ def report(out):
                         f"{arm}_feat_acted": did_act, f"{arm}_feat_seconds": seconds})
         rows.append(row)
     paired_rows = [r for r in rows if r["instance"] not in unpaired]
-    problems = correctness(paired_rows)
+    problems = correctness(rows)
+    feature_matched = None if not feature else any(
+        feature_columns(r, feature)[2] is not None for r in recs.values())
     classes = ["solved", "unverified", "limit", "wrong", "error"]
     count = lambda R, c: sum(1 for n in names if R[n]["class"] == c)
     time_of = lambda r: r["wall"] if r["class"] in FINISHED else tl
@@ -549,14 +597,15 @@ def report(out):
              + (f", options `{arm['cand']['opts']}`" if arm['cand']['opts'] else ""))
     L.append(f"- Test set `{run['set']}`: {len(names)} instances, time limit {tl:g} s, "
              f"{run['workers']} workers on {run['host']}\n")
-    wrong = [n for n in names if "wrong" in (B[n]["class"], C[n]["class"])]
+    wrong = problems["wrong_either"]
     L.append("### Correctness\n")
     if wrong:
         L.append("| Instance | Base | Candidate | Reference primal / dual |\n|---|---|---|---|")
         for n in wrong:
             r = ref.get(n, {})
-            fmt = lambda x: f"{x['class']}: {x['status']}, obj {x['objective']}, bound {x['bound']}"
-            L.append(f"| {n} | {fmt(B[n])} | {fmt(C[n])} | {r.get('primalbound')} / {r.get('dualbound')} |")
+            fmt = lambda x: f"{x['class']}: {x['status']}, obj {x['objective']}, bound {x['bound']}" if x else "missing"
+            L.append(f"| {n} | {fmt(recs.get((n, 'base')))} | {fmt(recs.get((n, 'cand')))} "
+                     f"| {r.get('primalbound')} / {r.get('dualbound')} |")
     else:
         L.append("No wrong results in either arm.")
     if problems["disagreements"]:
@@ -570,6 +619,9 @@ def report(out):
                  "out of every comparison:\n")
         L.append("| Instance | Missing |\n|---|---|")
         L += [f"| {n} | {', '.join(arms)} |" for n, arms in unpaired.items()]
+    if feature_matched is False:
+        L.append(f"\n**No solve matched the feature name `{feature}`**, so its gate and activity are unmeasured. "
+                 "Give the SCIP plugin's name or the name in the marker lines.")
     L.append("\n### Outcomes\n")
     L.append("| Class | Base | Candidate |\n|---|---:|---:|")
     for c in classes:
@@ -579,10 +631,13 @@ def report(out):
     L.append(f"\nFinished only by the candidate ({len(gained)}): {', '.join(gained) or 'none'}  ")
     L.append(f"Finished only by the base ({len(lost)}): {', '.join(lost) or 'none'}\n")
     L.append("### Time\n")
-    sb, sc = sgm([time_of(B[n]) for n in names], shift), sgm([time_of(C[n]) for n in names], shift)
+    sb, sc = (sgm([time_of(R[n]) for n in names], shift) if names else None for R in (B, C))
     ratio_of = lambda ns, value_of: sgm_ratio([(value_of(B[n]), value_of(C[n])) for n in ns], shift)
-    L.append(f"- All instances (unfinished counted at {tl:g} s): shifted geometric mean "
-             f"{sb:.2f} s → {sc:.2f} s, ratio **{ratio_of(names, time_of):.3f}**")
+    if names:
+        L.append(f"- All instances (unfinished counted at {tl:g} s): shifted geometric mean "
+                 f"{sb:.2f} s → {sc:.2f} s, ratio **{ratio_of(names, time_of):.3f}**")
+    else:
+        L.append("- All instances: n/a, since no instance has results in both arms")
     if both:
         b2, c2 = sgm([B[n]["wall"] for n in both], shift), sgm([C[n]["wall"] for n in both], shift)
         L.append(f"- Finished by both ({len(both)}): {b2:.2f} s → {c2:.2f} s, "
@@ -667,7 +722,7 @@ def report(out):
     L.append("\n</details>")
     text = "\n".join(L) + "\n"
     (out / "report.md").write_text(text)
-    summary = {"names": len(names), "unpaired": unpaired, "wrong": wrong,
+    summary = {"names": len(names), "unpaired": unpaired, "wrong": wrong, "feature_matched": feature_matched,
                "disagreements": problems["disagreements"], "gained": gained, "lost": lost,
                "classes": {c: [count(B, c), count(C, c)] for c in classes},
                "killed": [killed(B), killed(C)],
@@ -695,7 +750,8 @@ def main():
     r.add_argument("--memory-mb", type=int, default=16000, help="SCIP memory limit per solve")
     r.add_argument("--base-opt", nargs="*", default=[])
     r.add_argument("--cand-opt", nargs="*", default=[])
-    r.add_argument("--feature", help="the run's feature: a marker name or a SCIP plugin name")
+    r.add_argument("--feature", help="the name in the feature's marker lines or of its SCIP plugin, "
+                                     "which can differ from the feature's own name")
     r.add_argument("--affected", help="name of a list in sets/affected/")
     r.add_argument("--out")
     p = sub.add_parser("report")
