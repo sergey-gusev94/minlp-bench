@@ -1,9 +1,0 @@
-# Reviewer A, initial target: admission correction required
-
-Target SHA-256: `702b530b9a849d81939662a61d87a6968857ebc8c4cd1980cce83b187951398e`.
-
-One material checker admission finding prevents acceptance of these bytes. `validate()` coerces dictionary keys with `int()`. Distinct source keys `"0"` and `"00"` can collapse to one vertex, silently dropping a fixed port row. `alias-reproducer.json` contains a singleton with contradictory fixed values 0 and 1 at that vertex; the target returns `ENCLOSED_PASSIVE_STATE`. This input should be refused rather than normalized by overwriting. Injection keys have the same issue. Reject noncanonical/nonunique zero-based index representations before conversion, and add bounded port/injection alias refusal fixtures. This is a narrow input-map repair, with no identified theorem change.
-
-Independent SHA-256 authentication covers every initial content-manifest member and all 29 source/input receipts. Fifteen Git blobs were independently recomputed from complete bytes and matched to captured tree entries. Copied new-checker replay reproduced all 19 fixture results and all 90 constructed-state records byte-for-byte. An independent enumeration of 1,875 rational forward-law secant inequalities passed. Complete local logs, copies, test inputs and outputs remain in this directory. No native or archived external code ran.
-
-Theorem 1's energy identity has the correct minus residual sign; its secant lower bound, rooted-path Cauchy--Schwarz and zero-norm cancellation are valid under the stated original-box assumption. Theorem 2's maximum-set comparison argument is valid for arbitrary orientation, parallel edges and zero flows. Final complete source/cost/rendering review is continuing and will bind a corrected target; this initial finding record is not a final acceptance or an inherited review vote.

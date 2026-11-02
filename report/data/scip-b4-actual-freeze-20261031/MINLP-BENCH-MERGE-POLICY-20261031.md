@@ -1,7 +1,0 @@
-# User-authorized report publication policy
-
-The user explicitly authorized merging the completed report PR and future fully completed/reviewed topic-report or other minlp-bench updates. PR1 was merged at 2026-10-31T23:22:33Z, exact reviewed head02dcb9e995abb079f4c66b40e7e283c6a8401e25, merge commit8f992e22801ffadeb56e9dc8f7c592c1eac1b9a3. Future topics/updates need separate PRs. Solver repository PRs remain unmerged; no solver merge is authorized.
-
-Only README.md, PROTOCOL.md and report/ differ from old main255831890a6a446257916e8f9e2df039976a9456. Actual bench.py, solvers/, workflows and sets are unchanged. The exact measured harness is preserved remotely at refs/heads/bench/measurement-25583189. Until a separately qualified execution change, future experiment dispatches use ref bench/measurement-25583189, preserving bench_commit255 and the actual self/profile/recipe/BASE contract. The newly merged report main must not be substituted silently for the pinned measured runner. No experiment has been dispatched by this merge.
-
-Active report worktrees are not reset/rebased/switched while their owners work. The SCIP self-report/DATA owner retains actual R ownership; the completed Discopt engineering proposal waits for serialized integration. Keep engineering/main topic publication paths separate and preserve all476 protected originals exact/unstaged. ROOT coordinates scoped checks/adoption and separate PR publication/merge when complete. The new permission does not infer SOURCE/DATA acceptance, a baseline freeze, or feature dispatch.

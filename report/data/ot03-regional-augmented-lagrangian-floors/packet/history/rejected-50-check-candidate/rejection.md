@@ -1,1 +1,0 @@
-Reviewer A identified eight invalidate_* assertions that only checked dictionary inequality, providing no distinct confidence. Candidate rejected for checker quality. No theory, source, fixture, objective or payoff defect was found. Remove these assertions and keep owner/invalidation contracts as documented native obligations. Preserve all candidate files and prior reviews.

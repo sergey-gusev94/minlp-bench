@@ -1,9 +1,0 @@
-All generated input copies, scripts, complete extraction, selected texts, page renders, plates, static outputs and recovered review metadata remain in this directory. No generated original here was overwritten or deleted.
-
-Some tool displays were truncated. The initial combined diff/JC10 display was completed by separate reads of pages 1435–1437. The DC05 text display was completed by separate reads of pages 1446–1447. The first plate-07 view did not arrive within the model context; plate 07 was subsequently viewed in full. These partial displays supply no coverage by themselves. The retained complete extraction and per-page files were the readback sources. A bounded checkpoint-preflight metadata excerpt was intentionally limited; the task does not require a repeat review of that old complete publication record.
-
-The initial entry-check JSON records 3,386 checks. Its preparation console records 3,387 because the extraction's 1,960-page check was appended after that JSON was written. The final 3,800-check static record independently includes the extracted page count. Stage totals overlap and are not distinct mathematical fixtures or experiments.
-
-A read-only rg command included a guessed report/chapters/protocol.aux path, which did not exist. A subsequent bounded rg located the actual root-adoption label in chapters/baselines.aux. The observed error was “No such file or directory”; no file was created or changed, and the supplementary PDF destination check passes. Tool read/display messages remain in the conversation; no missing transcript is presented as a captured original.
-
-The report's historical losses are separate from this review: missing early family discovery/render streams, the stated limits on prior visual review samples, and the private proposal's lost first-pass PDF/auxiliary versions remain disclosed. Their historical originals are not reconstructed, authenticated or waived by this review.

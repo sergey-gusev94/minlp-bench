@@ -1,7 +1,0 @@
-# Preserved author incidents
-
-The initial standalone LaTeX build failed before producing a PDF because a path command was used in a paragraph heading (a moving argument). The original source is retained in history/author-r1 and the complete failed build/log in build-r1. The headings now use robust texttt names; mathematical prose and claims are unchanged. Some initial combined source displays were truncated; only targeted source sections are claimed as read, and complete frozen bytes are retained for independent review.
-
-During author PDF readback and independent mathematical review of r1, the witness notation was found to apply objective sense twice: f had already been normalized. The r1 subject source is preserved in history/review-subject-r1. It is corrected to v=f(z)=sigma*f_original(z); independent reviewer r1 findings remain and the final affected recheck binds new bytes. The same revision makes the unchanged outward interval comparison explicit and splits readiness flags onto separate lines.
-
-The independent reviewer supplied a concrete maximization counterexample showing that the notation defect could cause false interval closure if implemented literally (original max -x, box[0,1], redundant x<=1, price1). Three fresh assertions preserve this arithmetic and verify that the corrected normalized-once witness leaves the interval open. No solver or native code was involved.

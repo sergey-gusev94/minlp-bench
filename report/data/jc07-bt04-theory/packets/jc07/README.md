@@ -1,9 +1,0 @@
-# JC07 packet
-
-Read development.md for the full derivation, source audit, improvement decisions and separate solver limitations. report-component.tex is the report-ready component; standalone.pdf is its independently built preview. commands.md records actual targeted runs and failures. status.json records readiness; FINAL-SEAL.json records final review acceptance when present.
-
-The mathematical theorem is independent of native readiness. A valid lower-only lead survives at two normalized types; the proposed one-type source/cost gate is deferred. No original attainer is required for the proved complete-objective lower-only contract. No implementation or performance experiment was started.
-
-content-manifest.json binds every scientific/input/source/check/report file except itself and final administrative review/seal artifacts. Fresh reviewers bind that same manifest SHA256 and hash all files before and after checks. inputs-manifest.json additionally identifies frozen solver commits and exact captured antecedents. The notes Git HEAD is contextual; copied bytes are the evidence.
-
-Final reviews write only under their own reviews/<identity>/ directory. They must cover the ENTIRE proposed development.md, report-component.tex, checking programs, source screen/observer and full source/evidence/assumption/improvement contracts. Historical note/review snapshots supply antecedents, not fresh votes. Independent reviewers may run the pure mathematical checkers and inspect saved source/LP data, but must not rerun native observers, poll other work, modify the packet, start agents or implement code. Review the costs and possible substantial simpler/stronger variants as well as validity. Explicitly distinguish one-query observations from dominance or solver speed. A final pass requires no blocking findings and identical content-manifest hashes.

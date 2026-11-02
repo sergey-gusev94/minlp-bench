@@ -1,5 +1,0 @@
-These are external append-only drafts for the accepted late-controls aliases ON successor. The measured comparison, source, metrics and quality records are unchanged. Preserve the prior OFF record and ledger event. The accepted USED order is feature, frozen self, control1, control2; do not sort or replace it.
-
-The actual owner append parent is intentionally unpinned because frontier may be accepted first. The mapping gives both count scenarios without inventing its outcome. This successor adds one judgment and one ledger event, no run, source comparison, topic, baseline event or noise reference. Proposed portable aliases have not been copied into the report worktree.
-
-Both controls support a bounded loss explanation, not scalar or causal equivalence. All 247 adverse cases, 13 inside cases, three Selby deficits absent in both controls, telecom cost and new 25k risk remain explicit. Report/source readiness remains the owner's later authorized action; no publication or merge is performed here.

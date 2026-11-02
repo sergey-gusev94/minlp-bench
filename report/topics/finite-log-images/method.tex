@@ -1,0 +1,212 @@
+\section{What the method does and why it should help}
+
+The relaxation of $\log(a(x))$ for an affine integer expression $a(x)$ is weak, because a
+concave function over a long interval has a large secant gap and the argument can only take
+a few values. An affine expression of bounded integer variables often has far fewer distinct
+values than assignments. This method computes that finite image exactly, adds a binary
+selector for each value, and tabulates rigorous bounds on the logarithm at each value. The
+log term then becomes linear in the selectors, and at integral selectors the relaxation
+sees a tight rigorous enclosure of the value.
+
+The two solvers use this differently. Discopt solves a linear table relaxation, validates
+its bound independently with exact arithmetic, and returns a checked optimal result when the
+gap closes. It applies only to models where a log argument's box contains nonpositive values,
+because there the selectors also exclude the values outside the strict domain. SCIP adds the selectors and
+tables as a redundant extension of the model and lets ordinary branch and bound use them. The
+method should help on small integer models with affine-log objectives and narrow variable
+boxes.
+
+\section{Mathematics}
+
+\subsection{Exact affine integer images}
+
+Consider $a(x)=a_0+\sum_ia_ix_i$ with rational coefficients and $x_i\in\{l_i,\dots,u_i\}$. Stored
+binary64 coefficients denote their exact rational values. Choose a positive common denominator
+$D$ of the variable coefficients, put $A_i=Da_i$, and let $g=\gcd_i|A_i|$, with $g=1$ if all
+$A_i$ vanish. Then
+\[
+ m_i=A_i/g\in\mathbb Z,\qquad s=g/D>0,\qquad a(x)=a_0+s\sum_im_ix_i.
+\]
+Starting from $\{0\}$ and convolving with $\{m_it:l_i\le t\le u_i\}$ computes the image
+\[
+ T=\Bigl\{\sum_im_ix_i: l_i\le x_i\le u_i,\ x_i\in\mathbb Z\Bigr\}.
+\]
+Other constraints can remove image values but never add new ones, so the construction does not
+need all of the box to be feasible.
+
+\begin{proposition}\label{finite-log-images:lift}
+For $T'\subseteq T$ containing the image of every feasible point, every feasible point lifts to
+binary $y$ with
+\[
+ \sum_{t\in T'}y_t=1,\qquad \sum_im_ix_i=\sum_{t\in T'}ty_t,
+\]
+by selecting its actual image value. In an integral lift, $y_t=1$ implies $a(x)=a_0+st$.
+\end{proposition}
+
+\subsection{Discopt: a table relaxation with an exact bound}
+
+The model minimizes
+\[
+ f(x)=c_0+\sum_ic_ix_i+\sum_jw_j\log a_j(x)
+\]
+over integer boxes and affine rows, with strict domains $a_j(x)>0$ and weights of either sign.
+For each argument keep $T_+=\{t\in T:a_0+st>0\}$. A feasible point has a positive argument, so
+it lifts by Proposition~\ref{finite-log-images:lift}. Conversely, an integral lift has a positive
+argument. An empty $T_+$ causes refusal.
+
+\begin{proposition}\label{finite-log-images:lower}
+Let $L(v)\le\log v\le U(v)$ be rational enclosures. Let $q_{jt}$ be $w_jL$ (if $w_j\ge 0$) or $w_jU$
+(if $w_j<0$) at $v=a_{j0}+s_jt$, rounded down to binary64. Put $r_j=\min_tq_{jt}$, let
+$d_{jt}$ be $q_{jt}-r_j$ rounded down to binary64, let $C=c_0+\sum_jr_j$, and let $S$ be an exact
+power of two. With the linear objective
+$c^{\mathsf T}z=S\bigl(\sum_ic_ix_i+\sum_{j,t}d_{jt}y_{jt}\bigr)$,
+\[
+ C+\frac{c^{\mathsf T}z}S\le f(x)
+\]
+at every feasible point and its lift.
+\end{proposition}
+
+\begin{proof}
+At the selected value, $w_j\log v\ge q_{jt}\ge r_j+d_{jt}$, and the one-hot row makes $r_j$ a
+constant.
+\end{proof}
+
+The table relaxation has rational costs $c$, finite column boxes $\ell\le z\le u$, and rows
+$L_r\le A_rz\le U_r$. Rows of the model enter with their sides relaxed by
+$\varepsilon_{\mathrm{feas}}$ (Section~\ref{finite-log-images:contract}). One-hot and selector link rows keep
+their exact sides.
+
+\begin{theorem}\label{finite-log-images:dual}
+Let $\lambda$ be any vector of finite rationals. Set $b_r=L_r$ if $\lambda_r\ge0$ and $b_r=U_r$ if
+$\lambda_r<0$, replacing $\lambda_r$ by zero if that side is missing. Then
+\[
+ \mathcal L(\lambda)=\sum_r\lambda_rb_r+\sum_i\min\bigl\{(c-A^{\mathsf T}\lambda)_i\ell_i,\,
+ (c-A^{\mathsf T}\lambda)_iu_i\bigr\}
+\]
+is a lower bound on $c^{\mathsf T}z$ over all feasible points of the relaxation.
+\end{theorem}
+
+\begin{proof}
+Each feasible $z$ has $\lambda_r(b_r-A_rz)\le0$. Adding these terms to $c^{\mathsf T}z$ can only
+lower it, and the remaining linear part is minimized over the column box separately for each
+column.
+\end{proof}
+
+Neither dual feasibility nor LP convergence is required. The LP solver only proposes $\lambda$,
+and exact arithmetic recomputes the residuals. A proper prefix of the rows remains valid by giving
+the others zero multipliers. The original lower bound is $B$, the downward binary64 rounding of
+$C+\mathcal L(\lambda)/S$.
+
+When the original box has at most 256 points, complete enumeration is a second certificate. It
+applies the row test of Section~\ref{finite-log-images:contract} to each point, and a row violated by at
+most $\varepsilon_{\mathrm{feas}}$ ends the attempt. The smallest lower objective endpoint over all points that pass the rows and domains is a global lower
+bound, and an empty result proves infeasibility. Interrupted enumeration supplies neither. A
+completed enumeration may raise $B$.
+
+A rounded integer candidate also gets the row test, and a row violated by at most
+$\varepsilon_{\mathrm{feas}}$ ends the attempt. For a candidate that satisfies the box, rows and domains exactly, directed
+evaluation gives an interval $[F_-,F_+]$ containing $f$. The gap closes when $d=F_+-B\ge0$ and
+either $d\le\varepsilon_{\mathrm{abs}}$ or
+$d\le\varepsilon_{\mathrm{rel}}\max\{|F_+|,|B|,10^{-10}\}$, compared exactly using the published
+bound. A MIP solver can propose candidates, but its bound and status are never used as a
+certificate.
+
+\subsection{SCIP: a redundant log graph}
+
+SCIP requires the minimum of the argument over its full box to be at least one, so
+$T_+=T$. Put $m=\min T$. For rational enclosures $L_t\le\log(a_0+st)\le U_t$, it adds binary
+selectors, a continuous $\ell$, and
+\[
+ \sum_{t\in T}y_t=1,\qquad\sum_im_ix_i-\sum_{t\in T}(t-m)y_t=m,\qquad
+ \ell=\log a(x),\qquad\sum_tL_ty_t\le\ell\le\sum_tU_ty_t.
+\]
+
+\begin{theorem}\label{finite-log-images:redundant}
+Projection onto the original variables preserves the feasible set and the objective.
+\end{theorem}
+
+\begin{proof}
+Each feasible point lifts with its actual selector and the exact value of the logarithm, and
+the table inequalities hold at the selected value by the enclosure. Conversely, the original
+rows and objective are kept, so a lifted point projects to a feasible point with the same
+objective.
+\end{proof}
+
+The extension is valid for either objective sense, for either sign of a log weight, and alongside
+other restrictions. It gives no certificate of its own. SCIP's ordinary machinery keeps authority
+over bounds and incumbents. Each completely installed group is redundant by itself, so stopping
+between groups leaves a valid model.
+
+\subsection{Rational enclosures of the logarithm}
+
+Write a positive rational as $a=2^kr$ with $1\le r<2$, and put $z=(r-1)/(r+1)$. Then
+$\log r=2\sum_{j\ge0}z^{2j+1}/(2j+1)$, and with $S_N$ the sum of the first $N$ terms,
+\[
+ 0\le\log r-S_N\le\frac{2z^{2N+1}}{(2N+1)(1-z^2)},
+\]
+by bounding each omitted denominator by $2N+1$ and summing the geometric series. The same
+formula with $z=\frac13$ encloses $\log2$. SCIP uses $N=24$, adds $k$ times the interval for
+$\log 2$ with endpoints swapped if $k<0$, and converts outward to binary64, comparing each
+conversion with its exact dyadic value. This does not rely on the accuracy of a system logarithm.
+
+Discopt encloses the argument between 80-digit decimals, computed with directed rounding. It
+uses the correctly rounded decimal logarithm and steps to the adjacent decimal in each
+direction, which encloses the logarithm of both decimals. It relies on the documented correct
+rounding of that function.
+
+\subsection{Algorithm and complexity}
+
+Capture the source in its small grammar and compute each image by successive convolution. Each
+step costs at most (image size) times (box width) set insertions. Compute the enclosures once per
+distinct value. In SCIP, install the groups. In Discopt, build and solve the table LP, compute
+$\mathcal L$ exactly, and try the LP point; if needed, try the complete enumeration, and then a
+MILP as a source of candidates. Every part shares the time limit of the solve.
+
+\subsection{Numerical contract}\label{finite-log-images:contract}
+
+Row tests belong to the Discopt certificate, since the SCIP extension is redundant and keeps the original
+rows. Exact tests alone are not enough, because the solver accepts points within a tolerance and binary64
+cannot store most decimal data. As exact values, $0.1\cdot3>0.3$ by about $2.8\times10^{-17}$, so an exact test
+would exclude $x=3$ from $0.1x\le0.3$ although the solver accepts it. Let $\varepsilon_{\mathrm{feas}}$ be
+the solver's feasibility tolerance under its actual comparison, which can be relative to the size of the row;
+for the dual bound, take its largest value on the box. A row test, evaluated exactly on the stored values, has three
+outcomes:
+\begin{enumerate}
+\item satisfied exactly: the point may be accepted;
+\item violated by more than $\varepsilon_{\mathrm{feas}}$: the point may be excluded;
+\item violated by at most $\varepsilon_{\mathrm{feas}}$: the attempt refuses and produces no output.
+\end{enumerate}
+A larger margin only causes more refusals. The dual bound has the same margin:
+Theorem~\ref{finite-log-images:dual} holds for any finite sides, so relaxing the sides of the model's rows makes
+$B$ valid at every integral point the solver accepts. If the attempt completes, the result is optimal, or the
+model infeasible, for the stored data and for every integral point of the box that the solver accepts.
+
+Selector links use integer coefficients exactly representable in binary64. Discopt also requires
+exact binary64 row coefficients and scales costs only by a power of two. All table costs are
+rounded downward; the rounding is part of Proposition~\ref{finite-log-images:lower}. In SCIP, table
+bounds are outward, and the original nonlinear log relation stays in the model, so SCIP's own
+tolerances apply to its solutions exactly as without the feature. In Discopt, a candidate must
+agree with the original float64 evaluator within the requested accuracy, otherwise it is not
+published. Rationals over 512 bits (Discopt) or 8192 bits (SCIP) cause refusal.
+
+\section{Implementation}
+
+\textbf{SCIP.} The method is the presolver \texttt{finitelog}, enabled by
+\texttt{presolving/\allowbreak finitelog/\allowbreak enabled}, and it needs a build with Boost. It runs once per solve on
+the current model, without pricers, Benders or reoptimization. The gate admits at most 128 current
+variables and rows, nonlinear rows made only of affine terms and scaled logs of affine integer
+arguments, at most 16 variables per argument with integer bounds of width at most 16 and magnitude
+at most $2^{20}$, at most eight logs, and images of two to 32 values with minimum argument at least
+one. All checks finish before anything is added. The action installs selectors, a value variable and
+five constraints for each log, as in Theorem~\ref{finite-log-images:redundant}. It fixes nothing.
+
+\textbf{Discopt.} The method is a hook in \texttt{solve\_\allowbreak model} before solver dispatch, in
+\texttt{discopt.\allowbreak \_\allowbreak relax.\allowbreak finite\_\allowbreak log\_\allowbreak images}, enabled by \texttt{DISCOPT\_\allowbreak FINITE\_\allowbreak LOG\_\allowbreak IMAGES=1}. It
+applies to default single-threaded calls. The gate admits a minimization over at most 32 scalar
+integer variables of box width at most 16, at most 256 affine rows, at most 16 logs in the objective,
+64 image values per log and 256 selectors, and a cost ratio of at most $10^6$. At least one log image
+must include a nonpositive argument. The action solves the validated table LP, the optional
+enumeration and a MILP for candidates. It returns an optimal result if the exact gap closes and
+otherwise a feasible or limit result with the validated bound. If no result is available, the ordinary
+solve continues. This implementation tests rows and computes its dual bound exactly on stored values, so its
+result can differ from the solver's own tolerance-based feasibility on decimal data.

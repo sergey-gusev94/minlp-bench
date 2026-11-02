@@ -1,0 +1,103 @@
+\section{What the method does and why it should help}
+
+A one-hot Boolean model describes a categorical choice with one bit per label. Branch and bound sees many binary variables and weak relaxations, although the true decision is a label for each group. When the objective couples groups only through an equal-label (Potts) interaction, and the graph of coupled groups has a small separator, the whole problem can be solved by exact variable elimination over the labels. The method recognizes this structure, including Potts interactions disguised by unary terms, and solves the finite problem outright. If no group has a label-dependent cost, states can also ignore the names of the labels, which shrinks the tables further.
+
+The saving is the difference between searching a tree and filling a few small tables. It should help on pure one-hot quadratic models with narrow interaction graphs, such as small graph-partitioning instances. Added rows, continuous variables other than an objective carrier, general quadratic blocks and wide graphs are out of scope, and the solver then continues as usual.
+
+\section{Mathematics}
+
+\subsection{Model}
+
+Let the Boolean coordinates form disjoint exactly-one groups $g=1,\dots,N$ of the same size $q\geq2$:
+\[
+ b_{ga}\in\{0,1\},\qquad \sum_{a=0}^{q-1}b_{ga}=1,\qquad y_g\in\{0,\dots,q-1\}\ \text{ the selected label.}
+\]
+The labels of a group are numbered by column order. There are no other rows on the Boolean variables. The objective, oriented to minimization, is a quadratic polynomial in $b$. On one-hot assignments $b_{ga}^2=b_{ga}$, and $b_{ga}b_{ga'}=0$ for $a\neq a'$, so the polynomial reduces to a constant, unary costs in $y_g$ and, for each pair of groups, a matrix $M_{gh}(y_g,y_h)$ of cross-group coefficients.
+
+\subsection{Recognizing Potts interactions}
+
+\begin{proposition}[Exact gauge identity]\label{potts-elimination:gauge}
+For a $q\times q$ matrix $M$ put
+\[
+ R(a,b)=M(a,b)-M(a,0)-M(0,b)+M(0,0),\qquad w=\tfrac12 R(1,1).
+\]
+Then $M(a,b)=A(a)+B(b)+d+w'\mathbf 1_{a=b}$ for all $a,b$, for some functions $A,B$ and constants $d,w'$, if and only if
+\begin{equation}\label{potts-elimination:residual}
+ R(a,b)=w\bigl(\mathbf 1_{a=b}-\mathbf 1_{a=0}-\mathbf 1_{b=0}+1\bigr)\quad\text{for all }a,b.
+\end{equation}
+In that case $w'=w$, and one valid choice is $A(a)=M(a,0)-w\mathbf 1_{a=0}$, $B(b)=M(0,b)-w\mathbf 1_{b=0}$, $d=w-M(0,0)$.
+\end{proposition}
+
+\begin{proof}
+Substituting a decomposition into $R$ cancels $A$, $B$ and $d$ and gives \eqref{potts-elimination:residual} with $w'$ in place of $w$; the $(1,1)$ entry forces $w'=w$. Conversely, \eqref{potts-elimination:residual} rearranges to
+$M(a,b)=M(a,0)+M(0,b)-M(0,0)+w(\mathbf 1_{a=b}-\mathbf 1_{a=0}-\mathbf 1_{b=0}+1)$, which is the stated decomposition.
+\end{proof}
+
+The sign of $w$ is unrestricted. For $q=2$ every matrix qualifies, because $R(1,1)$ is the only free residual. For $q>2$ all entries must be checked. Collecting the unary and constant parts over all pairs gives the categorical objective
+\begin{equation}\label{potts-elimination:objective}
+ F(y)=C+\sum_g U_g(y_g)+\sum_{\{g,h\}\in E}w_{gh}\mathbf 1_{y_g=y_h}.
+\end{equation}
+
+\subsection{Labeled elimination}
+
+Start with the unary and pairwise terms of \eqref{potts-elimination:objective} as factors. To eliminate group $v$, collect the factors containing $v$, let $S$ be the union of their other groups, and replace them with the table
+\begin{equation}\label{potts-elimination:message}
+ T(y_S)=\min_{a\in\{0,\dots,q-1\}}\ \sum_{H\ni v}H(a,y_S),
+\end{equation}
+storing a minimizing label for each entry. The elimination order is chosen by a deterministic min-fill rule. The order affects table sizes, not correctness.
+
+\begin{theorem}[Elimination]\label{potts-elimination:elimination}
+After all groups are eliminated, the sum of the remaining constants is $\min_yF(y)$. Assigning groups in reverse elimination order from the stored labels yields a minimizer.
+\end{theorem}
+
+\begin{proof}
+For a fixed assignment of the remaining groups, the factors not containing $v$ do not depend on $a$ and can be moved outside the minimum, so replacing the collected factors by $T$ preserves the minimum conditional on that assignment. Induction over the eliminated groups gives the global minimum. In reverse order, the separator of each group is already assigned and its stored label attains the message value, so induction yields an attaining assignment.
+\end{proof}
+
+\subsection{Quotient by label permutations}
+
+Suppose every $U_g$ in \eqref{potts-elimination:objective} is constant across labels. Then every initial factor is invariant under a common permutation of the $q$ labels. Equation \eqref{potts-elimination:message} preserves this invariance, because a permutation only relabels the minimization variable $a$. Each table is therefore constant on sets of boundary assignments with the same equality pattern. Represent a pattern on an ordered boundary as a restricted-growth string: classes are numbered $0,1,\dots$ at first occurrence, using at most $q$ classes. If a boundary has $k$ classes, the eliminated group may join one of them, or one fresh class when $k<q$.
+
+\begin{theorem}[Quotient]\label{potts-elimination:quotient}
+Elimination over all patterns and these extensions gives the same minimum as labeled elimination, and traceback yields a minimizer.
+\end{theorem}
+
+\begin{proof}
+Permutations fixing the labels used on a boundary act transitively on its unused labels. So all unused labels give the same value, and the listed extensions cover every label choice. Projecting a bag pattern onto an incoming factor and renaming its classes in that factor's order preserves the factor's value by invariance. Equation \eqref{potts-elimination:message} therefore holds on patterns, and the induction of Theorem~\ref{potts-elimination:elimination} applies. In traceback, an existing class takes its actual boundary label and a fresh class takes any unused label. Labels used only in eliminated groups create no boundary condition, and invariance shows that each choice attains its message.
+\end{proof}
+
+\paragraph{Complexity.}
+Let $s$ be the largest separator and $f$ the largest number of factors collected in one step. Labeled elimination evaluates $O(Nfq^{s+1})$ factor entries and stores $O(Nq^{s})$ entries. The quotient route has
+\[
+ \beta(s)=\sum_{k=0}^{\min(q,s)}S(s,k)
+\]
+states on a boundary of width $s$ instead of $q^s$, where $S(s,k)$ is a Stirling number of the second kind and $S(0,0)=1$. Pairs of a boundary pattern and an extension correspond one to one with patterns of width $s+1$, so a step has $\beta(s+1)$ transitions. Neither route is polynomial on arbitrary graphs. Min-fill is a heuristic, so a refusal at the state limit does not show that no narrow order exists. Partial tables give no bound and are never used.
+
+\subsection{Objective carriers}
+
+SCIP sees the objective through a continuous carrier. Suppose the minimization objective has its only nonzero coefficient $c\in\{-1,1\}$ on a continuous variable $t$, and $t$ appears only in a row $L\leq P(b)+at\leq U$ with $a\in\{-1,1\}$, linearly.
+
+\begin{lemma}[Carrier floor]\label{potts-elimination:carrier}
+Let $s=L$ if $ca>0$ and $s=U$ if $ca<0$, with $s$ finite. Every point satisfying the row has $ct\geq Q(b):=ca\,(s-P(b))$. If $m$ is the minimum of $Q$ over one-hot assignments, attained at $\widehat b$, then $\widehat t=cm$ gives $c\widehat t=m$ and meets the row at the endpoint $s$.
+\end{lemma}
+
+\begin{proof}
+Since $a^2=1$, we have $ct=(ca)(at)$. For $ca=1$ the lower side gives $at\geq L-P(b)$; for $ca=-1$ the upper side gives $at\leq U-P(b)$, and multiplying by $-1$ gives the claim. Also $c\widehat t=c^2m=m$, and $a\widehat t=(ca)m=s-P(\widehat b)$, so $P(\widehat b)+a\widehat t=s$. The other row side holds because $L\leq U$.
+\end{proof}
+
+The bound $ct\geq m$ holds for all feasible points. Whether $\widehat t$ is feasible also depends on the current bounds of $t$, which are checked separately.
+
+\subsection{Numerical contract}
+
+All mathematics above runs on exact numbers, with no tolerances. Stored binary64 values are read as the exact dyadic numbers they represent, and the gauge test \eqref{potts-elimination:residual} uses exact equality.
+
+\begin{itemize}
+\item \textbf{SCIP} admits only coefficients, constants and row sides that are integers with magnitude below $2^{40}$. Costs are doubled so half-integral weights stay integers. All arithmetic uses checked signed 64-bit integers, and any magnitude reaching $2^{51}$ causes refusal. The final doubled minimum is halved exactly, so the carrier value is an integer below $2^{51}$ and is exact in binary64. The objective is replayed at the recovered point in integer arithmetic. SCIP's own feasibility checks at that point remain tolerance-based, but the bound comes from the exact minimization, not from those checks.
+\item \textbf{Discopt} reads binary64 literals as exact rationals, scales them to integers with a common denominator and eliminates in integer arithmetic. Numerators and denominators are limited to 256 bits and scaled costs to 512 bits. A result is published only if the exact objective is exactly representable in binary64.
+\end{itemize}
+
+\section{Implementation}
+
+\paragraph{SCIP.} The presolver \texttt{pottselimination} (\texttt{src/\allowbreak{}scip/\allowbreak{}presol\_\allowbreak{}pottselimination.cpp}, with two exact kernels in headers) is switched by \texttt{presolving/\allowbreak{}pottselimination/\allowbreak{}enabled}. With the switch off, the callback returns after reading it. It runs once, early in presolve, and is also copied into sub-solvers, where the same gate applies. The gate first checks counts: 5--1025 variables, 3--129 rows, no pricers, Benders decompositions, reoptimization, cliques or fixed and aggregated variables, and equal original and active variable counts. It then scans the variables and rows for one unit-cost continuous carrier, Boolean variables without implications, variable bounds or domain holes, equal exactly-one groups of 2--16 labels, and a single quadratic carrier row in a usable direction. Original rows and expressions are inspected too, including operands under zero factors, so an unsupported function cannot vanish by cancellation. Work limits are 200{,}000 capture operations, 16{,}384 states per separator, 262{,}144 table and trace entries and two million kernel operations, within a cooperative 200\,ms allowance. If elimination completes, the point must pass the integer replay, the carrier bounds and both native point checks. It is then stored, and the carrier receives the proved bound $ct\geq m$: a lower bound when $c=1$, an upper bound when $c=-1$. Variables are not fixed, and SCIP finishes the solve.
+
+\paragraph{Discopt.} The module \texttt{python/\allowbreak{}discopt/\allowbreak{}\_\allowbreak{}relax/\allowbreak{}potts\_\allowbreak{}elimination.py} is called from a hook in \texttt{solver.py} and switched by the environment variable \texttt{DISCOPT\_\allowbreak{}POTTS\_\allowbreak{}ELIMINATION=1}. With the switch off, only the switch is read. The hook runs only on the default route, without callbacks, explicit backends or tuning overrides. The gate requires 4--384 Boolean columns, 2--128 rows, equal exactly-one rows of 2--8 labels covering every column, and a quadratic objective in a closed grammar; continuous variables are not admitted. Every operand is audited before algebra. Limits are 4096 terms per polynomial, 16{,}384 table entries, 100{,}000 candidate transitions and 200{,}000 charged work units, within a cooperative 0.2\,s allowance that never exceeds the solve deadline. After elimination, the point is checked against all rows and the exact objective, and the source model is captured again and compared. The hook then returns an optimal result with equal objective and bound, zero nodes and bound source \texttt{exact\_\allowbreak{}search}. Any refusal returns to the ordinary solve.

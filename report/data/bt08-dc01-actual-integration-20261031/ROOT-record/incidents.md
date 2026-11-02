@@ -1,3 +1,0 @@
-The initial read-only inventory found 1,241 proposal files, 29 independent-preflight files, 544 frozen ROOT-integration files, two custody-task files and one actual-review-task file. Those preliminary totals include the two declared derived proposal trees. No symlink was found in the five current input roots.
-
-The task hash matched before capture. The running actual-review output was not inspected. This packaging uses fresh Python standard-library data handling only. Any exception from the fresh packaging program is retained as a separate failed-attempt record, without overwriting an existing candidate capture. No missing historical bytes are reconstructed or authenticated.

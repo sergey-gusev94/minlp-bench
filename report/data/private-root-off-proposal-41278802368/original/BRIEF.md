@@ -1,6 +1,0 @@
-PRIVATE PRELIMINARY count-frontier DATA intake, run 41278802368.
-Exact source 1078db6c1012439ca665657d2dfe78068457f888, BASE b4a481d944097755c652877421d4d40ba043f3fa, pinned harness 255831890a6a446257916e8f9e2df039976a9456; original ten-name cohort.
-Preliminary OFF: 796->780 finishes, zero gains, nine clear/seven borderline losses; CSV full/cohort ratios 1.0547735682639923/1.0250770471186097. Full common 780 ratio 1.1565131085408042.
-All 355 adverse cases (67 worse incumbents, 329 worse bounds, 41 overlap), 74 strict raw costs >5s, 1284 positive changes and extra junkturn watchdog remain charged. Severe raw >2x AND >5s count is zero. Four wrongs/seven errors remain inherited and unoverridden.
-Original ZIP, all complete members/logs and exact accepted-self BASE/freeze custody verified. Exported CSV/report/summary byte-exact. Final points, normal full solver stdout, activation and physical server binary/cache/dependency attestations unavailable.
-Existing SOURCE and actual ordinary SHARED build/23groups evidence retain finite native recovery limits. No new SOURCE/DATA vote. DATA_review=false; ROOTjudgment=false; actualintegration=false; normalization_admission=false. Two new official DATA reviews and ROOT required. No actual R application, scientific re-ranking or remote mutation. Full tables in tables/. Proposed evidence/advice components in proposal/.

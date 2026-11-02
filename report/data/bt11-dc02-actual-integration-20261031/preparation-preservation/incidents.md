@@ -1,1 +1,0 @@
-No source or preservation check has failed. Preliminary inspection counted 3,515 proposal files and 17 independent preflight files. Only new standard-library data code and read-only protection checks are used. Any later failure will be retained here with its actual log; no unavailable raw transcript will be reconstructed.

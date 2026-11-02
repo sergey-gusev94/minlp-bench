@@ -510,8 +510,9 @@ class TablesTest(unittest.TestCase):
             self.assertIn(r"inst\_0", affected)
             self.assertNotIn(r"inst\_9", affected)  # names sort as text, so inst_5 to inst_9 are cut
             history = (out / "boolean-exact-scip-history.tex").read_text()
-            self.assertIn("bbbbbbbb", history)
-            self.assertNotIn("aaaaaaaa", history)  # the current decision is not its own history
+            self.assertIn(" 5 ", history)
+            self.assertNotIn("6 7", history)  # the current decision is not its own history
+            self.assertNotIn("bbbbbbbb", history)  # commit IDs stay in the run index
             self.assertIn("No run data", (out / "no-data-scip-results.tex").read_text())
             self.assertIn("no-data", (out / "summary-scip.tex").read_text())
             self.assertIn("aaaaaaaa", (out / "run-index.tex").read_text())
@@ -554,6 +555,129 @@ class TableDecisionTest(unittest.TestCase):
         path = self.report / "topics" / topic
         path.mkdir(parents=True)
         (path / "meta.json").write_text(json.dumps({"solvers": {"scip": {"class": cls}}}))
+
+    def test_the_summary_names_the_current_run_and_not_a_later_control(self):
+        self.ledger(self.row("6 9"))
+        self.write_run("6", 60, [row("a")])
+        self.write_run("9", 60, [row("a")], name="scip-baseline-control")
+        tables.generate(self.report, self.lists)
+        summary = (self.report / "generated/summary-scip.tex").read_text()
+        self.assertIn("& 6 \\\\", summary)
+        self.assertNotIn("& 9 \\\\", summary)
+
+    def test_an_old_file_without_the_newer_columns_shows_dashes(self):
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a", 20.0, 10.0)])  # no LP iterations, integral or activity
+        self.assertRegex(self.results(), r"LP-iteration ratio on A & -- ")
+
+    def test_a_stored_base_is_stated_below_the_results(self):
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a")])
+        path = self.report / "data/scip-x/6/run.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "base_reused_from": {"run": "r"}}))
+        self.assertIn("stored results", self.results())
+
+    def test_a_large_set_keeps_the_instances_that_changed_most(self):
+        names = [f"inst_{i:02}" for i in range(45)]
+        (self.lists / "scip-x.txt").write_text("\n".join(names) + "\n")
+        self.ledger(self.row("6"))
+        rows = [row(n) for n in names[:-2]] + [row(names[-2], 10.0, 30.0), row(names[-1], 60.0, 10.0, "limit", "solved")]
+        self.write_run("6", 60, rows)
+        tables.generate(self.report, self.lists)
+        affected = (self.report / "generated/x-scip-affected.tex").read_text()
+        self.assertIn(r"inst\_43", affected)
+        self.assertIn(r"inst\_44", affected)
+        self.assertIn("Showing 40 of 45", affected)
+
+    def test_an_empty_list_gives_a_sentence_and_not_an_empty_table(self):
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a")])
+        tables.generate(self.report, self.lists)
+        affected = (self.report / "generated/x-scip-affected.tex").read_text()
+        self.assertIn("No affected list", affected)
+        self.assertNotIn("tabular", affected)
+
+    def test_a_topic_gets_a_chapter_and_a_declaration_table(self):
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a")])
+        path = self.report / "topics/x"
+        path.mkdir(parents=True)
+        declared = {"feature": "x", "pr": 7, "cand_opts": "A_B=1", "class": "G", "gate": "x^2 and a~b"}
+        (path / "meta.json").write_text(json.dumps({"title": "A title", "solvers": {"scip": declared}}))
+        tables.generate(self.report, self.lists)
+        chapter = (self.report / "generated/topic-x.tex").read_text()
+        for text in (r"\chapter{A title}", r"\input{topics/x/method}", r"\input{generated/x-scip-results}", r"\input{topics/x/decision}"):
+            self.assertIn(text, chapter)
+        self.assertNotIn("Discopt", chapter)
+        meta = (self.report / "generated/x-scip-meta.tex").read_text()
+        self.assertIn(r"scip-dev \#7", meta)
+        self.assertIn(r"A\_B=1", meta)
+        self.assertIn(r"x\textasciicircum{}2 and a\textasciitilde{}b", meta)
+
+    def test_baseline_runs_are_tabulated_and_history_names_baselines_by_date(self):
+        fields = "d2,scip,baseline,scip-baseline,,{},,{},{},,"
+        self.ledger(fields.format("b" * 40, "5", "frozen"), self.row("6", "off"), self.row("7", "on"))
+        self.write_run("6", 60, [row("a")])
+        self.write_run("7", 60, [row("a")])
+        self.write_run("5", 60, [row("a")], name="scip-baseline")
+        classes = {"solved": [10, 9], "unverified": [1, 1], "limit": [3, 4], "wrong": [0, 0], "error": [0, 0]}
+        (self.report / "data/scip-baseline/5/summary.json").write_text(json.dumps(
+            {"classes": classes, "sgm": [2.0, 3.0], "gained": [], "lost": ["a"]}))
+        tables.generate(self.report, self.lists)
+        table = (self.report / "generated/baseline-scip.tex").read_text()
+        self.assertIn("11/10", table)
+        self.assertIn("1.500", table)
+        history = (self.report / "generated/x-scip-history.tex").read_text()
+        self.assertIn("d & d2 & 6 & off", history)
+
+    def test_the_noise_table_lists_values_and_flaky_instances(self):
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a")])
+        (self.report / "noise").mkdir()
+        (self.report / "noise/scip.json").write_text(json.dumps({"limits": {"60": {
+            "runs": ["1"], "s": 0.5, "r": 0.25, "flaky": ["f_1"], "nondeterministic": []}}}))
+        tables.generate(self.report, self.lists)
+        noise = (self.report / "generated/noise.tex").read_text()
+        self.assertIn("0.5000", noise)
+        self.assertIn(r"f\_1", noise)
+
+    def test_an_empty_a_shows_dashes_and_the_counts_on_full_and_outside(self):
+        (self.report / "noise").mkdir()
+        (self.report / "noise/scip.json").write_text(json.dumps({"limits": {"60": {
+            "runs": ["1"], "s": 0.0, "r": 0.0, "flaky": [], "nondeterministic": []}}}))
+        self.meta("G")
+        self.ledger(self.row("6"))
+        rows = [row("gain", 60.0, 5.0, "limit", "solved"), row("loss", 5.0, 60.0, "solved", "limit"), row("same"),
+                row("better", 60.0, 60.0, "limit", "limit", bounds=(50.0, 90.0)),
+                row("worse", 60.0, 60.0, "limit", "limit", bounds=(90.0, 50.0))]
+        self.write_run("6", 60, rows)
+        results = self.results()
+        for label in ("Finished on A, base", "Clear gains on A", "Clear losses on A", "SGM ratio on A, finished by both",
+                      "Materially better on A"):
+            self.assertIn(f"{label} & -- ", results)
+        for label, count in (("Instances in A", 0), ("Finished on full, base", 2), ("Finished on full, candidate", 2),
+                             ("Clear gains outside A", 1), ("Clear losses outside A", 1),
+                             ("Materially better outside A", 1), ("Materially worse outside A", 1)):
+            self.assertIn(f"{label} & {count} ", results)
+        summary = (self.report / "generated/summary-scip.tex").read_text()
+        self.assertIn("Clear\\\\gains\\\\on A", summary)
+        self.assertIn("-- & -- & 1 & 1 &", summary)
+
+    def test_the_counts_on_a_stay_apart_from_those_outside(self):
+        (self.lists / "scip-x.txt").write_text("a\n")
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a", 60.0, 5.0, "limit", "solved"), row("b", 60.0, 5.0, "limit", "solved")])
+        results = self.results()
+        self.assertIn("Clear gains on A & 1 ", results)
+        self.assertIn("Clear gains outside A & 1 ", results)
+        self.assertIn("Finished on A, base & 0 ", results)
+
+    def test_discopt_has_no_identity_count(self):
+        self.ledger(f"d,discopt,feature,x,,{'a' * 40},{'b' * 40},6,off,,")
+        self.write_run("6", 60, [row("a", nodes=(1, 2))], name="discopt-x")
+        tables.generate(self.report, self.lists)
+        results = (self.report / "generated/x-discopt-results.tex").read_text()
+        self.assertIn("Identity differences outside A & -- ", results)
 
     def test_the_class_comes_from_meta_json(self):
         self.ledger(self.row("6"))

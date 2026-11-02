@@ -1,7 +1,0 @@
-PASS. The actual AB5 self-freeze and ledger row 44 agree with their saved authority. The previous 43 ledger rows and all 36 master records remain byte-exact; incorporated main advice remains 35 (16 ON and 19 OFF). All 65 feature-method files, the archive and baseline repair fragments are unchanged.
-
-The nine preferred outputs retain six byte-exact files and three exactly reversible layout changes. All 62 adverse directions across 61 cases (496 cells), 12 WRONG and 21 ERROR history/BASE/CAND arm rows, seven literal warnings, six known kill names, five class-summary rows and the sole eight-field actual cost match saved records. Canonical senses are checked directly, without reference-based defaults.
-
-Both fresh arms use AB5, harness 255, 24 automatic workers, empty options and no BASE reuse. The accepted own BASE is run 40779254550 with literal naive timestamp 2026-10-28T20:51:00.895387. New source-bound noise/cache acceptance does not rescore old sources or change prior feature advice. Known failures, five versus six kills, the 51.949-second cost and 61 quality-adverse cases remain explicit. No global correctness or zero-overhead claim follows.
-
-The four-head first tier and queued Boolean submission are operational facts only. Later tiers remain held; the accepted LP packet remains explicitly unincorporated. Source/proof/raw/numerical formula audits, tests, solves, remote cache reads, operator approval, PDF and final bookkeeping are outside this review.

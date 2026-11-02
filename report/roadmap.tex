@@ -1,0 +1,1015 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\emergencystretch}{2em}
+\setcounter{tocdepth}{1}
+\setcounter{secnumdepth}{1}
+
+% One family: code and name, listed in the table of contents only by area.
+\newcommand{\family}[2]{%
+  \subsection*{#1: #2}\label{fam:#1}}
+\newcommand{\what}{\par\textbf{What it is and why it might help.}\enspace}
+\newcommand{\needs}{\par\textbf{Structure needed.}\enspace}
+\newcommand{\result}{\par\textbf{Key result.}\enspace}
+\newcommand{\kind}[1]{\par\textbf{Result type.}\enspace #1}
+\newcommand{\screen}{\par\textbf{Headroom screen.}\enspace}
+
+\title{Roadmap of unmeasured MINLP solver theory}
+\author{Sergey Gusev}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Scope and how to read this document}
+
+This document lists solver theory that has not been measured. The inventory has
+45 method families. Six are measured and covered in the main report (JC01, JC02,
+JC03, JC04, IM02 and OT02), together with the 26 report topics. The other 39 are
+listed here, grouped by area. Section~\ref{sec:table} is a one-page table of all
+45 families.
+
+Every entry has the same five parts: what the method is and why it might speed up
+a solver; the model structure it needs; the key mathematical result; the result
+type; and what a headroom screen should check. No method here has a solver
+measurement, and this document claims no speedup. A correct theorem or a stronger
+relaxation does not imply a faster solve. Full derivations are in the report at
+tag \texttt{archive/pre-cleanup} of \texttt{minlp-bench}.
+
+\paragraph{Result types.}
+\emph{Positive} means an exact algorithm, valid cut or valid bound on the stated
+class. \emph{Positive with proved limit} adds a proved counterexample or boundary
+that restricts how the result may be used. \emph{Obstruction} or \emph{negative}
+marks a result that proves something cannot work in a stated form. Such a result
+applies only at the scope it states; it is not a general impossibility claim.
+
+\paragraph{Headroom screens.}
+A headroom screen is a cheap check, done before any implementation, of whether a
+method has room to help on the benchmark. It reads actual models and baseline
+solver runs and does not build the method. Every screen should answer four
+questions, in addition to the family-specific checks in each entry:
+\begin{enumerate}
+\setlength{\itemsep}{0pt}
+\item \textbf{Reach.} Does the full required structure occur in real models,
+  including every row and variable it touches, after presolve?
+\item \textbf{Remaining work.} On those models, does the baseline still spend time
+  or leave a gap that the method could affect?
+\item \textbf{Existing strength.} Does the solver already get the same consequence
+  from cheaper means?
+\item \textbf{Cost.} Can recognition, exact arithmetic, output, invalidation and
+  rebuilds plausibly cost less than the work they would save?
+\end{enumerate}
+A family with no useful target on these questions should stop without code.
+
+\paragraph{What the solvers already have.}
+Discopt already has residual-dual box reevaluation, warm persistent LP probes,
+bounded OBBT sweeps, reduced-cost ranking, perspectives, PSD and RLT cuts and
+decomposition infrastructure. SCIP already has OBBT filtering, cutoff-aware
+generalized variable bounds, bilinear and quadratic nonlinear handlers, RLT,
+perspectives, SOC handling and Benders plugins. A family must add something beyond
+these on the actual model representation.
+
+\paragraph{Notation.}
+OBBT is optimization-based bound tightening. A \emph{complete} model or LP includes
+every row, bound and objective term that applies; a recognizer cannot drop rows and
+keep exactness. An \emph{affine-incidence forest} is a bounded continuous LP whose
+bipartite row--variable incidence graph is a forest. A \emph{lower-only} result
+gives a valid bound, but its minimizer need not be feasible for the original model.
+$H$ denotes input size, counted as rows, variables and nonzeros.
+
+%======================================================================
+\section{Bound tightening}
+
+These families aim to reduce the LP work in bound tightening, or to replace it on
+special structure. The common cost question is whether endpoint LPs take a material
+share of solve time on models with the structure, because warm-started LPs are a
+strong baseline. Each LP also yields bases and duals that the solver may reuse, so
+skipping one can lose those outputs.
+
+\family{BT01}{Sparse residual-certificate transport}
+\what
+OBBT repeats similar endpoint LPs across rebuilds of the McCormick relaxation. BT01
+keeps a dual decomposition and a primal point from an old endpoint solve and
+updates them through the rows that changed. If the updated upper bound and a
+current feasible point enclose the endpoint within a tolerance, the LP can be
+skipped. This might save repeated LP solves when few incidences change between
+rebuilds.
+\needs
+A complete current endpoint LP with exact row and column identities across
+rebuilds: McCormick rows with known corners, a box containing all lifted
+coordinates, and full residual support for each stored dual.
+\result
+For nested boxes, the transported bound has an exact identity,
+$D'=D_0+\eta(U'-U_0)-G_{\rm box}-\sum_e\lambda_e g_e-\dots$ with McCormick gains
+$g_e=|\delta\alpha_e\delta\beta_e|$. An endpoint may be skipped exactly when
+$\overline D-\underline P\le\epsilon$, which gives $0\le\overline D-h(c)\le\epsilon$.
+\kind{Positive with proved limit. Feasible-set nesting alone does not give
+monotonicity of a fixed certificate, and a smaller dual bound alone does not
+justify skipping an endpoint.}
+\screen
+Trace one model across two complete rebuilds. Count pending endpoints that an
+already-paid dual and point would close, after existing filtering. Compare with
+simple reevaluation of a single stored record and with keeping the old bound. Dense
+incidence or weak transported bounds remove the benefit.
+
+\family{BT02}{Face-first protected-box discovery}
+\what
+Given a pool of candidate points, this method finds the largest box they can
+certify, by testing only points on the faces of the current box instead of the whole
+pool. The result bounds how far remaining OBBT could move. This might save endpoint
+work that the box shows cannot matter. The box is a diagnostic, not a safe smaller
+search domain.
+\needs
+A fixed finite reservoir of original-variable points in a rational box, nested lifted
+relaxations, and an exact oracle that decides whether a point's lift is feasible on
+a given box. A failed heuristic repair does not justify deleting a point.
+\result
+A unique greatest self-consistent subpool exists, and the face algorithm certifies
+its box with at most $2nk$ repair calls for $k$ points in dimension $n$, plus at most
+$k$ calls to recover the full subpool.
+\kind{Positive.}
+\screen
+Check that the solver already produces a reservoir of full primal points: current
+Discopt probes discard them. Check for a cheap complete repair oracle on the model
+class. Primal filtering and a single successful full-pool pass are the comparators.
+
+\family{BT03}{Objective-relevant OBBT stopping}
+\what
+This certificate proves that the remaining LPs in one OBBT round cannot improve the
+next relaxation objective by more than a tolerance. The solver can then stop that
+round. It needs no support LP to build the witness. It might save OBBT work that
+would not change the root bound. Its bound does not cover later pruning or cuts, and
+actions that are individually weak may help jointly.
+\needs
+A quadratic objective with distinct monomials and independent McCormick lifts, a
+rational finite box, and only affine rows. Products occur only in the objective and
+its optional cutoff. The McCormick rows must be nested across boxes.
+\result
+From a repaired diagnostic-box point of value $V$ and a certified floor $L$,
+$0\le v_h-v_b\le V-L$, where $v_h$ is the value after completing the round and
+rebuilding once. If $V-L\le\epsilon$, stopping loses at most $\epsilon$ against that
+comparator; the diagnostic box must never become search bounds.
+\kind{Positive.}
+\screen
+Solver McCormick rows are padded outward, so first check whether they match the
+exact family and stay nested. Count bilinear-objective models where OBBT reaches the
+stopping test, the certified gap at each round, and the probes that remain. Square
+models with extra tangent rows fall outside the class.
+
+\family{BT04}{Native P-form pooling batch screens}
+\what
+After fixing the physical inputs of a pooling model, remaining feasibility reduces to
+a bounded circulation. On a forest of physical arcs, all singleton decisions for flows
+and concentrations can be answered in one linear pass. This might replace many
+singleton repair checks and support decisions at once.
+\needs
+A direct P-form pooling model: no pool-to-pool arcs, one flow column per arc, one
+shared lift per arc and attribute, and all affine rows kept. The batch needs a true
+physical multigraph forest; two parallel arcs already form a cycle.
+\result
+A fixed-input bounded-circulation oracle decides repair exactly, and on a forest,
+two-way interval messages with prefix and suffix sums decide all singleton flow and
+concentration tests in linear arithmetic work.
+\kind{Positive with proved limit. Singleton actions that pass individually need not
+be jointly admissible, and an objective ceiling alone is not an endpoint certificate.}
+\screen
+Count P-form models with acyclic graphs: \texttt{lee2} is cyclic, so the batch does
+not apply to it. Measure base-witness success and pending endpoint work. Compare first
+with general circulation and with existing propagation.
+
+\family{BT05}{Coupled PQ repair and persistent ceilings}
+\what
+This method repairs a relaxation point in a pooling PQ model by resetting proportions
+and outlets while preserving whole-pool path margins. If the repaired point passes
+every row, it gives a ceiling on how much the objective can gain from tightening the
+selected variables. This might stop $q$ and $y$ probes without a large repair LP.
+\needs
+Pooling rectangles $W_{ilj}=q_{il}y_{lj}$ with all four McCormick planes and the
+simplex row, with every nonlinear use of the selected inputs owned by that rectangle.
+A checked current point and a certified floor are also required. Second products and
+hidden aliases are unsupported.
+\result
+With $T>0$, the point $\hat q_i=A_i/T$, $\hat y_j=C_j$, $\hat W_{ij}=A_iC_j/T$ is the
+unique graph point that preserves both path margins and column consistency. If it
+passes all rows at value $V$, then $0\le L(C)-L(B)\le V-L_{\rm cert}$ for every nested
+box $C$ that keeps those inputs.
+\kind{Positive.}
+\screen
+Take one rebuild checkpoint of a PQ model. Find how often a useful patch passes: on
+the smallest PQ model the canonical P patch passes but the Q patch fails quality rows.
+Compare certificate work with the remaining selected probes and with sparse ratio
+filtering.
+
+\family{BT06}{Exact affine-forest optimization backend}
+\what
+A complete affine-incidence forest can be minimized exactly by passing convex
+piecewise-linear messages over the tree, and then recovering an attaining point and a
+dual or Farkas certificate. This could replace LP solves on tree-structured
+subproblems. It is the backend for BT07 and BT08 and is not a general LP replacement.
+\needs
+A complete bounded continuous LP whose row--variable incidence graph is a forest,
+with a full map to original variables, rows and objective. An acyclic submatrix is
+not enough, except for a lower bound that is labeled as such.
+\result
+Persistent balanced message sequences give the minimum and an attaining point in
+$O(H\log(2+H))$ rational operations and total records, with bit cost charged
+separately. A direct explicit-list implementation can use quadratic storage: chain
+examples store $8,24,80,288$ pieces at lengths $2,4,8,16$.
+\kind{Positive.}
+\screen
+Census complete forests in the relaxation at actual consumer points, not presolve
+snapshots. Check for repeated solves on the same forest. For single-coordinate
+objectives, exact feasibility projection is cheaper. Leaf elimination, presolve and
+an already warm LP are the comparators.
+
+\family{BT07}{Immutable exact forest response sessions}
+\what
+This builds exact conditional value profiles for one fixed forest model once, then
+answers repeated value and cutoff-endpoint queries without further solves. It returns
+compact minimizing policies, and full vectors cost extra. It might pay off when many
+endpoint queries hit one unchanged model.
+\needs
+One immutable complete affine-incidence forest with a fixed economic objective and an
+exactly mapped cutoff. Any change to rows, bounds, costs or source data requires
+reacquisition.
+\result
+A simple explicit-profile construction has setup $O((n+1)H^2\log(2+H))$ in work and
+total records, and each profile has $O(H)$ pieces, which gives logarithmic scalar
+queries. Savings over fresh forest solves need enough queries on a stable model.
+\kind{Positive.}
+\screen
+Count repeated endpoint queries between model changes on real forests. The necessary
+condition is that setup plus all query, output and validation cost is below the
+reoptimization work actually avoided. Count lost warm bases and dual outputs.
+
+\family{BT08}{Inexact forest endpoint profiles}
+\what
+This is the approximate counterpart of BT07: it coarsens profiles to a chosen budget
+and returns certified brackets on conditional values and cutoff endpoints. It might
+cut setup and storage when coarse answers suffice.
+\needs
+The same complete bounded rational affine-incidence forest, plus a mapped cutoff and
+an exact anchor, and a consumer that accepts brackets instead of exact endpoints.
+\result
+With budget $K_i$, retained uniform and derivative-quantile knots give chord error
+$\epsilon_i\le\mathrm{width}(J_i)S_i/(4K_i^2)\le B_i/K_i^2$. A greedy doubling rule
+allocates budgets; its fourfold guarantee compares conservative reservations and is
+not a runtime bound.
+\kind{Positive.}
+\screen
+Test on real forests whether coarse brackets decide queries, using actual headroom
+terms $B_i$. Require a consumer that can use brackets. Compare with exact BT07 and
+with fresh solves before adding another engine. Warm coordinate LPs remain the
+practical baseline.
+
+\family{BT09}{Series-parallel flow endpoint queries}
+\what
+For an ordinary flow LP on a two-terminal series-parallel (TTSP) graph, exact
+inside and outside cost profiles give the value and both cutoff endpoints of every
+arc at low cost per query. This might replace repeated endpoint LPs on such networks.
+\needs
+A complete bounded continuous flow LP with a validated binary TTSP certificate: only
+conservation rows, arc bounds and arc costs. Extra coupling rows, shared capacity
+variables and binary openings are excluded.
+\result
+All scalar cost profiles take $O(H+m^2)$ rational operations and records for $m$ arcs,
+and each later value or endpoint pair takes $O(\log(2+m))$, independent of capacity
+widths.
+\kind{Positive with proved limit. Integral data does not make the flows or endpoints
+integer; there is an explicit integer-data counterexample.}
+\screen
+Find complete TTSP flow LPs among actual relaxations, with repeated requests on
+unchanged rows, costs and bounds. Gas models fail on nonlinear and binary coupling.
+Compare with interval projections at $O(H)$, one-price reduced-cost screens and warm
+LPs.
+
+\family{BT10}{Pooling floor-event certificate transfer}
+\what
+When the solver adds an objective floor to a pooling relaxation, some variable
+supports provably do not change. Endpoints certified before the floor can then be
+reused and those LPs skipped. This acquires no certificates itself; it only transfers
+existing ones.
+\needs
+A compact convex relaxation with an affine objective and a uniform section:
+$(q,z)\in R$ implies $(q,0)\in R$ with $f(q,0)=0$. The floor must satisfy
+$T\le\min(U,0)$, with envelopes unchanged and supports already certified.
+\result
+The joint $q$ projections of $R\cap\{f\le U\}$ and $R\cap\{T\le f\le U\}$ coincide, so
+every signed $q$-linear support is preserved, and $\min f$ on the floored set equals
+$\max(\ell,T)$.
+\kind{Positive with proved limit. Changed envelopes can change supports, and nothing
+follows for $z$ supports, bases or duals.}
+\screen
+Look for a real event: a floor added alone, with certified supports stored and
+endpoint work still pending. Discopt skips this floor row in its spatial producer, so
+it may have no such event. Stop if an event trace shows no amortization.
+
+\family{BT11}{Laminar derivative interval screening}
+\what
+On a tree of additive rows, this method brackets a conditional value and tests a
+cutoff using derivatives, without building full profiles. It stops as soon as the
+query is decided. It might answer screening questions cheaper than BT07 or BT08, at
+the price of returning no minimizing point.
+\needs
+A complete bounded continuous LP with rooted additive unit-coefficient row trees, an
+exact global optimum as anchor, and a consumer that accepts intervals. Numeric budget
+$K$ is uncapped.
+\result
+Derivative inversion gives a finite enclosure $\mathrm{LB}\le q_k(t)\le\mathrm{UB}$
+whose width scales as $1/K$, and nested adaptive refinement can stop early. An equal
+comparison can stay unresolved, and a vertex-enumeration anchor costs
+$O((M+1)(H+n^3))$ with $M=\binom{n}{n-r}2^{n-r}$ unless forest optimization supplies it.
+\kind{Positive. The exact value-plus-policy extension remains open.}
+\screen
+Find repeated targets on one unchanged, fully mapped LP with nonconstant prices.
+Plain tree projections cost $O(H)$ and may suffice. Compare with single-price tests,
+known witnesses, exact responses and forest optimization.
+
+\family{BT12}{Integer all-cutoff closure events}
+\what
+This precomputes how integer bounds close as the incumbent improves, as a list of
+exact cutoff thresholds. Later incumbents can then apply deletions directly, without
+endpoint LPs. It might help when one relaxation family sees many distinct cutoffs
+before it changes.
+\needs
+Tracked integer variables with finite box, a nested compact relaxation family, fixed
+continuous bounds, and a proof that the relaxation contains all sublevel points. Work
+scales with total integer width. Branching, new cuts or continuous tightening
+invalidate the path.
+\result
+A box is a fixed point of rounded coordinate tightening exactly when
+$\tau(P)=\max_F\mu_F(P)\le U$, where $\mu_F$ is the minimum objective on face $F$, and
+the closure is reached after at most $W(B_0)+1$ strict changes. A smaller variant keeps
+only the current face table and recomputes on demand.
+\kind{Positive with proved limit. A closure can be fixed with no integer point (three
+binaries summing to $3/2$), exact LP feasibility embeds in endpoint exclusion, and
+incomplete cached data does not determine thresholds.}
+\screen
+Trace distinct realized cutoff decreases in one family with fixed continuous bounds.
+Measure integer endpoint demand left after cutoff propagation, probing and generalized
+bounds. Selected integer captures show one finite cutoff per run, so repeated demand is
+the main question.
+
+%======================================================================
+\section{Joint convexification}
+
+These families strengthen the relaxation with cuts or exact optimizers on small
+coupled blocks. JC01--JC04 are measured and not listed here. The common screen
+question is whether a violated cut survives the solver's own default cuts and
+acceptance thresholds at a real relaxation point, not at a constructed one.
+
+\family{JC05}{Native pump-head cubic localizers}
+\what
+Water network models with pumps have an implied cubic inequality in flow and speed.
+This family turns it into valid rows in existing graph coordinates, using cubic
+positivity, lifting for off pumps and a rational matrix localizer. It might tighten
+the relaxation of \texttt{waterno2}-type models without new variables.
+\needs
+Pump head equations of the stated form with on/off gates: for each pump,
+$aw^2+bqw-d_0q^2=h+5Q^2$ when on, with exact bounds that imply
+$C(q,w)=aw^2+bqw-dq^2\ge10$. Graph coordinates through degree three must exist.
+\result
+With $tu=C/a\ge\delta$, cubic positivity gives
+$D_c/c^3=\phi(x)+\phi(y)\ge(x-1)^6/x^3\ge0$. A positive semidefinite affine matrix
+yields valid rows $V^TLV\ge0$ in ten existing monomials with no new moments.
+\kind{Positive with a small efficacy. The known strict witness has normalized violation
+about $8\cdot10^{-8}$, far below SCIP's default cut efficacy of $10^{-4}$.}
+\screen
+Find a relaxation point on a full model that survives the cheaper baseline, then check
+whether a certified row exceeds export error and acceptance margins. Without such a
+point there is nothing to build.
+
+\family{JC06}{Low-resource-rank product support}
+\what
+For products over a resource simplex with one more linear row, the optimum in a
+supplied direction lies on a small support, so it can be found by exact enumeration.
+This could separate cuts beyond pair RLT when a useful direction is available. It
+validates a direction and does not find one.
+\needs
+A positive resource equality normalized to a simplex, one second row, a supplied
+objective direction whose product graph is a forest, and nonnegative square
+coefficients for upper support. Caps, further rows and integer domains are not covered.
+\result
+Admissible supports have size at most four and form an explicit list of $O(n^2)$
+candidates, so the support value is exact in $O(n^2)$ rational operations. Caps can
+force exponential enumeration of saturated sets.
+\kind{Positive with proved limit: the exactness does not extend to arbitrary positive
+squares, extra rows or integer domains.}
+\screen
+Find a real root direction with forest structure at a real relaxation point after
+default cuts. In a scan of 164 models, the 124 one-sign equality rows gave no forest
+direction: 120 induce no product and four contain triangles. Constraint directions and
+implied conservation remain unscreened.
+
+\family{JC07}{One-resource budget-star optimizer}
+\what
+A dense conservation row can couple the leaves of a quadratic star. This optimizer
+gives the exact minimum over the star and the row, which yields a valid bound or cut.
+It might reduce spatial search on budgeted quadratic blocks.
+\needs
+A star with rational data, one positive resource equality $\sum_iw_ix_i=\beta+\gamma y$,
+no leaf--leaf products, a bounded scalar center, and few weight types among
+nonpositive-curvature leaves. Extra rows may be dropped only for a lower-only bound.
+\result
+Some optimum has at most one fractional nonconvex leaf and the cheapest leaves in each
+type, so enumerating $m\prod_h(m_h+1)$ choices and polygon cells gives the exact
+minimum, in polynomial time for fixed type count $t$ but with exponent depending on
+$t$. An explicit example shows a strict gain ($\min q=1/160$) over a stated strong
+moment baseline.
+\kind{Positive.}
+\screen
+Count blocks with few normalized weight types: equal physical coefficients with
+unequal capacities do not count. Check a post-default relaxation point, not an early
+one. Two-type diagonal cases may be served better by a row-hull vertex specialization.
+
+\family{JC08}{One-core submodular min-cut optimizer}
+\what
+On a quadratic with one continuous core and attractive leaf couplings, exponential
+leaf enumeration reduces to a chain of minimum cuts and scalar quadratics. This could
+replace spatial branching or large tables by an exact support or attainer on such
+blocks.
+\needs
+A core $x\in[0,1]$ and Boolean or concave leaves with $w_i\ge0$, $c_{ij}\le0$ and
+$d_i\le0$ on continuous leaves. The core has arbitrary curvature, and the leaf graph is
+arbitrary. Extra rows or mixed core-edge signs must be refused.
+\result
+An exact minimizer exists at a Boolean leaf pattern, and at most $2p+1$ maximal
+minimum-cut calls and $p+1$ scalar quadratics find it, for $p$ positive weights. A
+bounded integer core changes only the scalar step.
+\kind{Positive. Pure attractive Boolean cases are already exact in value for the
+pair-McCormick LP, which is the first baseline.}
+\screen
+Inventory complete blocks with the right signs after presolve; many candidates fail on
+extra rows or missing bounds. Check that exact Shor or RLT, propagation or a Boolean
+DP leaves a gap. Count up to linear-many flow solves and repeated pricing per query.
+
+\family{JC09}{Native middle-band pooling cuts}
+\what
+These are valid rows for a special symmetric pooling family, priced in linear time and
+using no auxiliary variables. They might close a gap that pair and moment information
+leave open on that family.
+\needs
+A two-row nonnegative rank-one physical matrix with $n\ge6$, equal capacities $d$,
+fixed slack $H$, second-row total $B$, and total flow in the middle band $[K,C]$ with
+$K=H+2d$ and $C=K+d$.
+\result
+Every physical atom satisfies $\langle A,X\rangle-b=16BHd^2Q/F\ge0$, so the row is
+valid on the hull, and a supplied point with legal means has a gap of $BHd^2/(10D)$ ($1/35$ at
+$H=B=d=1$, $n=6$). Pricing keeps the three cheapest indices per role.
+\kind{Positive. The gap shows strength at a supplied point only, not exactness.}
+\screen
+Find one official model mapping onto the family; none has been found in a bounded
+search. Then look for one point after default strengthening with material efficacy
+after export.
+
+\family{JC10}{Selected conic/common-law hull portfolio}
+\what
+This family is a set of five alternative conic targets, of which the first to try is
+compressed quadratic contact transport. It gives exact hulls for small blocks that
+share a separator. It might close gaps that separate local hulls cannot. The other
+targets are small-block hulls, cardinality SOCPs, pooling lifts and two-hub moments.
+\needs
+For the chosen target: finite-mode probabilities, mode contacts, two positive constant
+curvatures, separator mean and trace square, and an energy epigraph. Unsupported cross
+moments or uncertified curvature must be refused.
+\result
+The hull's least energy is $H=K+AQ-2A(m\cdot\bar c+\sqrt{vw})$, with an exact
+transport and PSD lift, and for scalar contacts a monotone staircase gives primal and
+dual certificates in $O(k+l)$ with no auxiliary LP. A single certificate closes a
+constructed support gap of $3/23$.
+\kind{Positive with proved limit. The compressed lift has the same projection as
+pair-disaggregated quadratic perspectives, so compression alone adds no strength over
+that baseline. General three-hub and common-law cardinality closures remain open.}
+\screen
+Find a real two-sided block with a shared separator where separate local hulls leave a
+gap at a relaxation point. Compare first with existing perspective, SOC and
+convex-quadratic cuts.
+
+%======================================================================
+\section{Decomposition}
+
+These families replace search on a block by exact or approximate computation that uses
+structure. They are the largest engines in this inventory, and several require exact
+QP or submodular oracles that neither solver has. The common screen question is
+whether a whole model, or a consequential lower-only block, fits the theorem. Simple
+baselines often win on small cases: direct enumeration, one convex QP or existing
+propagation.
+
+\family{DC01}{Exact indicator oracles with a core/hubs}
+\what
+Indicator choices over a quadratic can be searched as submodular minimization when the
+leaves share one aggregate with a core, or when a Schur complement has the right signs.
+This could replace enumeration of $2^n$ masks by polynomially many QP values. It
+needs a new exact QP and submodular oracle.
+\needs
+Common-aggregate (CA) form: core modes on polytopes, leaves with $\ell_iz_i\le y_i\le
+u_iz_i$, jointly PSD Hessian, $a\ge0$, $R_{ij}\le0$. Two-hub (SH) form: a boxed PSD
+quadratic with one positive off-diagonal pair and $S_{ij}\le0$ for its Schur
+complement. No other leaf or resource rows.
+\result
+On each core mode the mask value $F_\sigma(S)$ is submodular, so exact rational QP plus
+strong oracle minimization solves the model with cost $M\,\mathrm{poly}(I+1)$ for $M$
+modes ($M=4$ for SH), and it gives a global lower witness.
+\kind{Positive with proved limit. Mixed-sign $a$ violates submodularity with an
+explicit defect of $-1$, and a resource equality destroys the lattice.}
+\screen
+Look for a complete fit: a bounded scout found none, as budget rows and signed
+coefficients excluded its portfolio and regression candidates. Try fixed-bit QPs, small
+enumeration and minimum cut first.
+
+\family{DC02}{Ordered scalar guards and network implications}
+\what
+Each master coordinate has a menu of local regimes, each valid on an interval, with
+difference constraints linking coordinates. These compile to a finite lattice, on which
+the value function is submodular. This could avoid enumerating all label tuples.
+\needs
+Rational bounds, difference rows only ($x_i-x_j\le d_{ji}$), one complete closed menu
+per assigned coordinate, a PSD quadratic with nonpositive off-diagonals, and independent
+private completion. Strict guards and resource rows are excluded.
+\result
+Optimizers at two states give feasible meet and join states, so the value is submodular
+on ideals, and an exact lattice algorithm with a threshold-integral lower certificate
+minimizes it. Dominated labels and identical connected labels can be removed first.
+\kind{Positive with proved limit. Convexity alone fails: $(x_1+x_2-1)^2$ on binaries
+violates submodularity, and pairwise arc checks do not imply path consistency.}
+\screen
+Run propagation, clique logic and small label enumeration first; check what remains.
+A single QP is enough when each coordinate has one relevant tuple or one cheapest affine
+selection.
+
+\family{DC03}{Finite-projection/order/mode grid engine}
+\what
+This engine builds safe domains and finite factor tables, then runs a global dynamic
+program over a tree decomposition and replays the result on the original domain. It
+yields a feasible point and a certified lower bound. It might solve low-width
+nonconvex models where spatial branching struggles.
+\needs
+A product box or finite modes with complete local tables, low treewidth of the objective
+factors, certified coordinate curvature bounds, and no other rows. Order components need
+one common interval. The adaptive version also needs finite projection counts and
+growth constants.
+\result
+Mean-preserving rounding gives $m-E\le f^*\le m$ with $E\le nLh^2/8$ on a uniform mesh;
+this finite certificate uses no growth assumption, but state counts scale as
+$W\sqrt{nL/\varepsilon}$ and bag work as $\varepsilon^{-p/2}$.
+\kind{Positive with proved limit. In an explicit family every mode has conditioning
+constant at most $10$ while the global constant is at least $120/\varepsilon$, so a global
+analysis can be far worse than per-mode solves.}
+\screen
+Measure treewidth and curvature on complete models, then estimate table sizes at a useful
+$\varepsilon$. The SCIP spring model fails on nonlinear equalities and a reciprocal
+singularity. Compare with existing interval bounds.
+
+\family{DC04}{Feasible affine and low-cycle-rank grids}
+\what
+This extends the grid engine to models with original equalities, keeping them exact while
+rounding. Long conservation paths compress by cyclic-block rank. It might make grids
+usable on network models.
+\needs
+Continuous blocks with affine equalities and a certified tangent curvature, plus, for
+networks, a directed multigraph with fixed injections and finite arc bounds.
+Integer-dependent flows, nonlinear flow equations and extra cross-block rows are excluded.
+\result
+Rounding to cell vertices gives $\beta\le f^*\le U$ with
+$U-\beta\le D_{\max}\le h^2\sum_BL_B|B|/8$, and the circulation space splits over cyclic
+blocks of rank $r_B=|E_B|-|V_B|+1$. If tangent curvature is nonpositive in each block,
+the minimum is exact at block vertices.
+\kind{Positive and obstruction. A ladder with bag size at most five has rank $m$ and
+$2^m$ distinct vertices, so bounded bag size cannot replace the rank restriction for
+explicit vertex catalogs. This limits that catalog, not all implicit algorithms.}
+\screen
+Find a model with fixed injections and no nonlinear flow equations; the network audit
+found none. Check whether doubleton aggregation and block-separable or convex baselines
+already handle it.
+
+\family{DC05}{Certified local response tables}
+\what
+Instead of a large union of conditional optimal projections, this builds tables from
+feasible iterative responses and whole-domain lower bounds at each. A finite dynamic
+program then selects among local modes. It might reduce table size on mixed-mode smooth
+models.
+\needs
+Explicit convex quadratic factors on finite local modes with compact convex physical
+blocks, a strictly feasible center, exact chart, and curvature $\mu I\preceq Q_z\preceq
+LI$ verified for all modes. Affine, SOC and LMI blocks have separate query contracts.
+\result
+A certified projection query returns a feasible $w$, an outer minimizer $p$ and exact
+multipliers, and at any feasible response $v$ the table value
+$\mathcal L(z)=F(v,z)+\sum_i\ell_i\le F(y,z)$ holds for every $y\in Y_z$.
+\kind{Positive.}
+\screen
+Find a real mixed-mode model with a useful consumer; inspected small models fall to direct
+convex solves or exact clipping. Estimate all-mode curvature checks, expanded scopes and
+replay cost before any table is built.
+
+\family{DC06}{Recourse catalogs and guarded masters}
+\what
+This reuses complete affine recourse policies, after Bellman reweighting, so that a
+master needs one catalog for all its states, or optimizes over all guard faces. It might
+avoid repeated recourse solves. On integer control, the concrete candidate is a simpler
+two-sweep transition with reused budget tables.
+\needs
+Complete affine recourse with fixed feasibility and bounded slope identities over a tree
+decomposition, or explicit closed guard menus on a compact core. Cross-cluster rows and
+changing availability are excluded, and catalog width must be small.
+\result
+Bellman potentials pay only for the actual aggregate slope range, $\prod_l(R_l+1)$, and
+proper policies give an output-sensitive catalog. Closed guards require optimizing all
+faces, not just open cells.
+\kind{Positive with proved limit. A resource-violating price minimizer is not a feasible
+completion: costs and resources $(0,2)$ and $(3,0)$ with budget one have dual value one
+and optimum three.}
+\screen
+Count repeated shrinking-budget requests in the integer-control model, against existing
+exact DP. The chiller model has no complete reconstruction. Compare one query with direct
+enumeration of its modes.
+
+\family{DC07}{Certified scenario grouping/completion}
+\what
+Two-stage models repeat one subproblem per scenario. If scenario responses have a uniform
+bounded-variation representation, scenarios can be grouped so each subproblem has fewer
+scenario models. Every original scenario is then completed at a common first-stage point.
+This might cut the size of large stochastic models.
+\needs
+A complete scenario schema, with exact probabilities and a shared first-stage domain, and a
+response identity $t_{is}(x)=a_{is}(x)+h_i(x)+\sum_jq_{ij}(x,\theta_{sj})$ proved from
+the original model for all $x$. Hard rows and reserves need separate feasible repair.
+Generic NL input provides no scenario schema.
+\result
+With finite-atom variation bounds $V_{ij}$, an exact rank-fragment cover uses at most
+$S+d(m-1)$ fragments and gives global objective bounds. On the SCFLP schema, however, the
+second difference over demands and facility states is exactly $-4825/2\neq0$, which
+excludes the additive customer-axis representation even after any scenario-affine facility
+correction.
+\kind{Positive and \textbf{proved obstruction}. Any additive customer-axis form would make
+that tensor vanish. It rejects only this schema-wide representation on the original demand
+axes; generated realizations and other descriptors are not excluded.}
+\screen
+Check first whether a proved response identity exists at all: low dimension is not
+evidence. For capacitated location, the customer-demand axes are ruled out. Check whether
+cover incidence and hard-row solves cost more than one full model. Compare with Benders,
+the extensive form and scalar newsvendor baselines.
+
+\family{DC08}{Continuous on/off resource approximation}
+\what
+This is an approximation scheme for continuous on/off choices with a quadratic cost and one
+resource row. It clips physical menus and runs a cost-index dynamic program. It returns an
+original-feasible point and a relative lower bound. It might close gaps on models that lack
+good dual bounds.
+\needs
+On/off domains $x_i=0$ or $\ell_i\le x_i\le u_i$, one upper row $d^Tx\le b$, nonnegative
+square or ellipsoid costs with a small tree decomposition, and no other rows. A second
+arbitrary resource row is unsupported.
+\result
+The scheme returns $0\le\beta\le\mathrm{OPT}\le\hat U\le(1+\epsilon)\beta$, in polynomial time for
+fixed bag size $p$ in input size, $1/\epsilon$ and conditioning $\chi$. It is not polynomial
+in accuracy bits or $\log\chi$, and not fixed-parameter tractable in $p$ by this bound.
+\kind{Positive. Numeric cost matters: at $\epsilon=10^{-6}$ a small ten-coordinate example has
+$1.6\cdot10^8$ menu entries per coordinate.}
+\screen
+Find one hard model that fits, or a consequential lower-only block; five fully decoded models
+did not fit, and 42 screen candidates remain undecoded. Derive $\epsilon$ from an actual gap
+use, and reserve table size before running the program.
+
+\family{DC09}{Fixed-charge flow approximation/compiler}
+\what
+This gives an approximation for fixed-charge flows on series-parallel or bounded-motif graphs,
+using exact interval messages that retain binary openings and exact conservation. Minimum-lot
+inventory is a special case. It might give certified bounds where MILP search on the flow
+formulation is slow.
+\needs
+A directed TTSP or bounded-motif graph with a complete demand, opening and row map,
+nonnegative costs, and common positive minima if any. Signed balances and residue alphabets
+raise parameter-dependent exponents.
+\result
+Exact interval messages give an original-feasible approximation with work polynomial in the
+input times $(C+1)^2\min\{m^32^t,m(R^*)^2,m^{2K+2}\}$, where $C=O(m/\epsilon)$, $t$ counts nonzero
+balance residues, $R^*$ bounds residue sets and $K$ is a path-pool parameter. For fixed distinct
+residues or fixed $K$ this is an FPTAS with a parameter-dependent exponent.
+\kind{Positive and \textbf{proved hardness boundaries}. Arbitrary positive minima on parallel
+arcs contain SUBSET SUM feasibility, and general graphs with unit fees contain SET COVER, so
+no unrestricted extension follows.}
+\screen
+Find complete instances with these graphs, then compare with exact flow, lot-sizing cuts and
+MILP on the original formulation, for which strong baselines exist. Estimate label counts and
+budgets before writing any compiler.
+
+\family{DC10}{Passive mixed-port gas completion}
+\what
+For a passive gas component with fixed pressure ports and fixed other injections, a linear
+graph pass with a residual gives a global error bound on all pressures. This can prune
+variable boxes with no optimization. A separate comparison method encloses the exact physical
+state. It might exclude gas subproblems without solving them.
+\needs
+A connected passive subgraph with fixed positive resistances, actual fixed-potential ports,
+and fixed injections at every other vertex. Active devices and variable nominations are
+outside the class.
+\result
+Every state in the boxes satisfies $|p_v-\phi_v|\le H=K\varepsilon$ for residual $\varepsilon$ and
+path weight $K$, and a monotone comparison certificate gives $l\le p^*\le u$ for the unique
+unboxed state. Neither returns a rational feasible incumbent.
+\kind{Positive. Conditional intervals do not prove that a state exists.}
+\screen
+Find real components with every row mapped, and test whether the certified margin excludes
+anything after propagation. Signed-power reverse propagation and series-parallel reductions may
+already give the same result.
+
+%======================================================================
+\section{Imported methods}
+
+These families cover allocation, chains and small exact oracles. IM02 is measured, and the codes
+IM01 and IM05 are unused. Bounded model scans have found few models that fit, so reach is the first
+question for each.
+
+\family{IM03}{Concave-resource concentration projections}
+\what
+With one resource equality and one concave budget, such as a sum of square roots, the budget
+is smallest when the resource is concentrated. This gives exact interval projections, which
+might tighten bounds before branching. The projection can also show holes, which need a
+disjunction, not an affine cut.
+\needs
+Continuous $0\le x_i\le U_i$, an equality $\sum_ir_ix_i=D$ with $r_i=\alpha a_i^2$ exactly, and a
+budget $b_0+\sum_ia_i\sqrt{x_i}\le b$. Extra rows may be omitted only for a necessary relaxation.
+\result
+With caps sorted decreasingly, the minimum of $\sum_ih(z_i)$ over $0\le z\le u$, $\sum_iz_i=d$
+fills largest caps first and equals $\sum_{i\le j}h(u_{(i)})+h(r)$. The subset image
+$\{s:C_T(s)+C_{T^c}(d-s)\le B\}$ is exact on at most $n+1$ concave cells and can be disconnected.
+\kind{Positive with proved limit. Shifted boxes break the fill rule, with an explicit
+counterexample.}
+\screen
+A scan of all 1609 models refused 19 parsed models under the grammar. Widen the scan only with a
+new target, and compare hulls with FBBT and OBBT: they can match, and hulls can be unchanged.
+
+\family{IM04}{Exact curvature-ratio allocation oracle}
+\what
+A common-box allocation with a concave budget reduces to one integer count and one scalar
+equation. This can replace a continuous search with a direct formula. It might give fast exact
+bounds on such blocks.
+\needs
+$\min\sum_if(x_i)$ with $\sum_ix_i=d$, $\sum_ih(x_i)\le B$, common box $0<L<U$, the same smooth
+$f$ and $h$ for all coordinates, and a strictly monotone ratio $f''/(-h'')$.
+\result
+For decreasing ratio, the optimum puts $s$ coordinates at $U$, for the largest $s$ with $H_s\ge B$,
+and one scalar budget equation fixes the rest, with at most three levels in all. For $h=\sqrt{x}$ and
+rational-square endpoints, the count comes from one exact division and floor.
+\kind{Positive. Heterogeneous functions, extra rows, integers and general powers are excluded.}
+\screen
+Search for a complete objective bridge: the 22 square-root models read gave none, and the closest
+(\texttt{ex7\_2\_2}) has no fixed total. Do not add a scanning detector just because the kernel is
+cheap.
+
+\family{IM06}{Nonsteady growth-chain certificates}
+\what
+On a growth chain, a forward and a backward interval pass give exact projections of feasible
+paths, which yield finite bounds on states, production and controls. These might cut spatial
+branching on models with unbounded variables.
+\needs
+A chain $k_{t+1}=F_t(k_t)-c_t$, $y_t=P_t(k_t)$ with continuous strictly increasing $F_t,P_t$,
+independent intervals, and no forks, merges, cross-stage rows or indicators.
+\result
+Forward and backward passes give exact state projections, since each step is an endpoint
+image, and their intersection gives the exact marginals of the chain. Concavity is not needed.
+\kind{Positive. Finite boxes do not imply that the objective gap closes.}
+\screen
+Compare bounds with default propagation first. On \texttt{chakra}, Discopt's default FBBT already
+has fractional-power inversion, and the method improves its first root LP box by under $0.03$ on any
+side. Stop unless another chain has real room.
+
+\family{IM07}{Shared-state product/category endpoint oracle}
+\what
+A selection model where one shared state multiplies many activities reduces to full, residual and
+empty categories, with the state at an endpoint. This gives exact small category problems. It
+might avoid search over selections and the shared state.
+\needs
+Binary selectors, $0\le x_i\le M_ib_i$, $y_i=x_iz$, count limit $K$, one resource row, equal
+effective capacities $w_iM_i=H$, concave objective terms in the stated form, and product bounds
+that contain the endpoints.
+\result
+With $R=fH+\rho$, every activity vertex has exactly $f$ full items and at most one residual item,
+and the state can be taken at $L$ or $U$. So the exact global minimum comes from two endpoint
+category problems.
+\kind{Positive.}
+\screen
+Raw shape checks leave \texttt{nvs20}, \texttt{procsel} and \texttt{st\_miqp5}; check whether any
+is consequential. A feasible core point at the existing floor shows no gain, as a cheap test.
+Heterogeneous capacities need their own theory.
+
+\family{IM08}{Interface-preserving component dominance}
+\what
+A private configuration can be removed when a replacement is at least as good for every value of
+the interface variable and keeps every original row valid. This could shrink the search by fixing
+binaries. It is a dual reduction: it keeps an optimum, not all feasible points.
+\needs
+A complete partition of variables into private ones, one continuous scalar interface and outside
+ones, with one-of-$n$ private alternatives, all private rows in $(X,z)$, and an exact objective
+split.
+\result
+If $I_i\subseteq I_j$ and
+$B_{ji}=D_{ji}+\max\{(s_j-s_i)\inf I_i,(s_j-s_i)\sup I_i\}\le0$, then removing branch $i$ preserves
+the infimum and keeps an optimizer. Strict inequality removes no optimizer and gives a uniform
+margin.
+\kind{Positive. General safe composition does not follow from local matching.}
+\screen
+Three inspected models lack the structure: \texttt{procsel} has unary nonlinear terms, and two
+supply-chain models have no literal $y_i=x_iz$ equation. Find a complete component with search work remaining, and compare with
+existing dual reductions, probing and symmetry handling.
+
+\family{IM09}{Affine-norm cycle value shortcut}
+\what
+For a signed binary cycle with free continuous fibers and one energy row, the value can depend only on
+the count of violated edges. One comparison of neighboring counts certifies the best count.
+This might give an exact value without a count DP or breakpoint ordering.
+\needs
+All binary coordinates on one complete signed cycle, free continuous fibers, one energy row, and exact
+polynomial identities that make the reduced energy, center and norm affine in the violation count.
+Extra rows or fixings can invalidate attainment.
+\result
+Value is $F_k(\beta)=a+bk-\sqrt{(\beta-gk)(\alpha+\sigma k)}$, which is convex in $k$, so $r$ is the
+best count exactly when $F_{r+2}(\beta)-F_r(\beta)\ge0$. With a budget ceiling $B$ this needs one
+comparison at a known $\beta_*$.
+\kind{Positive. Failure of the test means refusing the shortcut, not infeasibility.}
+\screen
+No complete model map exists yet. Find one, then test a root bound against parity and support
+checks and the existing convex, Boolean and SOC routes. A nonaffine center objective is better
+served by a direct cycle DP.
+
+\family{IM10}{Convex on/off-star attainment certificate}
+\what
+A nonnegative multiplier splits an on/off star into independent one-dimensional minima. If a
+feasible point attains the sum, it is globally optimal and the solve can stop. It might finish
+these models with almost no search.
+\needs
+Binary selectors with $0\le x_i\le U_iy_i$, convex quadratic active costs, fixed charges, and one
+coupling row $x_s-\sum_ia_ix_i-d\le0$. All other rows must be kept for attainment, and may be
+omitted only for a lower-only bound.
+\result
+The bound
+$L(\lambda)=C-\lambda d+\sum_im_i(-\lambda a_i)+m_s(\lambda)$ is valid for every $\lambda\ge0$, and
+a feasible point attaining it is optimal; failure of the certificate means unknown, not
+infeasible.
+\kind{Positive with proved limit. There is a genuine duality gap even without extra rows, and the
+floor cannot beat the optimum of the full block-perspective relaxation.}
+\screen
+On the only admitted model, \texttt{st\_miqp4}, both solvers already finish in a few nodes. Look for
+a harder model with this structure; without one, recognition cost has nothing to pay for.
+
+%======================================================================
+\section{Older methods}
+
+These are standalone methods outside the three main areas. OT02 is measured. OT03 and OT04 have
+adverse prototype data, listed below because a new hypothesis must change what that data shows.
+The code OT01 is unused: its method is a variant of JC04.
+
+\family{OT03}{Regional augmented-Lagrangian node floors}
+\what
+If the augmented Lagrangian is convex on a region, a tangent at one anchor bounds every node box
+inside the region. A diagonal quadratic floor strengthens that tangent, and can be updated cheaply
+on child nodes. This might prune nodes before their LP solves.
+\needs
+Validated interval Hessian enclosures on a region, a chosen multiplier and penalty, and a full
+lifted box inside that region. A partly covered node must follow the normal path.
+\result
+If $\nabla^2\Phi\succeq D\succeq0$ on $N$, then $q(v)=p+\sum_i(\hat g_iv_i+\tfrac{d_i}{2}v_i^2-e_i|v_i|)$
+gives $Q_D(B)\le v(B)$ for every contained box $B$, and $Q_D(B)$ is at least the tangent floor.
+\kind{Positive with exact dominance examples. On the two exact fixtures, an inherited LP price and
+square-image propagation are stronger than the new floor.}
+\screen
+A prototype tangent floor solved 146 instances in both arms at default tolerance (38,978 and 38,725
+nodes on 144 common solves), with 36 fathoms in 6,185 attempts. Find a narrow class where node boxes
+stay inside a region and simpler floors fail.
+
+\family{OT04}{Depth-aware quadratic intersection cuts}
+\what
+Quadratic intersection cuts can be rejected because of coefficient ratios on a ray. Rescaling rays
+might avoid those rejections and recover the same cuts. Depth-aware selection and upward completion
+are related ideas in this family.
+\needs
+A local LP basis with exact rays and a quadratic constraint at the current point. SCIP's intersection
+cuts are off by default, and Discopt would first need a basis and ray interface.
+\result
+For $p'=\lambda p$, the restriction satisfies $\phi_{p'}(t)=\phi_p(\lambda t)$, so the exact cut is
+unchanged and the only effect is numerical. The best achievable coefficient ratio is
+$\max\{|B|/g,g/|B|\}$ with $g=\sqrt{|AC_0|}$, an invariant.
+\kind{\textbf{Negative for strength}: rescaling adds no strength, and irreducible ratios cannot be
+normalized away. Stronger corner coefficients can also worsen the reoptimized LP.}
+\screen
+Among 371 stored ray entries, rescaling recovered no row. Enable the cuts on a sample, then count aborts
+due to removable ratios, and whether recovered rows would survive cleanup, efficacy and selection.
+SCIP cuts are the comparator.
+
+\family{OT05}{Control/calibration certificate producer}
+\what
+For a discretized optimal control model, a chosen sequence of storage functions gives a telescoping
+lower bound that is a sum of small stage minimizations. On very large transcriptions, a good schedule
+might prove a useful bound at low cost per stage. The first target is one exact transcription family.
+\needs
+A recognized stage dynamics $F_t$, with an exact rational stored form, finite state enclosures $V_t$,
+control interval $U$, no unaccounted rows, and a schedule. Singular arcs and state constraints have
+separate conditions.
+\result
+With $S_t(y,v)=p_{y,t}y+p_{v,t}v+\tfrac12q_t(v-c_t)^2$, the sum
+$B=I+\sum_{t=1}^{N-1}\inf\rho_t+T$ is a global lower bound on the original objective, and rational
+schedules need not be optimal or from a feasible point.
+\kind{Positive. A decimal certificate does not transfer to stored binary values, because a changed
+coefficient on unbounded $y$ has no uniform error bound.}
+\screen
+On \texttt{optcdeg2}, an elementary constant-work bound is above $166$ and the reported best value is
+near $293.876$; find how far the solvers get. Then price reading its 23 MB model and acquiring a
+schedule without a slow primal search.
+
+\family{OT06}{Potential-flow uncertainty extrema}
+\what
+On some gas networks, the worst case of a target flow under independent uncertain resistances occurs
+at known resistance endpoints. This reduces a robust problem to one deterministic network, which an
+exact energy certificate can verify. It might remove scenario search on such problems.
+\needs
+A $K_4$-minor-free graph with the target on an existing edge, a fixed balanced nomination,
+independent uncertain positive resistances, and a free potential gauge. Active devices, variable
+nominations and side rows are excluded.
+\result
+Current signs for the target are independent of resistances, so a fixed sign-based endpoint choice
+gives the exact extremum, and exact energy and Bregman checks verify a rational proposal.
+\kind{Positive with proved limit. On $K_4$ one sign reverses under another positive resistance
+vector. With correlated resistances, the independent answer $4/3$ is infeasible against the true
+value $1$.}
+\screen
+Both inspected gas models fail admission on active devices or variable nominations. Find a model with
+this robust form before pricing anything. On trees, bridge targets and conserved cut goals,
+conservation alone can dominate.
+
+%======================================================================
+\clearpage
+\section{All families}
+\label{sec:table}
+
+{\scriptsize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{0.93}
+\noindent\begin{tabular}{@{}l>{\raggedright}p{5.6cm}>{\raggedright}p{5.6cm}>{\raggedright\arraybackslash}p{3.1cm}@{}}
+\toprule
+Code & Family & Structure needed & Result type\\
+\midrule
+BT01 & Sparse residual-certificate transport & Complete endpoint LP, matched rebuilds & Positive, proved limit\\
+BT02 & Face-first protected-box discovery & Point reservoir, exact repair oracle & Positive\\
+BT03 & Objective-relevant OBBT stopping & Quadratic objective, affine rows & Positive\\
+BT04 & Native P-form pooling batch screens & P-form pooling, physical forest & Positive, proved limit\\
+BT05 & Coupled PQ repair and persistent ceilings & PQ pooling rectangles & Positive\\
+BT06 & Exact affine-forest optimization backend & Complete affine-incidence forest & Positive\\
+BT07 & Immutable exact forest response sessions & Immutable forest, repeated queries & Positive\\
+BT08 & Inexact forest endpoint profiles & Forest, consumer accepting brackets & Positive\\
+BT09 & Series-parallel flow endpoint queries & Pure TTSP flow LP & Positive, proved limit\\
+BT10 & Pooling floor-event certificate transfer & Uniform section, floor-only event & Positive, proved limit\\
+BT11 & Laminar derivative interval screening & Rooted additive row-tree LP & Positive\\
+BT12 & Integer all-cutoff closure events & Integer box, fixed continuous bounds & Positive, proved limit\\
+\midrule
+JC01 & Common-scalar cardinality anchor cuts & See main report & Measured\\
+JC02 & Scaled quadratic path cuts & See main report & Measured\\
+JC03 & Scaled four-leaf book cuts & See main report & Measured\\
+JC04 & Common-scalar joint-graph separators & See main report & Measured\\
+JC05 & Native pump-head cubic localizers & Gated pump head equations & Positive, small efficacy\\
+JC06 & Low-resource-rank product support & Resource simplex, forest direction & Positive, proved limit\\
+JC07 & One-resource budget-star optimizer & Star, one resource row, few types & Positive\\
+JC08 & One-core submodular min-cut optimizer & One core, aligned-sign leaves & Positive\\
+JC09 & Native middle-band pooling cuts & Symmetric middle-band pooling & Positive\\
+JC10 & Selected conic/common-law hull portfolio & Shared-separator contact blocks & Positive, proved limit\\
+\midrule
+DC01 & Exact indicator oracles with a core/hubs & Common aggregate or two hubs & Positive, proved limit\\
+DC02 & Ordered scalar guards and network implications & Guard menus, difference rows & Positive, proved limit\\
+DC03 & Finite-projection/order/mode grid engine & Low-width factors on boxes or modes & Positive, proved limit\\
+DC04 & Feasible affine and low-cycle-rank grids & Affine blocks, fixed-injection network & Positive and obstruction\\
+DC05 & Certified local response tables & Convex factors, finite modes & Positive\\
+DC06 & Recourse catalogs and guarded masters & Affine recourse or closed guards & Positive, proved limit\\
+DC07 & Certified scenario grouping/completion & Scenario schema, response identity & \textbf{Positive and obstruction}\\
+DC08 & Continuous on/off resource approximation & On/off squares, one upper row & Positive\\
+DC09 & Fixed-charge flow approximation/compiler & TTSP or motif fixed-charge flow & \textbf{Positive and hardness}\\
+DC10 & Passive mixed-port gas completion & Passive gas, fixed ports & Positive\\
+\midrule
+IM02 & One-hot transport/Monge reformulation & See main report & Measured\\
+IM03 & Concave-resource concentration projections & Resource equality, concave budget & Positive, proved limit\\
+IM04 & Exact curvature-ratio allocation oracle & Common box, monotone ratio & Positive\\
+IM06 & Nonsteady growth-chain certificates & Monotone chain & Positive\\
+IM07 & Shared-state product/category endpoint oracle & Shared state, equal capacities & Positive\\
+IM08 & Interface-preserving component dominance & Private block, scalar interface & Positive\\
+IM09 & Affine-norm cycle value shortcut & Signed binary cycle, energy row & Positive\\
+IM10 & Convex on/off-star attainment certificate & Convex on/off star, coupling row & Positive, proved limit\\
+\midrule
+OT02 & Nuclear-model certified root bounds & See main report & Measured\\
+OT03 & Regional augmented-Lagrangian node floors & Regional convexity, contained boxes & Positive, dominated examples\\
+OT04 & Depth-aware quadratic intersection cuts & LP rays, quadratic constraint & \textbf{Negative for strength}\\
+OT05 & Control/calibration certificate producer & One discretized control family & Positive\\
+OT06 & Potential-flow uncertainty extrema & $K_4$-minor-free, independent resistances & Positive, proved limit\\
+\bottomrule
+\end{tabular}
+\par}
+
+\end{document}
