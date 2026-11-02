@@ -434,6 +434,9 @@ def decide(runs, affected, feature_class, noise=None, deterministic=False, refer
         if any(a is not None for a in activity) and not any(activity):
             notes.append("fix the gate or A: the feature acted on no A instance")
             return result("off")
+        if any(a is None for a in activity):
+            notes.append("activity is unknown on some A instances: their gains count, but identity "
+                         "is not checked on them, so a gate leak there would go unseen")
 
     # Safe
     safe = True
