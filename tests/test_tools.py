@@ -556,6 +556,91 @@ class TableDecisionTest(unittest.TestCase):
         path.mkdir(parents=True)
         (path / "meta.json").write_text(json.dumps({"solvers": {"scip": {"class": cls}}}))
 
+    def test_the_summary_names_the_current_run_and_not_a_later_control(self):
+        self.ledger(self.row("6 9"))
+        self.write_run("6", 60, [row("a")])
+        self.write_run("9", 60, [row("a")], name="scip-baseline-control")
+        tables.generate(self.report, self.lists)
+        summary = (self.report / "generated/summary-scip.tex").read_text()
+        self.assertIn("& 6 \\\\", summary)
+        self.assertNotIn("& 9 \\\\", summary)
+
+    def test_an_old_file_without_the_newer_columns_shows_dashes(self):
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a", 20.0, 10.0)])  # no LP iterations, integral or activity
+        self.assertRegex(self.results(), r"LP-iteration ratio & -- ")
+
+    def test_a_stored_base_is_stated_below_the_results(self):
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a")])
+        path = self.report / "data/scip-x/6/run.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "base_reused_from": {"run": "r"}}))
+        self.assertIn("stored results", self.results())
+
+    def test_a_large_set_keeps_the_instances_that_changed_most(self):
+        names = [f"inst_{i:02}" for i in range(45)]
+        (self.lists / "scip-x.txt").write_text("\n".join(names) + "\n")
+        self.ledger(self.row("6"))
+        rows = [row(n) for n in names[:-2]] + [row(names[-2], 10.0, 30.0), row(names[-1], 60.0, 10.0, "limit", "solved")]
+        self.write_run("6", 60, rows)
+        tables.generate(self.report, self.lists)
+        affected = (self.report / "generated/x-scip-affected.tex").read_text()
+        self.assertIn(r"inst\_43", affected)
+        self.assertIn(r"inst\_44", affected)
+        self.assertIn("Showing 40 of 45", affected)
+
+    def test_an_empty_list_gives_a_sentence_and_not_an_empty_table(self):
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a")])
+        tables.generate(self.report, self.lists)
+        affected = (self.report / "generated/x-scip-affected.tex").read_text()
+        self.assertIn("No affected list", affected)
+        self.assertNotIn("tabular", affected)
+
+    def test_a_topic_gets_a_chapter_and_a_declaration_table(self):
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a")])
+        path = self.report / "topics/x"
+        path.mkdir(parents=True)
+        declared = {"feature": "x", "pr": 7, "cand_opts": "A_B=1", "class": "G", "gate": "x^2 and a~b"}
+        (path / "meta.json").write_text(json.dumps({"title": "A title", "solvers": {"scip": declared}}))
+        tables.generate(self.report, self.lists)
+        chapter = (self.report / "generated/topic-x.tex").read_text()
+        for text in (r"\chapter{A title}", r"\input{topics/x/method}", r"\input{generated/x-scip-results}", r"\input{topics/x/decision}"):
+            self.assertIn(text, chapter)
+        self.assertNotIn("Discopt", chapter)
+        meta = (self.report / "generated/x-scip-meta.tex").read_text()
+        self.assertIn(r"scip-dev \#7", meta)
+        self.assertIn(r"A\_B=1", meta)
+        self.assertIn(r"x\textasciicircum{}2 and a\textasciitilde{}b", meta)
+
+    def test_baseline_runs_are_tabulated_and_history_names_baselines_by_date(self):
+        fields = "d2,scip,baseline,scip-baseline,,{},,{},{},,"
+        self.ledger(fields.format("b" * 40, "5", "frozen"), self.row("6", "off"), self.row("7", "on"))
+        self.write_run("6", 60, [row("a")])
+        self.write_run("7", 60, [row("a")])
+        self.write_run("5", 60, [row("a")], name="scip-baseline")
+        classes = {"solved": [10, 9], "unverified": [1, 1], "limit": [3, 4], "wrong": [0, 0], "error": [0, 0]}
+        (self.report / "data/scip-baseline/5/summary.json").write_text(json.dumps(
+            {"classes": classes, "sgm": [2.0, 3.0], "gained": [], "lost": ["a"]}))
+        tables.generate(self.report, self.lists)
+        table = (self.report / "generated/baseline-scip.tex").read_text()
+        self.assertIn("11/10", table)
+        self.assertIn("1.500", table)
+        history = (self.report / "generated/x-scip-history.tex").read_text()
+        self.assertIn("d & d2 & 6 & off", history)
+
+    def test_the_noise_table_lists_values_and_flaky_instances(self):
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a")])
+        (self.report / "noise").mkdir()
+        (self.report / "noise/scip.json").write_text(json.dumps({"limits": {"60": {
+            "runs": ["1"], "s": 0.5, "r": 0.25, "flaky": ["f_1"], "nondeterministic": []}}}))
+        tables.generate(self.report, self.lists)
+        noise = (self.report / "generated/noise.tex").read_text()
+        self.assertIn("0.5000", noise)
+        self.assertIn(r"f\_1", noise)
+
     def test_the_class_comes_from_meta_json(self):
         self.ledger(self.row("6"))
         self.write_run("6", 60, [row("a", 60.0, 20.0, "limit", "solved"), row("b", 10.0, 10.0, nodes=(1, 2))])
