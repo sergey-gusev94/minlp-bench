@@ -22,9 +22,9 @@ steps in [PROTOCOL.md](PROTOCOL.md#3-baselines).
 | Repository | `official` | `baseline` |
 | --- | --- | --- |
 | [scip-dev](https://github.com/sergey-gusev94/scip-dev) | `8e21ec6c8aba0fbaad6469140cf486dc58b15584` | `b4a481d944097755c652877421d4d40ba043f3fa` |
-| [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | `a2e3b46d79352af93e1633ec00374f706b9dbab7` | `fd733f95fe1d0e1c8559b78bc3fb1f628e35a428`, upstream `main` of 2026-11-01 plus the fixes for [#2090](https://github.com/jkitchin/discopt/issues/2090) and [#2091](https://github.com/jkitchin/discopt/issues/2091) |
+| [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | `a624e0f296f3314243337d429ff6e9e8b8f852d6` | `a624e0f296f3314243337d429ff6e9e8b8f852d6`, upstream `main` at the merge of [#2094](https://github.com/jkitchin/discopt/pull/2094), which fixes [#2090](https://github.com/jkitchin/discopt/issues/2090) and [#2091](https://github.com/jkitchin/discopt/issues/2091) |
 
-The earlier discopt tags are kept as `epoch1/official` and `epoch1/baseline`.
+The earlier discopt tags are kept as `epoch1/official`, `epoch1/baseline` and `epoch2/baseline-patched`.
 
 Solver bugs found in the work are reported upstream:
 
@@ -37,7 +37,8 @@ Solver bugs found in the work are reported upstream:
 | SCIP | [#246](https://github.com/scipopt/scip/issues/246), [#247](https://github.com/scipopt/scip/issues/247) | none: performance only |
 | Discopt | [#1952](https://github.com/jkitchin/discopt/issues/1952)–[#1956](https://github.com/jkitchin/discopt/issues/1956), [#1958](https://github.com/jkitchin/discopt/issues/1958) | upstream [#1967](https://github.com/jkitchin/discopt/pull/1967), in `baseline` |
 | Discopt | [#1964](https://github.com/jkitchin/discopt/issues/1964)–[#1966](https://github.com/jkitchin/discopt/issues/1966) | upstream [#1971](https://github.com/jkitchin/discopt/pull/1971), in `baseline` |
-| Discopt | [#2090](https://github.com/jkitchin/discopt/issues/2090), [#2091](https://github.com/jkitchin/discopt/issues/2091) | in `baseline` |
+| Discopt | [#2090](https://github.com/jkitchin/discopt/issues/2090), [#2091](https://github.com/jkitchin/discopt/issues/2091) | upstream [#2094](https://github.com/jkitchin/discopt/pull/2094), in `baseline` |
+| Discopt | [#2097](https://github.com/jkitchin/discopt/issues/2097)–[#2100](https://github.com/jkitchin/discopt/issues/2100) | not fixed: wrong results on constructed rows, and a time-limit overrun on shared sums |
 
 GitHub Actions are disabled in both solver repositories so that pushes do not run the upstream
 CI. The SCIP repository omits upstream history because an old upstream commit
