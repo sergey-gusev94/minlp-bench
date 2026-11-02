@@ -290,7 +290,7 @@ class ReportTest(unittest.TestCase):
                   "plugins": {"gate": {"time": 9.0, "calls": 0, "changes": 0}}}
         self.assertEqual(bench.feature_columns(marker, "gate"), (1, 1, 0.5))
         plugin = {"features": {}, "plugins": {"gate": {"time": 2.0, "calls": 3, "changes": 0}}}
-        self.assertEqual(bench.feature_columns(plugin, "gate"), (1, 0, 2.0))
+        self.assertEqual(bench.feature_columns(plugin, "gate"), (1, None, 2.0))  # zero changes: unknown
 
     def test_plugin_names_match_as_scip_cuts_them(self):
         rec = {"plugins": {"shared-scalar-cub": {"time": 1.0, "calls": 1, "changes": 4}}}

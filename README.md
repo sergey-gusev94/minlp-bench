@@ -138,7 +138,8 @@ activity by printing lines to the solver's output:
 
 Per solve and name, `applicable` and `acted` combine as OR and `seconds` as a sum. For
 SCIP, a feature with no marker line whose name matches a plugin uses that plugin's statistics:
-seconds are its time, applicable means calls > 0 and acted means changes > 0. SCIP's tables cut
+seconds are its time and applicable means calls > 0. Acted means changes > 0; with zero changes it
+is unknown, because the tables don't count a proof of infeasibility or optimality. SCIP's tables cut
 names to 17 characters, and the match does too.
 
 `solvers/discopt_worker.py` and the parsers in `bench.py` are part of how results are
