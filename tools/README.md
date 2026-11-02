@@ -1,0 +1,100 @@
+# Tools
+
+These scripts use only the Python standard library, apart from `gh` for the ones that talk to GitHub.
+`tools/metrics.py` holds the metrics and the default rule; `bench.py report` and the scripts below compute through it.
+
+| Script | Purpose |
+| --- | --- |
+| `decide.py RUN_DIR... --class G\|C\|B [--affected FILE] [--noise FILE] [--reference RUN_DIR] [--solver-deterministic] [--json]` | the default outcome and the triage |
+| `noise.py RUN_DIR...` | writes `report/noise/<solver>.json` from self-comparisons |
+| `dispatch.py add\|once\|status` | the queue of benchmark runs |
+| `collect.py RUN_ID NAME` | copies a run's four core files to `report/data/<NAME>/<RUN_ID>/` |
+| `check_repo.py [--warn-only]` | checks file sizes, `report/data/` and build products |
+| `tables.py` | generates the report's tables into `report/generated/` |
+| `recount.py` | runs the current rule on the old ledger's decision runs |
+
+## Deciding
+
+Give the `full` run at 60 s and, when there is one, the run on A at 600 s:
+
+```sh
+python3 tools/decide.py report/data/scip-x/<run60> report/data/scip-x/<run600> \
+  --class G --noise report/noise/scip.json --reference report/data/scip-baseline/<self600>
+```
+
+Metrics are computed per time limit and never mixed. Correctness and the outside-A
+metrics come from each run's own rows, and an instance of A is judged at the longest
+limit it ran. A comes from the list stored in `run.json` unless `--affected` is given.
+`--reference` is the baseline's 600 s self-comparison, which the triage of the 60 s run uses.
+
+## Affected lists
+
+A feature's pull request lives in a solver repository, but its affected list lives here, as
+`sets/affected/<solver>-<feature>.txt`. Benchmark runs check out `main` of this repository,
+so **commit the list to `main` here before queueing the run**. A list on a solver branch or on
+a pull request of this repository is not seen. `dispatch.py add` refuses a set or list that is
+not on `main`, and `bench.py run` stops before any build if the list is missing. Adding a
+list changes nothing about how solves run, so it needs no new self-comparison.
+
+- `affected=<solver>-<feature>` gives a `full` run its A and outside-A report sections.
+- `set=affected/<solver>-<feature>` runs on A alone, as the 600 s run does.
+
+The list is copied into `run.json`, so a run stays readable after the list changes.
+
+## Queue
+
+```sh
+python3 tools/dispatch.py add --name scip-x --solver scip --candidate feat/x --set full \
+  --time-limit 60 --feature x --affected scip-x --cand-opts "misc/x=TRUE"
+python3 tools/dispatch.py status
+python3 tools/dispatch.py once
+```
+
+The queue file is `~/minlp-queue/queue.jsonl` (env `MINLP_QUEUE`). `once` closes finished entries
+and submits the next pending one only when no Benchmark run is queued or in progress, because
+GitHub cancels a job that waits more than 24 hours for the runner. It does not collect data, so
+run `collect.py` when an entry is done. Overlapping invocations are harmless: a lock file makes a
+second tick exit, and the queue file is replaced in one step.
+
+An entry whose submission GitHub rejects (HTTP 400, 404 or 422) becomes `failed`, with the error in
+the entry. After a network failure it stays `pending`. A submission with no run on GitHub after 30
+minutes becomes `failed`; check the Actions page before queueing it again.
+
+### Installing the tick
+
+Use cron on this machine. Both cron and systemd user timers were tested here (WSL with
+`systemd=true`), and from cron `gh` finds its login, since that is stored in
+`~/.config/gh/hosts.yml`. Cron is running as a system service, while a user timer also needs
+`loginctl enable-linger $USER` to run with no session open. Neither runs while the WSL
+virtual machine is shut down: queued entries wait until it is back.
+
+Install it only after the workflow with the `feature` and `affected` inputs is on `main`.
+From a checkout of `main` at `~/repo/minlp-bench`, this adds the tick and keeps other cron lines:
+
+```sh
+mkdir -p ~/minlp-queue
+( crontab -l 2>/dev/null; echo '*/5 * * * * cd "$HOME/repo/minlp-bench" && /usr/bin/python3 tools/dispatch.py once >> "$HOME/minlp-queue/dispatch.log" 2>&1' ) | crontab -
+```
+
+Remove that line with `crontab -e` to stop it. With systemd instead, write
+`~/.config/systemd/user/minlp-queue.service`:
+
+```ini
+[Service]
+Type=oneshot
+WorkingDirectory=%h/repo/minlp-bench
+ExecStart=/usr/bin/python3 tools/dispatch.py once
+```
+
+and `~/.config/systemd/user/minlp-queue.timer`:
+
+```ini
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+then run `loginctl enable-linger $USER` and `systemctl --user enable --now minlp-queue.timer`.

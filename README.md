@@ -11,8 +11,6 @@ and decided on with this harness; [report/](report/) holds the resulting
 report and the decisions ledger.
 
 
-Future experiments dispatch ref `bench/measurement-25583189`, pinned to measured harness `255831890a6a446257916e8f9e2df039976a9456`. Report-only merges advance `main`; they do not qualify a different execution source. The benchmark files and profile remain unchanged.
-
 ## Solver repositories and baselines
 
 Each benchmark compares a candidate commit with the `baseline` tag of its
@@ -40,66 +38,99 @@ official repository as the `upstream` remote.
 
 ## Running a benchmark
 
-Push the candidate branch to the solver repository, then start the
-**Benchmark** workflow from the Actions tab or with:
+Push the candidate branch to the solver repository, then queue the run with
+[tools/dispatch.py](tools/README.md), which submits the **Benchmark** workflow when the
+runner is free:
 
 ```sh
-gh workflow run bench.yml -R sergey-gusev94/minlp-bench \
-  -f solver=discopt -f candidate=my-feature -f set=dev -f time_limit=60
+python3 tools/dispatch.py add --name scip-my-feature --solver scip --candidate feat/my-feature \
+  --set full --time-limit 60 --feature my-feature --affected scip-my-feature \
+  --cand-opts "misc/my-feature=TRUE"
 ```
 
-Inputs: `solver` (`discopt` or `scip`), `candidate`, `base` (default
-`baseline`), `set` (the name of any list in `sets/`), `time_limit` in seconds,
-`workers` (default 24), an optional `cpus` list for CPU pinning, and optional
-per-arm options `base_opts` / `cand_opts` as space-separated `K=V` pairs,
-and `fresh_base`.
+Workflow inputs:
+
+| Input | Meaning |
+| --- | --- |
+| `solver` | `discopt` or `scip` |
+| `candidate`, `base` | branch, tag or commit of the solver repository; `base` defaults to `baseline` |
+| `set` | a list in `sets/`, or `affected/<name>` for `sets/affected/<name>.txt` |
+| `time_limit` | seconds per solve |
+| `base_opts`, `cand_opts` | per-arm options, as space-separated `K=V` pairs |
+| `feature` | optional: the feature's marker name or SCIP plugin name |
+| `affected` | optional: the name of a list `sets/affected/<name>.txt` |
+
 Options are environment variables for discopt (for example
 `DISCOPT_NATIVE_LP=highs`) and SCIP parameters for SCIP (for example
 `constraints/nonlinear/checkvarlocks=d`). With equal base and candidate
 commits, options compare settings of one build.
 
-Base results are stored and reused: a later run with the same base commit,
-build recipe, base options, test set, time limit, workers and CPU placement
-solves only the candidate. Set `fresh_base` to solve the base again, side by
-side with the candidate, and replace the stored results. The report states
-which run the base results come from.
+The workflow and all lists come from the checked-out `main` of this repository.
+A feature's affected list must therefore be committed here, on `main`, before its
+run is queued, even though the feature's pull request is in a solver repository.
+
+### Fixed profile
+
+Every run solves **both arms side by side**: each instance is solved by both builds
+in one job, with the two solves next to each other in a random order. Base results
+are never reused, because drift between runs is larger than the effects measured.
+An unfinished output directory resumes with its finished solves kept, and it must
+use the same worker count.
+
+The workflow always uses 24 workers, with automatic CPU placement and no pinning.
+Solves are single-threaded. SCIP has a 16000 MB memory limit per solve; discopt has
+no memory limit. `bench.py run --workers N` exists for local use only. Other users'
+jobs can run on the server and affect the wall-clock times of both arms.
+
+The server has one runner, so benchmarks run one at a time. GitHub cancels a run that
+has waited more than 24 hours for the runner, so planned runs go through the
+[queue](tools/README.md#queue).
+
+### Results
 
 The job summary shows the report, ending with a collapsed table of every
-instance. The run's artifact holds the full data: `instances.csv` (one row per
-instance with both arms' class, status, time, objective, bound, final gap
-and nodes),
-`results.jsonl` (every solve record), `report.md`, `summary.json` and
-`run.json` (settings, commits, CPU placement). Download it with
-`gh run download <run-id> -R sergey-gusev94/minlp-bench`. The server also
-keeps every solver's full output under
+instance. With an `affected` list, the report has an "Affected set A" and an "Outside A"
+section. The run's artifact holds the full data:
+
+- `instances.csv`: one row per requested instance with both arms' class, status, time,
+  objective, bound, final gap, nodes, LP iterations, root bound, primal-dual integral
+  and the activity of the run's feature;
+- `results.jsonl`: every solve record, the raw data;
+- `report.md`, `summary.json`;
+- `run.json`: settings, commits, the requested instances and the affected list.
+
+Copy the data with `tools/collect.py <run-id> <solver>-<feature>`; artifacts expire. The
+server also keeps every solver's full output under
 `~/minlp-bench-data/runs/<run>/work/<instance>.<base|cand>/`.
 
-The server has one runner, so benchmarks run one at a time. Submission
-order does not guarantee execution order; recorded workflow observations
-establish which run is queued or running. GitHub cancels a run that has
-waited more than 24 hours for the runner. Within a run, the solves of both
-arms share a pool of at most 24 workers by default. Leave `cpus` blank to let
-Linux choose where the solver processes run, within the runner's allowed
-CPUs. The harness does not pin workers or reserve particular cores in this
-mode. Worker count limits concurrent solves; solver thread counts are
-separate settings.
+A requested instance without a record in both arms is listed as unpaired in the report and
+in `summary.json`, marked `missing` in `instances.csv` and left out of every comparison.
 
-Other users' jobs can run alongside the benchmark. Linux schedules the
-competing work, but this does not guarantee equal resources per user or leave
-half the server's computing capacity free. On the 48-core server, 48 busy
-workers can keep all physical cores active. Use fewer workers to reduce the
-benchmark's CPU demand. CPU placement and other users' load can affect the
-wall-clock times used in reports.
+### Per-solve data
 
-For explicit pinning, supply at least one logical CPU number per worker,
-for example `workers=24` and `cpus=0-23`. Each worker is pinned to one entry
-in list order; entries beyond the worker count are ignored. Pinning limits
-where workers may run and does not reserve CPUs exclusively. In `run.json`,
-`cpus` is `null` for automatic placement or the selected CPU list for pinning.
-Each solve's `cpu` field follows the same convention; it records requested
-pinning, not the CPU where an unpinned solve happened to run.
-Resuming an existing output directory requires the same worker count and
-CPU placement. Use a new output directory when changing either setting.
+| Field | SCIP | discopt |
+| --- | --- | --- |
+| `lp_iterations` | sum of the disjoint rows of the LP statistics table, including strong branching and conflict analysis | the `lp/iters` counter of the LP and MILP routes; none on spatial branch and bound |
+| `root_bound` | "Final Dual Bound" of the "Root Node" statistics | `SolveResult.root_bound` |
+| `pdi` | "primal-dual" integral of the statistics, divided by 100: gap fraction × seconds | none: the result has no bound history, and the callbacks that could build one change the solve |
+| `plugins` | `{name: {time, calls, changes}}` from the presolver and separator tables | none |
+| `features` | marker lines | marker lines |
+
+A solve that is killed has no statistics, so its fields are empty. A feature reports its
+activity by printing lines to the solver's output:
+
+```
+[feature] name=<name> applicable=<0|1> acted=<0|1> seconds=<float>
+```
+
+Per solve and name, `applicable` and `acted` combine as OR and `seconds` as a sum. For
+SCIP, a feature with no marker line whose name matches a plugin uses that plugin's statistics:
+seconds are its time, applicable means calls > 0 and acted means changes > 0. SCIP's tables cut
+names to 17 characters, and the match does too.
+
+`solvers/discopt_worker.py` and the parsers in `bench.py` are part of how results are
+produced. Changing them or how solves run is a harness change, which needs a new
+self-comparison.
 
 ## Test sets
 
@@ -116,15 +147,12 @@ continuous nonconvex. Both sets are development sets: results on them guide
 work but are not a held-out evaluation.
 
 The standard time limit is 60 s for every set, so that results are
-comparable and stored base results can be reused. A longer limit is an
-occasional check for changes aimed at hard instances. As a reference, previous
-runs with 48 pinned workers and both arms solved at 60 s took approximately:
-`smoke` 2–3 minutes, `dev` about 10 minutes, `full` 40–60 minutes; about half
-when the base was reused. Worker count, CPU placement and competing server
-load can change those times.
+comparable. As a reference, a SCIP run of `full` at 60 s with 24 workers took about
+75 minutes. Competing server load can change that.
 
 To run another selection, add a list of instance names as `sets/<name>.txt`
-and pass `<name>` as the set.
+and pass `<name>` as the set. Lists of affected instances are in `sets/affected/`
+and are passed as `affected/<name>`.
 
 ## How results are judged
 
@@ -149,8 +177,7 @@ off a known feasible value makes it wrong. A crashed solve stays an error.
 These values are printed with seven significant digits, so their rounding
 error is far below the check tolerance, and they are the last ones SCIP
 printed, which can be older than the kill. They are read when the solve
-finishes, so only SCIP solves run with a `bench.py` that reads them have them; stored SCIP base results from earlier
-versions are not reused, and the base is solved again once. discopt reports
+finishes, so only SCIP solves run with a `bench.py` that reads them have them. discopt reports
 its result only at the end, so a killed discopt solve has no objective or
 bound.
 
@@ -188,8 +215,10 @@ MINLPLib reference data (from the September 2026 bound audit in
   tolerance.
 
 Times are wall-clock times per solve, including model loading. Shifted
-geometric means use a 1 s shift and count unfinished solves at the time
-limit. Solves are killed at 1.5 × the time limit + 30 s.
+geometric means use a 1 s shift at time limits up to 60 s and a 10 s shift above,
+as recorded in `run.json`, and count unfinished solves at the time limit. A ratio
+is taken between the shifted means, before the shift is subtracted. Solves are
+killed at 1.5 × the time limit + 30 s.
 
 Instances that both arms stop at a limit are compared by gaps, in a section
 after the times. The gap between values a and b is |a − b| / max(|a|, |b|):
@@ -212,8 +241,13 @@ not recover objectives or bounds of killed SCIP solves that an earlier
 version did not read. In `instances.csv`, `base_gap` and `cand_gap` are the
 final gaps of limit solves.
 
-Each solve defaults to one solver thread and automatic CPU placement. It
-runs in a minimal environment, so ambient solver variables on the server
+Two arms that both finish with objectives differing beyond the check tolerance cannot
+both be right. The report flags this as a correctness problem even when both pass the
+checks above or MINLPLib has no reference.
+
+[tools/decide.py](tools/README.md#deciding) computes the default outcome from these results.
+
+Each solve runs with one solver thread in a minimal environment, so ambient solver variables on the server
 cannot change a configuration. The two arms of an instance are queued next
 to each other in a random order. To avoid extra solver concurrency, the
 discopt worker sets `DISCOPT_MILP_CONCURRENT_CROSS=0` (only `0` turns it off), overriding
@@ -258,15 +292,7 @@ Every build is cached under
 short hash of the build scripts and pinned versions, of the lock file of the
 conda environment the build uses and, for SCIP, of the pinned SoPlex and
 PaPILO versions.
-A change to any of them rebuilds and solves the base again. Stored base
-results are keyed by the recipe hash too; for discopt that hash also covers
-[solvers/discopt_worker.py](solvers/discopt_worker.py), so a change to the
-worker solves the base again without rebuilding. For SCIP the key also
-includes the version of the log parser (`SCIP_PARSE` in `bench.py`).
-`run.json` records the recipe hash of the base results as `results_recipe`.
-The cache key also includes CPU placement: automatic placement and each
-selected pinning list use separate stored base results. Results stored by
-the earlier harness without this key field are not reused.
+A change to any of them rebuilds the solver.
 
 ## Server setup
 
@@ -296,8 +322,9 @@ python3 bench.py run --solver scip --base baseline --cand my-feature --set smoke
 python3 bench.py report ~/minlp-bench-data/runs/<run>
 ```
 
-The result classification, the gaps and the reading of killed SCIP solves are
-tested with `python3 -m unittest discover -s tests`.
+The harness is tested with `python3 -m pytest tests -q`, which the Check workflow also runs,
+along with `tools/check_repo.py`, on pull requests and on pushes to `main`. That workflow runs on
+GitHub's own machines, never on the benchmark runner, and it does not start a benchmark.
 
 ## Numerical restoration theory checkpoint (31 October 2026)
 

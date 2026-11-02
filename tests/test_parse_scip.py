@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from bench import classify, parse_scip
+from bench import classify, parse_features, parse_scip
 
 DATA = Path(__file__).parent / "data"
 # MINLPLib reference values; both instances maximize.
@@ -53,6 +53,91 @@ class KilledScipTest(unittest.TestCase):
             "Dual Bound         : +4.51696838413117e+02\n")
         rec = parse_scip(text)
         self.assertEqual((rec["status"], rec["objective"], rec["bound"]), ("time_limit", 262.0, 451.696838413117))
+
+
+class FinalStatisticsTest(unittest.TestCase):
+    """The log of SCIP 10.1.0 on tspn05: optimize, display statistics, stopped by a 6 s limit."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = (DATA / "scip_statistics_tspn05.txt").read_text()
+        cls.rec = parse_scip(cls.text)
+
+    def test_the_short_results_are_unchanged_by_the_full_statistics(self):
+        self.assertEqual(self.rec["status"], "time_limit")
+        self.assertIsNotNone(self.rec["objective"])
+        self.assertIsNotNone(self.rec["bound"])
+        self.assertIsNotNone(self.rec["nodes"])
+
+    def test_lp_iterations_add_the_disjoint_rows(self):
+        # dual LP 817 + diving/probing LP 359; other rows of this log are zero.
+        self.assertEqual(self.rec["lp_iterations"], 817 + 359)
+
+    def test_lp_iterations_leave_out_the_rows_that_are_subsets(self):
+        text = self.text.replace("  resolve instable :       0.00          0          0",
+                                 "  resolve instable :       0.00          5        500")
+        text = text.replace("    (at root node) :          -          0          0",
+                            "    (at root node) :          -          7        700")
+        self.assertEqual(parse_scip(text)["lp_iterations"], 817 + 359)
+
+    def test_the_root_bound_is_the_final_dual_bound_of_the_root_section(self):
+        self.assertAlmostEqual(self.rec["root_bound"], 85.7811776223688)
+
+    def test_the_integral_is_normalized_to_gap_fraction_times_seconds(self):
+        self.assertAlmostEqual(self.rec["pdi"], 5.1242)
+
+    def test_plugins_hold_time_calls_and_changes(self):
+        plugins = self.rec["plugins"]
+        self.assertEqual(plugins["nonlinear"], {"time": 0.0, "calls": 4, "changes": 1})
+        self.assertEqual(plugins["aggregation"]["calls"], 23)
+        self.assertEqual(plugins["aggregation"]["time"], 0.1)
+        self.assertGreater(plugins["aggregation"]["changes"], 0)
+        self.assertEqual(plugins["redvub"], {"time": 0.0, "calls": 0, "changes": 0})
+
+    def test_rows_that_are_not_plugins_are_left_out(self):
+        for name in ("cut pool", "root node", "> cmir"):
+            self.assertNotIn(name, self.rec["plugins"])
+
+    def test_a_row_outside_the_plugin_tables_does_not_count(self):
+        self.assertEqual(self.rec["plugins"]["gomory"]["calls"], 10)  # the cut selector table has a gomory row too
+
+    def test_dash_values_are_unknown(self):
+        text = self.text.replace("  Final Dual Bound : +8.57811776223688e+01", "  Final Dual Bound :          -")
+        text = text.replace("  primal-dual      :     512.42      84.14",
+                            "  primal-dual      :          -          - (problem infeasible)")
+        rec = parse_scip(text)
+        self.assertIsNone(rec["root_bound"])
+        self.assertIsNone(rec["pdi"])
+
+    def test_a_killed_solve_has_no_statistics(self):
+        rec = parse_scip((DATA / "scip_killed_blend480.txt").read_text())
+        self.assertIsNone(rec["lp_iterations"])
+        self.assertIsNone(rec["root_bound"])
+        self.assertIsNone(rec["pdi"])
+        self.assertEqual(rec["plugins"], {})
+
+
+class FeatureMarkerTest(unittest.TestCase):
+    def test_lines_aggregate_per_name(self):
+        text = ("output\n"
+                "[feature] name=gate applicable=1 acted=0 seconds=0.25\n"
+                "[feature] name=gate applicable=0 acted=1 seconds=1e-1\n"
+                "[feature] name=other applicable=0 acted=0 seconds=2\n"
+                "more output\n")
+        features = parse_features(text)
+        self.assertEqual(features["other"], {"applicable": 0, "acted": 0, "seconds": 2.0})
+        self.assertEqual((features["gate"]["applicable"], features["gate"]["acted"]), (1, 1))
+        self.assertAlmostEqual(features["gate"]["seconds"], 0.35)
+
+    def test_malformed_lines_are_ignored(self):
+        for line in ("[feature] name=gate applicable=2 acted=0 seconds=1", "[feature] name=gate acted=0 seconds=1",
+                     "[feature] name=gate applicable=1 acted=0 seconds=nan", "x [feature] name=gate applicable=1 acted=0 seconds=1"):
+            with self.subTest(line=line):
+                self.assertEqual(parse_features(line + "\n"), {})
+
+    def test_a_line_cut_off_by_a_kill_is_skipped(self):
+        text = "[feature] name=gate applicable=1 acted=1 seconds=1.5\n[feature] name=gate applicable=1 acted=1 seconds=2"
+        self.assertEqual(parse_features(text)["gate"]["seconds"], 1.5)
 
 
 if __name__ == "__main__":

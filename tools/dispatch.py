@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""A queue of benchmark runs, submitted one at a time.
+
+    dispatch.py add --name N --solver S --candidate REF --set SET --time-limit T
+                    [--base REF] [--base-opts K=V...] [--cand-opts K=V...]
+                    [--feature F] [--affected LIST]
+    dispatch.py once       the scheduled tick
+    dispatch.py status     a table of the queue
+
+The queue is the file ~/minlp-queue/queue.jsonl (env MINLP_QUEUE), one JSON object
+per line, with status pending, submitted, done or failed. GitHub cancels a job that
+waits more than 24 hours for the runner, so a run is submitted only when no
+Benchmark run is queued or in progress. Runs use the workflow and the sets of `main`
+of minlp-bench: `add` refuses a set or affected list that is not there yet, wherever
+the feature's pull request lives.
+"""
+import argparse
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO = "sergey-gusev94/minlp-bench"
+QUEUE = Path(os.environ.get("MINLP_QUEUE", "~/minlp-queue/queue.jsonl")).expanduser()
+FIND_RUN_ATTEMPTS, FIND_RUN_WAIT = 5, 3.0  # seconds; GitHub lists a new run after a moment
+LOST_AFTER = 1800.0  # seconds without a run on GitHub before a submission counts as failed
+
+
+def gh(*args):
+    """Run gh and return its output; a failure raises CalledProcessError."""
+    return subprocess.run(["gh", *args], check=True, text=True, capture_output=True, timeout=120).stdout
+
+
+def read_queue(path):
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+
+
+def write_queue(path, entries):
+    """Replace the queue file in one step."""
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=path.name, delete=False) as f:
+        f.write("".join(json.dumps(e) + "\n" for e in entries))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, path)
+
+
+def lock(path, wait):
+    """The queue's lock, or None if another invocation holds it and `wait` is false."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(f"{path}.lock", "w")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+    except BlockingIOError:
+        handle.close()
+        return None
+    return handle
+
+
+def workflow_runs():
+    runs = json.loads(gh("run", "list", "-R", REPO, "--workflow", "bench.yml", "--limit", "100",
+                         "--json", "databaseId,status,conclusion,event"))
+    return {r["databaseId"]: r for r in runs}
+
+
+def update(entries, runs, now):
+    """Attach run ids to submissions and close finished entries. True if anything changed."""
+    changed = False
+    claimed = {e.get("run_id") for e in entries}
+    for e in entries:
+        if e["status"] != "submitted":
+            continue
+        if e.get("run_id") is None:
+            new = [i for i, r in runs.items() if i > e["after_run_id"] and r["event"] == "workflow_dispatch"
+                   and i not in claimed]
+            if new:
+                e["run_id"] = min(new)
+                claimed.add(e["run_id"])
+                changed = True
+            elif now - e["submitted_at"] > LOST_AFTER:
+                e["status"] = "failed"
+                e["error"] = "no run appeared on GitHub"
+                changed = True
+                continue
+            else:
+                continue
+        run = runs.get(e["run_id"])
+        if run is None:  # older than the list
+            run = json.loads(gh("run", "view", str(e["run_id"]), "-R", REPO, "--json", "status,conclusion"))
+        if run["status"] == "completed":
+            e["status"] = "done" if run["conclusion"] == "success" else "failed"
+            e["conclusion"] = run["conclusion"]
+            changed = True
+    return changed
+
+
+def submit(entry):
+    args = ["workflow", "run", "bench.yml", "-R", REPO, "--ref", "main"]
+    fields = {"solver": "solver", "candidate": "candidate", "base": "base", "set": "set", "time_limit": "time_limit",
+              "base_opts": "base_opts", "cand_opts": "cand_opts", "feature": "feature", "affected": "affected"}
+    for key, field in fields.items():
+        if entry.get(key) not in (None, ""):
+            args += ["-f", f"{field}={entry[key]}"]
+    gh(*args)
+
+
+def once(path=QUEUE, sleep=time.sleep, clock=time.time):
+    held = lock(path, wait=False)
+    if held is None:
+        print("another invocation holds the queue")
+        return
+    with held:
+        entries = read_queue(path)
+        if not any(e["status"] in ("pending", "submitted") for e in entries):
+            return
+        runs = workflow_runs()
+        if update(entries, runs, clock()):
+            write_queue(path, entries)
+        if any(r["status"] != "completed" for r in runs.values()) or any(e["status"] == "submitted" for e in entries):
+            return
+        entry = next((e for e in entries if e["status"] == "pending"), None)
+        if entry is None:
+            return
+        # Recorded before the call: a crash here must not submit the entry twice.
+        entry.update(status="submitted", after_run_id=max(runs, default=0), submitted_at=clock())
+        write_queue(path, entries)
+        try:
+            submit(entry)
+        except subprocess.SubprocessError as error:
+            text = getattr(error, "stderr", "") or str(error)
+            if re.search(r"HTTP 4(00|04|22)", text):  # GitHub rejects this entry; retrying cannot help
+                entry.update(status="failed", error=text.strip()[-500:])
+            else:  # for example the network: try again at the next tick
+                entry["status"] = "pending"
+            write_queue(path, entries)
+            print(f"entry {entry['id']}: submission failed: {text.strip()}", file=sys.stderr)
+            return
+        for _ in range(FIND_RUN_ATTEMPTS):
+            sleep(FIND_RUN_WAIT)
+            if update(entries, workflow_runs(), clock()):
+                write_queue(path, entries)
+            if entry.get("run_id") is not None:
+                break
+        print(f"entry {entry['id']} submitted: run {entry.get('run_id')}")
+
+
+def on_main(path):
+    """Whether a file exists on main of minlp-bench."""
+    try:
+        gh("api", f"repos/{REPO}/contents/{path}?ref=main", "--silent")
+    except subprocess.CalledProcessError as error:
+        if "HTTP 404" in (error.stderr or ""):
+            return False
+        raise
+    return True
+
+
+def add(a, path=QUEUE):
+    wanted = [f"sets/{a.set}.txt"] + ([f"sets/affected/{a.affected}.txt"] if a.affected else [])
+    absent = [f for f in wanted if not on_main(f)]
+    if absent:
+        sys.exit(f"not on main of minlp-bench: {', '.join(absent)}. Runs check out main, so commit these lists there "
+                 "first; a list on a solver branch or a pull request here is not seen.")
+    with lock(path, wait=True):
+        entries = read_queue(path)
+        entry = {"id": max((e["id"] for e in entries), default=0) + 1, "name": a.name, "solver": a.solver,
+                 "candidate": a.candidate, "base": a.base, "set": a.set, "time_limit": a.time_limit,
+                 "base_opts": a.base_opts, "cand_opts": a.cand_opts, "feature": a.feature, "affected": a.affected,
+                 "status": "pending", "run_id": None}
+        write_queue(path, entries + [entry])
+    print(f"added entry {entry['id']}")
+
+
+def status(path=QUEUE):
+    columns = ("id", "name", "solver", "candidate", "set", "time_limit", "status", "run_id")
+    rows = [columns] + [tuple(str(e.get(c) if e.get(c) is not None else "-") for c in columns) for e in read_queue(path)]
+    widths = [max(len(row[i]) for row in rows) for i in range(len(columns))]
+    for row in rows:
+        print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("add")
+    p.add_argument("--name", required=True, help="<solver>-<feature>, the data directory of the run")
+    p.add_argument("--solver", choices=["scip", "discopt"], required=True)
+    p.add_argument("--candidate", required=True)
+    p.add_argument("--base", default="baseline")
+    p.add_argument("--set", required=True, help="a list in sets/, or affected/NAME")
+    p.add_argument("--time-limit", required=True)
+    p.add_argument("--base-opts", default="")
+    p.add_argument("--cand-opts", default="")
+    p.add_argument("--feature", default="")
+    p.add_argument("--affected", default="", help="name of a list in sets/affected/")
+    sub.add_parser("once")
+    sub.add_parser("status")
+    a = ap.parse_args()
+    try:
+        if a.cmd == "add":
+            add(a)
+        elif a.cmd == "once":
+            once()
+        else:
+            status()
+    except subprocess.SubprocessError as error:
+        sys.exit(f"gh failed: {getattr(error, 'stderr', None) or error}")
+
+
+if __name__ == "__main__":
+    main()

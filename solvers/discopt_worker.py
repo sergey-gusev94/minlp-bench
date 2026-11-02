@@ -1,6 +1,15 @@
 """Solve one .nl file with discopt and write a JSON record.
 
 Usage: discopt_worker.py MODEL.nl TIME_LIMIT OUT.json
+
+This worker is part of how results are produced: a change to it is a harness change
+and needs a new self-comparison.
+
+The record holds what discopt's SolveResult reports. `lp_iterations` is the
+"lp/iters" counter, which only the LP and MILP routes set, so it is None on spatial
+branch and bound. `pdi` stays None: the result has no incumbent or bound history,
+and the callbacks that could build one change the solve (a node callback moves a
+MILP off HiGHS, and any callback skips the recentring and convex-kernel routes).
 """
 import json
 import os
@@ -34,6 +43,9 @@ def main():
         rec["objective"] = number(r.objective)
         rec["bound"] = number(getattr(r, "bound", None))
         rec["nodes"] = number(getattr(r, "node_count", None))
+        rec["lp_iterations"] = number((getattr(r, "solver_stats", None) or {}).get("lp/iters"))
+        rec["root_bound"] = number(getattr(r, "root_bound", None))
+        rec["pdi"] = None
     except BaseException as e:  # record every failure, including import errors
         rec["status"] = "error"
         rec["error"] = repr(e)
