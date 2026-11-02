@@ -530,14 +530,16 @@ def classify(rec, ref):
 def feature_columns(rec, feature):
     """applicable, acted and seconds of the run's feature for one solve, None when unknown.
 
-    From its marker lines, else from the SCIP plugin of that name.
+    From its marker lines, else from the SCIP plugin of that name. A plugin's statistics
+    show an action only through their change counts, which miss a proof of infeasibility or
+    optimality, so zero changes leave `acted` unknown rather than false.
     """
     marker = (rec.get("features") or {}).get(feature)
     if marker:
         return marker["applicable"], marker["acted"], marker["seconds"]
     plugin = (rec.get("plugins") or {}).get((feature or "")[:SCIP_NAME_WIDTH])
     if plugin:
-        return int(plugin["calls"] > 0), int(plugin["changes"] > 0), plugin["time"]
+        return int(plugin["calls"] > 0), 1 if plugin["changes"] > 0 else None, plugin["time"]
     return None, None, None
 
 

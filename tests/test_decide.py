@@ -84,7 +84,9 @@ class ClearCompletionTest(unittest.TestCase):
         self.assertEqual(result["outcome"], "off")
 
     def test_unknown_activity_counts(self):
-        self.assertEqual(run([GAIN])["affected"]["60"]["clear_gains"]["counted"], ["gain"])
+        result = run([GAIN])
+        self.assertEqual(result["affected"]["60"]["clear_gains"]["counted"], ["gain"])
+        self.assertTrue(any("identity is not checked" in n for n in result["notes"]))
 
 
 class CorrectnessTest(unittest.TestCase):
