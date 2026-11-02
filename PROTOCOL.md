@@ -14,6 +14,12 @@ engineering work are out of scope for the main report. An untrusted proposal is
 acceptable only when a complete independent check establishes its mathematical
 claim; interrupted or rejected checks must leave the ordinary solver valid.
 
+A feature that accepts or excludes points by testing rows must agree with the solver's
+feasibility tolerance. A row test has three outcomes: satisfied exactly, the point may be
+accepted; violated by more than the tolerance, the point may be excluded; anything in
+between, the whole attempt refuses and changes nothing. Exact tests on stored decimal data
+otherwise exclude points the solver accepts.
+
 ## 1. Where things live
 
 | Place | Contents |
@@ -252,8 +258,9 @@ A, an instance is judged at the longest limit it ran.
    objectives that differ beyond tolerance counts as a wrong result until investigated.
    Errors are counted.
 2. **Completions on A.** Clear gains and clear losses. Clear means finished within 11/12
-   of the time limit (55 s at 60 s, 550 s at 600 s), the instance is not on the flaky
-   list, and, when activity is known, the feature acted on it in the candidate.
+   of the time limit (55 s at 60 s, 550 s at 600 s) and the instance is not on the flaky
+   list. When activity is known, a gain counts only if the feature acted on the instance
+   in the candidate; a loss counts either way.
 3. **Speed on A.** SGM time ratio on instances both arms finish, with a shift of 1 s at
    60 s and 10 s at 600 s. Node and LP-iteration ratios support it, since they have no
    timing noise. For small A, the per-instance table and seconds saved say more than an
@@ -265,9 +272,9 @@ A, an instance is judged at the longest limit it ran.
    incumbents, which vary with luck.
 5. **Primal-dual integral on all of A,** as an SGM ratio. It covers solved and unsolved
    instances in one number. Where a solver doesn't provide it, it is unknown.
-6. **Outside A.** SCIP identity: on instances outside A that both arms finish, nodes and
-   LP iterations must be equal, except instances that already differ in the
-   self-comparison. A difference means the gate leaks, which is a bug. Discopt identity is
+6. **Outside A.** SCIP identity: on instances outside A, and A instances where the feature
+   did not act, that both arms finish, nodes and LP iterations must be equal, except
+   instances that already differ in the self-comparison. A difference means the gate leaks, which is a bug. Discopt identity is
    checked locally, since discopt has wall-clock sub-budgets; on the server, the SGM
    outside A within the band stands in for it. Gate overhead comes from the solver's
    statistics or marker lines.
@@ -288,11 +295,12 @@ The default outcome is `on` when all of these hold.
 
 - **Safe.**
   - No new wrong result and no new errors.
+  - No clear loss outside A, in any class.
   - Class G: SCIP identity holds outside A (discopt: SGM outside A within the band), and
     gate overhead is negligible (at most 0.1 s on any instance and 0.1% of total solve
     time).
-  - Class C and B: finished-by-both SGM outside A within the band, and no clear loss
-    outside A. Class C's gate cost is part of this.
+  - Class C and B: finished-by-both SGM outside A within the band. Class C's gate cost is
+    part of this.
 - **No harm where we finish.**
   - Class G and C: no clear loss on A. Class B: clear losses at most a third of clear
     gains.
