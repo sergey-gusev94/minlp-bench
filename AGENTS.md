@@ -41,6 +41,8 @@ repositories (minlp-bench, scip-dev, discopt-dev).
 - Checks run locally; there is no CI job. Before opening or merging a PR in minlp-bench, run
   `python3 -m pytest tests -q` and `python3 tools/check_repo.py`; the second keeps large files
   and other unwanted files out of git.
+- Before running a test or a long check, see whether upstream's CI or an existing result already
+  answers the question. PROTOCOL.md section 6 says which tests run when.
 - Build products are ignored: the PDF and LaTeX helpers live in `report/build/`. Run
   `make report` and confirm it builds without errors before opening a report PR.
 
