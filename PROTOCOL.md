@@ -164,6 +164,12 @@ headroom screen → theory → (SCIP ∥ discopt implementation) → local check
    exists.
 2. **Theory.** Write the final mathematics in `report/topics/<topic>/method.tex`,
    with assumptions and the numerical contract. Reviews as in section 7.
+
+   **Both solvers.** A topic is implemented in both solvers when there is a justification
+   for each: a measured benefit in either solver, or target instances that time out or are
+   slow in that solver's baseline. It is left out of a solver only for a reason from data,
+   recorded in the chapter: the method was tried there and doesn't apply (for example, it
+   finds nothing to act on), or that solver already solves the targets quickly.
 3. **Implementation.** Branch `feat/<name>` from the `baseline` tag. Code is written
    cleanly, not copied from prototypes. The behaviour
    sits behind a switch, default off: a SCIP parameter, or a discopt environment
