@@ -192,6 +192,13 @@ headroom screen → theory → (SCIP ∥ discopt implementation) → local check
      discopt: `DISCOPT_DETERMINISTIC=1`, `DISCOPT_MILP_CONCURRENT_CROSS=0`, a node limit
      and a non-binding time limit. An instance that doesn't reproduce between two solves
      of the same build is not usable.
+   - Discopt: the full test suite with the feature's switch on (a run with it on shows
+     what turning it on by default would break), in the test environment of section 6. No
+     test may fail outside the baseline's saved list; rerun a new failure once to rule out
+     timing, then fix it. SCIP: the feature's unit tests; SCIP's full suite isn't run,
+     because the benchmark's `full` run and the periodic `main` comparison cover real solves.
+   - All of these pass before a decision run is queued, because a server run costs far
+     more than they do.
    - Local runs support no timing claims.
 6. **Review** of the diff (section 7).
 7. **Decision runs** (section 5), then **decide** (section 5), **write the
@@ -497,11 +504,10 @@ An implementation bug is fixed and the run repeated; it is not a reason to withd
     setting of section 4. Interactions with earlier features are measured by the periodic
     `main` comparison.
   - `off`: the off-check of section 4, with `main` as the reference.
-- **Tests on the merge result, before merging.** A failure means no merge.
-  - Discopt: the full test suite, in the test environment below. No test may fail outside
-    the baseline's saved list; rerun a new failure once to rule out timing, then fix it.
-  - SCIP: the unit tests of this feature and of every feature already merged. SCIP's full
-    suite isn't run; the periodic `main` comparison covers real solves.
+- **Tests on the merge result, before merging:** the unit tests of this feature and of every
+  feature already merged, which catch two features getting in each other's way. The full
+  suite already ran before the decision run (section 4), so it isn't repeated unless the
+  merge needed a resolution beyond plugin lists and build files. A failure means no merge.
 - **Conflicts.**
   - None: merge after the tests above and the check above pass.
   - Mechanical (for example, adjacent lines in a plugin list): resolve, run the tests and
@@ -523,7 +529,8 @@ explain something they cover.
 | When | What runs |
 | --- | --- |
 | While developing a feature | that feature's tests and the off-check |
-| Before each merge | as above under *Tests on the merge result* |
+| Before queueing a decision run | Discopt's full suite with the switch on; SCIP's feature tests (section 4) |
+| Before each merge | the tests of this feature and of every merged feature, as above |
 | Once per baseline | Discopt's full suite on the baseline, in the test environment below; the list of failures is saved as `solvers/known-test-failures/discopt.txt` |
 
 Discopt's test environment adds the optional packages upstream's CI installs, such as JAX. It is
