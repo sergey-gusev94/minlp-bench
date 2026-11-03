@@ -1106,6 +1106,18 @@ class FairnessRepeatTest(unittest.TestCase):
         self.assertEqual(result["flags"], [])
         self.assertEqual(result["repeats"][0]["kind"], "fairness repeat")
 
+    def test_a_repeat_with_unknown_fairness_does_not_clear_a_disturbed_run(self):
+        disturbed, unknown = [GAIN] + same_search(60, 0.9), [GAIN] + same_search(10, 1.0)
+        unknown += [row(f"pad{i}") for i in range(50)]  # the same instances, but too few controls
+        names = {r["instance"] for r in disturbed}
+        unknown = [r for r in unknown if r["instance"] in names] + same_search(60, 1.0)[10:]
+        for r in unknown[11:]:
+            r["base_nodes"], r["cand_nodes"] = "1", "2"  # no longer identical searches
+        result = recommend([(disturbed, 60.0, SEED), (unknown, 60.0, SEED)], ["gain"], "G", noise(), True)
+        self.assertEqual([f["kind"] for f in result["fairness"]], ["measurement", "fairness repeat"])
+        self.assertIsNone(result["fairness"][1]["disturbed"])
+        self.assertTrue(result["next_action"].startswith("repeat the run: disturbed"))
+
     def test_a_disturbed_run_and_a_disturbed_repeat_are_decided_with_a_reconsider_note(self):
         first, second = [GAIN] + same_search(60, 0.9), [GAIN] + same_search(60, 1.1)
         result = recommend([(first, 60.0, SEED), (second, 60.0, SEED)], ["gain"], "G", noise(), True)

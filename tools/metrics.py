@@ -627,7 +627,9 @@ def choose_measurement(runs, options, affected, noise):
             twins = [indices[k] for k in repeats
                      if instances[indices[k]] == instances[original] and options[indices[k]] == options[original]]
             group = [original] + twins
-            chosen = next((i for i in group if not fair[i]["disturbed"]), original)
+            # Replace a disturbed original only by a repeat known to pass; an unknown one proves nothing.
+            chosen = original if fair[original]["disturbed"] is not True else \
+                next((i for i in twins if fair[i]["disturbed"] is False), original)
             for i in group:
                 kinds[i] = "measurement" if i == chosen else "fairness repeat"
             if twins and all(fair[i]["disturbed"] for i in group):
