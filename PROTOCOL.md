@@ -497,8 +497,13 @@ An implementation bug is fixed and the run repeated; it is not a reason to withd
     setting of section 4. Interactions with earlier features are measured by the periodic
     `main` comparison.
   - `off`: the off-check of section 4, with `main` as the reference.
+- **Tests on the merge result, before merging.** A failure means no merge.
+  - Discopt: the full test suite. Its failures must equal the baseline's saved list
+    (below); any new failure is fixed first.
+  - SCIP: the unit tests of this feature and of every feature already merged. SCIP's full
+    suite isn't run; the periodic `main` comparison covers real solves.
 - **Conflicts.**
-  - None: merge after the solver's tests pass on the merge result.
+  - None: merge after the tests above and the check above pass.
   - Mechanical (for example, adjacent lines in a plugin list): resolve, run the tests and
     the check above, one reviewer checks the resolution.
   - Semantic (the resolution needs a design choice, or the check above fails): adapt the
@@ -508,6 +513,21 @@ An implementation bug is fixed and the run repeated; it is not a reason to withd
   responsible, and turn its default off or remove it, with a ledger row saying why. Then
   resume.
 - Agents merge on their own once the decision is written and, where section 5 asks for it, checked.
+
+### Running tests
+
+Before running anything, check whether an existing result already answers the question. Upstream's
+CI and the self-comparison say whether a baseline is healthy, so a baseline isn't tested again to
+explain something they cover.
+
+| When | What runs |
+| --- | --- |
+| While developing a feature | that feature's tests and the off-check |
+| Before each merge | as above under *Tests on the merge result* |
+| Once per baseline | Discopt's full suite on the baseline, in the test environment below; the list of failures is saved as `solvers/known-test-failures/discopt.txt` |
+
+Discopt's test environment adds the optional packages upstream's CI installs, such as JAX. It is
+separate from the benchmark build, which stays as it is.
 
 ## 7. Reviews
 
