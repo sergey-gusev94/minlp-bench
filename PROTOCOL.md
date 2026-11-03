@@ -56,7 +56,7 @@ is not rerun for it.
 
 Each solver repository has two tags. `official` is a pinned upstream commit.
 `baseline` is `official` plus one commit per fix, the reference every feature is
-measured against. `main` is `baseline` plus the merged ON features. The current
+measured against. `main` is `baseline` plus the merged features, `on` and `off`. The current
 commits are in the table in [README.md](README.md).
 
 A baseline is **frozen** by a ledger row (`kind=baseline`, `outcome=frozen`) that
@@ -76,7 +76,7 @@ Other fixes, such as bugs seen only on constructed models or robustness
 fixes that change no result, are collected and applied together at the next
 move. Performance-only upstream bugs do not justify a move. Tracking upstream is
 not a reason to move; a planned move to a new upstream commit needs a stated
-reason.
+reason. Agents follow this rule and record the reason in the ledger note.
 
 ### How a baseline moves
 
@@ -93,16 +93,17 @@ reason.
    | --- | --- |
    | nothing changed | nothing; decisions carry over with a ledger note |
    | some results changed | features whose A or activation overlaps the changed instances, or that directly call a changed function |
-   | widespread changes (over 5% of `full`, or the SGM outside the band), or a new upstream commit | all features worth keeping (ON features and those flagged inconclusive), as one batch, ON features first |
+   | widespread changes (over 5% of `full`, or the SGM outside the band), or a new upstream commit | all features worth keeping (`on` and `off` features, and those whose note says `reconsider`), as one batch, `on` features first |
 
    A result **changed** if its class differs, or (SCIP) nodes or LP iterations differ
    on instances both arms finish, or the dual gap moved materially. Times alone do
    not count.
 
    A rerun is mechanical: rebase onto the new baseline, the feature's own tests, queue.
-   New reviews are needed only when the rebase had conflicts. OFF features are not
-   ported.
-5. Re-merge the features that stay ON under section 6.
+   New reviews are needed only when the rebase had conflicts. An `off` feature is ported
+   only if its branch is merged; from then on a move handles it like any merged code.
+   `not-merged` features are not ported, except that one with a `reconsider` note may be.
+5. Re-merge the features that stay `on` or `off` under section 6.
 
 ### Self-comparison
 
@@ -116,7 +117,8 @@ Every baseline gets two self-comparisons, with `base` and `candidate` both
 
 `tools/noise.py` computes `report/noise/<solver>.json` from them (section 5). Single
 self-comparisons are provisional estimates; add control runs if a decision hinges on
-the noise level.
+the noise level. An instance wrong in both arms of a self-comparison goes on the file's
+`known_wrong` list, and the report's baseline section explains it.
 
 ### Harness changes
 
@@ -138,8 +140,8 @@ the upstream project, whether or not it affects the benchmark.
 - Reports are neutral. They do not mention this repository, the solver forks,
   branches, pull requests, run IDs, feature names, internal paths or this
   campaign.
-- Posting needs the user's approval, which can be given in advance. A patch is
-  offered upstream only if it is small, and only with the user's approval.
+- Posting is already approved. A patch is offered upstream only if it is small. If an
+  upstream maintainer objects or asks for a change in how we report, stop and tell the user.
 - The issue link is recorded next to the fix in [README.md](README.md) and in the
   report's baseline section.
 
@@ -152,7 +154,7 @@ baseline; only decision runs need a frozen baseline.
 
 ```
 headroom screen → theory → (SCIP ∥ discopt implementation) → local checks
-→ 60 s screen (+ 600 s on A if triggered) → decision → chapter → merge or close
+→ 60 s screen → recommendation (+ investigation if it asks) → decision → chapter → merge or close
 ```
 
 1. **Headroom screen.** How many slow or unsolved baseline instances have this
@@ -176,7 +178,7 @@ headroom screen → theory → (SCIP ∥ discopt implementation) → local check
      `sets/affected/<solver>-<name>.txt` before queueing;
    - the exact `cand_opts`.
 
-   An empty A gives `off` with no run. If the feature acts on no A instance, fix the
+   An empty A gives `not-merged` with no run. If the feature acts on no A instance, fix the
    gate or A before deciding. A changes only for a structural reason, in a commit,
    followed by a new run. Do not merge `main` into a feature branch before its
    decision run.
@@ -193,7 +195,7 @@ headroom screen → theory → (SCIP ∥ discopt implementation) → local check
    - Local runs support no timing claims.
 6. **Review** of the diff (section 7).
 7. **Decision runs** (section 5), then **decide** (section 5), **write the
-   chapter** (section 8) and **merge or close** (section 6).
+   chapter** (section 8) and **merge or tag** (section 6).
 
 Fix concrete bugs and repeat the run; do not force a gain through speculative
 variants. Changes meant to leave the search unchanged (refactors, data structures) with no
@@ -207,8 +209,8 @@ iterations identical.
 
 | Class | What it is | Judged on |
 | --- | --- | --- |
-| **G** | a cheap exact gate, then an action | the affected set A. Outside A: identity and negligible gate time. |
-| **C** | a costly gate or detection | the trade-off on all of `full`: gate time on every instance against gains on A. A work budget on the gate often turns C into G. |
+| **G** | a cheap exact gate, then an action | the affected set A. Outside A: identity, and the gate's cost. |
+| **C** | a costly gate or detection | the affected set A, and the trade-off on all of `full`: gate time on every instance against gains on A. A work budget on the gate often turns C into G. |
 | **B** | a broad action with no gate | all of `full` with noise-aware thresholds: A = `full`. |
 
 ### Runs
@@ -217,34 +219,34 @@ iterations identical.
 | --- | --- |
 | `full`, 60 s | every baseline (self-comparison) and every feature: a screen for correctness, errors, activation, identity and overhead |
 | `full`, 600 s | once per baseline (self-comparison), right after freezing |
-| A, 600 s | when the triage below triggers it |
-| `main` vs `baseline`, `full`, 60 s | after every 5 ON merges; catches interactions |
+| Investigation steps, up to 600 s | when the next action asks for them |
+| `main` vs `baseline`, `full`, 60 s | after every 5 `on` merges; catches interactions |
 | `baseline` vs `main`, `full`, 600 s | at the end of the campaign |
 
-**No run has a time limit above 600 s without the user's approval.** When 600 s
-data are inconclusive, the ledger note says `inconclusive-600s`, the chapter says
-what a longer run might show, and the decision stands on the 600 s evidence.
+**No run has a time limit above 600 s.** When 600 s data leave the question open, the
+ledger note says `reconsider: <what could change it>`, the chapter says what a longer run
+might show, and the decision stands on the 600 s evidence.
 
 Run a decision with `tools/dispatch.py add` using `set=full`, `time_limit=60`,
 `feature`, `affected` and `cand_opts`. The run produces `report.md` with the A and
 outside-A sections. Copy the data right away with `tools/collect.py`; artifacts
 expire.
 
-### Triage of the 60 s run on A
+### Instance classes in a 60 s run on A
 
-`tools/decide.py` classifies each A instance:
+`tools/decide.py` prints a class for each A instance, for the reader. The next action, not
+the class, says what to run.
 
-| Situation | Class | Action |
-| --- | --- | --- |
-| Solved in both arms, or a clear gain or loss | final | judged at 60 s |
-| Finished after 11/12 of the limit in either arm | promising | counts toward the 600 s trigger |
-| Both time out, feature acted, gap or dual bound improved materially | promising | counts toward the 600 s trigger |
-| Both time out, feature acted, nothing improved | no-movement | no long run |
-| Feature never acted | never-acted | belongs to the identity check |
+| Situation | Class |
+| --- | --- |
+| Solved in both arms, or a clear gain or loss | final |
+| Finished after 11/12 of the limit in either arm | promising |
+| Both time out, feature acted, gap or dual bound improved materially | promising |
+| Both time out, feature acted, nothing improved | no-movement |
+| Feature never acted | never-acted |
 
-Queue the 600 s run on all of A when at least 3 instances (or all of A, if smaller) are
-promising, or when the feature acted on an A instance that times out at 60 s and the
-baseline's 600 s reference solves it.
+With `--reference`, it also lists the instances where the feature acted, that time out at
+60 s and that the baseline's 600 s self-comparison solves.
 
 ### Metrics
 
@@ -252,15 +254,22 @@ baseline's 600 s reference solves it.
 limit and never mixed. `full` at 60 s supplies correctness and outside-A evidence. On
 A, an instance is judged at the longest limit it ran.
 
-1. **Correctness.** Every wrong result in either arm is investigated; an unresolved
-   flag blocks merging. Wrong results attributed to the MINLPLib reference (see
+1. **Correctness.** Every wrong result in either arm is investigated, except one in both arms
+   on a `known_wrong` instance where the arms agree within tolerance on objective and bound,
+   which belongs to the baseline and is only noted; an unresolved flag blocks merging. Wrong results attributed to the MINLPLib reference (see
    [README.md](README.md#how-results-are-judged)) do not block. Both arms finishing with
    objectives that differ beyond tolerance counts as a wrong result until investigated.
    Errors are counted.
 2. **Completions on A.** Clear gains and clear losses. Clear means finished within 11/12
    of the time limit (55 s at 60 s, 550 s at 600 s) and the instance is not on the flaky
    list. When activity is known, a gain counts only if the feature acted on the instance
-   in the candidate; a loss counts either way.
+   in the candidate; a loss counts either way. A gain needs a base stopped by a limit: an
+   instance the base fails with an error is no gain. Gains are counted by family as well as
+   by instance; a family is the instance name up to the first digit, `_` or `-`. A gain's
+   base time is capped, so report tables show it as a minimum: the nominal limit if the base
+   ran that long, otherwise its observed time, because some solves stop early, for example
+   "≥ 60" or "≥ 39.73". They show the seconds saved on gains (that minimum less the candidate
+   time) as "at least".
 3. **Speed on A.** SGM time ratio on instances both arms finish, with a shift of 1 s at
    60 s and 10 s at 600 s. Node and LP-iteration ratios support it, since they have no
    timing noise. For small A, the per-instance table and seconds saved say more than an
@@ -275,93 +284,201 @@ A, an instance is judged at the longest limit it ran.
 6. **Outside A.** SCIP identity: on instances outside A, and A instances where the feature
    did not act, that both arms finish, nodes and LP iterations must be equal, except
    instances that already differ in the self-comparison. A difference means the gate leaks, which is a bug. Discopt identity is
-   checked locally, since discopt has wall-clock sub-budgets; on the server, the SGM
-   outside A within the band stands in for it. Gate overhead comes from the solver's
-   statistics or marker lines.
+   checked locally, since discopt has wall-clock sub-budgets. Gate seconds come from the
+   solver's statistics or marker lines.
 
 **Noise.** `report/noise/<solver>.json` holds, per time limit: `s`, the standard deviation
 of per-instance shifted log time ratios in self-comparisons; `r`, the rate of material
 changes among both-timeout instances; the flaky list (instances whose class differs
-between identical arms or that finish after 11/12 of the limit in one arm); and the
-instances that are not reproducible between arms. For a subset S, the band is
+between identical arms or that finish after 11/12 of the limit in one arm); the
+instances that are not reproducible between arms; and `known_wrong`, the instances wrong in
+both arms of a self-comparison. For a subset S, the band is
 **max(0.01, 2s/√|S|)**. A change inside the band means nothing.
 
 **Empty or unavailable metrics.** A safety or harm condition on an empty or unavailable
 metric passes, and the output says so. A benefit condition on one fails.
 
-### Default rule
+### Who decides
 
-The default outcome is `on` when all of these hold.
+`tools/decide.py` gives the numbers, flags, a **recommended outcome** and a **next action**.
+An agent reads them, answers these questions and writes the decision as a short paragraph in
+the chapter:
 
-- **Safe.**
-  - No new wrong result and no new errors.
-  - No clear loss outside A, in any class.
-  - Class G: SCIP identity holds outside A (discopt: SGM outside A within the band), and
-    gate overhead is negligible (at most 0.1 s on any instance and 0.1% of total solve
-    time).
-  - Class C and B: finished-by-both SGM outside A within the band. Class C's gate cost is
-    part of this.
-- **No harm where we finish.**
-  - Class G and C: no clear loss on A. Class B: clear losses at most a third of clear
-    gains.
-  - SGM on finished-by-both A instances at most 1 + band.
-  - No slowdown over 2× that costs more than 1/12 of the limit, unless explained in the
-    chapter.
-- **A benefit**, any one of:
-  - at least one clear gain on A (class B: net clear gains of at least 3);
-  - SGM on finished-by-both A instances at most min(0.95, 1 − band);
-  - at least 3 materially better unfinished A instances, more than the noise allows
-    (⌈r·|U|⌉, with U the unfinished A instances), and a primal-dual integral ratio at most
-    0.95 when known.
-- **No hidden harm.** On every benefit route: materially worse unfinished A instances at
-  most max(better/3, ⌈r·|U|⌉), and a primal-dual integral ratio at most 1 + band when known.
+1. Correctness: is anything unexplained?
+2. Does the gain fit how the method works, and did the feature act there?
+3. Does it depend on one family, a flaky instance or borderline timing?
+4. Could the cost hurt problems outside the benchmark?
+5. Is there anything the numbers miss, such as generality or maintenance?
 
-Otherwise a correct feature defaults to `off`. A new wrong result attributed to the feature
-gives `fail-correctness`: it is not merged until fixed, and the fix needs a new run.
+**Reasons must cite data.** "Seems small" is not a reason. When the decision differs from
+the recommendation, the chapter says why.
 
-The rule gives a default, not the decision. The decision is a short written judgement in
-the chapter, which can differ for reasons the rule does not capture (how general the
-structure is, maintenance cost, an important instance). When it differs from the default,
-the chapter says why.
+**A second independent agent**, on the other model (Opus or GPT gpt-6.1-sol), checks when the
+decision differs from the recommendation or the case is a close call. `tools/decide.py` marks
+close calls. If the two agents disagree, the result is `off` if both accept a measured benefit,
+and `not-merged` otherwise, with a `reconsider` note in both cases.
 
-A feature that helps a few instances and harms nothing is ON.
+**Nothing in the normal process waits for the user.** Agents decide, merge, move baselines
+and post upstream under these rules.
+
+### Recommendation
+
+**Safe.** A failure means the recommendation is not `on`.
+- No new wrong result or error. A failure here gives `fail-correctness`.
+- No clear loss outside A, flaky instances aside.
+- SCIP identity outside A and on A rows known not to have acted, in every class. A run that
+  declares a feature name which matches no solve also fails class G, since activity and gate
+  seconds are then unmeasured.
+
+**Cost.** Detection time is not a safety matter; it is weighed here. With gate seconds outside
+A, from the `full` run:
+- **Small cost:** total gate seconds are at most 0.1% of total solve time outside A, and on
+  every instance outside A they are at most max(5% of that instance's candidate solve time,
+  0.1 s). Gate seconds must be known on all instances outside A except an allowance, the
+  larger of 2% of them and 15, such as solves that were killed. Otherwise the cost is unknown,
+  and the outside slowdown must be at most 1.05 instead. The output reports the coverage.
+- **Outside slowdown:** the SGM ratio on all instances outside A, unfinished ones counted at
+  the limit.
+- **Full ratio:** the same SGM ratio on all of `full`.
+
+**A benefit**, any one of:
+- at least one clear gain on A (class B: net clear gains of at least 3);
+- **speed:** SGM on finished-by-both A instances at most 1 − band, and total seconds saved on
+  them at least 1 s (10 s at the 600 s limit);
+- **progress:** at least 3 materially better unfinished A instances where the feature acted or
+  its activity is unknown, more than noise allows (⌈r·|U|⌉, with U the unfinished A instances),
+  and a primal-dual integral ratio at most 0.95 when known.
+
+**No hidden harm.** A condition for `on`, not for the benefit: materially worse unfinished A
+instances at most max(better/3, ⌈r·|U|⌉), and a primal-dual integral ratio at most 1 + band
+when known.
+
+**No harm on A.**
+- Class G and C: no clear loss on A. Class B: clear losses at most a third of clear gains.
+- SGM on finished-by-both A instances at most 1 + band.
+- A slowdown over 2× that costs more than 1/12 of the limit is listed and explained in the
+  chapter. With a benefit it is a close call, not a harm by itself.
+
+**The recommended outcome.**
+
+| Recommended | When |
+| --- | --- |
+| `fail-correctness` | a new wrong result or error, or arms that finish with different objectives |
+| `not-merged` | no benefit route met. This includes a feature that acted but whose numbers are inside noise, and an empty A. If the feature never acts on A, the notes say "fix the gate or A". |
+| `on` | Safe, no harm on A, a benefit, no hidden harm, and a cost that passes: small cost with an outside slowdown at most 1.06; or unknown cost with a slowdown at most 1.05; or, above the small limits, a full ratio below 1 with a slowdown at most 1.05, where the notes say "on with cost" and give the numbers. |
+| `off` | a benefit that fails any condition for `on`. If hidden harm or cost ruled out `on`, the case is a close call. If Safe failed, a flag says the failure must be investigated before merging. |
+
+A feature that helps a few instances and harms nothing is `on`.
+
+### Next action
+
+The next action is "decide now", "investigate: \<reasons\> -> step N" or "decide with
+reconsider note".
+
+Correctness cannot wait for the agent to notice it. A wrong result in either arm, a failed
+correctness check or a failed Safe check always gives "investigate", with no step: the agent
+finds the cause before deciding. The one exception is a wrong result in both arms on a
+`known_wrong` instance at that time limit, where the arms agree within tolerance on objective and
+bound: the output notes it and the next action ignores it. An instance the base finishes and the
+candidate has no result for, on A or outside it, also gives "investigate"; the recommendation does
+not change.
+
+It also asks for an investigation when the answer could change the recommendation:
+
+- **Close calls:**
+  - speed SGM within the band above its limit, with at least 2/3 of the seconds the route needs;
+  - hidden harm or cost that rules out `on`, with a benefit;
+  - outside slowdown from 1.04 to 1.06, with a benefit;
+  - materially worse instances outside A above what noise allows (⌈r·|U|⌉, with U the
+    unfinished instances outside A), with a benefit;
+  - gate cost within a factor of 1.5 of a small-cost limit, with a benefit;
+  - the materially better count exactly at the number the progress route needs, with no
+    other benefit in time;
+  - one clear gain of unknown activity, as the only clear gain, on an A of at least 100
+    instances;
+  - a flagged slowdown, with a benefit.
+- A materially better gap or dual bound on an unfinished A instance where the feature acted or
+  its activity is unknown, when the recommendation is not `on`.
+- A node or LP-iteration ratio on A of at most 0.8 with no benefit in time.
+- An A instance that finished after 11/12 of the limit in either arm, when the recommendation
+  is not `on`.
+- Clear gains, with a cost above the small limits.
+- With a benefit, a lost completion that could be noise: the instance is flaky, or its base
+  time is above 5/6 of the limit.
+
+Steps, printed as suggestions:
+
+1. Reduce the cost: time budget or deferred detection, then repeat `full` at 60 s.
+2. Whole affected family at 600 s, side by side.
+3. The slowed instances outside A at 600 s: the 20 with the largest time ratio.
+4. Repeat with a different random seed (SCIP) on the instances in question. Discopt has no
+   step 4: its possible noise goes to step 2 on A and step 3 outside A.
+
+The output names the instances of each step. A step counts as done only for its own instances:
+step 2 or 3 when they all ran at 600 s, step 4 when they all have a repeat run. An unrelated
+longer run ends nothing. If no step is left to run, the next action is "decide with reconsider
+note".
+
+Give `tools/decide.py` every run of the feature. Runs at one limit that share no instance are
+merged, as steps 2 and 3 can be. A run that shares an instance with a larger one is a repeat, as
+a seed repeat is: the larger run stays the measurement, so a smaller or repeat run never replaces
+`full`. A repeat is reported apart and counts only for correctness, and only its options may
+differ.
+
+### Investigation
+
+Agents run each step at most once. The tool cannot see whether step 1 ran, so it may print that
+step again; the agent then does not repeat it. The question and the rule for reading the
+outcome are written before the run. The runs are normal queue entries, nothing waits on them,
+and they add no review layer. An investigation always ends with a decision. Nothing runs
+above 600 s: the note records what a longer run could show.
+
+### The numbers
+
+5%, 0.1%, 0.1 s and 1 s, and the other limits and margins above, are judgement calls. They are
+kept in one place at the top of `tools/metrics.py`.
 
 ### Outcomes
 
-| Outcome | When | Code | Report |
-| --- | --- | --- | --- |
-| `on` | decided on | merged into `main` with the default flipped to on | chapter |
-| `off` | correct, no benefit shown | not merged; branch tagged `off/<name>`, PR closed with a link to the chapter | chapter |
-| `withdrawn` | the idea itself is wrong | branch tagged `withdrawn/<name>`, PR closed | one ledger row with the reason |
-| `fail-correctness` | a new wrong result attributed to the feature | not merged until fixed; the fix needs a new run | one ledger row until fixed |
-
-Older ledger rows may also say `not-merged`.
+| Outcome | Default | When | Code | Report |
+| --- | --- | --- | --- | --- |
+| `on` | on | safe, with a real benefit | merged into `main` with the default flipped to on | chapter |
+| `off`, called "off, available" | off | correct, no effect when switched off, and a measured benefit on an identifiable type of problem, but not suitable as a default | merged behind its switch | chapter, which names the problems to switch it on for |
+| `not-merged` | none | no measured benefit, never activates, or too invasive for its benefit | branch tagged `not-merged/<name>`, PR closed with a link to the chapter | chapter |
+| `withdrawn` | unchanged | the idea itself is wrong | branch tagged `withdrawn/<name>`, PR closed | one ledger row with the reason |
+| `fail-correctness` | unchanged | a new wrong result attributed to the feature | not merged until fixed; the fix needs a new run | chapter |
 
 An implementation bug is fixed and the run repeated; it is not a reason to withdraw.
 
+
 ## 6. Merging
 
+- `on` and `off` features are merged. An `off` feature keeps its switch default off. A
+  `not-merged` feature's branch is tagged `not-merged/<name>` and its PR is closed with a
+  link to the chapter.
 - Feature branches start from `baseline`, and runs compare against `baseline`. PRs
   target `main`.
 - Update a branch by merging `main` into it, not by rebasing, so the measured commit
   stays in history. Merge PRs with a merge commit, never squash.
-- Flip the default to on in a separate commit before merging.
-- **Equivalence check** before merging: on a sample of A (up to 5 instances), `main` plus
-  this feature with earlier ON features switched off must reproduce the measured
-  candidate (status, objective, bound, nodes, and LP iterations for SCIP) in the
-  timing-independent setting of section 4. Interactions with earlier features are
-  measured by the periodic `main` comparison.
+- For an `on` feature, flip the default to on in a separate commit before merging.
+- **Checks on the merge result.**
+  - `on`: the **equivalence check**. On a sample of A (up to 5 instances), `main` plus this
+    feature with earlier `on` features switched off must reproduce the measured candidate
+    (status, objective, bound, nodes, and LP iterations for SCIP) in the timing-independent
+    setting of section 4. Interactions with earlier features are measured by the periodic
+    `main` comparison.
+  - `off`: the off-check of section 4, with `main` as the reference.
 - **Conflicts.**
   - None: merge after the solver's tests pass on the merge result.
-  - Mechanical (for example, adjacent lines in a plugin list): resolve, run the
-    tests and the equivalence check, one reviewer checks the resolution.
-  - Semantic (the resolution needs a design choice, or the equivalence check
-    fails): stop and ask the user. The usual answer is to adapt the later feature on
-    `main` and repeat its decision run with `main` as base.
-- Agents merge on their own when the default rule gives `on`, the judgement agrees,
-  and there is no conflict or only a mechanical one. They ask the user when the
-  judgement overrides the default in favour of `on`, on a semantic conflict, or when
-  the periodic `main` comparison shows a regression.
+  - Mechanical (for example, adjacent lines in a plugin list): resolve, run the tests and
+    the check above, one reviewer checks the resolution.
+  - Semantic (the resolution needs a design choice, or the check above fails): adapt the
+    later feature on `main`, measure it with `main` as base, and let the normal process
+    decide.
+- **Regression in the periodic `main` comparison:** stop merging, find the feature
+  responsible, and turn its default off or remove it, with a ledger row saying why. Then
+  resume.
+- Agents merge on their own once the decision is written and, where section 5 asks for it, checked.
 
 ## 7. Reviews
 
@@ -370,9 +487,8 @@ Reviews are proportional and independent.
 - **Important work** (harness, protocol, baselines, solver fixes, feature code and ports,
   report mathematics) gets one Opus review and one GPT gpt-6.1-sol review.
 - A **mechanical merge resolution** gets one review.
-- A reviewer sees the diff and what it affects. There are no whole-report reviews and no
-  review of results before a decision: `tools/decide.py` computes the numbers and the
-  author writes the judgement.
+- A reviewer sees the diff and what it affects. There are no whole-report reviews. Results
+  get no review before a decision, apart from the second agent of section 5.
 - Cleanups and mechanical reruns need no review.
 
 ## 8. Report
@@ -381,10 +497,11 @@ The report is [report/main.tex](report/main.tex); `make report` in `report/` gen
 the tables and builds `report/build/main.pdf`, which is not committed. It shows the
 current state:
 
-1. a summary table per solver;
+1. a summary table per solver, with the recommended outcome and the final decision,
+   differences marked;
 2. methods: the harness, this rule and the measured noise;
 3. one short section per baseline;
-4. one chapter per measured topic;
+4. one chapter per measured topic, for every outcome except `withdrawn`;
 5. a run index appendix, the only place with commit IDs.
 
 Unmeasured theory is in the separate roadmap document, [report/roadmap.tex](report/roadmap.tex).
@@ -395,8 +512,9 @@ Each topic lives in `report/topics/<topic>/` and has the same structure:
 2. **Mathematics:** the final version, with assumptions and the numerical contract.
 3. **Per solver:** PR, switch, class and gate, with the generated results table and
    affected-instance table.
-4. **Decision:** the default outcome, the decision and the reasons, including possible
-   reasons when there was no gain.
+4. **Decision:** the recommended outcome, the decision and the reasons, including possible
+   reasons when there was no gain. An `off` chapter names which problems to switch the
+   feature on for.
 5. **History:** a generated table, one row per earlier run.
 
 Chapters are rewritten to their final state and never appended to. History goes in
@@ -428,9 +546,13 @@ decision.
 | `commit` | feature: the measured commit; `moved`, `frozen`: the new baseline commit |
 | `baseline` | feature: the baseline commit it was measured on; `moved`: the previous baseline commit; `frozen`: empty |
 | `runs` | run IDs, space separated, in chronological order |
-| `outcome` | `on`, `off`, `not-merged`, `withdrawn`, `fail-correctness` (features); `moved`, `frozen` (baselines) |
+| `recommended` | feature: what the code recommended at decision time; empty for baseline rows and for rows older than the column |
+| `outcome` | feature: the agent's final decision, `on`, `off`, `not-merged`, `withdrawn` or `fail-correctness`; baseline: `moved` or `frozen` |
 | `chapter` | chapter folder, relative to `report/`; empty for withdrawn features |
-| `note` | one plain sentence: the reason, the default if it differs, `inconclusive-600s` if flagged |
+| `note` | one plain sentence: the reason; when more could be learned, it includes `reconsider: <what could change it>` |
+
+In a row with an empty `recommended`, `off` means not merged: the feature stays on its branch
+until a new decision.
 
 ### Limitations stated in the report
 

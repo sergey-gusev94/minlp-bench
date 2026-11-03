@@ -38,7 +38,7 @@ Solver bugs found in the work are reported upstream:
 | Discopt | [#1952](https://github.com/jkitchin/discopt/issues/1952)–[#1956](https://github.com/jkitchin/discopt/issues/1956), [#1958](https://github.com/jkitchin/discopt/issues/1958) | upstream [#1967](https://github.com/jkitchin/discopt/pull/1967), in `baseline` |
 | Discopt | [#1964](https://github.com/jkitchin/discopt/issues/1964)–[#1966](https://github.com/jkitchin/discopt/issues/1966) | upstream [#1971](https://github.com/jkitchin/discopt/pull/1971), in `baseline` |
 | Discopt | [#2090](https://github.com/jkitchin/discopt/issues/2090), [#2091](https://github.com/jkitchin/discopt/issues/2091) | upstream [#2094](https://github.com/jkitchin/discopt/pull/2094), in `baseline` |
-| Discopt | [#2097](https://github.com/jkitchin/discopt/issues/2097)–[#2100](https://github.com/jkitchin/discopt/issues/2100) | not fixed: wrong results on constructed rows, and a time-limit overrun on shared sums |
+| Discopt | [#2097](https://github.com/jkitchin/discopt/issues/2097)–[#2100](https://github.com/jkitchin/discopt/issues/2100) | fixed upstream, after the baseline: wrong results on constructed rows, and a time-limit overrun on shared sums |
 
 GitHub Actions are disabled in both solver repositories so that pushes do not run the upstream
 CI. The SCIP repository omits upstream history because an old upstream commit
@@ -252,7 +252,7 @@ Two arms that both finish with objectives differing beyond the check tolerance c
 both be right. The report flags this as a correctness problem even when both pass the
 checks above or MINLPLib has no reference.
 
-[tools/decide.py](tools/README.md#deciding) computes the default outcome from these results.
+[tools/decide.py](tools/README.md#deciding) computes the recommended outcome and next action from these results.
 
 Each solve runs with one solver thread in a minimal environment, so ambient solver variables on the server
 cannot change a configuration. The two arms of an instance are queued next
