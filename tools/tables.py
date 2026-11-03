@@ -341,7 +341,7 @@ def generate(report_dir, sets_dir):
     ledger = list(csv.DictReader(ledger_text.splitlines()))
     latest = {(row["solver"], row["name"]): row for row in latest_decisions(ledger_text, CURRENT_OUTCOMES)}
     dates = baseline_dates(ledger)
-    decided = set()  # (topic, solver) pairs with a current ledger row
+    decided = set()  # (topic, solver) pairs with a ledger row
     for solver in SOLVERS:
         summary = []
         for (s, feature), row in sorted(latest.items(), key=lambda item: FEATURE_TO_TOPIC.get(item[0], item[0][1])):
@@ -388,13 +388,12 @@ def generate(report_dir, sets_dir):
         topic = meta_path.parent.name
         (out / f"topic-{topic}.tex").write_text(topic_chapter(topic, topic_meta))
         for solver in topic_meta.get("solvers") or {}:
+            stem = out / f"{topic}-{solver}"
             (out / f"{topic}-{solver}-meta.tex").write_text(meta_table(topic_meta, solver))
-            # A feature declared before its first decision has no ledger row yet.
-            if (topic, solver) not in decided:
-                text = "\\noindent No decision yet.\n"
-                (out / f"{topic}-{solver}-results.tex").write_text(text)
-                (out / f"{topic}-{solver}-affected.tex").write_text(text)
-                (out / f"{topic}-{solver}-history.tex").write_text(history_table([], dates))
+            if (topic, solver) not in decided:  # declared before its first decision
+                for part in ("results", "affected"):
+                    Path(f"{stem}-{part}.tex").write_text("\\noindent No decision yet.\n")
+                Path(f"{stem}-history.tex").write_text(history_table([], dates))
     (out / "noise.tex").write_text(noise_table(report_dir))
     index = []
     for (name, run_id), (run, _) in sorted(runs.items(), key=lambda item: item[0][1]):
