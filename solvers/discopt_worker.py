@@ -29,6 +29,8 @@ def main():
         # Avoid extra solver concurrency: run discopt's HiGHS cross-check after the main solve.
         os.environ.setdefault("DISCOPT_MILP_CONCURRENT_CROSS", "0")
         rec["milp_concurrent_cross"] = os.environ.get("DISCOPT_MILP_CONCURRENT_CROSS")
+        # Discopt prints the [feature] lines this harness reads only when this is set.
+        os.environ.setdefault("DISCOPT_FEATURE_MARKERS", "1")
         import discopt
         from discopt.modeling import from_nl
 

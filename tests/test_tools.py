@@ -911,6 +911,8 @@ class Result:
 class Model:
     def solve(self, **kw):
         assert kw == {"time_limit": 5.0, "threads": 1}  # no callback may change the solve
+        import os
+        assert os.environ["DISCOPT_FEATURE_MARKERS"] == "1"  # the harness reads the marker lines
         return Result()
 def from_nl(path):
     return Model()

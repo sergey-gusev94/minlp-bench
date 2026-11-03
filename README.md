@@ -137,6 +137,9 @@ activity by printing lines to the solver's output:
 [feature] name=<name> applicable=<0|1> acted=<0|1> seconds=<float>
 ```
 
+Discopt's `main` prints these lines only when `DISCOPT_FEATURE_MARKERS=1`, and
+`solvers/discopt_worker.py` sets that. The variable moves output only, so it needs no new self-comparison.
+
 Per solve and name, `applicable` and `acted` combine as OR and `seconds` as a sum. For
 SCIP, a feature with no marker line whose name matches a plugin uses that plugin's statistics:
 seconds are its time and applicable means calls > 0. Acted means changes > 0; with zero changes it
