@@ -622,6 +622,23 @@ class TablesTest(unittest.TestCase):
             self.assertIn("aaaaaaaa", (out / "run-index.tex").read_text())
             self.assertTrue((out / "summary-discopt.tex").exists())
 
+    def test_a_feature_declared_before_its_first_decision_gets_placeholders(self):
+        with tempfile.TemporaryDirectory() as d:
+            report, lists = Path(d, "report"), Path(d, "lists")
+            lists.mkdir()
+            (report / "topics/new-topic").mkdir(parents=True)
+            (report / "decisions.csv").write_text(
+                "date,solver,kind,name,pr,commit,baseline,runs,recommended,outcome,chapter,note\n")
+            meta = {"topic": "new-topic", "title": "New", "solvers": {"discopt": {"feature": "new-topic", "pr": 1}}}
+            (report / "topics/new-topic/meta.json").write_text(json.dumps(meta))
+            tables.generate(report, lists)
+            out = report / "generated"
+            chapter = (out / "topic-new-topic.tex").read_text()
+            for part in ("results", "affected", "history"):
+                self.assertIn(f"generated/new-topic-discopt-{part}", chapter)
+                self.assertTrue((out / f"new-topic-discopt-{part}.tex").exists())
+            self.assertIn("No decision yet", (out / "new-topic-discopt-results.tex").read_text())
+
 
 class TableDecisionTest(unittest.TestCase):
     """The class and outcome in the results table, from a 60 s and a 600 s run of one feature."""
