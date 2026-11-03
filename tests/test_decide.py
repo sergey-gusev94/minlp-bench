@@ -1,6 +1,7 @@
 import unittest
 
-from tools.metrics import band, family, material_change, recommend, sgm_ratio, triage
+from tools.metrics import (band, fairness_numbers, family, identical_search, material_change, names_of, noise_at, recommend,
+                           sgm_ratio, triage)
 
 FLAKY = "unstable"
 
@@ -1004,3 +1005,71 @@ class TriageTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def same_search(count, ratio, prefix="same"):
+    """Rows outside A where both arms ran the same search, the candidate taking `ratio` times the base time."""
+    return [row(f"{prefix}{i}", {"time": 10.0, "lp": 50}, {"time": 10.0 * ratio, "lp": 50}) for i in range(count)]
+
+
+def fairness_noise(p10, p90, instances=100):
+    entry = noise()
+    entry["limits"]["60"]["fairness"] = {"self": {"instances": instances, "median": 1.0, "p10": p10, "p90": p90}}
+    return entry
+
+
+class FairnessTest(unittest.TestCase):
+    def test_only_instances_with_the_same_search_and_a_base_of_a_second_count(self):
+        rows = [row("same"), row("lp-unknown-in-one-arm", {"lp": 7}),
+                row("nodes", cand={"nodes": 101}), row("lp", {"lp": 7}, {"lp": 8}),
+                row("short", {"time": 0.9}, {"time": 0.9}), row("unfinished", limit(9.0), limit(9.0))]
+        self.assertEqual(names_of(identical_search(rows)), ["lp-unknown-in-one-arm", "same"])
+
+    def test_the_numbers_are_the_median_and_the_tenth_and_ninetieth_percentiles(self):
+        rows = [row(f"x{i}", cand={"time": 10.0 * (1 + i / 100)}) for i in range(11)]
+        numbers = fairness_numbers(rows)
+        self.assertEqual(numbers["instances"], 11)
+        for key, expected in (("median", 1.05), ("p10", 1.01), ("p90", 1.09)):
+            self.assertAlmostEqual(numbers[key], expected)
+
+    def test_fewer_than_fifty_instances_are_unknown_and_block_nothing(self):
+        result = run([GAIN] + same_search(49, 1.2))
+        self.assertIsNone(result["fairness"][0]["disturbed"])
+        self.assertNotIn("repeat", result["next_action"])
+        self.assertEqual(result["flags"], [])
+        self.assertTrue(any("fairness at 60 s is unknown" in n for n in result["notes"]))
+
+    def test_a_median_outside_its_range_asks_for_a_repeat_and_the_recommendation_stands(self):
+        result = run([GAIN] + same_search(60, 0.97))
+        self.assertTrue(result["fairness"][0]["disturbed"])
+        self.assertEqual(result["next_action"], "repeat the run: disturbed (median 0.970, p10 0.970, p90 0.970)")
+        self.assertEqual(result["recommended"], "on")
+        self.assertIn("rests on a disturbed run", result["flags"][0])
+        self.assertFalse(run([GAIN] + same_search(60, 0.98))["fairness"][0]["disturbed"])
+
+    def test_a_spread_wider_than_the_self_comparisons_by_the_margin_is_disturbed(self):
+        rows = [GAIN] + same_search(30, 0.9, "fast") + same_search(30, 1.1, "slow")  # median 1.0
+        self.assertTrue(run(rows, noise=fairness_noise(0.98, 1.02))["fairness"][0]["disturbed"])
+        self.assertFalse(run(rows, noise=fairness_noise(0.92, 1.08))["fairness"][0]["disturbed"])
+        self.assertFalse(run(rows)["fairness"][0]["disturbed"])  # no spread at this limit: the median alone
+
+    def test_the_reference_is_the_widest_spread_of_self_comparisons_with_enough_instances(self):
+        entry = noise()
+        entry["limits"]["60"]["fairness"] = {"a": {"instances": 100, "median": 1.0, "p10": 0.97, "p90": 1.02},
+                                             "b": {"instances": 80, "median": 1.0, "p10": 0.98, "p90": 1.04},
+                                             "c": {"instances": 10, "median": 1.0, "p10": 0.5, "p90": 2.0}}
+        self.assertEqual(noise_at(entry, 60)["spread"], (0.97, 1.04))
+        self.assertIsNone(noise_at(noise(), 60)["spread"])
+
+    def test_correctness_comes_before_the_repeat_and_other_reasons_after_it(self):
+        wrong = row("wrong", {"cls": "wrong"}, {"cls": "wrong"})
+        action = run([GAIN, wrong] + same_search(60, 0.9))["next_action"]
+        self.assertTrue(action.startswith("investigate: wrong results in either arm: wrong, then repeat the run: disturbed"))
+        leak = row("leak", cand={"nodes": 101})
+        self.assertTrue(run([GAIN, leak] + same_search(60, 0.9))["next_action"].startswith("repeat the run"))
+
+    def test_each_run_of_the_measurement_is_checked_on_its_own(self):
+        runs = [([GAIN] + same_search(60, 1.0, "a"), 60.0), (same_search(60, 0.9, "b"), 60.0)]
+        result = recommend(runs, ["gain"], "G", noise(), True)
+        self.assertEqual([(f["run"], f["disturbed"]) for f in result["fairness"]], [(0, False), (1, True)])
+        self.assertTrue(result["next_action"].startswith("repeat the run: disturbed (median 0.900"))

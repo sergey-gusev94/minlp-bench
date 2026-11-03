@@ -291,12 +291,34 @@ A, an instance is judged at the longest limit it ran.
 of per-instance shifted log time ratios in self-comparisons; `r`, the rate of material
 changes among both-timeout instances; the flaky list (instances whose class differs
 between identical arms or that finish after 11/12 of the limit in one arm); the
-instances that are not reproducible between arms; and `known_wrong`, the instances wrong in
-both arms of a self-comparison. For a subset S, the band is
-**max(0.01, 2s/√|S|)**. A change inside the band means nothing.
+instances that are not reproducible between arms; `known_wrong`, the instances wrong in
+both arms of a self-comparison; and `fairness`, per self-comparison, the numbers of the fairness check
+below. For a subset S, the band is **max(0.01, 2s/√|S|)**. A change inside the band means nothing.
 
 **Empty or unavailable metrics.** A safety or harm condition on an empty or unavailable
 metric passes, and the output says so. A benefit condition on one fails.
+
+### Run fairness
+
+Load from other jobs can slow one arm more than the other, so every run is checked. On the
+**identical-search** instances, which both arms finish with equal nodes, equal LP iterations when both
+are known, and a base time of at least 1 s, candidate time over base time should be 1. The check takes
+the median and the 10th and 90th percentiles (p10, p90) of that ratio over all such instances of the
+run, in and out of A. With at least 50 of them, the run is **disturbed** when either:
+
+- the median lies outside [0.98, 1.02], or
+- p10 or p90 lies more than 0.03 beyond the widest p10 or p90 of the self-comparisons at that limit,
+  from `fairness` in the noise file. Without that entry only the median is tested.
+
+With fewer than 50, fairness is unknown and blocks nothing. Each run of a measurement is checked on its
+own rows; repeats are not checked.
+
+A decision may rest only on runs that pass. For a disturbed run the next action is "repeat the run:
+disturbed (median X, p10 Y, p90 Z)", ahead of everything except correctness: wrong results and failed
+correctness checks come first, and a failed Safe check waits for the repeat. The recommendation is
+still computed and shown, marked as resting on a disturbed run. A disturbed run is repeated once. If the
+repeat is also disturbed, the decision uses both runs, and the chapter says so; the ledger note then
+says `reconsider: <what an undisturbed run could change>`.
 
 ### Who decides
 
@@ -372,8 +394,8 @@ A feature that helps a few instances and harms nothing is `on`.
 
 ### Next action
 
-The next action is "decide now", "investigate: \<reasons\> -> step N" or "decide with
-reconsider note".
+The next action is "decide now", "investigate: \<reasons\> -> step N", "repeat the run: disturbed
+(...)" (see *Run fairness*) or "decide with reconsider note".
 
 Correctness cannot wait for the agent to notice it. A wrong result in either arm, a failed
 correctness check or a failed Safe check always gives "investigate", with no step: the agent
@@ -560,4 +582,6 @@ until a new decision.
 - Each arm is solved once per run; replicates are made only for close calls.
 - Interactions between features are measured only by the periodic and final
   comparisons of `main` with `baseline`.
-- Other users' jobs can run on the server and affect wall-clock times of both arms.
+- Other users' jobs can run on the server and affect wall-clock times. This load is outside our
+  control. Side-by-side runs share it between the arms, every run records the server load in
+  `run.json`, and the fairness check sends a run whose arms were timed unequally back for a repeat.

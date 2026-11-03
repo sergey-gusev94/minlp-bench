@@ -13,6 +13,7 @@ import io
 import json
 import math
 import re
+import statistics
 from pathlib import Path
 
 ATOL, RTOL = 1e-6, 1e-4  # the check tolerance for objective values and bounds
@@ -40,6 +41,11 @@ NEAR_LIMIT_FRACTION = 5 / 6  # a clear loss whose base time is above this share 
 GATE_MISSING_SHARE, GATE_MISSING_ROWS = 0.02, 15
 LARGE_AFFECTED = 100  # with an A this large, one clear gain of unknown activity could be chance
 SLOWED_INSTANCES = 20  # how many of the most slowed instances outside A step 3 runs
+# Run fairness. Where both arms ran the same search, candidate time over base time should be 1.
+FAIRNESS_MIN_INSTANCES = 50  # with fewer identical-search instances, fairness is unknown and blocks nothing
+FAIRNESS_MIN_SECONDS = 1.0  # shorter base times are left out: their ratios are too coarse
+FAIRNESS_MEDIAN = (0.98, 1.02)  # the range the median ratio must lie in
+FAIRNESS_MARGIN = 0.03  # how far p10 or p90 may lie beyond the widest of the self-comparisons
 
 STEPS = {
     1: "Reduce the cost: time budget or deferred detection, then repeat `full` at 60 s.",
@@ -219,12 +225,18 @@ def losses_that_could_be_noise(rows, flaky, time_limit):
 # ---------------------------------------------------------------- noise
 
 def noise_at(noise, time_limit):
-    """The noise values of one time limit. Without them: s None, r 0, empty lists."""
+    """The noise values of one time limit. Without them: s None, r 0, empty lists, no spread.
+
+    `spread` is the widest (p10, p90) of the time ratios on identical-search instances over
+    the self-comparisons that have enough such instances; None without one.
+    """
     entry = ((noise or {}).get("limits") or {}).get(f"{time_limit:g}") or {}
+    spreads = [f for f in (entry.get("fairness") or {}).values() if f["instances"] >= FAIRNESS_MIN_INSTANCES]
     return {"known": bool(entry), "s": entry.get("s"), "r": entry.get("r") or 0.0,
             "flaky": set(entry.get("flaky") or ()),
             "nondeterministic": set(entry.get("nondeterministic") or ()),
-            "known_wrong": set(entry.get("known_wrong") or ())}
+            "known_wrong": set(entry.get("known_wrong") or ()),
+            "spread": (min(f["p10"] for f in spreads), max(f["p90"] for f in spreads)) if spreads else None}
 
 
 def band(s, size):
@@ -234,6 +246,79 @@ def band(s, size):
 
 def load_noise(path):
     return json.loads(Path(path).read_text()) if path and Path(path).exists() else None
+
+
+# ---------------------------------------------------------------- run fairness
+
+def identical_search(rows):
+    """Rows where both arms ran the same search: both finished with equal nodes, equal LP
+    iterations when both are known, and a base time of at least FAIRNESS_MIN_SECONDS."""
+    def same(r):
+        nodes, times = pairs_of([r], "nodes"), pairs_of([r], "time")
+        return (done(r, "base") and done(r, "cand") and bool(nodes) and bool(times)
+                and all(b == c for b, c in nodes + pairs_of([r], "lp_iterations"))
+                and times[0][0] >= FAIRNESS_MIN_SECONDS)
+    return [r for r in rows if same(r)]
+
+
+def fairness_numbers(rows):
+    """The count of identical-search rows and the median, 10th and 90th percentiles of their
+    candidate time over base time. The percentiles are None for fewer than two rows."""
+    ratios = sorted(c / b for b, c in pairs_of(identical_search(rows), "time"))
+    if len(ratios) < 2:
+        return {"instances": len(ratios), "median": None, "p10": None, "p90": None}
+    deciles = statistics.quantiles(ratios, n=10, method="inclusive")
+    return {"instances": len(ratios), "median": statistics.median(ratios), "p10": deciles[0], "p90": deciles[8]}
+
+
+def fairness(rows, time_limit, noise=None):
+    """Whether the two arms of a run were timed under the same conditions.
+
+    On identical-search instances the time ratio should be 1. The run is disturbed when the
+    median lies outside FAIRNESS_MEDIAN, or when p10 or p90 lies more than FAIRNESS_MARGIN
+    beyond the widest spread of the self-comparisons at this limit; without that spread only
+    the median is tested. With fewer than FAIRNESS_MIN_INSTANCES instances, `disturbed` is None.
+    """
+    numbers = fairness_numbers(rows)
+    spread = noise_at(noise, time_limit)["spread"]
+    disturbed = None
+    if numbers["instances"] >= FAIRNESS_MIN_INSTANCES:
+        disturbed = not FAIRNESS_MEDIAN[0] <= numbers["median"] <= FAIRNESS_MEDIAN[1] or (
+            spread is not None and (numbers["p10"] < spread[0] - FAIRNESS_MARGIN or numbers["p90"] > spread[1] + FAIRNESS_MARGIN))
+    return {"time_limit": time_limit, **numbers, "spread": spread, "disturbed": disturbed}
+
+
+def fairness_numbers_text(f):
+    return f"median {f['median']:.3f}, p10 {f['p10']:.3f}, p90 {f['p90']:.3f}"
+
+
+def fairness_text(f):
+    """One line on a run's fairness, for the reader."""
+    verdict = {True: "disturbed", False: "passes", None: "unknown"}[f["disturbed"]]
+    if f["median"] is None:
+        return f"{verdict}: {f['instances']} instances with an identical search, fewer than {FAIRNESS_MIN_INSTANCES}"
+    if f["disturbed"] is None:
+        allowed = f"fewer than {FAIRNESS_MIN_INSTANCES} instances, so nothing is blocked"
+    elif f["spread"]:
+        allowed = (f"median allowed {FAIRNESS_MEDIAN[0]}–{FAIRNESS_MEDIAN[1]}, p10 at least "
+                   f"{f['spread'][0] - FAIRNESS_MARGIN:.3f}, p90 at most {f['spread'][1] + FAIRNESS_MARGIN:.3f}")
+    else:
+        allowed = (f"median allowed {FAIRNESS_MEDIAN[0]}–{FAIRNESS_MEDIAN[1]}; no self-comparison spread at this limit, "
+                   "so only the median is tested")
+    return (f"{verdict}: candidate over base time on {f['instances']} instances with an identical search, "
+            f"{fairness_numbers_text(f)} ({allowed})")
+
+
+def load_text(load):
+    """The server load a run recorded in run.json, for the reader."""
+    if not load or not load.get("samples"):
+        return "not recorded"
+    runnable = load.get("runnable") or {}
+    text = (f"1-minute load average min {load['min']:.1f}, median {load['median']:.1f}, max {load['max']:.1f} "
+            f"on {load['cpus']} CPUs, from {load['samples']} samples")
+    if runnable:
+        text += f"; runnable processes min {runnable['min']}, median {runnable['median']:g}, max {runnable['max']}"
+    return text
 
 
 # ---------------------------------------------------------------- progress on unfinished instances
@@ -520,12 +605,16 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
     note; a benefit condition on one fails. `feature` is the name the runs declared for the
     feature's markers or plugin.
     """
-    measurements, repeat_runs = {}, []
+    measurements, repeat_runs, measured_runs = {}, [], []
     for tl in sorted({run[1] for run in runs}):
-        at_limit = [rows for rows, limit in runs if limit == tl]
-        merged, repeats = split_same_limit(at_limit)
-        measurements[tl] = [r for i in merged for r in at_limit[i]]
-        repeat_runs += [(at_limit[i], tl) for i in repeats]
+        indices = [i for i, (_, limit) in enumerate(runs) if limit == tl]
+        merged, repeats = split_same_limit([runs[i][0] for i in indices])
+        measurements[tl] = [r for j in merged for r in runs[indices[j]][0]]
+        repeat_runs += [(runs[indices[j]][0], tl) for j in repeats]
+        measured_runs += [indices[j] for j in merged]
+    # Each run of the measurement is checked on its own rows; `run` is its index in `runs`.
+    fair = [{"run": i, **fairness(runs[i][0], runs[i][1], noise)} for i in measured_runs]
+    disturbed = [f for f in fair if f["disturbed"]]
     paired = {tl: [r for r in rows if is_paired(r)] for tl, rows in measurements.items()}
     unpaired = sorted({r["instance"] for rows in measurements.values() for r in rows if not is_paired(r)})
     long_names = {r["instance"] for tl, rows in paired.items() if tl > 60 for r in rows}
@@ -558,6 +647,12 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
     problems["wrong_unexplained"] = sorted(unexplained)
 
     reasons, notes, flags = [], [], []
+    if disturbed:
+        flags.append("the recommendation rests on a disturbed run: repeat it before deciding")
+    for f in fair:
+        if f["disturbed"] is None:
+            notes.append(f"run fairness at {f['time_limit']:g} s is unknown: {f['instances']} instances with an "
+                         f"identical search, fewer than {FAIRNESS_MIN_INSTANCES}")
     if unpaired:
         notes.append(f"{len(unpaired)} unpaired instances are left out of every metric: {', '.join(unpaired)}")
     if remaining:
@@ -578,13 +673,19 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
             "gate_rows": outside[cost_limit]["gate_rows"], "outside_rows": outside[cost_limit]["instances"],
             "outside_slowdown": outside[cost_limit]["sgm_all"], "full_ratio": full[cost_limit]["sgm_all"]}
 
-    must = []  # reasons that need investigating whatever else the data say
+    wrong = []  # correctness reasons, which come before everything, a disturbed run too
+    must = []  # other reasons that need investigating whatever else the data say
     no_result = sorted({r["instance"] for rows, _ in runs for r in rows if done(r, "base") and not has_result(r, "cand")})
     if no_result:
         must.append(f"the base finished and the candidate has no result: {listed(no_result)}")
 
     def result(recommended, safe=None, no_harm=None, benefit=None, met=(), hidden_harm=None, triggers=(), close=False):
-        action, steps = next_action(must, triggers, long_names, repeat_names)
+        action, steps = next_action(wrong + must, triggers, long_names, repeat_names)
+        if disturbed:
+            several = len(disturbed) > 1
+            repeat = "repeat the run: disturbed (" + "; ".join(
+                (f"{f['time_limit']:g} s run: " if several else "") + fairness_numbers_text(f) for f in disturbed) + ")"
+            action, steps = (f"investigate: {' | '.join(wrong)}, then {repeat}" if wrong else repeat), {}
         triage_runs = {f"{tl:g}": triage([r for r in paired[tl] if r["instance"] in names], tl, reference_rows)
                        for tl in paired if tl <= 60}
         return {"recommended": recommended, "next_action": action, "close_call": close, "class": feature_class,
@@ -596,18 +697,18 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
                 "affected": {f"{tl:g}": m for tl, m in A.items()},
                 "outside": {f"{tl:g}": m for tl, m in outside.items()},
                 "full": {f"{tl:g}": m for tl, m in full.items()},
-                "triage": triage_runs}
+                "triage": triage_runs, "fairness": fair}
 
     if problems["wrong_known"]:
         notes.append(f"wrong in both arms, as in the baseline's self-comparison: {', '.join(problems['wrong_known'])}")
     if problems["wrong_unexplained"]:
         notes.append(f"wrong results in either arm, to investigate: {', '.join(problems['wrong_unexplained'])}")
-        must.append(f"wrong results in either arm: {listed(problems['wrong_unexplained'])}")
+        wrong.append(f"wrong results in either arm: {listed(problems['wrong_unexplained'])}")
     for key, label in (("new_wrong", "new wrong results"), ("new_errors", "new errors"),
                        ("disagreements", "arms finish with different objectives")):
         if problems[key]:
             reasons.append(f"{label}: {', '.join(problems[key])}")
-            must.append(f"{label}: {listed(problems[key])}")
+            wrong.append(f"{label}: {listed(problems[key])}")
     if reasons:
         return result("fail-correctness")
 

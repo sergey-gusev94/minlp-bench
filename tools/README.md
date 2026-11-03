@@ -6,12 +6,12 @@ These scripts use only the Python standard library, apart from `gh` for the ones
 | Script | Purpose |
 | --- | --- |
 | `decide.py RUN_DIR... --class G\|C\|B [--affected FILE] [--noise FILE] [--reference RUN_DIR] [--solver-deterministic] [--json]` | the numbers, flags, recommended outcome and next action |
-| `noise.py RUN_DIR...` | writes `report/noise/<solver>.json` from self-comparisons |
+| `noise.py RUN_DIR...` | writes `report/noise/<solver>.json` from self-comparisons, with the fairness numbers of each |
 | `dispatch.py add\|once\|status` | the queue of benchmark runs |
 | `collect.py RUN_ID NAME` | copies a run's four core files to `report/data/<NAME>/<RUN_ID>/` |
 | `check_repo.py [--warn-only]` | checks file sizes, `report/data/` and build products |
 | `tables.py` | generates the report's tables into `report/generated/` |
-| `recount.py` | runs the current recommendation on every feature's latest ledger row and writes `report/recount/recount.csv` |
+| `recount.py` | runs the current recommendation on every feature's latest ledger row, writes `report/recount/recount.csv` with the fairness of each run, and prints the disturbed ones |
 
 ## Deciding
 
@@ -37,6 +37,18 @@ The output starts with the recommended outcome and the next action, and names th
 each suggested step. An agent reads them and makes the decision: [PROTOCOL.md](../PROTOCOL.md#5-measuring-and-deciding) has the questions to answer and
 the investigation steps. A next action of "decide with reconsider note" means the 600 s runs are done
 and the data stay mixed, so the ledger note says `reconsider: <what could change it>`.
+
+## Run fairness
+
+`decide.py` and `bench.py report` print a **Run fairness** section. For each run it gives the time
+ratio candidate over base on the instances where both arms ran the same search (median, 10th and 90th
+percentiles), whether the run passes, is disturbed or is unknown, and the server load. A disturbed run
+makes the next action "repeat the run: disturbed (...)", ahead of everything except correctness
+([PROTOCOL.md](../PROTOCOL.md#run-fairness)).
+
+During a run, `bench.py` samples `/proc/loadavg` every 30 s and stores the 1-minute load average and
+the number of runnable processes, as min, median and max, in `run.json["load"]`. A resumed run records
+the load of its latest session that solved anything.
 
 ## Affected lists
 

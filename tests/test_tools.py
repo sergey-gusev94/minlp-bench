@@ -64,6 +64,9 @@ class NoiseTest(unittest.TestCase):
             document = json.loads(out.read_text())
             self.assertEqual(list(document["limits"]), ["60", "600"])
             self.assertEqual(document["limits"]["60"]["runs"], ["1"])
+            fairness = document["limits"]["60"]["fairness"]["1"]
+            self.assertEqual(fairness["instances"], 2)  # both rows ran the same search
+            self.assertAlmostEqual(fairness["median"], 10 / 9, places=6)
             self.assertEqual(document["note"], "first")
             subprocess.run(command + [str(short)], check=True, capture_output=True)
             self.assertEqual(list(json.loads(out.read_text())["limits"]), ["60", "600"])
@@ -91,7 +94,8 @@ class NoiseTest(unittest.TestCase):
             entry = json.loads((ROOT / f"report/noise/{solver}.json").read_text())["limits"]["60"]
             self.assertLess(0, entry["s"])
             self.assertLessEqual(0, entry["r"])
-            self.assertEqual(sorted(entry), ["flaky", "known_wrong", "nondeterministic", "r", "runs", "s"])
+            self.assertEqual(sorted(entry), ["fairness", "flaky", "known_wrong", "nondeterministic", "r", "runs", "s"])
+            self.assertEqual(sorted(entry["fairness"]), entry["runs"])
 
 
 class DecideCommandTest(unittest.TestCase):
@@ -181,6 +185,19 @@ class DecideCommandTest(unittest.TestCase):
             output = self.run_decide(path, "--class", "G", "--solver-deterministic").stdout
             self.assertIn("4. Repeat with a different random seed (SCIP) on the instances in question. Instances: near.", output)
             self.assertIn("gate seconds known on 0 of 0", output)
+
+    def test_the_output_has_a_run_fairness_section_with_the_server_load(self):
+        with tempfile.TemporaryDirectory() as d:
+            rows = [row("a", 60.0, 20.0, "limit", "solved")] + [row(f"s{i}", 10.0, 9.0) for i in range(50)]
+            load = {"samples": 3, "min": 20.0, "median": 24.0, "max": 30.5, "cpus": 36,
+                    "runnable": {"min": 20, "median": 25, "max": 31}}
+            path = self.write_run(d, "run7", 60, rows, affected={"name": "x", "instances": ["a"]}, load=load)
+            output = self.run_decide(path, "--class", "G").stdout
+            self.assertIn("Recommended outcome: on (class G) (rests on a disturbed run)", output)
+            self.assertIn("Next action: repeat the run: disturbed (median 0.900, p10 0.900, p90 0.900)", output)
+            self.assertIn("- run7 at 60 s: disturbed: candidate over base time on 50 instances", output)
+            self.assertIn("Server load: 1-minute load average min 20.0, median 24.0, max 30.5 on 36 CPUs, from 3 samples; "
+                          "runnable processes min 20, median 25, max 31", output)
 
     def test_an_old_run_takes_missing_fields_from_flags(self):
         with tempfile.TemporaryDirectory() as d:
@@ -534,6 +551,7 @@ class RecountTest(unittest.TestCase):
         self.assertEqual((output["ledger_outcome"], output["recommended"], output["next_action"]), ("off", "on", "decide now"))
         self.assertEqual(output["gains_by_family"], "a 1")
         self.assertEqual(output["gate_coverage"], "0/1")
+        self.assertEqual((output["fairness"], output["fairness_instances"], output["fairness_median"]), ("unknown", "1", "-"))
         self.assertEqual(set(output), set(recount.COLUMNS))
 
 
