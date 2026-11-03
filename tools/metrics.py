@@ -135,8 +135,12 @@ def value(row, arm, key):
     return fnum(row.get(f"{arm}_{key}"))
 
 
+def has_result(row, arm):
+    return row.get(f"{arm}_class") not in (None, "", "missing")
+
+
 def is_paired(row):
-    return all(row.get(f"{arm}_class") not in (None, "", "missing") for arm in ("base", "cand"))
+    return has_result(row, "base") and has_result(row, "cand")
 
 
 def done(row, arm):
@@ -544,9 +548,12 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
                 for key in ("new_wrong", "new_errors", "disagreements", "wrong_either")}
     problems["errors"] = [sum(check["errors"][i] for check in checks) for i in (0, 1)]
     # A wrong result in both arms on an instance the baseline's self-comparison also gets wrong belongs
-    # to the baseline. Noise values apply only at their own limit.
+    # to the baseline, if the arms agree on it. Noise values apply only at their own limit.
+    def arms_agree(r):
+        return all(compare(value(r, "base", key), value(r, "cand", key)) == 0 for key in ("objective", "bound"))
+
     unexplained = {r["instance"] for rows, tl in runs for r in rows if "wrong" in (r.get("base_class"), r.get("cand_class"))
-                   and not (wrong_in_both(r) and r["instance"] in noise_at(noise, tl)["known_wrong"])}
+                   and not (wrong_in_both(r) and arms_agree(r) and r["instance"] in noise_at(noise, tl)["known_wrong"])}
     problems["wrong_known"] = sorted(set(problems["wrong_either"]) - unexplained)
     problems["wrong_unexplained"] = sorted(unexplained)
 
@@ -572,6 +579,9 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
             "outside_slowdown": outside[cost_limit]["sgm_all"], "full_ratio": full[cost_limit]["sgm_all"]}
 
     must = []  # reasons that need investigating whatever else the data say
+    no_result = sorted({r["instance"] for rows, _ in runs for r in rows if done(r, "base") and not has_result(r, "cand")})
+    if no_result:
+        must.append(f"the base finished and the candidate has no result: {listed(no_result)}")
 
     def result(recommended, safe=None, no_harm=None, benefit=None, met=(), hidden_harm=None, triggers=(), close=False):
         action, steps = next_action(must, triggers, long_names, repeat_names)

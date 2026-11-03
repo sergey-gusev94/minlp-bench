@@ -255,8 +255,8 @@ limit and never mixed. `full` at 60 s supplies correctness and outside-A evidenc
 A, an instance is judged at the longest limit it ran.
 
 1. **Correctness.** Every wrong result in either arm is investigated, except one in both arms
-   on a `known_wrong` instance, which belongs to the baseline and is only noted; an unresolved
-   flag blocks merging. Wrong results attributed to the MINLPLib reference (see
+   on a `known_wrong` instance where the arms agree within tolerance on objective and bound,
+   which belongs to the baseline and is only noted; an unresolved flag blocks merging. Wrong results attributed to the MINLPLib reference (see
    [README.md](README.md#how-results-are-judged)) do not block. Both arms finishing with
    objectives that differ beyond tolerance counts as a wrong result until investigated.
    Errors are counted.
@@ -378,7 +378,10 @@ reconsider note".
 Correctness cannot wait for the agent to notice it. A wrong result in either arm, a failed
 correctness check or a failed Safe check always gives "investigate", with no step: the agent
 finds the cause before deciding. The one exception is a wrong result in both arms on a
-`known_wrong` instance at that time limit: the output notes it and the next action ignores it.
+`known_wrong` instance at that time limit, where the arms agree within tolerance on objective and
+bound: the output notes it and the next action ignores it. An instance the base finishes and the
+candidate has no result for, on A or outside it, also gives "investigate"; the recommendation does
+not change.
 
 It also asks for an investigation when the answer could change the recommendation:
 

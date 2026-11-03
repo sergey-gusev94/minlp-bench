@@ -627,6 +627,34 @@ class CorrectnessActionTest(unittest.TestCase):
         result = recommend([([GAIN, QUIET], 60.0), ([wrong], 600.0)], ["gain"], "G", noise(known_wrong=["x"]), True)
         self.assertEqual(result["next_action"], "investigate: wrong results in either arm: x")
 
+    def test_a_known_wrong_instance_where_the_arms_disagree_is_investigated(self):
+        for name, cand in (("objective", {"cls": "wrong", "obj": 99.0}), ("bound", {"cls": "wrong", "bound": 99.0}),
+                           ("lost objective", {"cls": "wrong", "obj": None})):
+            with self.subTest(name=name):
+                wrong = row("x", {"cls": "wrong", "obj": 5.0, "bound": 5.0}, {"obj": 5.0, "bound": 5.0, **cand})
+                result = run([GAIN, QUIET, wrong], noise=noise(known_wrong=["x"]))
+                self.assertEqual(result["correctness"]["wrong_unexplained"], ["x"])
+                self.assertIn("wrong results in either arm: x", result["next_action"])
+
+    def test_a_known_wrong_instance_where_the_arms_agree_within_tolerance_is_only_noted(self):
+        wrong = row("x", {"cls": "wrong", "obj": 5.0}, {"cls": "wrong", "obj": 5.0 + 1e-6})
+        result = run([GAIN, QUIET, wrong], noise=noise(known_wrong=["x"]))
+        self.assertEqual(result["correctness"]["wrong_known"], ["x"])
+        self.assertEqual(result["next_action"], "decide now")
+
+    def test_a_base_finish_with_no_candidate_result_is_investigated(self):
+        half = {"instance": "half", "base_class": "solved", "base_time": 1.0, "cand_class": "missing"}
+        for affected in (("gain", "half"), ("gain",)):  # on A and outside it
+            with self.subTest(affected=affected):
+                alone = run([GAIN, QUIET], affected)
+                result = run([GAIN, QUIET, half], affected)
+                self.assertEqual(result["next_action"], "investigate: the base finished and the candidate has no result: half")
+                self.assertEqual(result["recommended"], alone["recommended"])
+
+    def test_no_candidate_result_where_the_base_did_not_finish_does_not_trigger(self):
+        half = {"instance": "half", "base_class": "limit", "base_time": 60.0, "cand_class": "missing"}
+        self.assertEqual(run([GAIN, QUIET, half])["next_action"], "decide now")
+
     def test_a_failed_correctness_check_is_investigated(self):
         result = run([GAIN, row("x", cand={"cls": "error"})])
         self.assertEqual(result["recommended"], "fail-correctness")
