@@ -504,10 +504,11 @@ An implementation bug is fixed and the run repeated; it is not a reason to withd
     setting of section 4. Interactions with earlier features are measured by the periodic
     `main` comparison.
   - `off`: the off-check of section 4, with `main` as the reference.
-- **Tests on the merge result, before merging:** the unit tests of this feature and of every
-  feature already merged, which catch two features getting in each other's way. The full
-  suite already ran before the decision run (section 4), so it isn't repeated unless the
-  merge needed a resolution beyond plugin lists and build files. A failure means no merge.
+- **Tests before merging.** The suite already ran before the decision run (section 4), so it
+  isn't repeated for code that hasn't changed. An `on` feature's default flip does change code,
+  so its own tests run, with the check above. A conflict resolution beyond plugin lists and
+  build files also runs the tests of the features it touches. How merged features interact is
+  measured by the periodic `main` comparison.
 - **Conflicts.**
   - None: merge after the tests above and the check above pass.
   - Mechanical (for example, adjacent lines in a plugin list): resolve, run the tests and
@@ -530,7 +531,7 @@ explain something they cover.
 | --- | --- |
 | While developing a feature | that feature's tests and the off-check |
 | Before queueing a decision run | Discopt's full suite with the switch on; SCIP's feature tests (section 4) |
-| Before each merge | the tests of this feature and of every merged feature, as above |
+| Before each merge | only what the merge changed, as above |
 | Once per baseline | Discopt's full suite on the baseline, in the test environment below; the list of failures is saved as `solvers/known-test-failures/discopt.txt` |
 
 Discopt's test environment adds the optional packages upstream's CI installs, such as JAX. It is
