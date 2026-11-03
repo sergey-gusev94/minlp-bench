@@ -23,20 +23,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools.decide import mismatch  # noqa: E402
-from tools.metrics import decide, done, is_paired, latest_decisions, read_list, read_rows, value  # noqa: E402
+from tools.metrics import done, family_text, is_paired, latest_decisions, read_list, read_rows, recommend, value  # noqa: E402
 
 SOLVERS = ("scip", "discopt")
 FEATURE_TO_TOPIC = {("scip", "boolean-lowreach"): "boolean-exact", ("scip", "shared-scalar-cubic-cuts"): "shared-scalar-graphs"}
 SOLVER_NAMES = {"scip": "SCIP", "discopt": "Discopt"}
 AFFECTED_ROWS = 40
-CURRENT_OUTCOMES = ("on", "off", "fail-correctness")
+CURRENT_OUTCOMES = ("on", "off", "not-merged", "fail-correctness")
 
 
 def tex(value):
     """A value as LaTeX text."""
     text = "--" if value in (None, "") else str(value)
-    special = {"\\": r"\textbackslash{}", "^": r"\textasciicircum{}", "~": r"\textasciitilde{}"}
-    return re.sub(r"[&%$#_{}\\^~]", lambda m: special.get(m.group(), "\\" + m.group()), text)
+    special = {"\\": r"\textbackslash{}", "^": r"\textasciicircum{}", "~": r"\textasciitilde{}", "≥": r"$\geq$"}
+    return re.sub(r"[&%$#_{}\\^~≥]", lambda m: special.get(m.group(), "\\" + m.group()), text)
 
 
 def table(columns, rows, spec=None):
@@ -82,24 +82,22 @@ def current_runs(row, runs):
     return found
 
 
-def affected_of(row, sets_dir):
+def affected_of(row, sets_dir, runs_found=()):
+    """The declared list under sets/affected, else the one a run stored in its run.json."""
     path = Path(sets_dir) / f"{row['solver']}-{row['name']}.txt"
-    return read_list(path.read_text()) if path.exists() else []
+    if path.exists():
+        return read_list(path.read_text())
+    return sorted({n for run in runs_found for n in ((run.get("affected") or {}).get("instances") or ())})
 
 
-def declared_class(report_dir, topic, solver, feature, affected):
-    """The class in the topic's meta.json, else the recount's assumption, else G with a list and B without."""
+def declared_class(report_dir, topic, solver, affected):
+    """The class in the topic's meta.json, else G with a list and B without."""
     meta = Path(report_dir) / "topics" / topic / "meta.json"
     declared = ((json.loads(meta.read_text()).get("solvers") or {}).get(solver) or {}).get("class") if meta.exists() else None
     if declared:
         if declared not in ("G", "C", "B"):
             sys.exit(f"{meta}: class must be G, C or B, not {declared!r}")
         return declared
-    recount = Path(report_dir) / "recount/recount.csv"
-    if recount.exists():
-        for row in csv.DictReader(recount.read_text().splitlines()):
-            if (row["solver"], row["feature"]) == (solver, feature):
-                return row["class_assumption"]
     return "G" if affected else "B"
 
 
@@ -112,17 +110,17 @@ def finished(rows, arm):
 
 
 def judge(found, affected, solver, noise, feature_class):
-    """The default rule on all limits of the current runs together."""
+    """The recommendation on all limits of the current runs together."""
     limits = sorted(found)
-    return decide([(found[tl][2], tl) for tl in limits], affected, feature_class, noise, solver == "scip",
-                  feature=found[limits[0]][1].get("feature"))
+    return recommend([(found[tl][2], tl) for tl in limits], affected, feature_class, noise, solver == "scip",
+                     feature=found[limits[0]][1].get("feature"))
 
 
 def results_table(found, affected, solver, noise, feature_class):
-    """Metric rows with one column per time limit, then the outcome from all limits together.
+    """Metric rows with one column per time limit, then the recommendation from all limits together.
 
     Each column shows its run's metrics alone, so that the limits can be compared. The
-    outcome judges each A instance at the longest limit it ran.
+    recommendation judges each A instance at the longest limit it ran.
     """
     limits = [tl for tl in (60.0, 600.0) if tl in found]
     different = mismatch([found[tl][1] for tl in limits]) if limits else []
@@ -133,7 +131,7 @@ def results_table(found, affected, solver, noise, feature_class):
     per_limit = []
     for tl in limits:
         run_id, run, run_rows = found[tl]
-        result = decide([(run_rows, tl)], affected, feature_class, noise, deterministic, feature=feature)
+        result = recommend([(run_rows, tl)], affected, feature_class, noise, deterministic, feature=feature)
         key = f"{tl:g}"
         a, out = result["affected"].get(key), result["outside"][key]
         paired = [r for r in run_rows if is_paired(r)]
@@ -147,31 +145,37 @@ def results_table(found, affected, solver, noise, feature_class):
             finished(paired, "base") if on_full else None, finished(paired, "cand") if on_full else None,
             len(in_a), on_a(lambda _: finished(in_a, "base")), on_a(lambda _: finished(in_a, "cand")),
             on_a(lambda m: m["finished_by_both"]),
-            on_a(lambda m: len(m["clear_gains"]["counted"])), on_a(lambda m: len(m["clear_losses"]["counted"])),
+            on_a(lambda m: len(m["clear_gains"]["counted"])), on_a(lambda m: family_text(m["gains_by_family"])),
+            on_a(lambda m: f"≥ {m['gains_min_seconds']:.1f}" if m["clear_gains"]["counted"] else None),
+            on_a(lambda m: len(m["clear_losses"]["counted"])),
             on_a(lambda m: number(m["sgm_finished"])), on_a(lambda m: number(m["seconds_saved"], 2)),
             on_a(lambda m: number(m["node_ratio"])), on_a(lambda m: number(m["lp_ratio"])),
             on_a(lambda m: len(m["better"])), on_a(lambda m: len(m["worse"])), on_a(lambda m: number(m["pdi_ratio"])),
             out["instances"], outside_count("clear_gains"), outside_count("clear_losses"),
             outside_count("better"), outside_count("worse"),
             len(out["identity_differs"]) if deterministic else None,  # the rule uses no identity check for Discopt
-            number(out["sgm_finished"]), number(out["gate_fraction"], 5),
+            number(out["sgm_finished"]), number(out["sgm_all"]) if on_full else None,
+            number(result["full"][key]["sgm_all"]) if on_full else None, number(out["gate_fraction"], 5),
             len(result["correctness"]["new_wrong"]) + len(result["correctness"]["new_errors"])
             + len(result["correctness"]["disagreements"]),
         ])
     labels = ["Run", "Workers", "Finished on full, base", "Finished on full, candidate",
               "Instances in A", "Finished on A, base", "Finished on A, candidate", "Finished by both on A",
-              "Clear gains on A", "Clear losses on A", "SGM ratio on A, finished by both",
+              "Clear gains on A", "Clear gains by family", "Seconds saved on clear gains, at least",
+              "Clear losses on A", "SGM ratio on A, finished by both",
               "Seconds saved on A, finished by both", "Node ratio on A", "LP-iteration ratio on A",
               "Materially better on A", "Materially worse on A", "Primal-dual integral ratio on A",
               "Instances outside A", "Clear gains outside A", "Clear losses outside A",
               "Materially better outside A", "Materially worse outside A",
-              "Identity differences outside A", "SGM ratio outside A", "Gate share of solve time", "Correctness problems"]
+              "Identity differences outside A", "SGM ratio outside A, finished by both",
+              "Outside slowdown (unfinished at the limit)", "Full ratio (unfinished at the limit)",
+              "Gate share of solve time", "Correctness problems"]
     rows = [[label] + [col[i] for col in per_limit] for i, label in enumerate(labels)]
     combined = judge(found, affected, solver, noise, feature_class)
     stored = [f"{tl:g} s" for tl in limits if found[tl][1].get("base_reused_from")]
     note = f" The base arm at {', '.join(stored)} comes from stored results of an earlier run." if stored else ""
     return (table(["Metric"] + [f"{tl:g} s" for tl in limits], rows, "l" + "r" * len(limits))
-            + f"\n\\noindent Default outcome for class {tex(feature_class)}, from all limits: {tex(combined['outcome'])}.{note}\n")
+            + f"\n\\noindent Recommended outcome for class {tex(feature_class)}, from all limits: {tex(combined['recommended'])}.{note}\n")
 
 
 def change_size(row):
@@ -194,7 +198,11 @@ def affected_table(found, affected):
                 break
     kept = sorted(paired, key=lambda item: change_size(item[1]), reverse=True)[:AFFECTED_ROWS]
     kept = sorted(kept, key=lambda item: item[1]["instance"])
-    rows = [[r["instance"], f"{tl:g}"] + [r.get(f"{arm}_{k}") for arm in ("base", "cand") for k in ("class", "time", "gap", "nodes")]
+    def time_of(r, arm, tl):
+        return f"≥ {tl:g}" if r.get(f"{arm}_class") == "limit" else r.get(f"{arm}_time")  # stopped at the limit: a minimum
+
+    rows = [[r["instance"], f"{tl:g}"] + [item for arm in ("base", "cand") for item in (
+                r.get(f"{arm}_class"), time_of(r, arm, tl), r.get(f"{arm}_gap"), r.get(f"{arm}_nodes"))]
             for tl, r in kept]
     columns = ["Instance", "Limit", "Base class", "Time", "Gap", "Nodes", "Cand. class", "Time", "Gap", "Nodes"]
     note = (f"\n\\noindent Showing {AFFECTED_ROWS} of {len(paired)} instances: those that changed most.\n"
@@ -215,8 +223,9 @@ def history_table(earlier, dates):
     """One row per earlier ledger row. Baselines are named by date: commit IDs stay in the run index."""
     if not earlier:
         return "\\noindent No earlier decisions.\n"
-    rows = [[r["date"], dates.get((r["solver"], r["baseline"])), " ".join(r["runs"].split()), r["outcome"]] for r in earlier]
-    return table(["Date", "Baseline of", "Runs", "Outcome"], rows, "llp{7.5cm}l")
+    rows = [[r["date"], dates.get((r["solver"], r["baseline"])), " ".join(r["runs"].split()), r.get("recommended"), r["outcome"]]
+            for r in earlier]
+    return table(["Date", "Baseline of", "Runs", "Recommended", "Outcome"], rows, "llp{6cm}ll")
 
 
 def meta_table(topic_meta, solver):
@@ -297,18 +306,22 @@ def generate(report_dir, sets_dir):
             if s != solver:
                 continue
             topic = FEATURE_TO_TOPIC.get((s, feature), feature)
+            # Older not-merged rows are out of the report's scope and have no chapter.
+            if row["outcome"] == "not-merged" and not (report_dir / "topics" / topic / "meta.json").exists():
+                continue
             noise_path = report_dir / "noise" / f"{s}.json"
             noise = json.loads(noise_path.read_text()) if noise_path.exists() else None
-            affected = affected_of(row, sets_dir)
             found = current_runs(row, runs)
+            affected = affected_of(row, sets_dir, [run for _, run, _ in found.values()])
             stem = out / f"{topic}-{s}"
             if found:
-                feature_class = declared_class(report_dir, topic, s, feature, affected)
+                feature_class = declared_class(report_dir, topic, s, affected)
                 Path(f"{stem}-results.tex").write_text(results_table(found, affected, s, noise, feature_class))
                 Path(f"{stem}-affected.tex").write_text(affected_table(found, affected))
                 result = judge(found, affected, s, noise, feature_class)
                 outside = result["outside"].values()
-                summary.append([topic, feature_class, result["outcome"], row["outcome"],
+                final = row["outcome"] + (" *" if row["outcome"] != result["recommended"] else "")
+                summary.append([topic, feature_class, result["recommended"], final,
                                 result["totals"]["clear_gains"] if result["affected"] else None,
                                 result["totals"]["clear_losses"] if result["affected"] else None,
                                 sum(len(m["clear_gains"]) for m in outside), sum(len(m["clear_losses"]) for m in outside),
@@ -321,9 +334,10 @@ def generate(report_dir, sets_dir):
             earlier = [r for r in ledger if (r["solver"], r["name"]) == (s, feature) and r != row]
             Path(f"{stem}-history.tex").write_text(history_table(earlier, dates))
         (out / f"summary-{solver}.tex").write_text(small_long_table(
-            ["Topic", "Class", "Default", "Decision"] + [f"\\shortstack{{Clear\\\\{kind}\\\\{where}}}" for where in ("on A", "outside A")
+            ["Topic", "Class", "Recommended", "Final"] + [f"\\shortstack{{Clear\\\\{kind}\\\\{where}}}" for where in ("on A", "outside A")
                                                        for kind in ("gains", "losses")] + ["\\shortstack{Baseline\\\\of}", "Run"],
-            summary, "@{}lcllrrrrll@{}", column_gap=2))
+            summary, "@{}lcllrrrrll@{}", column_gap=2)
+            + "\n\\noindent A star marks a final decision that differs from the recommendation.\n")
         (out / f"baseline-{solver}.tex").write_text(baseline_table(solver, ledger, report_dir / "data"))
     for meta_path in sorted((report_dir / "topics").glob("*/meta.json")):
         topic_meta = json.loads(meta_path.read_text())

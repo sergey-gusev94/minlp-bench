@@ -1,115 +1,91 @@
 #!/usr/bin/env python3
-"""Run the current default rule on the decision runs of the old ledger.
+"""Run the current recommendation on every feature's latest ledger row.
 
-    recount.py [--ref archive/pre-cleanup]
+    recount.py
 
-For each solver and feature whose latest row in report/decisions.csv says on or off
-(a later not-merged or withdrawn row replaces the decision), it reads the decision run and
-the declared affected list from the archive and writes report/recount/recount.csv and
-sets/affected/<solver>-<feature>.txt. Without a declared list, A is empty and the
-feature counts as class B. The ledger is not changed.
+It reads each feature's latest row in report/decisions.csv, the runs under report/data
+that measured that row's commit, the class declared in report/topics/*/meta.json and the
+affected list, and writes report/recount/recount.csv. A feature with no meta.json counts
+as class G with a list and class B without. The ledger is not changed.
 """
-import argparse
 import csv
-import json
-import re
-import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from tools.metrics import decide, latest_decisions, load_noise, read_list, read_rows  # noqa: E402
+from tools.metrics import family_text, latest_decisions, load_noise  # noqa: E402
+from tools.tables import FEATURE_TO_TOPIC, affected_of, current_runs, declared_class, judge, load_runs  # noqa: E402
 
-COLUMNS = ("solver", "feature", "run", "class_assumption", "old_decision", "new_default", "inconclusive_600s", "changed",
-           "affected_size", "clear_gains", "clear_losses", "sgm_finished_A", "better", "worse", "benefit_routes", "identity_differs",
-           "sgm_finished_outside", "new_wrong", "new_errors", "disagreements", "reasons")
-
-
-def pick_affected(paths, commit):
-    """The declared list: the one of the measured commit, else the top-level one, else the newest path name."""
-    if not paths:
-        return None
-    for path in paths:
-        if f"/{commit}/" in path:
-            return path
-    top = [p for p in paths if p.endswith("/declaration/affected.txt")]
-    return top[0] if top else sorted(paths)[-1]
+COLUMNS = ("solver", "feature", "run", "class", "ledger_outcome", "recommended", "next_action", "close_call", "affected_size",
+           "clear_gains", "gains_by_family", "gains_min_seconds", "clear_losses", "clear_gains_outside", "clear_losses_outside",
+           "sgm_finished_A", "band_finished_A", "seconds_saved_A", "node_ratio_A", "better", "worse", "benefit_routes",
+           "small_cost", "gate_fraction", "gate_max_seconds", "outside_slowdown", "full_ratio", "identity_differs",
+           "new_wrong", "new_errors", "disagreements", "flags", "reasons", "notes")
 
 
-def fmt(v):
-    return "" if v is None else f"{v:.4f}"
+def fmt(v, digits=4):
+    return "" if v is None else f"{v:.{digits}f}"
 
 
-def recount_row(row, rows, time_limit, affected, noise):
-    """One line of recount.csv."""
-    feature_class = "G" if affected else "B"
-    result = decide([(rows, time_limit)], affected or [], feature_class, noise, row["solver"] == "scip")
-    key = f"{time_limit:g}"
-    a = result["affected"].get(key, {})
-    out = result["outside"][key]
+def recount_row(row, found, affected, feature_class, noise):
+    """One line of recount.csv from the current runs, {time limit: (run id, run.json, rows)}."""
+    result = judge(found, affected, row["solver"], noise, feature_class)
+    longest = f"{max(found):g}"
+    a = result["affected"].get(longest, {})
+    cost = result["cost"]
+    out = result["outside"][f"{cost['limit']:g}"]
     return {
-        "solver": row["solver"], "feature": row["name"], "class_assumption": feature_class,
-        "old_decision": row["outcome"], "new_default": result["outcome"],
-        "inconclusive_600s": int(result["inconclusive_600s"]), "changed": int(result["outcome"] != row["outcome"]),
-        "affected_size": len(affected or []), **result["totals"], "sgm_finished_A": fmt(a.get("sgm_finished")),
-        "benefit_routes": " ".join(result["benefit_routes"]),
-        "identity_differs": len(out["identity_differs"]), "sgm_finished_outside": fmt(out["sgm_finished"]),
+        "solver": row["solver"], "feature": row["name"], "run": " ".join(found[tl][0] for tl in sorted(found)),
+        "class": feature_class, "ledger_outcome": row["outcome"], "recommended": result["recommended"],
+        "next_action": result["next_action"], "close_call": int(result["close_call"]), "affected_size": len(affected),
+        **{k: result["totals"][k] for k in ("clear_gains", "clear_losses", "better", "worse")},
+        "gains_by_family": "; ".join(family_text(m["gains_by_family"]) for m in result["affected"].values()),
+        "gains_min_seconds": fmt(sum(m["gains_min_seconds"] for m in result["affected"].values()), 1),
+        "clear_gains_outside": len(out["clear_gains"]), "clear_losses_outside": len(out["clear_losses"]),
+        "sgm_finished_A": fmt(a.get("sgm_finished")), "band_finished_A": fmt(a.get("band_finished")),
+        "seconds_saved_A": fmt(a.get("seconds_saved"), 2), "node_ratio_A": fmt(a.get("node_ratio")),
+        "benefit_routes": " | ".join(result["benefit_routes"]),
+        "small_cost": {True: "yes", False: "no", None: "unknown"}[cost["small"]],
+        "gate_fraction": fmt(out["gate_fraction"], 6), "gate_max_seconds": fmt(out["gate_max_seconds"], 3),
+        "outside_slowdown": fmt(cost["outside_slowdown"]), "full_ratio": fmt(cost["full_ratio"]),
+        "identity_differs": len(out["identity_differs"]),
         "new_wrong": len(result["correctness"]["new_wrong"]), "new_errors": len(result["correctness"]["new_errors"]),
-        "disagreements": len(result["correctness"]["disagreements"]), "reasons": " | ".join(result["reasons"])[:300],
+        "disagreements": len(result["correctness"]["disagreements"]),
+        "flags": " | ".join(result["flags"]), "reasons": " | ".join(result["reasons"]), "notes": " | ".join(result["notes"]),
     }
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--ref", default="archive/pre-cleanup")
-    a = ap.parse_args()
-
-    def show(path):
-        return subprocess.run(["git", "-C", str(ROOT), "show", f"{a.ref}:{path}"], check=True, text=True,
-                              capture_output=True).stdout
-
-    files = subprocess.run(["git", "-C", str(ROOT), "ls-tree", "-r", "--name-only", a.ref, "report/data"], check=True,
-                           text=True, capture_output=True).stdout.splitlines()
-    instances = {}  # run id -> paths of its instances.csv
-    for path in files:
-        m = re.search(r"/(\d{8,})/instances\.csv$", path)
-        if m:
-            instances.setdefault(m.group(1), []).append(path)
-
-    def decision_run(row):
-        """The run in the ledger row whose candidate is the measured commit: id and instances.csv path."""
-        home = f"report/data/{row['solver']}-{row['name']}/"
-        for run_id in row["runs"].split():
-            paths = sorted(instances.get(run_id, ()), key=lambda p: not p.startswith(home))
-            for path in paths:
-                run = json.loads(show(path.replace("instances.csv", "run.json")))
-                if run["arms"]["cand"]["sha"].startswith(row["commit"]):
-                    return run_id, path, run
-        return None, None, None
-
+def recount(report_dir, sets_dir):
+    """The lines of recount.csv, in solver and feature order. Features without run data are skipped with a message."""
+    report_dir = Path(report_dir)
+    runs = load_runs(report_dir / "data")
+    ledger = (report_dir / "decisions.csv").read_text()
+    latest = latest_decisions(ledger, ("on", "off", "not-merged", "fail-correctness"))
     output = []
-    lists = ROOT / "sets/affected"
-    lists.mkdir(parents=True, exist_ok=True)
-    for row in sorted(latest_decisions(show("report/decisions.csv"), ("on", "off")), key=lambda r: (r["solver"], r["name"])):
-        run_id, path, run = decision_run(row)
-        if run_id is None:
-            print(f"no decision run for {row['solver']} {row['name']}: {row['runs']}", file=sys.stderr)
+    for row in sorted(latest, key=lambda r: (r["solver"], r["name"])):
+        found = current_runs(row, runs)
+        if not found:
+            print(f"no run data for {row['solver']} {row['name']}: {row['runs']}", file=sys.stderr)
             continue
-        prefix = f"report/data/{row['solver']}-{row['name']}/declaration/"
-        declared = pick_affected([f for f in files if f.startswith(prefix) and f.endswith("/affected.txt")], row["commit"])
-        affected = read_list(show(declared)) if declared else None
-        if affected:
-            (lists / f"{row['solver']}-{row['name']}.txt").write_text("\n".join(affected) + "\n")
-        noise = load_noise(ROOT / "report/noise" / f"{row['solver']}.json")
-        output.append({"run": run_id, **recount_row(row, read_rows(show(path)), float(run["time_limit"]), affected, noise)})
+        affected = affected_of(row, sets_dir, [run for _, run, _ in found.values()])
+        topic = FEATURE_TO_TOPIC.get((row["solver"], row["name"]), row["name"])
+        feature_class = declared_class(report_dir, topic, row["solver"], affected)
+        noise = load_noise(report_dir / "noise" / f"{row['solver']}.json")
+        output.append(recount_row(row, found, affected, feature_class, noise))
+    return output
+
+
+def main():
+    output = recount(ROOT / "report", ROOT / "sets/affected")
     target = ROOT / "report/recount/recount.csv"
     target.parent.mkdir(parents=True, exist_ok=True)
     with open(target, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=COLUMNS)
         w.writeheader()
         w.writerows(output)
-    print(f"wrote {target}: {len(output)} features, {sum(r['changed'] for r in output)} defaults differ from the ledger")
+    differ = sum(r["recommended"] != r["ledger_outcome"] for r in output)
+    print(f"wrote {target}: {len(output)} features, {differ} recommendations differ from the ledger")
 
 
 if __name__ == "__main__":

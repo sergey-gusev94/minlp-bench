@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""The default outcome of a feature from its runs.
+"""The numbers, flags, recommended outcome and next action of a feature, from its runs.
+
+An agent reads this and makes the decision (PROTOCOL.md, section 5).
 
     decide.py RUN_DIR... --class G|C|B [--affected FILE] [--noise FILE]
               [--reference RUN_DIR] [--solver-deterministic] [--json]
@@ -7,16 +9,17 @@
 Give the `full` run at 60 s and, when there is one, the run on A at 600 s: metrics
 are computed per time limit, and an A instance is judged at the longest limit it
 ran. A defaults to the list stored in run.json. `--noise` is a report/noise/<solver>.json
-file, `--reference` the baseline's 600 s self-comparison, used by the 60 s triage.
+file, `--reference` the baseline's 600 s self-comparison, which the 60 s triage reports.
 Old runs may lack run.json fields: --solver and --time-limit fill them in.
 """
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from tools.metrics import affected_lines, decide, load_noise, outside_lines, read_list, read_rows  # noqa: E402
+from tools.metrics import STEPS, affected_lines, load_noise, outside_lines, read_list, read_rows, recommend  # noqa: E402
 
 
 def load_run(path, solver=None, time_limit=None):
@@ -48,13 +51,21 @@ def mismatch(runs):
 
 
 def format_result(result, deterministic):
-    flag = " inconclusive-600s" if result["inconclusive_600s"] else ""
-    lines = [f"Default outcome: {result['outcome']}{flag} (class {result['class']})", ""]
+    close = " (close call: a second agent checks the decision)" if result["close_call"] else ""
+    lines = [f"Recommended outcome: {result['recommended']} (class {result['class']})",
+             f"Next action: {result['next_action']}{close}", ""]
     word = {True: "yes", False: "no", None: "not evaluated"}
-    lines += [f"Safe: {word[result['safe']]}. No harm: {word[result['no_harm']]}. Benefit: {word[result['benefit']]}.",
+    cost = result["cost"]
+    number = lambda v: "unknown" if v is None else f"{v:.3f}"  # noqa: E731
+    lines += [f"Safe: {word[result['safe']]}. No harm on A: {word[result['no_harm']]}. Benefit: {word[result['benefit']]}.",
+              f"Cost: small cost {'unknown' if cost['small'] is None else word[cost['small']]}, outside slowdown {number(cost['outside_slowdown'])}, "
+              f"full ratio {number(cost['full_ratio'])}.",
               "Totals: {clear_gains} clear gains, {clear_losses} clear losses, {better} materially better, "
               "{worse} materially worse.".format(**result["totals"])]
-    for title, items in (("Reasons", result["reasons"]), ("Notes", result["notes"])):
+    if result["next_action"].startswith("investigate"):
+        steps = {int(step) for step in re.findall(r"-> step (\d)", result["next_action"])}
+        lines += ["", "Suggested steps:"] + [f"{step}. {STEPS[step]}" for step in sorted(steps)]
+    for title, items in (("Flags", result["flags"]), ("Reasons", result["reasons"]), ("Notes", result["notes"])):
         if items:
             lines += ["", f"{title}:"] + [f"- {item}" for item in items]
     for limit, m in result["affected"].items():
@@ -66,8 +77,6 @@ def format_result(result, deterministic):
         lines += [f"- {name}: {cls}" for name, cls in t["classes"].items()]
         if t["reference_reach"]:
             lines.append(f"- Acted, times out here, solved by the 600 s reference: {', '.join(t['reference_reach'])}")
-        if t["suggestion"]:
-            lines.append(f"Suggestion: {t['suggestion']}.")
     return "\n".join(lines)
 
 
@@ -101,8 +110,8 @@ def main():
         affected = sorted({n for r in runs for n in ((r["run"].get("affected") or {}).get("instances") or ())})
     deterministic = a.solver_deterministic or runs[0]["solver"] == "scip"
     reference = load_run(a.reference, a.solver, 600)["rows"] if a.reference else None
-    result = decide([(r["rows"], r["time_limit"]) for r in runs], affected, a.feature_class,
-                    load_noise(a.noise), deterministic, reference, runs[0]["run"].get("feature"))
+    result = recommend([(r["rows"], r["time_limit"]) for r in runs], affected, a.feature_class,
+                       load_noise(a.noise), deterministic, reference, runs[0]["run"].get("feature"))
     print(json.dumps(result, indent=1) if a.json else format_result(result, deterministic))
 
 

@@ -6,7 +6,7 @@ Build it with `make report` in this directory. It generates the tables and write
 
 - **Generated:** everything in `generated/` comes from `tools/tables.py`, which reads `decisions.csv`, `data/`, `noise/` and `../sets/affected/`. Never edit these files or type a table by hand.
 - **Written:** `main.tex`, `chapters/` and `roadmap.tex`.
-- **Topics:** each topic has `topics/<topic>/`, with `method.tex` (what it does, mathematics, implementation), `meta.json` (pull request, switch, class, gate) and `decision.tex` (default outcome, decision, reasons). `topics/topics.tex` sets the order of the chapters.
+- **Topics:** each topic has `topics/<topic>/`, with `method.tex` (what it does, mathematics, implementation), `meta.json` (pull request, switch, class, gate) and `decision.tex` (recommended outcome, decision, reasons). `topics/topics.tex` sets the order of the chapters.
 - **Run data:** `data/<solver>-<feature>/<run-id>/` holds the four core files of each run, and nothing else.
 
 Chapters are rewritten to their final state and never appended to. History goes in the ledger and the generated history tables, not in prose.

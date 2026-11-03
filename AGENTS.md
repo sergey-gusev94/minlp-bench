@@ -9,19 +9,27 @@ repositories (minlp-bench, scip-dev, discopt-dev).
 - Never work in a primary checkout (`~/repo/<name>`). Use a worktree. When you merge a
   PR, run `git -C ~/repo/<name> pull --ff-only` afterwards, if that checkout is clean.
 - Run `git fetch --tags --force` before branching, because baseline tags can move.
-- Scratch goes only in `~/work/<topic>/`. Delete it when the topic's PR is merged or
-  closed.
+- Scratch goes only in `~/agent-work/minlp/<topic>/`. Delete it when the topic's PR is
+  merged or closed.
 - No copies of source trees or report trees, no archives or tarballs, no library
   snapshots. Git and the server already keep what matters.
-- Builds use one shared cache for each commit under `~/work/builds/`, not one per task.
+- Builds use one shared cache for each commit under `~/agent-work/minlp/builds/`, not one
+  per task.
 - Run `git worktree remove` when a PR closes, then `git worktree prune`.
 
 ## Machine
 
-- The machine is shared with other projects. Use at most 8 cores (`make -j8`,
-  `cargo -j8`, `pytest -n 4`). Never touch other projects' files or processes.
-- Check `df -h /` before large builds. At 85% full, stop and clean up your own scratch
-  first. If that isn't enough, ask.
+- Run suites, sweeps and other long or large jobs through `~/agent-tools/slot.sh`, with at
+  most 4 workers. Check room first with `slot.sh --free`.
+- Run solver binaries directly only through `~/agent-tools/solver.sh`, which caps memory and
+  time.
+- Give experiments a memory limit and a time limit, and set `OPENBLAS_NUM_THREADS=1` and
+  `OMP_NUM_THREADS=1`.
+- A background command ends after 2 hours.
+- Don't end your turn while work you started is running, because no notification reaches you
+  after that. Run in the foreground or use `t3_background_wait`.
+- Never touch other projects' files or processes.
+- Check `df -h /` before large builds, stopping at 85% full.
 
 ## Git and GitHub
 

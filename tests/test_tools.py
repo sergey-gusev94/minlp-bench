@@ -113,8 +113,8 @@ class DecideCommandTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             document = json.loads(result.stdout)
             self.assertEqual(sorted(document["affected"]), ["600"])
-            self.assertEqual(document["outcome"], "on")  # by the SGM ratio at 600 s
-            self.assertIn("Default outcome: on", self.run_decide(short, "--class", "G").stdout)
+            self.assertEqual(document["recommended"], "on")  # by the SGM ratio at 600 s
+            self.assertIn("Recommended outcome: on", self.run_decide(short, "--class", "G").stdout)
 
     def test_runs_with_different_declarations_are_refused(self):
         changes = {"cand options": {"arms": {"base": {"sha": "x", "opts": {}}, "cand": {"sha": "x", "opts": {"k": "v"}}}},
@@ -459,19 +459,41 @@ class RecountTest(unittest.TestCase):
         ledger = self.LEDGER + "d,scip,feature,a,,c2,b,2,withdrawn,,\n"
         self.assertEqual(latest_decisions(ledger, ("on", "off")), [])
 
-    def test_the_list_of_the_measured_commit_comes_first(self):
-        top = "report/data/scip-a/declaration/affected.txt"
-        other = "report/data/scip-a/declaration/aaa/affected.txt"
-        own = "report/data/scip-a/declaration/bbb/affected.txt"
-        self.assertEqual(recount.pick_affected([top, other, own], "bbb"), own)
-        self.assertEqual(recount.pick_affected([other, top], "ccc"), top)
-        self.assertEqual(recount.pick_affected([other], "ccc"), other)
-        self.assertIsNone(recount.pick_affected([], "ccc"))
 
-    def test_a_feature_without_a_list_counts_as_class_b(self):
-        rows = [row("a", 60.0, 20.0, "limit", "solved")]
-        output = recount.recount_row({"solver": "scip", "name": "x", "outcome": "off"}, rows, 60.0, None, None)
-        self.assertEqual((output["class_assumption"], output["affected_size"]), ("B", 0))
+class RecountTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.report, self.lists = Path(d.name, "report"), Path(d.name, "lists")
+        self.report.mkdir()
+        self.lists.mkdir()
+
+    def write(self, name, run_id, rows, limit=60, sha="a" * 40):
+        path = self.report / "data" / name / run_id
+        path.mkdir(parents=True)
+        (path / "run.json").write_text(json.dumps({"time_limit": limit, "set": "full", "arms": {"base": {"sha": "b" * 40}, "cand": {"sha": sha}}}))
+        with open(path / "instances.csv", "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=sorted(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+
+    def test_the_latest_run_the_declared_class_and_the_next_action(self):
+        (self.report / "decisions.csv").write_text(
+            "date,solver,kind,name,pr,commit,baseline,runs,recommended,outcome,chapter,note\n"
+            f"d,scip,feature,x,,{'c' * 40},{'b' * 40},5,,off,,\n"
+            f"d,scip,feature,x,,{'a' * 40},{'b' * 40},5 6,,off,,\n"
+            f"d,scip,feature,gone,,{'a' * 40},{'b' * 40},7,,withdrawn,,\n")
+        self.write("scip-x", "5", [row("a")], sha="c" * 40)
+        self.write("scip-x", "6", [row("a", 60.0, 20.0, "limit", "solved"), row("b", 10.0, 10.0)])
+        (self.lists / "scip-x.txt").write_text("a\n")
+        topic = self.report / "topics/x"
+        topic.mkdir(parents=True)
+        (topic / "meta.json").write_text(json.dumps({"solvers": {"scip": {"class": "C"}}}))
+        [output] = recount.recount(self.report, self.lists)
+        self.assertEqual((output["feature"], output["run"], output["class"]), ("x", "6", "C"))
+        self.assertEqual((output["ledger_outcome"], output["recommended"], output["next_action"]), ("off", "on", "decide now"))
+        self.assertEqual(output["gains_by_family"], "a 1")
+        self.assertEqual(set(output), set(recount.COLUMNS))
 
 
 class TablesTest(unittest.TestCase):
@@ -628,7 +650,7 @@ class TableDecisionTest(unittest.TestCase):
         self.assertIn("11/10", table)
         self.assertIn("1.500", table)
         history = (self.report / "generated/x-scip-history.tex").read_text()
-        self.assertIn("d & d2 & 6 & off", history)
+        self.assertIn("d & d2 & 6 & -- & off", history)
 
     def test_the_noise_table_lists_values_and_flaky_instances(self):
         self.ledger(self.row("6"))
@@ -681,12 +703,10 @@ class TableDecisionTest(unittest.TestCase):
 
     def test_the_class_comes_from_meta_json(self):
         self.ledger(self.row("6"))
-        self.write_run("6", 60, [row("a", 60.0, 20.0, "limit", "solved"), row("b", 10.0, 10.0, nodes=(1, 2))])
+        self.write_run("6", 60, [row("a", 60.0, 20.0, "limit", "solved"), row("b", 10.0, 10.0)])
         (self.lists / "scip-x.txt").write_text("a\n")
         self.meta("C")
-        text = self.results()
-        self.assertIn("class C", text)
-        self.assertIn(": on.", text)  # as class G the node difference outside A would make it off
+        self.assertIn("class C", self.results())
 
     def test_an_invalid_class_in_meta_json_stops_the_build(self):
         self.ledger(self.row("6"))
@@ -694,14 +714,6 @@ class TableDecisionTest(unittest.TestCase):
         self.meta("Z")
         with self.assertRaisesRegex(SystemExit, "class"):
             tables.generate(self.report, self.lists)
-
-    def test_a_missing_meta_json_falls_back_to_the_recount(self):
-        self.ledger(self.row("6"))
-        self.write_run("6", 60, [row("a")])
-        (self.lists / "scip-x.txt").write_text("a\n")
-        (self.report / "recount").mkdir()
-        (self.report / "recount/recount.csv").write_text("solver,feature,class_assumption\nscip,x,B\n")
-        self.assertIn("class B", self.results())
 
     def test_without_either_the_list_decides(self):
         self.ledger(self.row("6"))
@@ -718,7 +730,7 @@ class TableDecisionTest(unittest.TestCase):
         (self.lists / "scip-x.txt").write_text("a\n")
         text = self.results()
         self.assertIn("from all limits: on.", text)
-        self.assertEqual(text.count("Default outcome"), 1)
+        self.assertEqual(text.count("Recommended outcome"), 1)
 
     def test_runs_with_different_options_are_not_judged_together(self):
         self.ledger(self.row())
@@ -726,7 +738,7 @@ class TableDecisionTest(unittest.TestCase):
         self.write_run("7", 600, [row("a")], opts={"k": "v"})
         self.assertIn("not judged together", self.results())
 
-    def test_a_later_not_merged_row_supersedes_the_decision(self):
+    def test_a_not_merged_row_without_a_chapter_stays_out_of_the_summary(self):
         self.ledger(self.row("6"), self.row("6", "not-merged"), self.row("8", name="kept"))
         self.write_run("6", 60, [row("a")])
         tables.generate(self.report, self.lists)
@@ -734,6 +746,47 @@ class TableDecisionTest(unittest.TestCase):
         self.assertNotIn(" x ", summary.replace("\\", " "))
         self.assertIn("kept", summary)
         self.assertFalse((self.report / "generated/x-scip-results.tex").exists())
+
+    def test_a_not_merged_row_with_a_chapter_is_shown(self):
+        self.meta("G")
+        (self.lists / "scip-x.txt").write_text("a\n")
+        self.ledger(self.row("6", "not-merged"))
+        self.write_run("6", 60, [row("a")])
+        self.assertIn("not-merged", self.results())
+        self.assertIn("not-merged", (self.report / "generated/summary-scip.tex").read_text())
+
+    def test_the_summary_shows_recommended_and_final_and_stars_a_difference(self):
+        (self.lists / "scip-x.txt").write_text("a\n")
+        self.ledger(self.row("6", "off"))
+        self.write_run("6", 60, [row("a", 60.0, 20.0, "limit", "solved"), row("b")])
+        tables.generate(self.report, self.lists)
+        summary = (self.report / "generated/summary-scip.tex").read_text()
+        self.assertIn("Recommended & Final", summary)
+        self.assertIn("on & off * &", summary)
+        self.ledger(self.row("6", "on"))
+        tables.generate(self.report, self.lists)
+        self.assertIn("on & on &", (self.report / "generated/summary-scip.tex").read_text())
+
+    def test_capped_gains_are_shown_as_a_minimum(self):
+        (self.lists / "scip-x.txt").write_text("tln2\ntln4\n")
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("tln2", 60.0, 20.0, "limit", "solved"), row("tln4", 60.0, 50.0, "limit", "solved"), row("b")])
+        results = self.results()
+        self.assertIn(r"Seconds saved on clear gains, at least & $\geq$ 50.0 ", results)
+        self.assertIn("Clear gains by family & tln 2 ", results)
+        self.assertIn("Outside slowdown (unfinished at the limit) & 1.000 ", results)
+        self.assertIn("Full ratio (unfinished at the limit) & ", results)
+        self.assertIn(r"limit & $\geq$ 60 & ", (self.report / "generated/x-scip-affected.tex").read_text())
+
+    def test_the_history_table_reads_the_recommended_column_and_old_rows_without_it(self):
+        self.ledger(self.row("5"), self.row("6"))
+        self.write_run("6", 60, [row("a")])
+        (self.report / "decisions.csv").write_text(
+            "date,solver,kind,name,pr,commit,baseline,runs,recommended,outcome,chapter,note\n"
+            f"d,scip,feature,x,,{'c' * 40},{'b' * 40},5,not-merged,off,,\n"
+            f"d,scip,feature,x,,{'a' * 40},{'b' * 40},6,on,on,,\n")
+        tables.generate(self.report, self.lists)
+        self.assertIn("5 & not-merged & off", (self.report / "generated/x-scip-history.tex").read_text())
 
     def test_a_current_fail_correctness_row_is_shown(self):
         self.ledger(self.row("6", "fail-correctness"))
