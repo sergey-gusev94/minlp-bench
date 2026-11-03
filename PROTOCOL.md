@@ -498,8 +498,8 @@ An implementation bug is fixed and the run repeated; it is not a reason to withd
     `main` comparison.
   - `off`: the off-check of section 4, with `main` as the reference.
 - **Tests on the merge result, before merging.** A failure means no merge.
-  - Discopt: the full test suite. Its failures must equal the baseline's saved list
-    (below); any new failure is fixed first.
+  - Discopt: the full test suite, in the test environment below. No test may fail outside
+    the baseline's saved list; rerun a new failure once to rule out timing, then fix it.
   - SCIP: the unit tests of this feature and of every feature already merged. SCIP's full
     suite isn't run; the periodic `main` comparison covers real solves.
 - **Conflicts.**
