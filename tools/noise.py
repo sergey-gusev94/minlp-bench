@@ -14,6 +14,9 @@ For each time limit:
   after 11/12 of the limit in an arm.
 - nondeterministic: instances both arms finish with different nodes or LP iterations.
 - known_wrong: instances wrong in both arms of any run. They belong to the baseline.
+- fairness: per run, the number of instances where both arms ran the same search and the
+  median, 10th and 90th percentiles of their candidate time over base time. The widest
+  p10 and p90 are the reference for the fairness check of other runs at this limit.
 """
 import argparse
 import json
@@ -25,7 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools.decide import load_run  # noqa: E402
-from tools.metrics import both_limit, done, is_paired, late, material_change, pairs_of, shift_for, value, wrong_in_both  # noqa: E402
+from tools.metrics import (both_limit, done, fairness_numbers, is_paired, late, material_change, pairs_of, shift_for,  # noqa: E402
+                           value, wrong_in_both)
 
 
 def noise_at_limit(rows_of_runs, time_limit):
@@ -52,6 +56,11 @@ def noise_at_limit(rows_of_runs, time_limit):
             "flaky": sorted(flaky), "nondeterministic": sorted(nondeterministic), "known_wrong": sorted(known_wrong)}
 
 
+def run_fairness(rows):
+    """The fairness numbers of one self-comparison, rounded for the file."""
+    return {key: v if v is None or key == "instances" else round(v, 6) for key, v in fairness_numbers(rows).items()}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run_dirs", nargs="+")
@@ -74,7 +83,8 @@ def main():
         sys.exit(f"these runs are of different solvers: {sorted(solvers)}")
     solver = solvers.pop()
     limits = {f"{tl:g}": {"runs": sorted(name for name, _ in runs),
-                          **noise_at_limit([rows for _, rows in runs], tl)}
+                          **noise_at_limit([rows for _, rows in runs], tl),
+                          "fairness": {name: run_fairness(rows) for name, rows in sorted(runs)}}
               for tl, runs in sorted(by_limit.items())}
     out = Path(a.out or ROOT / "report/noise" / f"{solver}.json")
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -291,12 +291,41 @@ A, an instance is judged at the longest limit it ran.
 of per-instance shifted log time ratios in self-comparisons; `r`, the rate of material
 changes among both-timeout instances; the flaky list (instances whose class differs
 between identical arms or that finish after 11/12 of the limit in one arm); the
-instances that are not reproducible between arms; and `known_wrong`, the instances wrong in
-both arms of a self-comparison. For a subset S, the band is
-**max(0.01, 2s/√|S|)**. A change inside the band means nothing.
+instances that are not reproducible between arms; `known_wrong`, the instances wrong in
+both arms of a self-comparison; and `fairness`, per self-comparison, the numbers of the fairness check
+below. For a subset S, the band is **max(0.01, 2s/√|S|)**. A change inside the band means nothing.
 
 **Empty or unavailable metrics.** A safety or harm condition on an empty or unavailable
 metric passes, and the output says so. A benefit condition on one fails.
+
+### Run fairness
+
+Load from other jobs can slow one arm more than the other, so every run is checked. On the
+**identical-search** instances, which both arms finish with equal nodes, equal LP iterations when both
+are known, and a base time of at least 1 s, candidate time over base time should be 1. Only
+**controls**, instances the feature cannot have changed, count: those where the feature is known not to
+have acted, and those outside A where its activity is unknown and its gate seconds are zero or unknown.
+Known gate seconds are subtracted from the candidate time. A self-comparison has no feature, so all its
+identical-search instances count. The check takes the median and the 10th and 90th percentiles (p10,
+p90) of the ratio over these instances. With at least 50 of them, the run is **disturbed** when either:
+
+- the median lies outside [0.98, 1.02], or
+- p10 or p90 lies more than 0.03 beyond the widest p10 or p90 of the self-comparisons at that limit,
+  from `fairness` in the noise file. Without that entry only the median is tested.
+
+With fewer than 50, fairness is unknown and blocks nothing. Every run is checked on its own rows,
+repeats too.
+
+A decision may rest only on runs that pass. For a disturbed run the next action is "repeat the run:
+disturbed (median X, p10 Y, p90 Z)", ahead of everything except correctness: wrong results and failed
+correctness checks come first, and a failed Safe check waits for the repeat. The recommendation is
+still computed and shown, marked as resting on a disturbed run. A disturbed run is repeated once, with
+the same instances and the same options, so the same seed: a **fairness repeat**. Give `decide.py` both
+runs. If the repeat is not disturbed, it replaces the original as the measurement. If it is also
+disturbed, the original stays the measurement, the next action is "decide with reconsider note (both
+runs disturbed)", the decision uses both runs and the chapter says so; the ledger note then says
+`reconsider: <what an undisturbed run could change>`. A fairness repeat is not a seed repeat and does
+not end step 4.
 
 ### Who decides
 
@@ -372,8 +401,8 @@ A feature that helps a few instances and harms nothing is `on`.
 
 ### Next action
 
-The next action is "decide now", "investigate: \<reasons\> -> step N" or "decide with
-reconsider note".
+The next action is "decide now", "investigate: \<reasons\> -> step N", "repeat the run: disturbed
+(...)" (see *Run fairness*) or "decide with reconsider note".
 
 Correctness cannot wait for the agent to notice it. A wrong result in either arm, a failed
 correctness check or a failed Safe check always gives "investigate", with no step: the agent
@@ -423,7 +452,7 @@ Give `tools/decide.py` every run of the feature. Runs at one limit that share no
 merged, as steps 2 and 3 can be. A run that shares an instance with a larger one is a repeat, as
 a seed repeat is: the larger run stays the measurement, so a smaller or repeat run never replaces
 `full`. A repeat is reported apart and counts only for correctness, and only its options may
-differ.
+differ. The one exception is a fairness repeat that passes, which replaces a disturbed run (*Run fairness*).
 
 ### Investigation
 
@@ -560,4 +589,6 @@ until a new decision.
 - Each arm is solved once per run; replicates are made only for close calls.
 - Interactions between features are measured only by the periodic and final
   comparisons of `main` with `baseline`.
-- Other users' jobs can run on the server and affect wall-clock times of both arms.
+- Other users' jobs can run on the server and affect wall-clock times. This load is outside our
+  control. Side-by-side runs share it between the arms, every run records the server load in
+  `run.json`, and the fairness check sends a run whose arms were timed unequally back for a repeat.

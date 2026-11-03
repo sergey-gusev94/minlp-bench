@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools.decide import mismatch, repeat_mismatch  # noqa: E402
 from tools.metrics import (done, family_text, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
-                           split_same_limit, time_at_least, value)
+                           run_options, split_same_limit, time_at_least, value)
 
 SOLVERS = ("scip", "discopt")
 FEATURE_TO_TOPIC = {("scip", "boolean-lowreach"): "boolean-exact", ("scip", "shared-scalar-cubic-cuts"): "shared-scalar-graphs"}
@@ -75,7 +75,7 @@ def current_runs(row, runs):
     """The runs of a ledger row that measured its commit, as {time limit: (run ids, run.json, rows)}.
 
     Runs at one limit combine as `split_same_limit` says, and the run.json is that of the largest.
-    It also holds `merged`, the run.json of the others, and `repeats`, as (run id, run.json, rows).
+    It also holds `merged`, the runs combined, largest first, and `repeats`, both as (run id, run.json, rows).
     """
     name = f"{row['solver']}-{row['name']}"
     by_limit = {}
@@ -87,11 +87,27 @@ def current_runs(row, runs):
     found = {}
     for limit, items in by_limit.items():
         merged, repeats = split_same_limit([rows for _, _, rows in items])
-        first = items[merged[0]][1]
-        found[limit] = (" ".join(items[i][0] for i in merged),
-                        {**first, "merged": [items[i][1] for i in merged[1:]], "repeats": [items[i] for i in repeats]},
-                        [r for i in merged for r in items[i][2]])
+        found[limit] = assemble([items[i] for i in merged], [items[i] for i in repeats])
     return found
+
+
+def assemble(merged, repeats):
+    """(run ids, run.json of the largest with `merged` and `repeats`, rows) from lists of (run id, run.json, rows)."""
+    return (" ".join(run_id for run_id, _, _ in merged), {**merged[0][1], "merged": merged, "repeats": repeats},
+            [r for _, _, rows in merged for r in rows])
+
+
+def settle(found, result):
+    """`found` with the measurement that `judge` gave `result` from: a fairness repeat that passes
+    takes the place of a disturbed run."""
+    listing = run_list(found)
+    chosen = {f["run"] for f in result["fairness"] if f["measured"]}
+    by_limit = {}
+    for i, (run_id, run, rows, tl) in enumerate(listing):
+        by_limit.setdefault(tl, ([], []))[i not in chosen].append((run_id, run, rows))
+    # The largest run comes first, as in `split_same_limit`.
+    return {tl: assemble(sorted(measured, key=lambda item: -len(item[2])), rest)
+            for tl, (measured, rest) in sorted(by_limit.items())}
 
 
 def affected_of(row, sets_dir, runs_found=()):
@@ -121,11 +137,18 @@ def finished(rows, arm):
     return sum(done(r, arm) for r in rows)
 
 
-def judge(found, affected, solver, noise, feature_class):
-    """The recommendation on all limits of the current runs together."""
+def run_list(found):
+    """Every run of `found` as (run id, run.json, rows, time limit): the measured runs, then the repeats."""
     limits = sorted(found)
-    runs = [(found[tl][2], tl) for tl in limits] + [(rows, tl) for tl in limits for _, _, rows in found[tl][1]["repeats"]]
-    return recommend(runs, affected, feature_class, noise, solver == "scip", feature=found[limits[0]][1].get("feature"))
+    return [(run_id, run, rows, tl) for key in ("merged", "repeats") for tl in limits
+            for run_id, run, rows in found[tl][1][key]]
+
+
+def judge(found, affected, solver, noise, feature_class):
+    """The recommendation on all limits of the current runs together. Each run is passed on its own,
+    so that its fairness is checked on its own rows; the `run` of a fairness entry indexes `run_list`."""
+    runs = [(rows, tl, run_options(run)) for _, run, rows, tl in run_list(found)]
+    return recommend(runs, affected, feature_class, noise, solver == "scip", feature=found[min(found)][1].get("feature"))
 
 
 def results_table(found, affected, solver, noise, feature_class):
@@ -135,7 +158,7 @@ def results_table(found, affected, solver, noise, feature_class):
     recommendation judges each A instance at the longest limit it ran.
     """
     limits = [tl for tl in (60.0, 600.0) if tl in found]
-    measured = [run for tl in limits for run in (found[tl][1], *found[tl][1]["merged"])]
+    measured = [run for tl in limits for _, run, _ in found[tl][1]["merged"]]
     different = mismatch(measured) if limits else []
     different += [key for tl in limits for _, run, _ in found[tl][1]["repeats"] for key in repeat_mismatch(measured[0], run)]
     if different:
@@ -334,6 +357,7 @@ def generate(report_dir, sets_dir):
             stem = out / f"{topic}-{s}"
             if found:
                 feature_class = declared_class(report_dir, topic, s, affected)
+                found = settle(found, judge(found, affected, s, noise, feature_class))
                 Path(f"{stem}-results.tex").write_text(results_table(found, affected, s, noise, feature_class))
                 Path(f"{stem}-affected.tex").write_text(affected_table(found, affected))
                 result = judge(found, affected, s, noise, feature_class)

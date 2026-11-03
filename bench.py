@@ -40,6 +40,7 @@ import re
 import shutil
 import signal
 import socket
+import statistics
 import subprocess
 import sys
 import threading
@@ -48,8 +49,8 @@ import traceback
 import zipfile
 from pathlib import Path
 
-from tools.metrics import (FINISHED, affected_sections, compare, correctness, fnum, gap, load_noise,
-                           shift_for, sgm, sgm_ratio, tol)
+from tools.metrics import (FINISHED, affected_sections, compare, correctness, fairness, fairness_controls, fairness_text,
+                           fnum, gap, load_noise, load_text, run_options, shift_for, sgm, sgm_ratio, tol)
 
 ROOT = Path(__file__).resolve().parent
 HOME = Path(os.environ.get("BENCH_HOME", Path.home() / "minlp-bench-data"))
@@ -84,6 +85,8 @@ SCIP_LP_ROWS = ("primal LP", "dual LP", "lex dual LP", "barrier LP", "diving/pro
 # What must match for a run to resume in an existing output directory.
 RESUME_FIELDS = ("solver", "set", "instances", "time_limit", "memory_mb", "workers", "feature", "affected", "recipe",
                  "bench_commit")
+LOAD_FILE = Path("/proc/loadavg")
+LOAD_INTERVAL = 30.0  # seconds between samples of the server load during a run
 SCIP_NAME_WIDTH = 17  # SCIP's statistics tables cut plugin names to this width
 FEATURE_LINE = re.compile(r"^\[feature\] name=(\S+) applicable=([01]) acted=([01]) "
                           r"seconds=((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)[ \t]*\r?$", re.M)
@@ -391,6 +394,27 @@ def read_results(path):
     return records
 
 
+def sample_load(stop, samples, path, interval):
+    """Append (1-minute load average, runnable processes) from /proc/loadavg to `samples`, now and
+    every `interval` seconds until `stop` is set. Stops silently where the file cannot be read."""
+    while True:
+        try:
+            fields = Path(path).read_text().split()
+            samples.append((float(fields[0]), int(fields[3].split("/")[0])))
+        except (OSError, ValueError, IndexError):
+            return
+        if stop.wait(interval):
+            return
+
+
+def load_summary(samples):
+    """The summary of load samples stored in run.json; the samples themselves are not stored."""
+    loads, runnable = [v for v, _ in samples], [n for _, n in samples]
+    return {"samples": len(samples), "min": min(loads), "median": statistics.median(loads), "max": max(loads),
+            "runnable": {"min": min(runnable), "median": statistics.median(runnable), "max": max(runnable)},
+            "cpus": os.cpu_count()}
+
+
 def run_bench(a):
     if a.workers < 1:
         sys.exit("workers must be at least 1")
@@ -470,12 +494,21 @@ def run_bench(a):
                 counter[0] += 1
                 print(f"[{counter[0]}/{total}] {t['name']} {t['arm']}: {rec['status']} {rec['wall']:.1f}s", flush=True)
 
+    # The server load while solving. Other jobs on the server can slow one arm more than the other.
+    stop, samples = threading.Event(), []
+    sampler = threading.Thread(target=sample_load, args=(stop, samples, LOAD_FILE, LOAD_INTERVAL), daemon=True)
+    sampler.start()
     threads = [threading.Thread(target=worker) for _ in range(a.workers)]
     for th in threads:
         th.start()
     for th in threads:
         th.join()
+    stop.set()
+    sampler.join()
     run["finished"] = datetime.datetime.now().isoformat()
+    # A resumed run records the load of its latest session that solved anything.
+    if total and samples:
+        run["load"] = load_summary(samples)
     (out / "run.json").write_text(json.dumps(run, indent=1))
     report(out)
 
@@ -653,6 +686,20 @@ def report(out):
              "before the shift is subtracted, and below 1 favors the candidate. "
              "Times are wall-clock times including model loading.")
 
+    noise = load_noise(ROOT / "report/noise" / f"{run['solver']}.json")
+    # A self-comparison has no feature, so all its rows are controls. Otherwise A is the declared list,
+    # or every instance without one, as for class B.
+    same_arms = arm["base"].get("sha") == arm["cand"].get("sha") and run_options(run)[0] == run_options(run)[1]
+    controls = paired_rows if same_arms else fairness_controls(
+        paired_rows, set((run.get("affected") or {}).get("instances") or names))
+    L.append("\n### Run fairness\n")
+    L.append(f"- Time ratio where both arms ran the same search: {fairness_text(fairness(controls, tl, noise))}")
+    L.append(f"- Server load: {load_text(run.get('load'))}")
+    L.append("\nWhere both arms finish with equal nodes (and equal LP iterations when known) and the base takes at "
+             "least 1 s, candidate time over base time should be 1. Only instances the feature cannot have changed "
+             "count: those where it did not act, and those outside the affected set with unknown activity and no gate "
+             "seconds. A disturbed run is repeated before any decision.")
+
     # Instances stopped at a limit by both arms, with values in minimization form.
     def minimize(n, v):
         v = fnum(v)
@@ -703,7 +750,6 @@ def report(out):
         L.append("None.")
 
     if run.get("affected"):
-        noise = load_noise(ROOT / "report/noise" / f"{run['solver']}.json")
         L.append("")
         L += affected_sections(paired_rows, run["affected"]["instances"], tl, run["solver"], noise)
 
