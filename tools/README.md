@@ -54,6 +54,38 @@ During a run, `bench.py` samples `/proc/loadavg` every 30 s and stores the 1-min
 the number of runnable processes, as min, median and max, in `run.json["load"]`. A resumed run records
 the load of its latest session that solved anything.
 
+## Discopt test environment
+
+Discopt's full suite runs in `~/agent-work/minlp/builds/discopt-test/venv`, which is separate from the
+benchmark build. It holds the baseline's build plus the optional packages upstream's CI installs, except
+`cyipopt`, which needs the system Ipopt library. Build it from this repository's root:
+
+```sh
+P=~/agent-work/minlp/builds/discopt-test
+BENCH_HOME=~/work/reset-20261102/discopt solvers/build_discopt.sh ~/repo/discopt-dev/.git baseline "$P"
+uv pip install --python "$P/venv/bin/python" -c solvers/discopt-constraints.txt pytest pytest-timeout \
+  pytest-xdist hypothesis jsonschema jax jaxlib openpyxl scikit-learn pyyaml sympy pyscipopt
+```
+
+Run the suite from a worktree of the commit under test, after installing that commit's wheel in a venv
+built the same way, and save the log:
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ~/agent-tools/slot.sh systemd-run --user --scope -q -p MemoryMax=16G \
+  -p MemorySwapMax=0 timeout 3000 "$P/venv/bin/python" -m pytest -n 4 -p no:cacheprovider -q -rfE --tb=line \
+  python/tests > suite.log 2>&1
+```
+
+Then list the failures that are not in the baseline's saved list. Any output is a new failure:
+
+```sh
+comm -13 <(grep -Ev '^(#|$)' solvers/known-test-failures/discopt.txt | LC_ALL=C sort) \
+  <(sed -nE '/^(FAILED|ERROR) /{s/^[A-Z]+ //;s/ - .*//;p}' suite.log | LC_ALL=C sort -u)
+```
+
+Empty output counts only if `suite.log` ends with pytest's summary line, because a killed run lists no failures.
+Rerun a new failure once to see whether it is flaky. A listed test that passes is not a problem.
+
 ## Affected lists
 
 A feature's pull request lives in a solver repository, but its affected list lives here, as
