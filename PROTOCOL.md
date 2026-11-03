@@ -102,7 +102,7 @@ reason. Agents follow this rule and record the reason in the ledger note.
    A rerun is mechanical: rebase onto the new baseline, the feature's own tests, queue.
    New reviews are needed only when the rebase had conflicts. An `off` feature is ported
    only if its branch is merged; from then on a move handles it like any merged code.
-   `not-merged` features are not ported.
+   `not-merged` features are not ported, except that one with a `reconsider` note may be.
 5. Re-merge the features that stay `on` or `off` under section 6.
 
 ### Self-comparison
@@ -261,10 +261,12 @@ A, an instance is judged at the longest limit it ran.
 2. **Completions on A.** Clear gains and clear losses. Clear means finished within 11/12
    of the time limit (55 s at 60 s, 550 s at 600 s) and the instance is not on the flaky
    list. When activity is known, a gain counts only if the feature acted on the instance
-   in the candidate; a loss counts either way. Gains are counted by family as well as by
-   instance; a family is the instance name up to the first digit, `_` or `-`. A gain's
-   base was stopped at the limit, so its time is capped: report tables show it as a
-   minimum, for example "≥ 60", and show the seconds saved on gains (limit minus candidate
+   in the candidate; a loss counts either way. A gain needs a base stopped by a limit: an
+   instance the base fails with an error is no gain. Gains are counted by family as well as
+   by instance; a family is the instance name up to the first digit, `_` or `-`. A gain's
+   base time is capped, so report tables show it as a minimum: the nominal limit if the base
+   ran that long, otherwise its observed time, because some solves stop early, for example
+   "≥ 60" or "≥ 39.73". They show the seconds saved on gains (that minimum less the candidate
    time) as "at least".
 3. **Speed on A.** SGM time ratio on instances both arms finish, with a shift of 1 s at
    60 s and 10 s at 600 s. Node and LP-iteration ratios support it, since they have no
@@ -310,7 +312,8 @@ the recommendation, the chapter says why.
 
 **A second independent agent**, on the other model (Opus or GPT gpt-6.1-sol), checks when the
 decision differs from the recommendation or the case is a close call. `tools/decide.py` marks
-close calls. If the two agents disagree, the result is `off` with a `reconsider` note.
+close calls. If the two agents disagree, the result is `off` if both accept a measured benefit,
+and `not-merged` otherwise, with a `reconsider` note in both cases.
 
 **Nothing in the normal process waits for the user.** Agents decide, merge, move baselines
 and post upstream under these rules.
@@ -328,7 +331,9 @@ and post upstream under these rules.
 A, from the `full` run:
 - **Small cost:** total gate seconds are at most 0.1% of total solve time outside A, and on
   every instance outside A they are at most max(5% of that instance's candidate solve time,
-  0.1 s). When gate seconds are unknown, the outside slowdown must be at most 1.05 instead.
+  0.1 s). Gate seconds must be known on all instances outside A except an allowance, the
+  larger of 2% of them and 15, such as solves that were killed. Otherwise the cost is unknown,
+  and the outside slowdown must be at most 1.05 instead. The output reports the coverage.
 - **Outside slowdown:** the SGM ratio on all instances outside A, unfinished ones counted at
   the limit.
 - **Full ratio:** the same SGM ratio on all of `full`.
@@ -337,12 +342,13 @@ A, from the `full` run:
 - at least one clear gain on A (class B: net clear gains of at least 3);
 - **speed:** SGM on finished-by-both A instances at most 1 − band, and total seconds saved on
   them at least 1 s (10 s at the 600 s limit);
-- **progress:** at least 3 materially better unfinished A instances, more than noise allows
-  (⌈r·|U|⌉, with U the unfinished A instances), and a primal-dual integral ratio at most 0.95
-  when known.
+- **progress:** at least 3 materially better unfinished A instances where the feature acted or
+  its activity is unknown, more than noise allows (⌈r·|U|⌉, with U the unfinished A instances),
+  and a primal-dual integral ratio at most 0.95 when known.
 
-**No hidden harm.** On every benefit route: materially worse unfinished A instances at most
-max(better/3, ⌈r·|U|⌉), and a primal-dual integral ratio at most 1 + band when known.
+**No hidden harm.** A condition for `on`, not for the benefit: materially worse unfinished A
+instances at most max(better/3, ⌈r·|U|⌉), and a primal-dual integral ratio at most 1 + band
+when known.
 
 **No harm on A.**
 - Class G and C: no clear loss on A. Class B: clear losses at most a third of clear gains.
@@ -355,26 +361,34 @@ max(better/3, ⌈r·|U|⌉), and a primal-dual integral ratio at most 1 + band w
 | Recommended | When |
 | --- | --- |
 | `fail-correctness` | a new wrong result or error, or arms that finish with different objectives |
-| `not-merged` | no benefit. This includes a feature that acted but whose numbers are inside noise, and an empty A. If the feature never acts on A, the notes say "fix the gate or A". |
-| `on` | Safe, no harm on A, a benefit, and either small cost, or a full ratio below 1 with an outside slowdown at most 1.05. In the second case the notes say "on with cost" and give the numbers. |
-| `off` | a benefit that fails any condition for `on`. If Safe failed, a flag says the failure must be investigated before merging. |
+| `not-merged` | no benefit route met. This includes a feature that acted but whose numbers are inside noise, and an empty A. If the feature never acts on A, the notes say "fix the gate or A". |
+| `on` | Safe, no harm on A, a benefit, no hidden harm, and a cost that passes: small cost with an outside slowdown at most 1.06; or unknown cost with a slowdown at most 1.05; or, above the small limits, a full ratio below 1 with a slowdown at most 1.05, where the notes say "on with cost" and give the numbers. |
+| `off` | a benefit that fails any condition for `on`. If hidden harm or cost ruled out `on`, the case is a close call. If Safe failed, a flag says the failure must be investigated before merging. |
 
 A feature that helps a few instances and harms nothing is `on`.
 
 ### Next action
 
 The next action is "decide now", "investigate: \<reasons\> -> step N" or "decide with
-reconsider note". It asks for an investigation when the answer could change the
-recommendation:
+reconsider note".
+
+Correctness cannot wait for the agent to notice it. A wrong result in either arm, a failed
+correctness check or a failed Safe check always gives "investigate", with no step: the agent
+finds the cause before deciding.
+
+It also asks for an investigation when the answer could change the recommendation:
 
 - **Close calls:**
   - speed SGM within the band above its limit, with at least 2/3 of the seconds the route needs;
+  - hidden harm or cost that rules out `on`, with a benefit;
   - outside slowdown from 1.04 to 1.06, with a benefit;
-  - outside slowdown from 1.04 up, with a benefit and a small gate cost, since a cheap gate does
-    not explain it and a gate leak would look like this;
+  - materially worse instances outside A above what noise allows (⌈r·|U|⌉, with U the
+    unfinished instances outside A), with a benefit;
   - gate cost within a factor of 1.5 of a small-cost limit, with a benefit;
   - the materially better count exactly at the number the progress route needs, with no
     other benefit in time;
+  - one clear gain of unknown activity, as the only clear gain, on an A of at least 100
+    instances;
   - a flagged slowdown, with a benefit.
 - A materially better gap or dual bound on an unfinished A instance where the feature acted or
   its activity is unknown, when the recommendation is not `on`.
@@ -389,16 +403,24 @@ Steps, printed as suggestions:
 
 1. Reduce the cost: time budget or deferred detection, then repeat `full` at 60 s.
 2. Whole affected family at 600 s, side by side.
-3. The slowed instances outside A at 600 s.
+3. The slowed instances outside A at 600 s: the 20 with the largest time ratio.
 4. Repeat with a different random seed (SCIP) on the instances in question. Discopt has no
    step 4: its possible noise goes to step 2 on A and step 3 outside A.
 
-When a 600 s run already covers a step's question, it is not suggested again. If that leaves
-nothing to run, the next action is "decide with reconsider note".
+The output names the instances of each step. A step counts as done only for its own instances:
+step 2 or 3 when they all ran at 600 s, step 4 when they all have a repeat run. An unrelated
+longer run ends nothing. If no step is left to run, the next action is "decide with reconsider
+note".
+
+Give `tools/decide.py` every run of the feature. Runs at one limit that share no instance are
+merged, as steps 2 and 3 can be. A run that shares an instance with a larger one is a repeat, as
+a seed repeat is: the larger run stays the measurement, so a smaller or repeat run never replaces
+`full`. A repeat is reported apart and counts only for correctness, and only its options may
+differ.
 
 ### Investigation
 
-Agents run each step at most once. The tool cannot see every earlier run, so it may print a
+Agents run each step at most once. The tool cannot see whether step 1 ran, so it may print that
 step again; the agent then does not repeat it. The question and the rule for reading the
 outcome are written before the run. The runs are normal queue entries, nothing waits on them,
 and they add no review layer. An investigation always ends with a decision. Nothing runs

@@ -20,7 +20,7 @@ from tools.tables import FEATURE_TO_TOPIC, affected_of, current_runs, declared_c
 COLUMNS = ("solver", "feature", "run", "class", "ledger_outcome", "recommended", "next_action", "close_call", "affected_size",
            "clear_gains", "gains_by_family", "gains_min_seconds", "clear_losses", "clear_gains_outside", "clear_losses_outside",
            "sgm_finished_A", "band_finished_A", "seconds_saved_A", "node_ratio_A", "better", "worse", "benefit_routes",
-           "small_cost", "gate_fraction", "gate_max_seconds", "outside_slowdown", "full_ratio", "identity_differs",
+           "small_cost", "gate_coverage", "gate_fraction", "gate_max_seconds", "outside_slowdown", "full_ratio", "identity_differs",
            "new_wrong", "new_errors", "disagreements", "flags", "reasons", "notes")
 
 
@@ -47,7 +47,7 @@ def recount_row(row, found, affected, feature_class, noise):
         "seconds_saved_A": fmt(a.get("seconds_saved"), 2), "node_ratio_A": fmt(a.get("node_ratio")),
         "benefit_routes": " | ".join(result["benefit_routes"]),
         "small_cost": {True: "yes", False: "no", None: "unknown"}[cost["small"]],
-        "gate_fraction": fmt(out["gate_fraction"], 6), "gate_max_seconds": fmt(out["gate_max_seconds"], 3),
+        "gate_coverage": f"{cost['gate_rows']}/{cost['outside_rows']}", "gate_fraction": fmt(out["gate_fraction"], 6), "gate_max_seconds": fmt(out["gate_max_seconds"], 3),
         "outside_slowdown": fmt(cost["outside_slowdown"]), "full_ratio": fmt(cost["full_ratio"]),
         "identity_differs": len(out["identity_differs"]),
         "new_wrong": len(result["correctness"]["new_wrong"]), "new_errors": len(result["correctness"]["new_errors"]),

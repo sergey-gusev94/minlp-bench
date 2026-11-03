@@ -75,6 +75,16 @@ class ClearCompletionTest(unittest.TestCase):
         self.assertFalse(result["no_harm"])
         self.assertEqual(result["recommended"], "off")
 
+    def test_a_base_error_is_no_gain(self):
+        fixed = row("fixed", {"cls": "error"}, {"time": 20.0})
+        m = run([fixed, GAIN], ("fixed", "gain"))["affected"]["60"]
+        self.assertEqual(m["clear_gains"]["counted"], ["gain"])
+        self.assertEqual(run([fixed, SAME], ("fixed", "same"))["recommended"], "not-merged")
+        late = row("fixed", {"cls": "error"}, {"time": 58.0})
+        self.assertEqual(run([late], ("fixed",))["affected"]["60"]["borderline_gains"], [])
+        outside = run([GAIN, fixed], ("gain",))["outside"]["60"]
+        self.assertEqual(outside["clear_gains"], [])
+
     def test_completions_count_only_where_the_feature_acted_when_that_is_known(self):
         idle = row("idle", limit(9.0), {"time": 20.0, "acted": 0})
         working = row("working", cand={"acted": 1})
@@ -163,7 +173,7 @@ class EmptyAndUnknownTest(unittest.TestCase):
     def test_unknown_overhead_does_not_block_and_is_noted(self):
         result = run([GAIN, QUIET])
         self.assertEqual(result["recommended"], "on")
-        self.assertTrue(any("gate seconds outside A are unknown" in n for n in result["notes"]))
+        self.assertTrue(any("gate seconds outside A are known on 0 of 1" in n for n in result["notes"]))
 
     def test_old_files_without_the_new_columns_are_accepted(self):
         old = {"instance": "gain", "ref_primal": "10", "ref_dual": "10", "base_class": "limit", "base_time": "60",
@@ -299,6 +309,68 @@ class CostTest(unittest.TestCase):
         slow = [row(f"o{i}", {"time": 10.0}, {"time": 11.0}) for i in range(20)]
         self.assertEqual(run([GAIN] + slow, ("gain",), "C")["recommended"], "off")
 
+    def test_a_share_of_five_percent_of_the_candidate_time(self):
+        fill = row("fill", {"time": 100000.0}, {"time": 100000.0, "seconds": 0.0})  # keeps the total share far below 0.1%
+        def small(seconds, cand, base=None):
+            return run([GAIN, fill, self.outside(seconds, cand, base)])["cost"]["small"]
+        self.assertTrue(small(1.0, 20.0))
+        self.assertFalse(small(1.02, 20.0))
+        self.assertFalse(small(2.0, 20.0, base=100.0))  # 5% of the base time would allow it
+        self.assertTrue(small(2.0, 100.0, base=20.0))
+
+    def test_the_total_share_of_a_tenth_of_a_percent(self):
+        fill = row("fill", {"time": 1000.0}, {"time": 1000.0, "seconds": 0.0})
+        self.assertTrue(run([GAIN, fill, self.outside(0.9, 40.0)])["cost"]["small"])  # 0.087%
+        self.assertFalse(run([GAIN, fill, self.outside(1.1, 40.0)])["cost"]["small"])  # 0.106%, within 5% of the instance
+
+    def test_unknown_gate_seconds_pass_up_to_a_slowdown_of_1_05(self):
+        def recommended(cand):
+            rows = [GAIN] + [row(f"o{i}", {"time": 10.0}, {"time": cand}) for i in range(5)]
+            return run(rows, ("gain",), "C")["recommended"]
+        self.assertEqual(recommended(10.54), "on")  # 1.049
+        self.assertEqual(recommended(10.56), "off")  # 1.051
+
+    def test_a_costly_gate_passes_up_to_a_slowdown_of_1_05(self):
+        def recommended(cand):
+            rows = [row(f"g{i}", limit(9.0), {"time": 1.0}) for i in range(5)]
+            rows += [row(f"o{i}", {"time": 10.0}, {"time": cand, "seconds": 1.0}) for i in range(5)]
+            return run(rows, [f"g{i}" for i in range(5)], "C")["recommended"]
+        self.assertEqual(recommended(10.54), "on")
+        self.assertEqual(recommended(10.56), "off")
+
+    def test_a_small_gate_cost_does_not_skip_the_slowdown_check(self):
+        def result(cand):
+            rows = [GAIN] + [row(f"o{i}", {"time": 1000.0}, {"time": 1000.0 * cand, "seconds": 0.0}) for i in range(5)]
+            return run(rows, ("gain",), "C")
+        close = result(1.055)
+        self.assertTrue(close["cost"]["small"])
+        self.assertEqual(close["recommended"], "on")
+        self.assertTrue(close["close_call"])
+        above = result(1.065)
+        self.assertTrue(above["cost"]["small"])
+        self.assertEqual(above["recommended"], "off")
+        self.assertTrue(above["close_call"])
+        self.assertIn("-> step 3", above["next_action"])
+
+    def test_gate_seconds_may_be_missing_on_a_small_allowance(self):
+        def cost(rows_total, missing):
+            rows = [GAIN] + [row(f"o{i}", {"time": 10.0}, {"time": 10.0, "seconds": None if i < missing else 0.0})
+                             for i in range(rows_total)]
+            return run(rows)["cost"]
+        self.assertTrue(cost(100, 15)["small"])
+        self.assertIsNone(cost(100, 16)["small"])
+        self.assertEqual((cost(100, 16)["gate_rows"], cost(100, 16)["outside_rows"]), (84, 100))
+        self.assertTrue(cost(1000, 20)["small"])  # 2% is larger than 15
+        self.assertIsNone(cost(1000, 21)["small"])
+
+    def test_partial_gate_data_fall_back_to_the_unknown_cost_rule(self):
+        rows = [GAIN] + [row(f"o{i}", {"time": 10.0}, {"time": 11.0, "seconds": 0.0 if i == 0 else None}) for i in range(30)]
+        result = run(rows, ("gain",), "C")
+        self.assertIsNone(result["cost"]["small"])
+        self.assertIsNone(result["cost"]["use"])
+        self.assertEqual(result["recommended"], "off")
+        self.assertTrue(any("known on 1 of 30" in n for n in result["notes"]))
+
     def test_detection_time_is_not_a_safety_failure(self):
         self.assertTrue(run([GAIN, self.outside(50.0)])["safe"])
 
@@ -324,6 +396,25 @@ class RecommendationTest(unittest.TestCase):
         self.assertFalse(result["safe"])
         self.assertEqual(result["recommended"], "not-merged")
         self.assertEqual(result["flags"], [])
+        self.assertEqual(result["next_action"], "investigate: Safe failed, identity at 60 s: leak")
+
+    def test_a_clear_winner_with_hidden_harm_is_off_and_a_close_call(self):
+        gains = [row(f"g{i}", limit(9.0), {"time": 20.0}) for i in range(20)]
+        worse = [row(f"w{i}", limit(90.0), limit(70.0), ref=100.0) for i in range(3)]
+        result = run(gains + worse, [r["instance"] for r in gains + worse])
+        self.assertTrue(result["benefit"])
+        self.assertTrue(result["hidden_harm"])
+        self.assertEqual(result["recommended"], "off")
+        self.assertTrue(result["close_call"])
+        self.assertIn("hidden harm rules out on: w0, w1, w2 -> step 2", result["next_action"])
+
+    def test_a_cost_that_rules_out_on_is_off_and_a_close_call(self):
+        rows = [row("gain", {"time": 21.0}, {"time": 20.0}), row("costly", {"time": 1000.0}, {"time": 1000.0, "seconds": 2.0})]
+        rows += [row(f"o{i}", {"time": 10.0}, {"time": 10.3, "seconds": 0.0}) for i in range(5)]
+        result = run(rows, ("gain",), "C")
+        self.assertEqual(result["recommended"], "off")
+        self.assertTrue(result["close_call"])
+        self.assertIn("cost above the small limits rules out on", result["next_action"])
 
     def test_a_safety_failure_with_a_benefit_is_off_and_flagged(self):
         result = run([GAIN, row("leak", cand={"nodes": 101})])
@@ -362,19 +453,21 @@ class NextActionTest(unittest.TestCase):
         rows.append(row("b3", limit(80.0), limit(90.0), ref=100.0))
         self.assertEqual(run(rows, names + ["b3"])["next_action"], "decide now")
 
-    def test_an_outside_slowdown_near_the_limit_points_to_step_3(self):
-        for cand, close in ((10.5, True), (10.7, False)):  # 1.045 and 1.064, with unknown gate seconds
+    def test_an_outside_slowdown_from_1_04_points_to_step_3(self):
+        for cand, close in ((10.43, False), (10.45, True), (10.7, True)):  # 1.039, 1.041 and 1.064, with unknown gate seconds
             with self.subTest(cand=cand):
                 rows = [GAIN] + [row(f"o{i}", {"time": 10.0}, {"time": cand}) for i in range(5)]
                 result = run(rows, ("gain",), "C")
                 self.assertEqual("-> step 3" in result["next_action"], close)
+                self.assertEqual(result["close_call"], close)
 
-    def test_a_large_outside_slowdown_is_unexplained_when_the_gate_is_cheap(self):
-        rows = [GAIN] + [row(f"o{i}", {"time": 1000.0}, {"time": 1500.0, "seconds": 0.0}) for i in range(5)]
-        result = run(rows, ("gain",), "C")
-        self.assertEqual(result["recommended"], "on")
-        self.assertIn("-> step 3", result["next_action"])
-        self.assertTrue(result["close_call"])
+    def test_step_3_names_the_most_slowed_instances(self):
+        rows = [GAIN, row("same", {"time": 10.0}, {"time": 10.0})] + [row(f"o{i}", {"time": 10.0}, {"time": 10.45 + i / 100}) for i in range(25)]
+        slowed = run(rows, ("gain",), "C")["step_instances"][3]
+        self.assertEqual(len(slowed), 20)
+        self.assertEqual(slowed[:2], ["o10", "o11"])  # by name, and the five least slowed are left out
+        self.assertNotIn("o0", slowed)
+        self.assertNotIn("same", slowed)
 
     def test_a_cost_near_a_small_limit_points_to_step_1(self):
         for seconds, close in ((1.2, True), (2.0, False)):  # 0.12% and 0.2% of solve time
@@ -417,7 +510,7 @@ class NextActionTest(unittest.TestCase):
 
     def test_no_loss_trigger_without_a_benefit(self):
         near = row("near", {"time": 52.0}, limit(9.0))
-        self.assertEqual(run([SAME, near], ("same",))["next_action"], "decide now")
+        self.assertNotIn("could be noise", run([SAME, near], ("same",))["next_action"])
 
     def test_a_600_s_run_on_a_ends_the_question_with_a_reconsider_note(self):
         moved = lambda t: row("moved", limit(80.0, time=t), limit(90.0, acted=1, time=t), ref=100.0)  # noqa: E731
@@ -431,6 +524,61 @@ class NextActionTest(unittest.TestCase):
         result = recommend([(rows, 60.0), (at_600, 600.0)], ["gain"], "C", None, True)
         self.assertIn("-> step 3", result["next_action"])
 
+    def test_a_speed_near_miss_needs_two_thirds_of_the_seconds(self):
+        def close(cand, time_limit=60.0):  # s = 0.05 on one instance gives a band of 0.1
+            rows = [row("a", {"time": 10.0 if time_limit == 60.0 else 100.0}, {"time": cand})]
+            return recommend([(rows, time_limit)], ["a"], "G", noise(s=0.05, at=f"{time_limit:g}"), True)["close_call"]
+        self.assertTrue(close(9.33))  # 0.67 s
+        self.assertFalse(close(9.34))  # 0.66 s
+        self.assertTrue(close(93.3, 600.0))  # 6.7 s
+        self.assertFalse(close(93.4, 600.0))  # 6.6 s
+
+    def test_materially_worse_outside_a_above_noise_is_a_close_call(self):
+        rows = [GAIN, QUIET] + [row(f"w{i}", limit(90.0), limit(70.0), ref=100.0) for i in range(2)]
+        result = run(rows)
+        self.assertTrue(result["close_call"])
+        self.assertIn("2 materially worse outside A, noise allows 0: w0, w1 -> step 3", result["next_action"])
+        self.assertEqual(result["recommended"], "on")
+        rows += [row(f"u{i}", limit(80.0), limit(80.0), ref=100.0) for i in range(2)]
+        self.assertEqual(run(rows, noise=noise(r=0.5))["next_action"], "decide now")  # ceil(0.5 * 4) = 2
+
+    def test_one_gain_of_unknown_activity_on_a_large_a_is_a_close_call(self):
+        fill = [row(f"f{i}") for i in range(99)]
+        names = ["gain"] + [r["instance"] for r in fill]
+        result = run([GAIN] + fill, names, deterministic=False)
+        self.assertEqual(result["recommended"], "on")
+        self.assertTrue(result["close_call"])
+        self.assertIn("one clear gain of unknown activity on 100 instances: gain -> step 2", result["next_action"])
+        self.assertFalse(run([GAIN] + fill[:98], names[:99], deterministic=False)["close_call"])  # A of 99
+        acted = row("gain", limit(9.0), {"time": 20.0, "acted": 1})
+        self.assertFalse(run([acted] + fill, names, deterministic=False)["close_call"])
+        second = row("second", limit(9.0), {"time": 20.0})
+        self.assertFalse(run([GAIN, second] + fill, names + ["second"], deterministic=False)["close_call"])
+
+    def test_a_run_above_60_s_ends_step_2_only_for_the_instances_that_triggered_it(self):
+        def moved(name, t):
+            return row(name, limit(80.0, time=t), limit(90.0, acted=1, time=t), ref=100.0)
+        working = row("working", cand={"acted": 1})
+        at_60 = [moved("m1", 60.0), moved("m2", 60.0), working]
+        names = ["m1", "m2", "working"]
+        other = [row("unrelated", {"time": 300.0}, {"time": 300.0})]
+        action = recommend([(at_60, 60.0), (other, 600.0)], names, "G", None, True)["next_action"]
+        self.assertIn("m1, m2 -> step 2", action)
+        action = recommend([(at_60, 60.0), ([moved("m1", 600.0)], 600.0)], names, "G", None, True)["next_action"]
+        self.assertIn("m2 -> step 2", action)
+        result = recommend([(at_60, 60.0), ([moved("m1", 600.0), moved("m2", 600.0)], 600.0)], names, "G", None, True)
+        self.assertEqual(result["next_action"], "decide with reconsider note")
+
+    def test_step_3_ends_only_when_the_slowed_instances_ran_at_600_s(self):
+        rows = [GAIN] + [row(f"o{i}", {"time": 10.0}, {"time": 10.5}) for i in range(5)]
+        family_member = [row("family2", {"time": 300.0}, {"time": 300.0})]  # a step 2 row that is not in A
+        def action(extra):
+            return recommend([(rows, 60.0), (extra, 600.0)], ["gain"], "C", None, True)["next_action"]
+        self.assertIn("-> step 3", action(family_member))
+        self.assertIn("-> step 3", action([row("o0", {"time": 100.0}, {"time": 100.0})]))
+        slowed_at_600 = [row(f"o{i}", {"time": 100.0}, {"time": 100.0}) for i in range(5)]
+        self.assertEqual(action(slowed_at_600), "decide with reconsider note")
+
     def test_steps_are_listed_in_order_with_their_reasons(self):
         near = row("near", {"time": 52.0}, limit(9.0))
         outside = [row(f"o{i}", {"time": 10.0}, {"time": 10.5}) for i in range(5)]
@@ -438,6 +586,67 @@ class NextActionTest(unittest.TestCase):
         self.assertTrue(action.startswith("investigate: "))
         self.assertIn("near -> step 3", action)
         self.assertEqual(action.count("-> step 3"), 1)
+
+
+class CorrectnessActionTest(unittest.TestCase):
+    def test_a_wrong_result_in_both_arms_is_investigated(self):
+        result = run([GAIN, QUIET, row("x", {"cls": "wrong"}, {"cls": "wrong"})])
+        self.assertEqual(result["recommended"], "on")
+        self.assertEqual(result["next_action"], "investigate: wrong results in either arm: x")
+        self.assertFalse(result["close_call"])
+
+    def test_a_failed_correctness_check_is_investigated(self):
+        result = run([GAIN, row("x", cand={"cls": "error"})])
+        self.assertEqual(result["recommended"], "fail-correctness")
+        self.assertEqual(result["next_action"], "investigate: new errors: x")
+
+    def test_a_wrong_result_stays_with_nothing_else_to_run(self):
+        moved = lambda t: row("moved", limit(80.0, time=t), limit(90.0, acted=1, time=t), ref=100.0)  # noqa: E731
+        wrong = row("x", {"cls": "wrong"}, {"cls": "wrong"})
+        working = row("working", cand={"acted": 1})
+        result = recommend([([moved(60.0), working, wrong], 60.0), ([moved(600.0)], 600.0)], ["moved", "working"], "G", None, True)
+        self.assertEqual(result["next_action"], "investigate: wrong results in either arm: x")
+
+    def test_a_wrong_result_is_investigated_when_a_is_empty(self):
+        wrong = row("x", {"cls": "wrong"}, {"cls": "wrong"})
+        self.assertEqual(run([QUIET, wrong], ())["next_action"], "investigate: wrong results in either arm: x")
+
+
+class RepeatRunsTest(unittest.TestCase):
+    def test_runs_that_share_no_instance_merge_at_one_limit(self):
+        family = [row("gain", limit(9.0, time=600.0), {"time": 20.0})]
+        slowed = [row("slow", {"time": 100.0}, {"time": 100.0})]
+        result = recommend([([GAIN, QUIET], 60.0), (family, 600.0), (slowed, 600.0)], ["gain"], "G", None, True)
+        self.assertEqual(result["affected"]["600"]["instances"], 1)
+        self.assertEqual(result["outside"]["600"]["instances"], 1)
+        self.assertEqual(result["repeats"], [])
+
+    def test_a_repeat_is_reported_apart_and_changes_no_number(self):
+        lost = row("gain", limit(9.0), limit(9.0))
+        alone = recommend([([GAIN, QUIET], 60.0)], ["gain"], "G", None, True)
+        result = recommend([([GAIN, QUIET], 60.0), ([lost], 60.0)], ["gain"], "G", None, True)
+        self.assertEqual(result["affected"], alone["affected"])
+        self.assertEqual(result["recommended"], "on")
+        self.assertEqual(len(result["repeats"]), 1)
+        self.assertEqual(result["repeats"][0]["class_changes"], ["gain"])
+        self.assertEqual(result["repeats"][0]["instances"], 1)
+
+    def test_a_smaller_run_given_first_never_replaces_full(self):
+        repeat = [row("quiet", cand={"time": 11.0})]
+        result = recommend([(repeat, 60.0), ([GAIN, QUIET], 60.0)], ["gain"], "G", None, True)
+        self.assertEqual(result["full"]["60"]["instances"], 2)
+        self.assertEqual(result["repeats"][0]["instances"], 1)
+
+    def test_a_wrong_result_in_a_repeat_still_counts(self):
+        result = recommend([([GAIN, QUIET], 60.0), ([row("quiet", cand={"cls": "wrong"})], 60.0)], ["gain"], "G", None, True)
+        self.assertEqual(result["recommended"], "fail-correctness")
+
+    def test_a_repeat_ends_step_4(self):
+        near = row("near", {"time": 52.0}, limit(9.0))
+        first = run([GAIN, near], ("gain", "near"))
+        self.assertIn("near -> step 4", first["next_action"])
+        result = recommend([([GAIN, near], 60.0), ([near], 60.0)], ["gain", "near"], "G", noise(), True)
+        self.assertEqual(result["next_action"], "decide with reconsider note")
 
 
 class FamilyTest(unittest.TestCase):
@@ -454,6 +663,20 @@ class FamilyTest(unittest.TestCase):
         m = run(rows, ("tln2", "tln4", "nvs01"))["affected"]["60"]
         self.assertEqual(m["gains_by_family"], {"nvs": 1, "tln": 2})
         self.assertEqual(m["gains_min_seconds"], 40.0 + 10.0 + 50.0)
+
+    def test_a_base_that_stopped_early_counts_its_observed_time(self):
+        for status in ("feasible", "time_limit"):  # discopt reports time_limit on some early stops too
+            with self.subTest(status=status):
+                early = row("clique30", limit(9.0, time=39.73), {"time": 0.73}, base_status=status)
+                self.assertAlmostEqual(run([early], ("clique30",))["affected"]["60"]["gains_min_seconds"], 39.0)
+
+    def test_a_base_past_the_limit_counts_the_limit(self):
+        killed = row("killed", limit(9.0, time=120.0), {"time": 20.0})
+        self.assertEqual(run([killed], ("killed",))["affected"]["60"]["gains_min_seconds"], 40.0)
+
+    def test_the_minimum_saved_is_never_negative(self):
+        early = row("early", limit(9.0, time=5.0), {"time": 20.0})
+        self.assertEqual(run([early], ("early",))["affected"]["60"]["gains_min_seconds"], 0.0)
 
 
 class BandTest(unittest.TestCase):
@@ -573,6 +796,16 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual(result["benefit_routes"], [])
         self.assertTrue(any("within noise" in n for n in result["notes"]))
 
+    def test_a_better_instance_where_the_feature_did_not_act_does_not_count(self):
+        idle = [row(f"b{i}", limit(80.0), limit(90.0, acted=0), ref=100.0) for i in range(3)]
+        working = row("working", cand={"acted": 1})
+        result = run(idle + [working], [r["instance"] for r in idle] + ["working"])
+        self.assertEqual(result["benefit_routes"], [])
+        self.assertEqual(result["recommended"], "not-merged")
+        self.assertEqual(result["affected"]["60"]["better"], [])
+        self.assertEqual(result["affected"]["60"]["better_inactive"], ["b0", "b1", "b2"])
+        self.assertEqual(result["totals"]["better"], 0)
+
     def test_two_better_are_not_enough(self):
         self.assertEqual(self.decide(self.rows(2))["recommended"], "not-merged")
 
@@ -580,15 +813,19 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual(self.decide(self.rows(3, pdi=0.94))["recommended"], "on")
         self.assertEqual(self.decide(self.rows(3, pdi=0.97))["recommended"], "not-merged")
 
-    def test_an_integral_above_the_band_blocks_every_route(self):
+    def test_an_integral_above_the_band_rules_out_on(self):
         rows = [GAIN] + self.rows(1, pdi=1.5)
         result = run(rows, [r["instance"] for r in rows])
-        self.assertEqual(result["recommended"], "not-merged")
-        self.assertFalse(result["benefit"])
+        self.assertEqual(result["recommended"], "off")
+        self.assertTrue(result["benefit"])
+        self.assertTrue(result["hidden_harm"])
+        self.assertTrue(result["close_call"])
 
     def test_worse_above_a_third_of_better_is_hidden_harm(self):
         self.assertEqual(self.decide(self.rows(3, 1))["recommended"], "on")
-        self.assertEqual(self.decide(self.rows(3, 2))["recommended"], "not-merged")
+        result = self.decide(self.rows(3, 2))
+        self.assertEqual(result["recommended"], "off")
+        self.assertTrue(result["hidden_harm"])
 
     def test_noise_can_allow_more_worse_on_the_progress_route(self):
         rows = self.rows(3, 2) + [row(f"u{i}", limit(80.0), limit(80.0), ref=100.0) for i in range(15)]
@@ -597,7 +834,7 @@ class ProgressTest(unittest.TestCase):
     def test_worse_counts_allowed_by_noise_do_not_block_other_routes(self):
         rows = [GAIN] + self.rows(0, 1) + [row(f"u{i}", limit(80.0), limit(80.0), ref=100.0) for i in range(9)]
         names = [r["instance"] for r in rows]
-        self.assertEqual(run(rows, names, noise=noise(r=0.0))["recommended"], "not-merged")
+        self.assertEqual(run(rows, names, noise=noise(r=0.0))["recommended"], "off")
         result = run(rows, names, noise=noise(r=0.05))  # ceil(0.05 * 10) = 1
         self.assertEqual(result["affected"]["60"]["worse_allowance"], 1)
         self.assertEqual(result["recommended"], "on")

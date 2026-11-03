@@ -22,8 +22,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from tools.decide import mismatch  # noqa: E402
-from tools.metrics import done, family_text, is_paired, latest_decisions, read_list, read_rows, recommend, value  # noqa: E402
+from tools.decide import mismatch, repeat_mismatch  # noqa: E402
+from tools.metrics import (done, family_text, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
+                           split_same_limit, time_at_least, value)
 
 SOLVERS = ("scip", "discopt")
 FEATURE_TO_TOPIC = {("scip", "boolean-lowreach"): "boolean-exact", ("scip", "shared-scalar-cubic-cuts"): "shared-scalar-graphs"}
@@ -71,14 +72,25 @@ def load_runs(data):
 
 
 def current_runs(row, runs):
-    """The runs of a ledger row that measured its commit, as {time limit: (run id, run.json, rows)}."""
+    """The runs of a ledger row that measured its commit, as {time limit: (run ids, run.json, rows)}.
+
+    Runs at one limit combine as `split_same_limit` says, and the run.json is that of the largest.
+    It also holds `merged`, the run.json of the others, and `repeats`, as (run id, run.json, rows).
+    """
     name = f"{row['solver']}-{row['name']}"
-    found = {}
+    by_limit = {}
     for run_id in row["runs"].split():
         if (name, run_id) in runs:
             run, rows = runs[name, run_id]
             if run["arms"]["cand"]["sha"].startswith(row["commit"]):
-                found[float(run["time_limit"])] = (run_id, run, rows)
+                by_limit.setdefault(float(run["time_limit"]), []).append((run_id, run, rows))
+    found = {}
+    for limit, items in by_limit.items():
+        merged, repeats = split_same_limit([rows for _, _, rows in items])
+        first = items[merged[0]][1]
+        found[limit] = (" ".join(items[i][0] for i in merged),
+                        {**first, "merged": [items[i][1] for i in merged[1:]], "repeats": [items[i] for i in repeats]},
+                        [r for i in merged for r in items[i][2]])
     return found
 
 
@@ -112,8 +124,8 @@ def finished(rows, arm):
 def judge(found, affected, solver, noise, feature_class):
     """The recommendation on all limits of the current runs together."""
     limits = sorted(found)
-    return recommend([(found[tl][2], tl) for tl in limits], affected, feature_class, noise, solver == "scip",
-                     feature=found[limits[0]][1].get("feature"))
+    runs = [(found[tl][2], tl) for tl in limits] + [(rows, tl) for tl in limits for _, _, rows in found[tl][1]["repeats"]]
+    return recommend(runs, affected, feature_class, noise, solver == "scip", feature=found[limits[0]][1].get("feature"))
 
 
 def results_table(found, affected, solver, noise, feature_class):
@@ -123,7 +135,9 @@ def results_table(found, affected, solver, noise, feature_class):
     recommendation judges each A instance at the longest limit it ran.
     """
     limits = [tl for tl in (60.0, 600.0) if tl in found]
-    different = mismatch([found[tl][1] for tl in limits]) if limits else []
+    measured = [run for tl in limits for run in (found[tl][1], *found[tl][1]["merged"])]
+    different = mismatch(measured) if limits else []
+    different += [key for tl in limits for _, run, _ in found[tl][1]["repeats"] for key in repeat_mismatch(measured[0], run)]
     if different:
         return f"\\noindent The runs differ in {tex(', '.join(different))}, so they are not judged together.\n"
     feature = found[limits[0]][1].get("feature") if limits else None
@@ -174,6 +188,10 @@ def results_table(found, affected, solver, noise, feature_class):
     combined = judge(found, affected, solver, noise, feature_class)
     stored = [f"{tl:g} s" for tl in limits if found[tl][1].get("base_reused_from")]
     note = f" The base arm at {', '.join(stored)} comes from stored results of an earlier run." if stored else ""
+    for repeat in combined["repeats"]:
+        note += (f" A repeat run at {repeat['time_limit']:g} s on {repeat['instances']} instances is not part of these numbers: "
+                 f"{len(repeat['clear_gains'])} clear gains, {len(repeat['clear_losses'])} clear losses, "
+                 f"SGM ratio {ratio_text(repeat['sgm_finished'])}, {len(repeat['class_changes'])} instances with another class.")
     return (table(["Metric"] + [f"{tl:g} s" for tl in limits], rows, "l" + "r" * len(limits))
             + f"\n\\noindent Recommended outcome for class {tex(feature_class)}, from all limits: {tex(combined['recommended'])}.{note}\n")
 
@@ -199,7 +217,7 @@ def affected_table(found, affected):
     kept = sorted(paired, key=lambda item: change_size(item[1]), reverse=True)[:AFFECTED_ROWS]
     kept = sorted(kept, key=lambda item: item[1]["instance"])
     def time_of(r, arm, tl):
-        return f"≥ {tl:g}" if r.get(f"{arm}_class") == "limit" else r.get(f"{arm}_time")  # stopped at the limit: a minimum
+        return f"≥ {time_at_least(r, arm, tl):g}" if r.get(f"{arm}_class") == "limit" else r.get(f"{arm}_time")
 
     rows = [[r["instance"], f"{tl:g}"] + [item for arm in ("base", "cand") for item in (
                 r.get(f"{arm}_class"), time_of(r, arm, tl), r.get(f"{arm}_gap"), r.get(f"{arm}_nodes"))]

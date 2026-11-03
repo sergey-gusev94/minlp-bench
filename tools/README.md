@@ -15,7 +15,7 @@ These scripts use only the Python standard library, apart from `gh` for the ones
 
 ## Deciding
 
-Give the `full` run at 60 s and, when there is one, the run on A at 600 s:
+Give the `full` run at 60 s and every later run of the feature:
 
 ```sh
 python3 tools/decide.py report/data/scip-x/<run60> report/data/scip-x/<run600> \
@@ -24,14 +24,17 @@ python3 tools/decide.py report/data/scip-x/<run60> report/data/scip-x/<run600> \
 
 Metrics are computed per time limit and never mixed. Correctness and the outside-A
 metrics come from each run's own rows, and an instance of A is judged at the longest
-limit it ran. A comes from the list stored in `run.json` unless `--affected` is given. The
-runs must have the same solver, commits, options, feature and affected set, or `decide.py`
-refuses them, so queue the 600 s run with the same `--feature`, `--affected` and options.
+limit it ran. A comes from the list stored in `run.json` unless `--affected` is given. Runs at
+one limit that share no instance are merged. A run that shares an instance with a larger one is
+a repeat: it is reported apart and counts only for correctness. The runs must have the same
+solver, commits, options, feature and affected set, or `decide.py` refuses them, so queue later
+runs with the same `--feature`, `--affected` and options. Only a repeat may differ in options, as
+a seed repeat does.
 `--reference` is the baseline's 600 s self-comparison; the 60 s output lists the instances where
 the feature acted, that time out there and that the reference solves.
 
-The output starts with the recommended outcome and the next action. An agent reads them and makes
-the decision: [PROTOCOL.md](../PROTOCOL.md#5-measuring-and-deciding) has the questions to answer and
+The output starts with the recommended outcome and the next action, and names the instances of
+each suggested step. An agent reads them and makes the decision: [PROTOCOL.md](../PROTOCOL.md#5-measuring-and-deciding) has the questions to answer and
 the investigation steps. A next action of "decide with reconsider note" means the 600 s runs are done
 and the data stay mixed, so the ledger note says `reconsider: <what could change it>`.
 

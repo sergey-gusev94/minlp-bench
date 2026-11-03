@@ -136,11 +136,45 @@ class DecideCommandTest(unittest.TestCase):
             result = json.loads(self.run_decide(path, "--class", "G", "--json").stdout)
             self.assertFalse(result["safe"])
 
-    def test_two_runs_at_one_limit_are_refused(self):
+    def test_two_runs_at_one_limit_merge_when_they_share_no_instance(self):
         with tempfile.TemporaryDirectory() as d:
-            one, two = (self.write_run(d, n, 60, [row("a")]) for n in ("one", "two"))
-            result = self.run_decide(one, two, "--class", "B")
-            self.assertIn("several runs at one time limit", result.stderr)
+            one, two = self.write_run(d, "one", 600, [row("a")]), self.write_run(d, "two", 600, [row("b")])
+            document = json.loads(self.run_decide(one, two, "--class", "B", "--json").stdout)
+            self.assertEqual(document["full"]["600"]["instances"], 2)
+            self.assertEqual(document["repeats"], [])
+
+    def test_a_repeat_with_other_options_is_reported_apart(self):
+        arms = {"base": {"sha": "x", "opts": {"seed": "2"}}, "cand": {"sha": "x", "opts": {"seed": "2"}}}
+        with tempfile.TemporaryDirectory() as d:
+            full = self.write_run(d, "full", 60, [row("a"), row("b")])
+            repeat = self.write_run(d, "repeat", 60, [row("a")], arms=arms)
+            result = self.run_decide(repeat, full, "--class", "B")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Repeat run at 60 s, not part of the measurement: 1 instances", result.stdout)
+            document = json.loads(self.run_decide(repeat, full, "--class", "B", "--json").stdout)
+            self.assertEqual(document["full"]["60"]["instances"], 2)
+
+    def test_a_repeat_of_another_commit_is_refused(self):
+        arms = {"base": {"sha": "x", "opts": {}}, "cand": {"sha": "y", "opts": {}}}
+        with tempfile.TemporaryDirectory() as d:
+            full = self.write_run(d, "full", 60, [row("a"), row("b")])
+            repeat = self.write_run(d, "repeat", 60, [row("a")], arms=arms)
+            self.assertIn("cand commit", self.run_decide(full, repeat, "--class", "B").stderr)
+
+    def test_merged_runs_must_share_their_options(self):
+        arms = {"base": {"sha": "x", "opts": {}}, "cand": {"sha": "x", "opts": {"k": "v"}}}
+        with tempfile.TemporaryDirectory() as d:
+            one, two = self.write_run(d, "one", 600, [row("a")]), self.write_run(d, "two", 600, [row("b")], arms=arms)
+            self.assertIn("cand options", self.run_decide(one, two, "--class", "B").stderr)
+
+    def test_the_output_gives_the_step_instances_and_gate_coverage(self):
+        with tempfile.TemporaryDirectory() as d:
+            gain = row("a", 60.0, 20.0, "limit", "solved")
+            near = row("near", 52.0, 60.0, "solved", "limit")
+            path = self.write_run(d, "run", 60, [gain, near], affected={"name": "x", "instances": ["a", "near"]})
+            output = self.run_decide(path, "--class", "G", "--solver-deterministic").stdout
+            self.assertIn("4. Repeat with a different random seed (SCIP) on the instances in question. Instances: near.", output)
+            self.assertIn("gate seconds known on 0 of 0", output)
 
     def test_an_old_run_takes_missing_fields_from_flags(self):
         with tempfile.TemporaryDirectory() as d:
@@ -493,6 +527,7 @@ class RecountTest(unittest.TestCase):
         self.assertEqual((output["feature"], output["run"], output["class"]), ("x", "6", "C"))
         self.assertEqual((output["ledger_outcome"], output["recommended"], output["next_action"]), ("off", "on", "decide now"))
         self.assertEqual(output["gains_by_family"], "a 1")
+        self.assertEqual(output["gate_coverage"], "0/1")
         self.assertEqual(set(output), set(recount.COLUMNS))
 
 
@@ -766,6 +801,32 @@ class TableDecisionTest(unittest.TestCase):
         self.ledger(self.row("6", "on"))
         tables.generate(self.report, self.lists)
         self.assertIn("on & on &", (self.report / "generated/summary-scip.tex").read_text())
+
+    def test_an_early_base_stop_shows_its_observed_time_as_the_minimum(self):
+        (self.lists / "scip-x.txt").write_text("a\n")
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a", 39.73, 0.73, "limit", "solved"), row("b")])
+        results = self.results()
+        self.assertIn(r"Seconds saved on clear gains, at least & $\geq$ 39.0 ", results)
+        self.assertIn(r"limit & $\geq$ 39.73 & ", (self.report / "generated/x-scip-affected.tex").read_text())
+
+    def test_runs_at_one_limit_combine_and_a_repeat_is_noted(self):
+        (self.lists / "scip-x.txt").write_text("a\n")
+        self.ledger(self.row("5 6 7 8"))
+        self.write_run("5", 60, [row("a", 60.0, 20.0, "limit", "solved"), row("b")])
+        self.write_run("6", 60, [row("a", 60.0, 60.0, "limit", "limit")], opts={"seed": "2"})
+        self.write_run("7", 600, [row("a")])
+        self.write_run("8", 600, [row("b")])
+        results = self.results()
+        self.assertIn("A repeat run at 60 s on 1 instances is not part of these numbers", results)
+        self.assertIn("Run & 5 & 7 8 ", results)
+        self.assertIn("Instances outside A & 1 & 1 ", results)
+
+    def test_merged_runs_with_other_options_are_not_judged_together(self):
+        self.ledger(self.row("5 6"))
+        self.write_run("5", 600, [row("a")])
+        self.write_run("6", 600, [row("b")], opts={"k": "v"})
+        self.assertIn("not judged together", self.results())
 
     def test_capped_gains_are_shown_as_a_minimum(self):
         (self.lists / "scip-x.txt").write_text("tln2\ntln4\n")

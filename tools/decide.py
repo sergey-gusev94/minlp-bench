@@ -6,20 +6,21 @@ An agent reads this and makes the decision (PROTOCOL.md, section 5).
     decide.py RUN_DIR... --class G|C|B [--affected FILE] [--noise FILE]
               [--reference RUN_DIR] [--solver-deterministic] [--json]
 
-Give the `full` run at 60 s and, when there is one, the run on A at 600 s: metrics
-are computed per time limit, and an A instance is judged at the longest limit it
-ran. A defaults to the list stored in run.json. `--noise` is a report/noise/<solver>.json
+Give the `full` run at 60 s and every later run of the feature: metrics are computed
+per time limit, and an A instance is judged at the longest limit it ran. Runs at one
+limit that share no instance are merged; a run that shares one with a larger run is a
+repeat, reported apart and counted only for correctness. A defaults to the list stored in run.json. `--noise` is a report/noise/<solver>.json
 file, `--reference` the baseline's 600 s self-comparison, which the 60 s triage reports.
 Old runs may lack run.json fields: --solver and --time-limit fill them in.
 """
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from tools.metrics import STEPS, affected_lines, load_noise, outside_lines, read_list, read_rows, recommend  # noqa: E402
+from tools.metrics import (STEPS, affected_lines, load_noise, outside_lines, ratio_text, read_list, read_rows, recommend,  # noqa: E402
+                           split_same_limit)
 
 
 def load_run(path, solver=None, time_limit=None):
@@ -50,6 +51,22 @@ def mismatch(runs):
     return sorted({key for other in others for key in first if first[key] != other[key]})
 
 
+def measurement_and_repeats(runs):
+    """Split dicts with `time_limit` and `rows` into those forming the measurement and the repeats."""
+    measured, repeats = [], []
+    for limit in sorted({r["time_limit"] for r in runs}):
+        at_limit = [r for r in runs if r["time_limit"] == limit]
+        merged, others = split_same_limit([r["rows"] for r in at_limit])
+        measured += [at_limit[i] for i in merged]
+        repeats += [at_limit[i] for i in others]
+    return measured, repeats
+
+
+def repeat_mismatch(measured_run, repeat_run):
+    """Which declarations of a repeat differ from the measurement. Its options may differ, as a seed does."""
+    return sorted(key for key in mismatch([measured_run, repeat_run]) if not key.endswith("options"))
+
+
 def format_result(result, deterministic):
     close = " (close call: a second agent checks the decision)" if result["close_call"] else ""
     lines = [f"Recommended outcome: {result['recommended']} (class {result['class']})",
@@ -57,14 +74,22 @@ def format_result(result, deterministic):
     word = {True: "yes", False: "no", None: "not evaluated"}
     cost = result["cost"]
     number = lambda v: "unknown" if v is None else f"{v:.3f}"  # noqa: E731
-    lines += [f"Safe: {word[result['safe']]}. No harm on A: {word[result['no_harm']]}. Benefit: {word[result['benefit']]}.",
-              f"Cost: small cost {'unknown' if cost['small'] is None else word[cost['small']]}, outside slowdown {number(cost['outside_slowdown'])}, "
+    lines += [f"Safe: {word[result['safe']]}. No harm on A: {word[result['no_harm']]}. Benefit: {word[result['benefit']]}. "
+              f"Hidden harm: {word[result['hidden_harm']]}.",
+              f"Cost: small cost {'unknown' if cost['small'] is None else word[cost['small']]}, gate seconds known on "
+              f"{cost['gate_rows']} of {cost['outside_rows']} instances outside A, outside slowdown {number(cost['outside_slowdown'])}, "
               f"full ratio {number(cost['full_ratio'])}.",
               "Totals: {clear_gains} clear gains, {clear_losses} clear losses, {better} materially better, "
               "{worse} materially worse.".format(**result["totals"])]
-    if result["next_action"].startswith("investigate"):
-        steps = {int(step) for step in re.findall(r"-> step (\d)", result["next_action"])}
-        lines += ["", "Suggested steps:"] + [f"{step}. {STEPS[step]}" for step in sorted(steps)]
+    if result["step_instances"]:
+        lines += ["", "Suggested steps:"]
+        for step, names in result["step_instances"].items():
+            lines.append(f"{step}. {STEPS[step]}" + (f" Instances: {', '.join(names)}." if names else ""))
+    for repeat in result["repeats"]:
+        lines += ["", f"Repeat run at {repeat['time_limit']:g} s, not part of the measurement: {repeat['instances']} instances, "
+                      f"clear gains {', '.join(repeat['clear_gains']) or 'none'}, clear losses {', '.join(repeat['clear_losses']) or 'none'}, "
+                      f"finished-by-both SGM {ratio_text(repeat['sgm_finished'])}, "
+                      f"class differs from the measurement on {', '.join(repeat['class_changes']) or 'none'}."]
     for title, items in (("Flags", result["flags"]), ("Reasons", result["reasons"]), ("Notes", result["notes"])):
         if items:
             lines += ["", f"{title}:"] + [f"- {item}" for item in items]
@@ -95,12 +120,10 @@ def main():
     a = ap.parse_args()
 
     runs = [load_run(d, a.solver, a.time_limit) for d in a.run_dirs]
-    limits = [r["time_limit"] for r in runs]
-    if len(set(limits)) != len(limits):
-        sys.exit(f"several runs at one time limit: {limits}; metrics are never mixed")
     if len({r["solver"] for r in runs}) > 1:
         sys.exit("these runs are of different solvers")
-    different = mismatch([r["run"] for r in runs])
+    measured, repeats = measurement_and_repeats(runs)
+    different = mismatch([r["run"] for r in measured]) + [k for r in repeats for k in repeat_mismatch(measured[0]["run"], r["run"])]
     if different:
         sys.exit(f"these runs differ in {', '.join(different)}, so they cannot be judged together")
 
