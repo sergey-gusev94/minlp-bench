@@ -718,6 +718,20 @@ class TableDecisionTest(unittest.TestCase):
         self.assertIn(r"A\_B=1", meta)
         self.assertIn(r"x\textasciicircum{}2 and a\textasciitilde{}b", meta)
 
+    def test_a_solver_declared_before_its_first_decision_gets_placeholders(self):
+        self.ledger(self.row("6"))
+        self.write_run("6", 60, [row("a")])
+        path = self.report / "topics/x"
+        path.mkdir(parents=True)
+        declared = {"feature": "x", "class": "G"}
+        (path / "meta.json").write_text(json.dumps({"solvers": {"scip": declared, "discopt": declared}}))
+        tables.generate(self.report, self.lists)
+        generated = self.report / "generated"
+        self.assertIn("No decision yet", (generated / "x-discopt-results.tex").read_text())
+        self.assertIn("No decision yet", (generated / "x-discopt-affected.tex").read_text())
+        self.assertTrue((generated / "x-discopt-history.tex").exists())
+        self.assertNotIn("No decision yet", (generated / "x-scip-results.tex").read_text())
+
     def test_baseline_runs_are_tabulated_and_history_names_baselines_by_date(self):
         fields = "d2,scip,baseline,scip-baseline,,{},,{},{},,"
         self.ledger(fields.format("b" * 40, "5", "frozen"), self.row("6", "off"), self.row("7", "on"))
