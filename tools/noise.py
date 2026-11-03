@@ -13,6 +13,7 @@ For each time limit:
 - flaky: instances whose class differs between the arms in any run, or that finish
   after 11/12 of the limit in an arm.
 - nondeterministic: instances both arms finish with different nodes or LP iterations.
+- known_wrong: instances wrong in both arms of any run. They belong to the baseline.
 """
 import argparse
 import json
@@ -24,17 +25,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools.decide import load_run  # noqa: E402
-from tools.metrics import both_limit, done, is_paired, late, material_change, pairs_of, shift_for, value  # noqa: E402
+from tools.metrics import both_limit, done, is_paired, late, material_change, pairs_of, shift_for, value, wrong_in_both  # noqa: E402
 
 
 def noise_at_limit(rows_of_runs, time_limit):
     """The noise values from the rows of the runs at one time limit."""
     shift = shift_for(time_limit)
-    logs, flaky, nondeterministic = [], set(), set()
+    logs, flaky, nondeterministic, known_wrong = [], set(), set(), set()
     changes = []
     for rows in rows_of_runs:
         for r in filter(is_paired, rows):
             name = r["instance"]
+            if wrong_in_both(r):
+                known_wrong.add(name)
             if r["base_class"] != r["cand_class"] or late(r, "base", time_limit) or late(r, "cand", time_limit):
                 flaky.add(name)
             if done(r, "base") and done(r, "cand"):
@@ -46,7 +49,7 @@ def noise_at_limit(rows_of_runs, time_limit):
                 changes.append(material_change(r) != 0)
     return {"s": round(statistics.stdev(logs), 6) if len(logs) > 1 else None,
             "r": round(sum(changes) / len(changes), 6) if changes else None,
-            "flaky": sorted(flaky), "nondeterministic": sorted(nondeterministic)}
+            "flaky": sorted(flaky), "nondeterministic": sorted(nondeterministic), "known_wrong": sorted(known_wrong)}
 
 
 def main():

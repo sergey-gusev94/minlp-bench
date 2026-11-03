@@ -117,7 +117,8 @@ Every baseline gets two self-comparisons, with `base` and `candidate` both
 
 `tools/noise.py` computes `report/noise/<solver>.json` from them (section 5). Single
 self-comparisons are provisional estimates; add control runs if a decision hinges on
-the noise level.
+the noise level. An instance wrong in both arms of a self-comparison goes on the file's
+`known_wrong` list, and the report's baseline section explains it.
 
 ### Harness changes
 
@@ -253,7 +254,8 @@ With `--reference`, it also lists the instances where the feature acted, that ti
 limit and never mixed. `full` at 60 s supplies correctness and outside-A evidence. On
 A, an instance is judged at the longest limit it ran.
 
-1. **Correctness.** Every wrong result in either arm is investigated; an unresolved
+1. **Correctness.** Every wrong result in either arm is investigated, except one in both arms
+   on a `known_wrong` instance, which belongs to the baseline and is only noted; an unresolved
    flag blocks merging. Wrong results attributed to the MINLPLib reference (see
    [README.md](README.md#how-results-are-judged)) do not block. Both arms finishing with
    objectives that differ beyond tolerance counts as a wrong result until investigated.
@@ -288,8 +290,9 @@ A, an instance is judged at the longest limit it ran.
 **Noise.** `report/noise/<solver>.json` holds, per time limit: `s`, the standard deviation
 of per-instance shifted log time ratios in self-comparisons; `r`, the rate of material
 changes among both-timeout instances; the flaky list (instances whose class differs
-between identical arms or that finish after 11/12 of the limit in one arm); and the
-instances that are not reproducible between arms. For a subset S, the band is
+between identical arms or that finish after 11/12 of the limit in one arm); the
+instances that are not reproducible between arms; and `known_wrong`, the instances wrong in
+both arms of a self-comparison. For a subset S, the band is
 **max(0.01, 2s/√|S|)**. A change inside the band means nothing.
 
 **Empty or unavailable metrics.** A safety or harm condition on an empty or unavailable
@@ -374,7 +377,8 @@ reconsider note".
 
 Correctness cannot wait for the agent to notice it. A wrong result in either arm, a failed
 correctness check or a failed Safe check always gives "investigate", with no step: the agent
-finds the cause before deciding.
+finds the cause before deciding. The one exception is a wrong result in both arms on a
+`known_wrong` instance at that time limit: the output notes it and the next action ignores it.
 
 It also asks for an investigation when the answer could change the recommendation:
 

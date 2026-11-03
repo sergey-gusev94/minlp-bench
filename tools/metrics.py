@@ -155,6 +155,10 @@ def both_limit(row):
     return row["base_class"] == "limit" and row["cand_class"] == "limit"
 
 
+def wrong_in_both(row):
+    return row.get("base_class") == "wrong" and row.get("cand_class") == "wrong"
+
+
 def gained(row):
     """The base was stopped by a limit and the candidate finished. A base error is no gain."""
     return row["base_class"] == "limit" and done(row, "cand")
@@ -215,7 +219,8 @@ def noise_at(noise, time_limit):
     entry = ((noise or {}).get("limits") or {}).get(f"{time_limit:g}") or {}
     return {"known": bool(entry), "s": entry.get("s"), "r": entry.get("r") or 0.0,
             "flaky": set(entry.get("flaky") or ()),
-            "nondeterministic": set(entry.get("nondeterministic") or ())}
+            "nondeterministic": set(entry.get("nondeterministic") or ()),
+            "known_wrong": set(entry.get("known_wrong") or ())}
 
 
 def band(s, size):
@@ -538,6 +543,12 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
     problems = {key: sorted({n for check in checks for n in check[key]})
                 for key in ("new_wrong", "new_errors", "disagreements", "wrong_either")}
     problems["errors"] = [sum(check["errors"][i] for check in checks) for i in (0, 1)]
+    # A wrong result in both arms on an instance the baseline's self-comparison also gets wrong belongs
+    # to the baseline. Noise values apply only at their own limit.
+    unexplained = {r["instance"] for rows, tl in runs for r in rows if "wrong" in (r.get("base_class"), r.get("cand_class"))
+                   and not (wrong_in_both(r) and r["instance"] in noise_at(noise, tl)["known_wrong"])}
+    problems["wrong_known"] = sorted(set(problems["wrong_either"]) - unexplained)
+    problems["wrong_unexplained"] = sorted(unexplained)
 
     reasons, notes, flags = [], [], []
     if unpaired:
@@ -577,9 +588,11 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
                 "full": {f"{tl:g}": m for tl, m in full.items()},
                 "triage": triage_runs}
 
-    if problems["wrong_either"]:
-        notes.append(f"wrong results in either arm, to investigate: {', '.join(problems['wrong_either'])}")
-        must.append(f"wrong results in either arm: {listed(problems['wrong_either'])}")
+    if problems["wrong_known"]:
+        notes.append(f"wrong in both arms, as in the baseline's self-comparison: {', '.join(problems['wrong_known'])}")
+    if problems["wrong_unexplained"]:
+        notes.append(f"wrong results in either arm, to investigate: {', '.join(problems['wrong_unexplained'])}")
+        must.append(f"wrong results in either arm: {listed(problems['wrong_unexplained'])}")
     for key, label in (("new_wrong", "new wrong results"), ("new_errors", "new errors"),
                        ("disagreements", "arms finish with different objectives")):
         if problems[key]:

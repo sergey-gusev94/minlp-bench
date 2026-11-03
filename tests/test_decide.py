@@ -19,8 +19,9 @@ def limit(bound, **kw):
     return {"cls": "limit", "time": 60.0, "obj": None, "bound": bound, **kw}
 
 
-def noise(s=0.0, r=0.0, flaky=(), nondeterministic=(), at="60"):
-    return {"limits": {at: {"s": s, "r": r, "flaky": list(flaky), "nondeterministic": list(nondeterministic)}}}
+def noise(s=0.0, r=0.0, flaky=(), nondeterministic=(), at="60", known_wrong=()):
+    return {"limits": {at: {"s": s, "r": r, "flaky": list(flaky), "nondeterministic": list(nondeterministic),
+                            "known_wrong": list(known_wrong)}}}
 
 
 GAIN = row("gain", limit(9.0), {"time": 20.0})
@@ -594,6 +595,37 @@ class CorrectnessActionTest(unittest.TestCase):
         self.assertEqual(result["recommended"], "on")
         self.assertEqual(result["next_action"], "investigate: wrong results in either arm: x")
         self.assertFalse(result["close_call"])
+
+    def test_a_wrong_result_in_both_arms_on_a_known_instance_is_only_noted(self):
+        wrong = row("x", {"cls": "wrong"}, {"cls": "wrong"})
+        result = run([GAIN, QUIET, wrong], noise=noise(known_wrong=["x"]))
+        self.assertEqual(result["next_action"], "decide now")
+        self.assertEqual(result["recommended"], "on")
+        self.assertEqual(result["correctness"]["wrong_either"], ["x"])
+        self.assertTrue(any("as in the baseline's self-comparison: x" in n for n in result["notes"]))
+        self.assertFalse(any("to investigate" in n for n in result["notes"]))
+
+    def test_other_wrong_results_are_investigated_beside_a_known_one(self):
+        known = row("known", {"cls": "wrong"}, {"cls": "wrong"})
+        other = row("other", {"cls": "wrong"}, {"cls": "wrong"})
+        result = run([GAIN, QUIET, known, other], noise=noise(known_wrong=["known"]))
+        self.assertEqual(result["next_action"], "investigate: wrong results in either arm: other")
+
+    def test_a_wrong_candidate_is_investigated_whether_or_not_the_instance_is_known(self):
+        for listed in ((), ("x",)):
+            with self.subTest(listed=listed):
+                result = run([GAIN, row("x", cand={"cls": "wrong"})], noise=noise(known_wrong=listed))
+                self.assertEqual(result["recommended"], "fail-correctness")
+                self.assertIn("wrong results in either arm: x", result["next_action"])
+
+    def test_a_wrong_base_alone_on_a_known_instance_is_investigated(self):
+        result = run([GAIN, row("x", {"cls": "wrong"})], noise=noise(known_wrong=["x"]))
+        self.assertIn("wrong results in either arm: x", result["next_action"])
+
+    def test_known_wrong_applies_only_at_its_own_limit(self):
+        wrong = row("x", {"cls": "wrong", "time": 300.0}, {"cls": "wrong", "time": 300.0})
+        result = recommend([([GAIN, QUIET], 60.0), ([wrong], 600.0)], ["gain"], "G", noise(known_wrong=["x"]), True)
+        self.assertEqual(result["next_action"], "investigate: wrong results in either arm: x")
 
     def test_a_failed_correctness_check_is_investigated(self):
         result = run([GAIN, row("x", cand={"cls": "error"})])

@@ -33,6 +33,12 @@ class NoiseTest(unittest.TestCase):
         self.assertEqual(result["r"], 0.5)
         self.assertGreater(result["s"], 0)
 
+    def test_known_wrong_needs_a_wrong_result_in_both_arms_of_any_run(self):
+        both = row("both", base_class="wrong", cand_class="wrong")
+        one = row("one", base_class="solved", cand_class="wrong")
+        result = noise.noise_at_limit([[both, one], [row("both"), row("second", base_class="wrong", cand_class="wrong")]], 60.0)
+        self.assertEqual(result["known_wrong"], ["both", "second"])
+
     def test_finishing_late_in_both_arms_is_flaky(self):
         self.assertEqual(noise.noise_at_limit([[row("x", 58.0, 57.0), row("y")]], 60.0)["flaky"], ["x"])
 
@@ -85,7 +91,7 @@ class NoiseTest(unittest.TestCase):
             entry = json.loads((ROOT / f"report/noise/{solver}.json").read_text())["limits"]["60"]
             self.assertLess(0, entry["s"])
             self.assertLessEqual(0, entry["r"])
-            self.assertEqual(sorted(entry), ["flaky", "nondeterministic", "r", "runs", "s"])
+            self.assertEqual(sorted(entry), ["flaky", "known_wrong", "nondeterministic", "r", "runs", "s"])
 
 
 class DecideCommandTest(unittest.TestCase):
