@@ -273,6 +273,14 @@ class ReportTest(unittest.TestCase):
         self.assertIn("Server load: 1-minute load average min 1.0, median 1.5, max 2.0 on 4 CPUs, from 2 samples", text)
         self.assertIn("Server load: not recorded", self.report(records)[1])
 
+    def test_the_fairness_of_a_decision_run_leaves_out_the_affected_set(self):
+        records = [self.rec(name, arm, wall=10.0) for name in ("both", "half") for arm in ("base", "cand")]
+        arms = {"base": {"ref": "base", "sha": "0" * 10, "opts": {}}, "cand": {"ref": "cand", "sha": "1" * 10, "opts": {}}}
+        _, text, _ = self.report(records, arms=arms, affected={"name": "x", "instances": ["both"]})
+        self.assertIn("same search: unknown: 1 instances with an identical search", text)
+        _, text, _ = self.report(records, affected={"name": "x", "instances": ["both"]})  # a self-comparison
+        self.assertIn("same search: unknown: candidate over base time on 2 instances", text)
+
     def test_a_report_with_no_paired_instance_says_n_a(self):
         summary, text, _ = self.report([self.rec("both", "base")], instances=["both"])
         self.assertEqual((summary["names"], summary["sgm"]), (0, [None, None]))

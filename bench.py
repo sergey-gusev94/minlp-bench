@@ -49,8 +49,8 @@ import traceback
 import zipfile
 from pathlib import Path
 
-from tools.metrics import (FINISHED, affected_sections, compare, correctness, fairness, fairness_text, fnum, gap,
-                           load_noise, load_text, shift_for, sgm, sgm_ratio, tol)
+from tools.metrics import (FINISHED, affected_sections, compare, correctness, fairness, fairness_controls, fairness_text,
+                           fnum, gap, load_noise, load_text, run_options, shift_for, sgm, sgm_ratio, tol)
 
 ROOT = Path(__file__).resolve().parent
 HOME = Path(os.environ.get("BENCH_HOME", Path.home() / "minlp-bench-data"))
@@ -687,11 +687,18 @@ def report(out):
              "Times are wall-clock times including model loading.")
 
     noise = load_noise(ROOT / "report/noise" / f"{run['solver']}.json")
+    # A self-comparison has no feature, so all its rows are controls. Otherwise A is the declared list,
+    # or every instance without one, as for class B.
+    same_arms = arm["base"].get("sha") == arm["cand"].get("sha") and run_options(run)[0] == run_options(run)[1]
+    controls = paired_rows if same_arms else fairness_controls(
+        paired_rows, set((run.get("affected") or {}).get("instances") or names))
     L.append("\n### Run fairness\n")
-    L.append(f"- Time ratio where both arms ran the same search: {fairness_text(fairness(paired_rows, tl, noise))}")
+    L.append(f"- Time ratio where both arms ran the same search: {fairness_text(fairness(controls, tl, noise))}")
     L.append(f"- Server load: {load_text(run.get('load'))}")
     L.append("\nWhere both arms finish with equal nodes (and equal LP iterations when known) and the base takes at "
-             "least 1 s, candidate time over base time should be 1. A disturbed run is repeated before any decision.")
+             "least 1 s, candidate time over base time should be 1. Only instances the feature cannot have changed "
+             "count: those where it did not act, and those outside the affected set with unknown activity and no gate "
+             "seconds. A disturbed run is repeated before any decision.")
 
     # Instances stopped at a limit by both arms, with values in minimization form.
     def minimize(n, v):

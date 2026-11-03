@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools.metrics import family_text, latest_decisions, load_noise  # noqa: E402
-from tools.tables import FEATURE_TO_TOPIC, affected_of, current_runs, declared_class, judge, load_runs, run_list  # noqa: E402
+from tools.tables import FEATURE_TO_TOPIC, affected_of, current_runs, declared_class, judge, load_runs, run_list, settle  # noqa: E402
 
 COLUMNS = ("solver", "feature", "run", "class", "ledger_outcome", "recommended", "next_action", "close_call",
            "fairness", "fairness_instances", "fairness_median", "fairness_p10", "fairness_p90", "affected_size",
@@ -32,11 +32,13 @@ def fmt(v, digits=4):
 def recount_row(row, found, affected, feature_class, noise):
     """One line of recount.csv from the current runs, {time limit: (run id, run.json, rows)}.
 
-    `run` lists the measured runs, and each fairness column has one value per run, in that order.
+    `run` lists the measured runs, and each fairness column has one value per run, in that order. A
+    fairness repeat that passes has taken the place of a disturbed run.
     """
+    found = settle(found, judge(found, affected, row["solver"], noise, feature_class))
     result = judge(found, affected, row["solver"], noise, feature_class)
-    ids = [run_id for run_id, _, _ in run_list(found)]
-    fair = result["fairness"]
+    ids = [run_id for run_id, _, _, _ in run_list(found)]
+    fair = [f for f in result["fairness"] if f["measured"]]
     longest = f"{max(found):g}"
     a = result["affected"].get(longest, {})
     cost = result["cost"]

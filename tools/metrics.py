@@ -261,6 +261,29 @@ def identical_search(rows):
     return [r for r in rows if same(r)]
 
 
+def fairness_controls(rows, affected):
+    """The rows a feature cannot have changed, which are the controls of the fairness check.
+
+    They are the rows where the feature is known not to have acted, and the rows outside A where its
+    activity is unknown and its gate seconds are zero or unknown. Known gate seconds are taken off the
+    candidate time. A self-comparison has no feature: all its rows are controls, so it skips this.
+    """
+    controls = []
+    for r in rows:
+        seconds = value(r, "cand", "feat_seconds")
+        if acted(r) is False or (acted(r) is None and r["instance"] not in affected and not seconds):
+            if seconds and value(r, "cand", "time") is not None:
+                r = {**r, "cand_time": value(r, "cand", "time") - seconds}
+            controls.append(r)
+    return controls
+
+
+def run_options(run):
+    """The options of a run's two arms, from its run.json. A fairness repeat has the same ones."""
+    arms = run.get("arms") or {}
+    return tuple((arms.get(arm) or {}).get("opts") or {} for arm in ("base", "cand"))
+
+
 def fairness_numbers(rows):
     """The count of identical-search rows and the median, 10th and 90th percentiles of their
     candidate time over base time. The percentiles are None for fewer than two rows."""
@@ -582,6 +605,38 @@ def split_same_limit(rows_of_runs):
     return merged, repeats
 
 
+def choose_measurement(runs, options, affected, noise):
+    """The fairness of every run, and which runs form the measurement at each limit.
+
+    `runs` is a list of (rows, time_limit), `options` the options of each run, and `affected` the
+    instance names of A. Runs at one limit combine as `split_same_limit` says. A repeat with the same
+    instances and the same options as a measured run, so the same seed, is a fairness repeat. When the
+    measured run is disturbed, its first fairness repeat that is not disturbed takes its place.
+
+    Returns the fairness entries, one per run with its index `run`, `measured` and `kind`
+    ("measurement", "fairness repeat" or "repeat"), and the entries of measured runs that are
+    disturbed with a fairness repeat that is disturbed too.
+    """
+    fair = [{"run": i, **fairness(fairness_controls(rows, affected), tl, noise)} for i, (rows, tl) in enumerate(runs)]
+    kinds, both = ["repeat"] * len(runs), []
+    for tl in sorted({tl for _, tl in runs}):
+        indices = [i for i, (_, limit) in enumerate(runs) if limit == tl]
+        merged, repeats = split_same_limit([runs[i][0] for i in indices])
+        instances = {i: {r["instance"] for r in runs[i][0]} for i in indices}
+        for original in (indices[j] for j in merged):
+            twins = [indices[k] for k in repeats
+                     if instances[indices[k]] == instances[original] and options[indices[k]] == options[original]]
+            group = [original] + twins
+            chosen = next((i for i in group if not fair[i]["disturbed"]), original)
+            for i in group:
+                kinds[i] = "measurement" if i == chosen else "fairness repeat"
+            if twins and all(fair[i]["disturbed"] for i in group):
+                both.append(fair[original])
+    for f in fair:
+        f["kind"], f["measured"] = kinds[f["run"]], kinds[f["run"]] == "measurement"
+    return fair, both
+
+
 def repeat_summary(rows, measured, time_limit, noise_values):
     """A repeat run, reported apart from the measurement: its own numbers and where its classes differ."""
     rows = [r for r in rows if is_paired(r)]
@@ -597,28 +652,35 @@ def repeat_summary(rows, measured, time_limit, noise_values):
 def recommend(runs, affected, feature_class, noise=None, deterministic=False, reference_rows=None, feature=None):
     """The recommended outcome and next action from one or more runs of one feature.
 
-    An agent reads this and makes the decision. `runs` is a list of (rows, time_limit). Runs at
-    one limit combine as `split_same_limit` says. For each limit the outside-A metrics come
+    An agent reads this and makes the decision. `runs` is a list of (rows, time_limit) or
+    (rows, time_limit, options), where options are those of `run_options`. Runs at one limit combine
+    as `choose_measurement` says. For each limit the outside-A metrics come
     from its own rows, an A instance counts only at the longest limit it ran, and correctness
     covers every run, repeats too. Cost comes from the limit with the most instances, the
     `full` run. A harm or safety condition on an empty or unknown population passes, with a
     note; a benefit condition on one fails. `feature` is the name the runs declared for the
     feature's markers or plugin.
     """
-    measurements, repeat_runs, measured_runs = {}, [], []
-    for tl in sorted({run[1] for run in runs}):
-        indices = [i for i, (_, limit) in enumerate(runs) if limit == tl]
-        merged, repeats = split_same_limit([runs[i][0] for i in indices])
-        measurements[tl] = [r for j in merged for r in runs[indices[j]][0]]
-        repeat_runs += [(runs[indices[j]][0], tl) for j in repeats]
-        measured_runs += [indices[j] for j in merged]
-    # Each run of the measurement is checked on its own rows; `run` is its index in `runs`.
-    fair = [{"run": i, **fairness(runs[i][0], runs[i][1], noise)} for i in measured_runs]
-    disturbed = [f for f in fair if f["disturbed"]]
+    options = [run[2] if len(run) > 2 else None for run in runs]
+    runs = [(run[0], run[1]) for run in runs]
+    in_a = ({r["instance"] for rows, _ in runs for r in rows} if feature_class == "B" else set(affected))
+    fair, both_disturbed = choose_measurement(runs, options, in_a, noise)
+    measurements, repeat_runs = {}, []
+    for f in fair:
+        rows, tl = runs[f["run"]]
+        if f["measured"]:
+            measurements.setdefault(tl, []).extend(rows)
+        else:
+            repeat_runs.append((rows, tl, f["kind"]))
+    measurements = dict(sorted(measurements.items()))
+    measured_fair = [f for f in fair if f["measured"]]
+    # A disturbed measured run with a disturbed fairness repeat stays; without a repeat it must be repeated.
+    disturbed = [f for f in measured_fair if f["disturbed"] and f not in both_disturbed]
     paired = {tl: [r for r in rows if is_paired(r)] for tl, rows in measurements.items()}
     unpaired = sorted({r["instance"] for rows in measurements.values() for r in rows if not is_paired(r)})
     long_names = {r["instance"] for tl, rows in paired.items() if tl > 60 for r in rows}
-    repeat_names = {r["instance"] for rows, _ in repeat_runs for r in rows if is_paired(r)}
+    # Only repeats with other options, such as another seed, end step 4.
+    repeat_names = {r["instance"] for rows, _, kind in repeat_runs if kind == "repeat" for r in rows if is_paired(r)}
     all_names = {r["instance"] for rows in paired.values() for r in rows}
     names = all_names if feature_class == "B" else set(affected)
     judged, remaining = {}, set(names)
@@ -649,7 +711,9 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
     reasons, notes, flags = [], [], []
     if disturbed:
         flags.append("the recommendation rests on a disturbed run: repeat it before deciding")
-    for f in fair:
+    if both_disturbed:
+        flags.append("a run and its fairness repeat are both disturbed: decide using both, with a reconsider note")
+    for f in measured_fair:
         if f["disturbed"] is None:
             notes.append(f"run fairness at {f['time_limit']:g} s is unknown: {f['instances']} instances with an "
                          f"identical search, fewer than {FAIRNESS_MIN_INSTANCES}")
@@ -665,7 +729,7 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
     gains, losses = total("clear_gains", "counted"), total("clear_losses", "counted")
     better = sum(len(m["better"]) for m in A.values())
     worse = sum(len(m["worse"]) for m in A.values())
-    repeats = [repeat_summary(rows, paired[tl], tl, noise_by_limit[tl]) for rows, tl in repeat_runs]
+    repeats = [{"kind": kind, **repeat_summary(rows, paired[tl], tl, noise_by_limit[tl])} for rows, tl, kind in repeat_runs]
     allowance = sum(m["worse_allowance"] for m in A.values())
     cost_limit = max(paired, key=lambda tl: (len(paired[tl]), tl))
     cost = {"limit": cost_limit,
@@ -686,6 +750,9 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
             repeat = "repeat the run: disturbed (" + "; ".join(
                 (f"{f['time_limit']:g} s run: " if several else "") + fairness_numbers_text(f) for f in disturbed) + ")"
             action, steps = (f"investigate: {' | '.join(wrong)}, then {repeat}" if wrong else repeat), {}
+        elif both_disturbed:
+            reconsider = "decide with reconsider note (both runs disturbed)"
+            action, steps = (f"investigate: {' | '.join(wrong)}, then {reconsider}" if wrong else reconsider), {}
         triage_runs = {f"{tl:g}": triage([r for r in paired[tl] if r["instance"] in names], tl, reference_rows)
                        for tl in paired if tl <= 60}
         return {"recommended": recommended, "next_action": action, "close_call": close, "class": feature_class,

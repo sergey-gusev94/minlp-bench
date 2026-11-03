@@ -42,9 +42,13 @@ and the data stay mixed, so the ledger note says `reconsider: <what could change
 
 `decide.py` and `bench.py report` print a **Run fairness** section. For each run it gives the time
 ratio candidate over base on the instances where both arms ran the same search (median, 10th and 90th
-percentiles), whether the run passes, is disturbed or is unknown, and the server load. A disturbed run
-makes the next action "repeat the run: disturbed (...)", ahead of everything except correctness
-([PROTOCOL.md](../PROTOCOL.md#run-fairness)).
+percentiles), whether the run passes, is disturbed or is unknown, and the server load. In a decision
+run only controls count: instances where the feature did not act, and those outside A with unknown
+activity and no gate seconds. A disturbed run makes the next action "repeat the run: disturbed (...)",
+ahead of everything except correctness ([PROTOCOL.md](../PROTOCOL.md#run-fairness)). Queue the repeat
+with the same set and options and give `decide.py` both runs: a repeat that passes replaces the
+disturbed run, and if both are disturbed the next action is "decide with reconsider note (both runs
+disturbed)".
 
 During a run, `bench.py` samples `/proc/loadavg` every 30 s and stores the 1-minute load average and
 the number of runnable processes, as min, median and max, in `run.json["load"]`. A resumed run records

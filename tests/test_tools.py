@@ -39,6 +39,10 @@ class NoiseTest(unittest.TestCase):
         result = noise.noise_at_limit([[both, one], [row("both"), row("second", base_class="wrong", cand_class="wrong")]], 60.0)
         self.assertEqual(result["known_wrong"], ["both", "second"])
 
+    def test_a_self_comparison_uses_every_identical_search_row_for_fairness(self):
+        rows = [{**row("acted", 10.0, 12.0), "cand_feat_acted": 1, "cand_feat_seconds": 1.0}, row("plain", 10.0, 10.0)]
+        self.assertEqual(noise.run_fairness(rows), {"instances": 2, "median": 1.1, "p10": 1.02, "p90": 1.18})
+
     def test_finishing_late_in_both_arms_is_flaky(self):
         self.assertEqual(noise.noise_at_limit([[row("x", 58.0, 57.0), row("y")]], 60.0)["flaky"], ["x"])
 
@@ -553,6 +557,25 @@ class RecountTest(unittest.TestCase):
         self.assertEqual(output["gate_coverage"], "0/1")
         self.assertEqual((output["fairness"], output["fairness_instances"], output["fairness_median"]), ("unknown", "1", "-"))
         self.assertEqual(set(output), set(recount.COLUMNS))
+
+
+    def test_a_fairness_repeat_that_passes_replaces_a_disturbed_run(self):
+        (self.report / "decisions.csv").write_text(
+            "date,solver,kind,name,pr,commit,baseline,runs,recommended,outcome,chapter,note\n"
+            f"d,scip,feature,x,,{'a' * 40},{'b' * 40},6 7,,off,,\n")
+        gain = row("a", 60.0, 20.0, "limit", "solved")
+        self.write("scip-x", "6", [gain] + [row(f"s{i}", 10.0, 9.0) for i in range(60)])
+        self.write("scip-x", "7", [gain] + [row(f"s{i}", 10.0, 10.0) for i in range(60)])
+        (self.lists / "scip-x.txt").write_text("a\n")
+        [output] = recount.recount(self.report, self.lists)
+        self.assertEqual((output["run"], output["fairness"], output["next_action"]), ("7", "passes", "decide now"))
+        self.write("scip-x", "8", [gain] + [row(f"s{i}", 10.0, 9.0) for i in range(60)])
+        (self.report / "decisions.csv").write_text(
+            "date,solver,kind,name,pr,commit,baseline,runs,recommended,outcome,chapter,note\n"
+            f"d,scip,feature,x,,{'a' * 40},{'b' * 40},6 8,,off,,\n")
+        [output] = recount.recount(self.report, self.lists)
+        self.assertEqual((output["run"], output["fairness"]), ("6", "disturbed"))
+        self.assertEqual(output["next_action"], "decide with reconsider note (both runs disturbed)")
 
 
 class TablesTest(unittest.TestCase):

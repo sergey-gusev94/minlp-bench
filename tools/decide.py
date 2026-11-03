@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tools.metrics import (STEPS, affected_lines, fairness_text, load_noise, load_text, outside_lines, ratio_text,  # noqa: E402
-                           read_list, read_rows, recommend, split_same_limit)
+                           read_list, read_rows, recommend, run_options, split_same_limit)
 
 
 def load_run(path, solver=None, time_limit=None):
@@ -75,7 +75,9 @@ def format_result(result, deterministic, runs):
              f"Next action: {result['next_action']}{close}", "", "Run fairness:"]
     for f in result["fairness"]:
         label, run = runs[f["run"]]
-        lines += [f"- {label} at {f['time_limit']:g} s: {fairness_text(f)}", f"  Server load: {load_text(run.get('load'))}"]
+        role = "" if f["measured"] else f" ({f['kind']}, not part of the measurement)"
+        lines += [f"- {label} at {f['time_limit']:g} s{role}: {fairness_text(f)}",
+                  f"  Server load: {load_text(run.get('load'))}"]
     lines.append("")
     word = {True: "yes", False: "no", None: "not evaluated"}
     cost = result["cost"]
@@ -92,7 +94,7 @@ def format_result(result, deterministic, runs):
         for step, names in result["step_instances"].items():
             lines.append(f"{step}. {STEPS[step]}" + (f" Instances: {', '.join(names)}." if names else ""))
     for repeat in result["repeats"]:
-        lines += ["", f"Repeat run at {repeat['time_limit']:g} s, not part of the measurement: {repeat['instances']} instances, "
+        lines += ["", f"{repeat['kind'].capitalize()} run at {repeat['time_limit']:g} s, not part of the measurement: {repeat['instances']} instances, "
                       f"clear gains {', '.join(repeat['clear_gains']) or 'none'}, clear losses {', '.join(repeat['clear_losses']) or 'none'}, "
                       f"finished-by-both SGM {ratio_text(repeat['sgm_finished'])}, "
                       f"class differs from the measurement on {', '.join(repeat['class_changes']) or 'none'}."]
@@ -139,7 +141,7 @@ def main():
         affected = sorted({n for r in runs for n in ((r["run"].get("affected") or {}).get("instances") or ())})
     deterministic = a.solver_deterministic or runs[0]["solver"] == "scip"
     reference = load_run(a.reference, a.solver, 600)["rows"] if a.reference else None
-    result = recommend([(r["rows"], r["time_limit"]) for r in runs], affected, a.feature_class,
+    result = recommend([(r["rows"], r["time_limit"], run_options(r["run"])) for r in runs], affected, a.feature_class,
                        load_noise(a.noise), deterministic, reference, runs[0]["run"].get("feature"))
     labels = [(Path(d).name, r["run"]) for d, r in zip(a.run_dirs, runs)]
     print(json.dumps(result, indent=1) if a.json else format_result(result, deterministic, labels))

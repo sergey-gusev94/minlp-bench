@@ -302,23 +302,30 @@ metric passes, and the output says so. A benefit condition on one fails.
 
 Load from other jobs can slow one arm more than the other, so every run is checked. On the
 **identical-search** instances, which both arms finish with equal nodes, equal LP iterations when both
-are known, and a base time of at least 1 s, candidate time over base time should be 1. The check takes
-the median and the 10th and 90th percentiles (p10, p90) of that ratio over all such instances of the
-run, in and out of A. With at least 50 of them, the run is **disturbed** when either:
+are known, and a base time of at least 1 s, candidate time over base time should be 1. Only
+**controls**, instances the feature cannot have changed, count: those where the feature is known not to
+have acted, and those outside A where its activity is unknown and its gate seconds are zero or unknown.
+Known gate seconds are subtracted from the candidate time. A self-comparison has no feature, so all its
+identical-search instances count. The check takes the median and the 10th and 90th percentiles (p10,
+p90) of the ratio over these instances. With at least 50 of them, the run is **disturbed** when either:
 
 - the median lies outside [0.98, 1.02], or
 - p10 or p90 lies more than 0.03 beyond the widest p10 or p90 of the self-comparisons at that limit,
   from `fairness` in the noise file. Without that entry only the median is tested.
 
-With fewer than 50, fairness is unknown and blocks nothing. Each run of a measurement is checked on its
-own rows; repeats are not checked.
+With fewer than 50, fairness is unknown and blocks nothing. Every run is checked on its own rows,
+repeats too.
 
 A decision may rest only on runs that pass. For a disturbed run the next action is "repeat the run:
 disturbed (median X, p10 Y, p90 Z)", ahead of everything except correctness: wrong results and failed
 correctness checks come first, and a failed Safe check waits for the repeat. The recommendation is
-still computed and shown, marked as resting on a disturbed run. A disturbed run is repeated once. If the
-repeat is also disturbed, the decision uses both runs, and the chapter says so; the ledger note then
-says `reconsider: <what an undisturbed run could change>`.
+still computed and shown, marked as resting on a disturbed run. A disturbed run is repeated once, with
+the same instances and the same options, so the same seed: a **fairness repeat**. Give `decide.py` both
+runs. If the repeat is not disturbed, it replaces the original as the measurement. If it is also
+disturbed, the original stays the measurement, the next action is "decide with reconsider note (both
+runs disturbed)", the decision uses both runs and the chapter says so; the ledger note then says
+`reconsider: <what an undisturbed run could change>`. A fairness repeat is not a seed repeat and does
+not end step 4.
 
 ### Who decides
 
@@ -445,7 +452,7 @@ Give `tools/decide.py` every run of the feature. Runs at one limit that share no
 merged, as steps 2 and 3 can be. A run that shares an instance with a larger one is a repeat, as
 a seed repeat is: the larger run stays the measurement, so a smaller or repeat run never replaces
 `full`. A repeat is reported apart and counts only for correctness, and only its options may
-differ.
+differ. The one exception is a fairness repeat that passes, which replaces a disturbed run (*Run fairness*).
 
 ### Investigation
 
