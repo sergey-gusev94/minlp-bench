@@ -117,7 +117,9 @@ gate seconds are then unmeasured. `--base-opts` and `--cand-opts` are space-sepa
 
 The queue file is `~/minlp-queue/queue.jsonl` (env `MINLP_QUEUE`). `once` closes finished entries
 and submits the next pending one only when no Benchmark run is queued or in progress, because
-GitHub cancels a job that waits more than 24 hours for the runner. It does not collect data, so
+GitHub cancels a job that waits more than 24 hours for the runner. Entries go in queue order,
+except that a 600 s self-comparison (candidate equal to base) waits until no other entry is
+pending, so it fills idle time. It does not collect data, so
 run `collect.py` when an entry is done. Overlapping invocations are harmless: a lock file makes a
 second tick exit, and the queue file is replaced in one step.
 
