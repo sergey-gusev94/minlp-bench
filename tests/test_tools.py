@@ -304,6 +304,19 @@ class DispatchTest(unittest.TestCase):
         self.tick()
         self.assertEqual([e["status"] for e in self.entries()], ["done", "failed"])
 
+    def test_a_600_s_self_comparison_waits_until_nothing_else_is_pending(self):
+        self.fill("self600", "feature", "self60")
+        entries = self.entries()
+        entries[0].update(candidate="baseline", time_limit="600")
+        entries[2].update(candidate="baseline")
+        dispatch.write_queue(self.queue, entries)
+        order = []
+        for run_id in (101, 102, 103):
+            self.tick()
+            order.append(next(e["name"] for e in self.entries() if e["status"] == "submitted"))
+            self.runs[run_id].update(status="completed", conclusion="success")
+        self.assertEqual(order, ["feature", "self60", "self600"])
+
     def test_submission_passes_set_fields_to_main_and_skips_empty_ones(self):
         self.fill("a")
         self.tick()

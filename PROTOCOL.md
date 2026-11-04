@@ -86,7 +86,8 @@ reason. Agents follow this rule and record the reason in the ledger note.
    unless step 4 reruns everything anyway.
 3. Tag the old state `epoch<N>/official` and `epoch<N>/baseline`, move the tags and
    set `main` to the new `baseline`. Run the 60 s self-comparison and add the `moved`
-   and `frozen` ledger rows. Queue the 600 s self-comparison next.
+   and `frozen` ledger rows. Queue the 600 s self-comparison; the dispatcher runs it
+   when nothing else is pending.
 4. Decide what to rerun:
 
    | Old-to-new comparison | Rerun |
@@ -231,7 +232,7 @@ iterations identical.
 | Run | When |
 | --- | --- |
 | `full`, 60 s | every baseline (self-comparison) and every feature: a screen for correctness, errors, activation, identity and overhead |
-| `full`, 600 s | once per baseline (self-comparison), right after freezing |
+| `full`, 600 s | once per baseline (self-comparison), in idle time: the dispatcher submits it only when no other run is pending |
 | Investigation steps, up to 600 s | when the next action asks for them |
 | `main` vs `baseline`, `full`, 60 s | after every 5 `on` merges; catches interactions |
 | `baseline` vs `main`, `full`, 600 s | at the end of the campaign |

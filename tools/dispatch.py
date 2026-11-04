@@ -10,7 +10,8 @@
 The queue is the file ~/minlp-queue/queue.jsonl (env MINLP_QUEUE), one JSON object
 per line, with status pending, submitted, done or failed. GitHub cancels a job that
 waits more than 24 hours for the runner, so a run is submitted only when no
-Benchmark run is queued or in progress. Runs use the workflow and the sets of `main`
+Benchmark run is queued or in progress. A 600 s self-comparison (candidate equal to base)
+fills idle time: it is submitted only when no other entry is pending. Runs use the workflow and the sets of `main`
 of minlp-bench: `add` refuses a set or affected list that is not there yet, wherever
 the feature's pull request lives.
 """
@@ -122,6 +123,11 @@ def submit(entry):
     gh(*args)
 
 
+def idle_only(entry):
+    """A 600 s self-comparison, which waits until nothing else is pending."""
+    return entry["candidate"] == entry["base"] and str(entry["time_limit"]) == "600"
+
+
 def once(path=QUEUE, sleep=time.sleep, clock=time.time):
     held = lock(path, wait=False)
     if held is None:
@@ -136,7 +142,8 @@ def once(path=QUEUE, sleep=time.sleep, clock=time.time):
             write_queue(path, entries)
         if any(r["status"] != "completed" for r in runs.values()) or any(e["status"] == "submitted" for e in entries):
             return
-        entry = next((e for e in entries if e["status"] == "pending"), None)
+        pending = [e for e in entries if e["status"] == "pending"]
+        entry = next((e for e in pending if not idle_only(e)), pending[0] if pending else None)
         if entry is None:
             return
         # Recorded before the call and ambiguous until gh answers: after a crash or a timeout GitHub may
