@@ -10,7 +10,9 @@ repositories (minlp-bench, scip-dev, discopt-dev).
   PR, run `git -C ~/repo/<name> pull --ff-only` afterwards, if that checkout is clean.
 - Run `git fetch --tags --force` before branching, because baseline tags can move.
 - Scratch goes only in `~/agent-work/minlp/<topic>/`. Delete it when the topic's PR is
-  merged or closed.
+  merged or closed. Give your scratch and worktree folders names no other agent would pick,
+  for example with your role and model (`review-pr38-opus`), and delete only folders you
+  created: agents running side by side otherwise remove each other's checkouts.
 - No copies of source trees or report trees, no archives or tarballs, no library
   snapshots. Git and the server already keep what matters.
 - Builds use one shared cache for each commit under `~/agent-work/minlp/builds/`, not one
