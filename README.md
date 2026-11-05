@@ -21,10 +21,11 @@ steps in [PROTOCOL.md](PROTOCOL.md#3-baselines).
 
 | Repository | `official` | `baseline` |
 | --- | --- | --- |
-| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | `8e21ec6c8aba0fbaad6469140cf486dc58b15584` | `b4a481d944097755c652877421d4d40ba043f3fa` |
+| [scip-dev](https://github.com/sergey-gusev94/scip-dev) | `8e21ec6c8aba0fbaad6469140cf486dc58b15584` | `1f1bdda0b4d289b98400f7a372546d1b77cfb0f4` |
 | [discopt-dev](https://github.com/sergey-gusev94/discopt-dev) | `a624e0f296f3314243337d429ff6e9e8b8f852d6` | `a624e0f296f3314243337d429ff6e9e8b8f852d6`, upstream `main` at the merge of [#2094](https://github.com/jkitchin/discopt/pull/2094), which fixes [#2090](https://github.com/jkitchin/discopt/issues/2090) and [#2091](https://github.com/jkitchin/discopt/issues/2091) |
 
-The earlier discopt tags are kept as `epoch1/official`, `epoch1/baseline` and `epoch2/baseline-patched`.
+The earlier discopt tags are kept as `epoch1/official`, `epoch1/baseline` and `epoch2/baseline-patched`, and the
+earlier SCIP tags as `epoch1/official` and `epoch1/baseline`.
 
 Solver bugs found in the work are reported upstream:
 
@@ -34,7 +35,7 @@ Solver bugs found in the work are reported upstream:
 | SCIP | [#249](https://github.com/scipopt/scip/issues/249)–[#258](https://github.com/scipopt/scip/issues/258) | in `baseline` |
 | SCIP | [#267](https://github.com/scipopt/scip/issues/267)–[#277](https://github.com/scipopt/scip/issues/277) | in `baseline` |
 | SCIP | [#266](https://github.com/scipopt/scip/issues/266) | not fixed: stack overflow in presolve on a huge exponent |
-| SCIP | [#278](https://github.com/scipopt/scip/issues/278) | not fixed: a convex secant through a point outside the bounds of a binary variable cuts off feasible solutions; wrong optima on p_ball_10b_5p_4d_h and p_ball_30b_7p_2d_h at 600 s |
+| SCIP | [#278](https://github.com/scipopt/scip/issues/278) | in `baseline`: convex estimators built from points outside the variable bounds cut off feasible solutions; wrong optima on p_ball_10b_5p_4d_h and p_ball_30b_7p_2d_h at 600 s |
 | SCIP | [#246](https://github.com/scipopt/scip/issues/246), [#247](https://github.com/scipopt/scip/issues/247) | none: performance only |
 | Discopt | [#1952](https://github.com/jkitchin/discopt/issues/1952)–[#1956](https://github.com/jkitchin/discopt/issues/1956), [#1958](https://github.com/jkitchin/discopt/issues/1958) | upstream [#1967](https://github.com/jkitchin/discopt/pull/1967), in `baseline` |
 | Discopt | [#1964](https://github.com/jkitchin/discopt/issues/1964)–[#1966](https://github.com/jkitchin/discopt/issues/1966) | upstream [#1971](https://github.com/jkitchin/discopt/pull/1971), in `baseline` |
