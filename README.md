@@ -34,6 +34,7 @@ Solver bugs found in the work are reported upstream:
 | SCIP | [#249](https://github.com/scipopt/scip/issues/249)–[#258](https://github.com/scipopt/scip/issues/258) | in `baseline` |
 | SCIP | [#267](https://github.com/scipopt/scip/issues/267)–[#277](https://github.com/scipopt/scip/issues/277) | in `baseline` |
 | SCIP | [#266](https://github.com/scipopt/scip/issues/266) | not fixed: stack overflow in presolve on a huge exponent |
+| SCIP | [#278](https://github.com/scipopt/scip/issues/278) | not fixed: a convex secant through a point outside the bounds of a binary variable cuts off feasible solutions; wrong optima on p_ball_10b_5p_4d_h and p_ball_30b_7p_2d_h at 600 s |
 | SCIP | [#246](https://github.com/scipopt/scip/issues/246), [#247](https://github.com/scipopt/scip/issues/247) | none: performance only |
 | Discopt | [#1952](https://github.com/jkitchin/discopt/issues/1952)–[#1956](https://github.com/jkitchin/discopt/issues/1956), [#1958](https://github.com/jkitchin/discopt/issues/1958) | upstream [#1967](https://github.com/jkitchin/discopt/pull/1967), in `baseline` |
 | Discopt | [#1964](https://github.com/jkitchin/discopt/issues/1964)–[#1966](https://github.com/jkitchin/discopt/issues/1966) | upstream [#1971](https://github.com/jkitchin/discopt/pull/1971), in `baseline` |
@@ -219,7 +220,11 @@ MINLPLib reference data (from the September 2026 bound audit in
 - The SCIP baseline has wrong flags on emfl050_5_5, ex7_3_5, hybriddynamic_fixedcc and
   hybriddynamic_varcc in each arm of its self-comparison. The audit attributed emfl050_5_5 to a
   listed feasible value below the exact optimum, and the other three to points accepted within
-  SCIP's feasibility tolerance.
+  SCIP's feasibility tolerance. At 600 s, p_ball_10b_5p_4d_h and p_ball_30b_7p_2d_h are also wrong
+  in each arm, because of a SCIP bug ([#278](https://github.com/scipopt/scip/issues/278)).
+- The Discopt baseline is wrong on radar-2000-10-a-6_lat_7 in each arm of its 600 s
+  self-comparison: its incumbent is feasible only within a tolerance of 1e-6 and lies 1.02 below
+  the proven optimum.
 - The audit found invalid bounds reported by individual solvers on 15
   instances, but the best known bounds used here are valid within the check
   tolerance.
