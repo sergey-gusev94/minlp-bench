@@ -152,6 +152,21 @@ Subtract $r y^{\mathsf T}p$ in the numerator of
 proposal can therefore be corrected by exact arithmetic; an LP's reported
 feasibility is never a certificate.
 
+For a fixed vector the published value is obtained by a one-dimensional solve,
+not a single repair from an arbitrary starting value. With the native constants
+below define $n(p)=\overline K(y^{\mathsf T}G_Tp+e)$ and
+$d(p)=y^{\mathsf T}p-s$, and first certify $\min d(p)>0$.
+The support function $F(U)=\max_p[n(p)-Ud(p)]$ is continuous, strictly decreasing
+and piecewise linear over the box-and-mass polytope. Starting at $U_0=0$, choose
+a maximizing knapsack point $p_k$ and put
+$U_{k+1}=\max(0,n(p_k)/d(p_k))$ whenever $F(U_k)>0$.
+These Dinkelbach steps increase to the nonnegative optimum. There are finitely
+many vertices, so exact arithmetic terminates; a work limit may instead return
+an already checked upper certificate or refuse. The final support inequality
+is checked independently. Directed bisection of $F$, with a proved bracket and
+strict denominator floor, is an equally valid interval implementation. Thus no
+saved LP cap is needed to seed a Perron or weight-vector calculation.
+
 The cheap default proposes a positive left Perron vector by a bounded power
 iteration on $I+G_T^{\mathsf T}$, then checks it with the same knapsack and native
 allowances as any other vector. Convergence and a numerical eigenvalue are not
@@ -159,8 +174,8 @@ trusted. For an exact positive left Perron vector of irreducible $G_T$,
 $y^{\mathsf T}G_T=\rho(G_T)y^{\mathsf T}$, so
 $U_P(y)=K\rho(G_T)$ whenever $\mathcal P$ is nonempty. The optimized vector can
 still improve that value. Also check the cheap vector $y=W_T$. Invoke the optional
-LP search only if its certified bound beats the Perron-vector candidate beyond
-their arithmetic enclosure, indicating that terminal caps may help. This is a
+LP search if the certified bound from $y=W_T$ beats the Perron-vector candidate
+beyond their arithmetic enclosure, or if the Perron candidate cannot be certified, indicating that terminal caps may help. This is a
 coefficient-based proposal policy, not a formulation or model-name test. Skipping
 the LP can only lose strength.
 
@@ -286,23 +301,16 @@ for zero declared flux floors. Its values are not installed as variable bounds,
 used for cutoffs, or counted as the benefit of this version.
 
 \paragraph{Source acceptance and arithmetic.}
-The source is the original model, with finite binary64 coordinates and its own
-row, bound and integrality checks. In SCIP these are the checks used by
-\texttt{SCIPcheckSolOrig}: relative bound comparisons, the integrality handler,
-\texttt{cons\_linear.c:checkCons}, and the absolute nonlinear violation in
-\texttt{cons\_nonlinear.c:computeViolation/isConsViolated}. In discopt they
-are the declared-bound and row checks in
-\texttt{validation/feasibility.py}, including its snapped integer realization,
-and the absolute checker \texttt{solver.py:\_check\_constraint\_feasibility}.
-We enclose the union of those row allowances and even allow unsnapped selectors.
-The gradient-distance cap can only reject points and need not be used here.
-The solver must preserve this original-space acceptance authority: an unchecked
-transformed point or an external evaluator is not a source point. Retain the
-original checker and row snapshot through the bound's use; a route that cannot
-check the original witnesses must refuse the feature. A transformed status alone
-cannot authorize an incumbent or a bound conflict. The carrier mapping must have
-unit scale and zero offset. No inverse presolve transformation is treated as
-preserving numerical residuals automatically.
+The allowances are derived from the original stored rows and their original-space
+checkers: SCIP's relative linear and bound checks and absolute nonlinear check,
+and discopt's declared-bound, integrality, Jacobian-scaled and absolute row checks.
+They enclose every point accepted by those original checks, including unsnapped
+selectors. The gradient-distance cap can only reject points and is unnecessary here.
+This does not change SCIP's ordinary transformed-space solution checking. The
+original-to-presolved objective carrier must have unit scale and zero offset, so
+its global upper bound excludes no originally accepted point. A transformed point
+that fails the original checks need not be preserved. No assumption that arbitrary
+presolve transformations preserve residuals is made.
 
 Here is an explicit conversion to the row bands used below. Write a normalized
 witness as $P_r=\sum_m c_m x^m-b_r$ and its stored residual as $\sigma_rP_r$,
@@ -347,15 +355,15 @@ inequality; the final upper bound is rounded upward.
 
 Let $v_r$ be a stored finite row side, and inflate comparison thresholds outward
 for their scalar arithmetic. For SCIP put
-$T\ge(\texttt{feastol}+\texttt{epsilon}+10^{-15})/(1-u)^8$.
-An absolute nonlinear check is contained by $a_r=T$, $b'_r=0$.
+$\varepsilon_{\rm cmp}\ge(\texttt{feastol}+\texttt{epsilon}+10^{-15})/(1-u)^8$.
+An absolute nonlinear check is contained by $a_r=\varepsilon_{\rm cmp}$, $b'_r=0$.
 For a linear check, including the optional zero-side maximum-term test,
 \[
- a_r=T(1+|v_r|+2\omega_r),\qquad b'_r=2T(1+g_r)
+ a_r=\varepsilon_{\rm cmp}(1+|v_r|+2\omega_r),\qquad b'_r=2\varepsilon_{\rm cmp}(1+g_r)
 \]
 contains its allowance $a_r+b'_r A_r$: activity and the largest term are at most
 $(1+g_r)A_r+\omega_r$. This also contains the absolute linear-check option.
-Read the parameters; require $T<1/8$. In discopt let $t$ be an outward enlargement
+Read the parameters; require $\varepsilon_{\rm cmp}<1/8$. In discopt let $t$ be an outward enlargement
 of \texttt{ABS\_TOL} ($10^{-6}$), and $t_a$ the largest absolute-check tolerance
 of the eligible route (default $10^{-4}$), both inflated by $(1-u)^{-8}$.
 Then a containing union is
@@ -366,7 +374,14 @@ Then a containing union is
 Indeed for degree at most two,
 $\max_j|x_j\partial_j(\sigma_rP_r)|\le2A_r$; the Jacobian-free fallback and
 the absolute checker are no looser than this union. User tolerances replace the
-defaults. A route with an unknown larger threshold refuses, as does an unknown
+defaults. A point with an overflowed or nonfinite row evaluation is outside the accepted
+source: SCIP must return \texttt{SCIP\_INVALID}, and the eligible discopt
+evaluator/verifier must reject NaN and infinity. Confirm this runtime behavior
+for the selected backend; an evaluator that accepts a nonfinite row is ineligible.
+A finite error allowance above the magnitude cap $10^{20}$ also refuses.
+For the ordinary nuclear monomials only tiny constant or degree-one underflow
+remainders survive; an astronomical remainder is never considered usable.
+A route with an unknown larger threshold refuses, as does an unknown
 Jacobian evaluator. In either solver define
 \begin{equation}
  \epsilon_r=\frac{a_r+\omega_r+(b'_r+g_r)C_r}{|\sigma_r|},\qquad
@@ -381,7 +396,7 @@ All subsequent $\epsilon,\tau$ refer to these normalized bands. Require every
 used $\tau<1$.
 
 For a finite lower bound $l$, SCIP's relative comparison permits the containing
-slack $\delta(l)=T\max(1,|l|)/(1-T)$; the upper-bound formula is the same.
+slack $\delta(l)=\varepsilon_{\rm cmp}\max(1,|l|)/(1-\varepsilon_{\rm cmp})$; the upper-bound formula is the same.
 For discopt a containing bound, including threshold and endpoint rounding, is
 \[
  \delta(l)=\frac{a_B+r_B|l|+4u\max(1,|l|)}{1-4u},
@@ -470,35 +485,35 @@ collection as zero, and set
  \alpha_a&=\max_h\frac{\epsilon_{ah}}{1-\tau_{ah}},&
  \beta_a&=\max_h\frac{2\tau_{ah}+(1+\tau_{ah})r_h}{1-\tau_{ah}}.
 \end{align*}
-Let $H=\max(A,\max_h|\kappa_h|)$ and $U=\max_{it}|k_{it}|$ at an arbitrary
+Let $H_f=\max(A,\max_h|\kappa_h|)$ and $M_f=\max_{it}|k_{it}|$ at an arbitrary
 accepted point. Comparing its reload with the single rounded selection and
 absorbing the defining row's own residual gives a discrepancy at most
-$\alpha_r+\beta_r H$. Comparing an average with its rounded, unit-volume average
-gives discrepancy at most $\alpha_a+\beta_a U$. For example the latter error
+$\alpha_r+\beta_r H_f$. Comparing an average with its rounded, unit-volume average
+gives discrepancy at most $\alpha_a+\beta_a M_f$. For example the latter error
 $d$ obeys
-$d\le\epsilon_a+\tau_a d+[2\tau_a+(1+\tau_a)r_h]U$;
+$d\le\epsilon_a+\tau_a d+[2\tau_a+(1+\tau_a)r_h]M_f$;
 this proves the stated coefficient without assuming an upper bound on $\kappa$.
-Consequently $U\le uH+v$, where
+Consequently $M_f\le c_fH_f+d_f$, where
 \[
- u=q(1+\beta_r),\quad v=q\alpha_r+E,\quad
- a=q\alpha_r+E+\alpha_a+\beta_a v,\quad
- b=q\beta_r+\beta_a u,\quad J=\sum_{j=0}^{L-2}q^j.
+ c_f=q(1+\beta_r),\quad d_f=q\alpha_r+E,\quad
+ A_f=q\alpha_r+E+\alpha_a+\beta_a d_f,\quad
+ B_f=q\beta_r+\beta_a c_f,\quad J=\sum_{j=0}^{L-2}q^j.
 \]
 For $L=1$ set $J=0$. Along a predecessor edge,
-$\max(A,|\kappa_h|)\le q\max(A,|\kappa_{\pi(h)}|)+a+bH$,
+$\max(A,|\kappa_h|)\le q\max(A,|\kappa_{\pi(h)}|)+A_f+B_fH_f$,
 with a fresh predecessor bounded by $A$. This follows by applying
 \eqref{nuclear-root-bounds:burn-envelope} to nodes of that rounded type and
 then the two discrepancy bounds. At most $L-1$ old edges give
-$H\le q^{L-1}A+J(a+bH)$. Therefore require
+$H_f\le q^{L-1}A+J(A_f+B_fH_f)$. Therefore require
 \begin{equation}
- Jb<1,\qquad
- \overline H=\frac{q^{L-1}A+Ja}{1-Jb},\qquad
- \overline K=u\overline H+v.
+ JB_f<1,\qquad
+ \overline H_f=\frac{q^{L-1}A+JA_f}{1-JB_f},\qquad
+ \overline K=c_f\overline H_f+d_f.
  \label{nuclear-root-bounds:f1-tube}
 \end{equation}
 These are explicit uniform caps on the unbounded average and fuel variables.
 Failure of the smallness test refuses; exact acyclicity alone is insufficient.
-Off-support selectors pointing to later types are paid by $Jb$.
+Off-support selectors pointing to later types are paid by $JB_f$.
 
 \paragraph{F2: explicit contraction with off-support donors.}
 Require the relaxed fuel lower bounds to be positive at every burn endpoint.
@@ -515,12 +530,24 @@ $E_2$ the largest propagated additive term. Only one burn with a positive flux
 floor per potential donor is needed in the exact limit; with tolerances the
 following stronger computed test decides.
 
-The rounded node equation and $R_i=\rho_{f_i}+\sum_j\rho_{ij}$ give
-$|f_i|+\sum_j|y_{ij}|\le1+R_i$. Let
+Let $\mathcal D$ be the nodes that occur as potential donors. Only these
+nodes enter the maxima defining $q_2,E_2$; partial-cycle fuel bounds still cover
+all nodes. An empty donor set needs only the fresh-reload case.
+The rounded node equation and $R_i=\rho_{f_i}+\sum_j\rho_{ij}$ give the
+absolute selector-mass bound $1+R_i$. There is also a tighter bound from the
+actual assignment row. With its constants $\epsilon_{Ai},\tau_{Ai}$ and
+negative selector slacks summing to $D_i$, set
 \[
- g=\max_i\frac{(1+\tau_{ri})(1+R_i)}{1-\tau_{ri}},\qquad
+ S_i=\min\left(1+R_i,
+          \frac{1+\epsilon_{Ai}+\tau_{Ai}+2D_i}{1-\tau_{Ai}}\right),\quad
+ g=\max_i\frac{(1+\tau_{ri})S_i}{1-\tau_{ri}},\quad
  h=\max_i\frac{\epsilon_{ri}}{1-\tau_{ri}}.
 \]
+Indeed $\sum|y|\le\sum y+2D_i$ and the assignment band gives
+$(1-\tau_{Ai})\sum|y|\le1+\epsilon_{Ai}+\tau_{Ai}+2D_i$.
+Use declared negative slacks for direct selectors and the better of declared
+and alias-enclosed negative slacks for copies. This includes all off-support
+mass without paying its full integrality distance unnecessarily.
 For $M=\max_i k_{i0}$ the reload bands imply
 $M\le g\max(K,q_2 M+E_2)+h$. Require $gq_2<1$ and set
 \begin{equation}
@@ -565,7 +592,7 @@ The recognizer must reject this case before forming a selector-keyed dictionary.
 For F2 and F3 use their relaxed declared positive fuel floors. F1 can derive
 one after \eqref{nuclear-root-bounds:f1-tube}. Put
 \[
- d_r=\alpha_r+\beta_r\overline H,\quad
+ d_r=\alpha_r+\beta_r\overline H_f,\quad
  d_a=\alpha_a+\beta_a\overline K,\quad
  Q_+=\sum_{t<T}\max_i\{a_{it}u_{it}+\epsilon_{bit}
                      +\tau_{bit}(2\overline K+a_{it}P_{it})\}.
