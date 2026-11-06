@@ -1,19 +1,22 @@
 \section{What the method does and why it should help}
 
 Continuous allocations coupled by demand balances can hide a small cost function
-of the opening binaries. The method keeps the original model and adds affine
-lower bounds on an owned allocation cost. It first projects a separable
-perspective relaxation, including the allocation caps. It can then strengthen a
-supporting row by pooling curvature across customers and using binary identities.
-It supplies neither an incumbent nor an optimality claim.
+of the opening binaries. For SCIP, the selected development is an exact
+perspective reformulation of owned separable on/off costs, so that its native
+SOC handler separates and propagates the strengthened model throughout the tree.
+For Discopt, the selected development keeps the representation and adds affine
+supports of the capped allocation value, with optional verified pooled curvature.
+Neither method supplies an optimality claim or relies on a known solution.
 
-The first step can deliver many allocation tangents as one row per customer.
-The second step can exceed the complete separable perspective relaxation because
-all customers use the same opening decisions. Neither step is a new general
-perspective or Benders principle. The development to test is their inexpensive
-source recognition, cap-aware projection and verified shared-binary correction.
-The topic is separate from \texttt{onehot-transport-floor}, which bounds costs
-between discrete labels; the allocations here are continuous and divisible.
+A projected support is one row per customer only when customer cost expressions
+are available. Otherwise each price vector gives one row for the whole owned
+cost. This distinction affects finite-round strength. Pooled curvature can
+exceed the complete separable perspective relaxation because all customers use
+the same binaries. Ordinary projection and perspective reformulation are
+established mechanisms; the development to test is structural recognition and
+reliable delivery through each solver's stronger native representation.
+The topic is separate from \texttt{onehot-transport-floor}, whose allocations
+choose discrete labels rather than continuous divisible flows.
 
 \section{Mathematics}
 
@@ -36,20 +39,40 @@ $y_{ij}=a_{ij}x_{ij}$ with $a_{ij}>0$, changing both caps and costs.
 
 Other rows may couple these variables and remain in the model. The following
 lower bounds survive such rows, but exact elimination does not. The initial
-implementation admits positive quadratic costs $f_{ij}(x)=q_{ij}x^2$, affine
+allocation-bound implementation admits positive quadratic costs
+$f_{ij}(x)=q_{ij}x^2$, affine
 remaining objective terms, and explicit affine balances and on/off links.
 A second admitted representation has private nonnegative carriers $t_{ij}$,
 positive cost $q_{ij}t_{ij}$ and rows $x_{ij}^2\le t_{ij}z_i$.
+For a stored row $a x^2-h t z\le0$ and objective coefficient $c_t$, require
+$a,h,c_t>0$. In the mathematics put $\bar t=(h/a)t$ and
+$q=c_ta/h$, so that $x^2\le\bar t z$ and $c_tt=q\bar t$.
+A normalized residual is the original row residual divided by $a$, with all
+coefficient and evaluation error charged outward. This is a symbolic change
+of units; implementations need not rescale the stored carrier column.
 Carrier bounds and all additional carrier uses remain; no substitution deletes
 them. A general convex remainder in the objective needs separate ownership and
 is outside the initial gate.
+The SCIP term-reformulation gate described below is broader and does not need
+an allocation block; it retains every unselected cost term explicitly.
 
-Zero demands are omitted from the quadratic lower-bound producer: their square
-cost is nonnegative, even when extra rows prevent setting their flows to zero.
-Zero caps are omitted. A positive demand with no usable arc is left to the
+Zero demands are omitted from the pure quadratic lower-bound producer: their
+cost remains nonnegative, including accepted-point flow leakage. Under exact
+nonnegative equality balances those flows are all zero. Zero caps are omitted
+from exact pricing and its Lipschitz constant; their possible accepted flow
+still enters the numerical allowances below. A positive demand with no usable arc is left to the
 ordinary solver. Negative demands, nonpositive quadratic coefficients, uncertain
 signs and unsupported ownership cause refusal. The same binary may control
-several arcs; their reciprocal and support coefficients add.
+several arcs; their reciprocal and support coefficients add. A selected flow
+without a certified binary on/off link causes the initial implementation to
+refuse that block. The theory can also treat an always-available arc as a
+constant opening of one, but that extension is not an implicit detection rule.
+For pure quadratic costs, lower balances $\sum_i x_{ij}\ge d_j\ge0$ also
+support the reciprocal bound and nonnegative-price supports: surplus demand
+cannot reduce a nonnegative increasing cost. Exact block minimization then
+attains equality when feasible. The initial recognizer deliberately requires
+equalities; a lower-balance extension must enforce $\lambda_j\ge0$ and its
+accepted residual contract explicitly.
 
 \subsection{Fixed openings and exactness limits}
 
@@ -64,7 +87,8 @@ nonempty sets. Smaller caps or shared capacities can destroy equality.
 An empty available set is infeasible for positive demand; the reciprocal at
 zero is interpreted as $+\infty$, never evaluated numerically.
 
-With caps, a fixed set is feasible exactly when $\sum_{i\in S}u_i\ge d$.
+For the standalone block with only the balance and arc caps, a fixed set
+is feasible exactly when $\sum_{i\in S}u_i\ge d$.
 Its unique quadratic minimizer is
 \[
  x_i=\min(u_i,a/q_i),\quad i\in S,
@@ -137,9 +161,11 @@ The perspective cost is $50.5$, whereas the reciprocal is $200/101$.
 Replacing the capped relaxation by the reciprocal loses information.
 
 Conversely, the complete bank of \eqref{allocation-projection:support} has
-exactly the capped perspective projection. It cannot improve its exact root
-bound. Its potential advantage over ordinary per-arc perspective cuts is
-fewer rows and faster delivery of the same projected cost information.
+exactly the capped perspective projection. It cannot exceed the separable
+capped perspective relaxation. With appropriate cost carriers it can deliver
+that projected information with fewer rows than an arc-tangent bank. A small
+aggregate support bank need not reach that relaxation; neither its convergence
+rate nor a speed advantage follows from the complete-bank identity.
 Summing arc cuts at the optimizing per-customer price proves this equivalence;
 independent finite tangent banks need not contain those prices.
 
@@ -187,7 +213,8 @@ has trace $|I|$ and is similar to $S^{-1}M$. Its largest eigenvalue is bounded
 by both the trace and the absolute row-sum bound $r$. Therefore
 $D^{1/2}MD^{1/2}\preceq I$, equivalently $D\preceq G$.
 The alternative single-coordinate budget $\delta_i=1/M_{ii}$ is valid by
-metric Cauchy--Schwarz; choose between these proposals by their anchor
+metric Cauchy--Schwarz, with every other diagonal entry zero; choose between
+these proposals by their anchor
 corrections. A floating inverse proposes coefficients only. Publication still
 requires the independent matrix check below.
 
@@ -209,41 +236,54 @@ relaxation example, not a native performance prediction.
 
 \subsection{Cap-active remainder, general demands and costs}
 
-For quadratic costs let $v$ be a feasible anchor and $\lambda_j$ a finite
-maximizer in \eqref{allocation-projection:dual}. Set
+For quadratic costs choose any finite price $\lambda_j\in\mathbb R$, not
+necessarily optimal at an anchor. Put
 \[
  \rho_{ij}=\min(u_{ij},\max(0,\lambda_j/(2q_{ij}))),\quad
  T_j(z)=\lambda_jd_j-\sum_i z_iH_{ij}(\lambda_j),\quad
- S_j=\sum_i U_i/q_{ij}>0.
+ S_j=\sum_{i:u_{ij}>0} U_i/q_{ij}>0.
 \]
 For every $0\le z\le U$,
 \begin{equation}\label{allocation-projection:caprem}
- P_j(z)\ge T_j(z)+\frac{\bigl(\sum_i\rho_{ij}(z_i-v_i)\bigr)^2}{S_j}.
+ P_j(z)\ge T_j(z)+\frac{(d_j-\rho_j^Tz)^2}{S_j}.
 \end{equation}
-For a proof put $D_j(\lambda;z)=\lambda d_j-\sum_i z_iH_{ij}(\lambda)$.
-The conjugate is continuously differentiable with derivative
+Indeed let $D_j(\lambda;z)=\lambda d_j-\sum_i z_iH_{ij}(\lambda)$.
+The conjugate derivative is
 $H'_{ij}(\lambda)=\min(u_{ij},\max(0,\lambda/(2q_{ij})))$,
-whose Lipschitz constant is $1/(2q_{ij})$.
-Thus $D_j'$ has Lipschitz constant at most $S_j/2$. Integrating its derivative
-bound gives $D_j(\lambda+h;z)\ge D_j(\lambda;z)+D_j'(\lambda;z)h-S_jh^2/4$.
-At the anchor price $D_j'=-\sum_i\rho_{ij}(z_i-v_i)$.
-Choose $h=2D_j'/S_j$ and take the dual supremum. Prices are unrestricted, so
-this step can cross any cap breakpoint without a domain issue. The inequality
-is automatic when $P_j(z)=+\infty$.
+with Lipschitz constant $1/(2q_{ij})$, or zero on a zero-cap arc.
+Thus $D_j'$ has Lipschitz constant at most $S_j/2$. Integration gives
+$D_j(\lambda+h;z)\ge D_j(\lambda;z)+D_j'(\lambda;z)h-S_jh^2/4$.
+Choose $h=2D_j'/S_j$ and take the dual supremum. Prices are unrestricted,
+so the step can cross any cap breakpoint. This proves
+\eqref{allocation-projection:caprem} without an anchor-balance premise.
 
-Sum \eqref{allocation-projection:caprem}, using
-$G_{\rm cap}=\sum_j\rho_{jI}\rho_{jI}^T/S_j$ and baseline $\sum_jT_j$,
-then apply the same jointly certified diagonal and binary identity.
-When every arc is uncapped at the anchor this reduces exactly to
-\eqref{allocation-projection:gram}. Otherwise neither pooled cut bank is
-asserted to dominate the other; retain accepted rows from both.
+For any anchor $v$, put $e_j=d_j-\rho_j^Tv$ and $y=z-v$. Expanding the square
+and summing gives the baseline
+\[
+ B(z)=\sum_j\left(T_j(z)+e_j^2/S_j-2e_j\rho_j^T(z-v)/S_j\right)
+\]
+and remainder $(z_I-v_I)^TG_{\rm cap}(z_I-v_I)$, where
+$G_{\rm cap}=\sum_j\rho_{jI}\rho_{jI}^T/S_j$ on a fixed binary face.
+For a jointly certified $D\ge0$ with $G_{\rm cap}-D\succeq0$, publish
+$\theta\ge B(z)+\sum_{i\in I}\delta_i((1-2v_i)z_i+v_i^2)$.
+All terms, including $e_j$, are recomputed from the chosen stored finite price.
+Price approximation can affect strength but cannot invalidate the row.
+
+An optimizing price makes $e_j=0$. If it also leaves every usable arc uncapped,
+this reduces exactly to \eqref{allocation-projection:gram}. Otherwise neither
+pooled bank is asserted to dominate the other. At a saturated anchor use the
+smallest maximizing quadratic price from the breakpoint scan; any finite
+choice, including a rounded one, remains valid by the same formula.
+
 The proof also permits $qx^2+cx$, using
 $\rho=\operatorname{clip}((\lambda-c)/(2q),0,u)$.
-For general $m_{ij}$-strongly convex costs, conjugate derivatives are
+The zero-demand omission and increasing-cost lower-balance extension require
+$c\ge0$, or a separate treatment of the linear contribution and its accepted
+leakage; they are not claimed for $c<0$. The initial implementation uses pure
+squares only. For $m_{ij}$-strongly convex costs, conjugate derivatives are
 $1/m_{ij}$-Lipschitz and the denominator becomes
-$2\sum_i U_i/m_{ij}$. Convexity alone supplies supports but no positive
-uniform quadratic remainder by this argument. General costs are theoretical
-extensions, not initial implementation promises.
+$2\sum_i U_i/m_{ij}$. Convexity alone supplies supports but no positive uniform
+quadratic remainder by this argument. General costs are theoretical extensions.
 
 \subsection{Shared capacities and other extensions}
 
@@ -261,7 +301,9 @@ Additional arbitrary coupling can be omitted for a bound but cannot be omitted
 for reconstruction or an exact reformulation.
 
 Integer aggregate directions can replace diagonal entries if
-$G-\sum_\ell\eta_\ell c_\ell c_\ell^T\succeq0$ with integer $c_\ell$.
+$G-\sum_\ell\eta_\ell c_\ell c_\ell^T\succeq0$ with integer $c_\ell$
+and \emph{nonnegative} multipliers $\eta_\ell\ge0$. Every proposal and
+certificate path must check this sign before multiplying a square lower bound.
 For $\xi=c_\ell^Tv_I$ and $k=\lfloor\xi\rfloor$ use
 \[
  (c_\ell^Tz_I-\xi)^2\ge
@@ -274,6 +316,91 @@ cap-pattern coefficients, are deferred until a native violation justifies
 their extra recognition and numerical contracts. They are not prerequisites
 for the projection or diagonal method.
 
+\section{Exact perspective reformulation and cost carriers}
+
+\subsection{The SCIP reformulation}
+
+Suppose a minimized owned cost contains $q x^2$, $q>0$, and source bounds or
+rows establish $z\in\{0,1\}$ and $0\le x\le uz$, with finite $u\ge0$.
+Replace that cost occurrence by $qt$, introduce a fresh private $t\ge0$, and
+add $x^2\le tz$. Retain every other occurrence of $x,z$ and every source row.
+For an owned epigraph $\theta\ge\sum_a q_ax_a^2$, replace its right-hand side
+by $\sum_a q_at_a$. When the old carrier is only a private generated objective
+variable, substitute this sum directly into the objective and remove that
+unused carrier. A public carrier with bounds or other source uses must remain;
+the initial SCIP direct-objective gate refuses an unsupported public-carrier
+elimination. This is a reformulation, not a cut on an arbitrary
+inefficient allocation.
+
+\begin{proposition}
+At binary openings, minimizing over the new carriers gives the original cost
+at every source-feasible allocation. The objective epigraph has the same
+projection onto the original variables, even with extra allocation constraints.
+\end{proposition}
+\begin{proof}
+If $z=1$, the cone requires $t\ge x^2$, with equality available. If $z=0$,
+the source link forces $x=0$ and the smallest feasible carrier is zero. Thus
+every old point has an equal-cost lift, and every new point has cost at least
+the old cost at its original coordinates. Fresh carriers have no other uses.
+The same inequalities prove both inclusions for the owned epigraph. Extra
+source rows involve only retained original variables.
+\end{proof}
+
+The general mechanism is the closed perspective epigraph
+$t\ge z f(x/z)$ for a convex on-state cost with $f(0)=0$ and a verified off
+state. At $z=1$ it is the original epigraph; at $z=0$ it requires $x=0,t\ge0$.
+Negative on-state costs require their proper carrier lower domain, not an
+unconditional $t\ge0$. The initial SCIP implementation uses positive squares,
+whose perspective is a rotated SOC. It recognizes individual cost terms and
+their links; it does not require any allocation balance, a complete facility
+matrix, a model size or a particular coefficient value. The initial objective
+grammar is a sum of positive diagonal squares and an affine remainder; linked
+continuous terms are rewritten and unlinked terms are retained. Arbitrary
+additional rows remain. Unsupported cost ownership or transformed mappings
+refuse the corresponding rewrite.
+
+SCIP's existing perspective handler does not perform this replacement. It
+requires an auxiliary variable and an estimator from another handler, finds
+common binary off states for an expression, and strengthens selected estimates.
+Its detection and separation gates can skip expressions or estimates, including
+small auxiliary violations. It already acts on the plain test models. The
+rewrite changes the representation handled throughout the tree: explicit cones
+receive the SOC handler's separation and propagation. Both methods have the
+same complete perspective authority in the isolated term, but neither finite
+native cut bank nor its search path must be identical. The observed difference
+is representation and finite enforcement, not a missing validity theorem.
+
+\subsection{Which cost expression a projected row uses}
+
+The plain input has one quadratic-objective carrier, called \texttt{nlobjvar}
+after the SCIP NL import, plus affine opening costs. Its demand equalities do
+not create customer epigraphs. Without certified term auxiliaries a projected
+row on that carrier must sum all customers. SCIP's nonlinear constraint handler
+can create square auxiliaries for its internal expression relaxation. They
+are usable only with a verified original-cost identity and their correct
+underestimating direction; the plan does not assume that arbitrary auxiliaries
+exist or that they can be added by a separator. The selected SCIP reformulation
+instead explicitly creates one carrier per rewritten square during presolve.
+
+In an explicit cone encoding the existing linear expression
+$\theta_j=\sum_i q_{ij}t_{ij}$ supplies each customer's cost without a new
+variable. Discopt's plain OA path already has per-term perspective epigraph
+columns when its default disaggregation is active; summing those columns gives
+the same customer expression. Its residual objective carrier retains all
+other terms. Validate this objective decomposition before using the columns;
+if it is unavailable, use aggregate supports on the one owned cost carrier.
+The spatial cone path uses its source cone carriers, not OA-only columns.
+
+Eight support rounds are a work limit, not a closure guarantee. An independent
+loop from the all-open point and from the cheapest covering LP, with no
+perspective-optimal seed, shows a material difference between aggregate and
+customer carriers. The aggregate loop can remain below SCIP's ordinary root
+after eight rounds on a tested source. A one-carrier root-only separator is
+therefore not the selected SCIP development. For Discopt, eight customer-support
+rounds remain a bounded experiment, with aggregate fallback reported separately.
+Pooling uses at most two anchors obtained during that bounded loop; it must
+not use an independently optimized anchor without charging its acquisition.
+
 \section{Numerical contract and bounded acquisition}
 
 All preceding theorems concern exact stored model coefficients and binary
@@ -284,16 +411,19 @@ A nearly matching row is not snapped into the structure. Proposed prices are
 rounded to finite dyadics and their scalar conjugates are recomputed outward;
 price optimality is unnecessary for an ordinary support.
 
-Pooled acquisition must certify the anchor balance, price interval and matrix.
-Quadratic price roots can be represented by exact rational sums and divisions;
-an interval root enclosure must instead propagate its complete error into the
-support and Gram budget. Form $G$ outward and check the proposed $G-D$ by
-outward interval LDL elimination, accepting only strictly positive pivot lower
-bounds. An exact rational PSD check is another valid implementation. A numerical
-eigenvalue alone is insufficient. Singular or uncertain checks return no
-correction; $D=0$ still leaves the ordinary support available. Reduce a proposed
-diagonal if needed, within the same work budget. Fixed columns are substituted
-only on a certified binary face, and face-scoped cuts remain local.
+Pooled acquisition must certify the stored-price conjugates, residual terms
+$e_j$ and one joint matrix budget. Exact price optimality and exact anchor
+balance are unnecessary for the general cap-active formula. Form $G$ outward
+and check the proposed $G-D$ by outward interval LDL elimination, accepting
+only strictly positive pivot lower bounds. An exact rational PSD check is an
+alternative; a numerical eigenvalue is not a certificate. To avoid a singular
+boundary, first halve the proposed nonnegative diagonal. If verification is
+uncertain, halve again, for at most eight trials within the same work budget.
+Otherwise use $D=0$ and retain the ordinary support. This fixed dyadic rule is
+not fitted to any instance. Singular $G$ refuses the inverse-based proposal. With no free opening
+coordinate, skip the matrix proposal and use only ordinary constant supports.
+Fixed columns are substituted only on a certified binary face; those cuts
+remain local.
 
 \paragraph{Accepted points.}
 A bound based on exact balance and Boolean identities also needs protection
@@ -308,7 +438,11 @@ quadratic-source authority, obtain from the actual scaled acceptance rules
 The $b_i$ are proof labels only. No actual point is snapped or substituted.
 For a link, an admissible allowance is
 $\ell_{ij}=u_{ij}\epsilon_i+g_{ij}$ if $g_{ij}$ is its certified row residual.
-Let $d_j^- =\max(0,d_j-r_j-\sum_i\ell_{ij})$. On open labels the flow sum is
+All allowances are label independent: sum the conditional off-flow bounds
+over every source arc, not just the arcs that happen to be off at a query.
+Include zero-cap and other omitted source arcs, with their accepted residual
+and bound allowances. Let $d_j^- =\max(0,d_j-r_j-\sum_i\ell_{ij})$.
+The same $d_j^-$ and the same affine row protect every label. On open labels the flow sum is
 at least $d_j^-$, so Cauchy--Schwarz proves
 $\theta+r_\theta\ge\sum_j(d_j^-)^2/s_j(b)$ on retained positive-demand terms.
 Terms with zero eroded demand are dropped, including from the Gram matrix.
@@ -338,25 +472,57 @@ closed-flow leakage and the balance residual; they do not increase cost on
 clamping. A labeled capacity deficit in $(0,\varepsilon_{\rm feas}]$ refuses
 the entire capped attempt; a larger deficit can exclude the label only under
 the solver's own row contract. The initial capped publication gate must certify
-capacity feasibility for every protected label, for example from one verified
-on-state cap $u_{ij}\ge d_j$ and a nonempty-label certificate for each customer.
+capacity feasibility for every protected label. A simple sufficient condition
+is that \emph{every usable} on-state arc cap satisfies $u_{ij}\ge d_j$, and each
+protected label opens a usable arc for that customer. One large cap somewhere
+in the block is insufficient. Alternatively certify the full capacity inequality
+for all protected labels. Include omitted-arc leakage in $R_j$ as well.
+A positive $d_j^-$ certifies the required nonempty label for that customer.
+If it is zero, require an independent opening certificate or skip that
+customer's capped contribution; nonnegative square costs may be omitted safely.
 Otherwise use only reciprocal rows until a complete accepted-set bridge is
 available. Shared-capacity feasibility is not asserted by this repair.
 
-For cone carriers, at labels near one a residual in
-$x^2-tz\le g$ and bounded $t$ supplies an additive square-cost allowance:
-$q x^2\le qt+q\epsilon_i T_{ij}+qg$, for $0\le t\le T_{ij}$.
-At off labels use $x^2\le\max(n_{ij}^2,\ell_{ij}^2)$ instead.
-Summing both allowances over all arcs is conservative, since unused allowances
-are nonnegative. Slight negative accepted carriers require an additional
-$q$ times their negative-bound allowance. Derive finite carrier bounds from
-the original model, or from a checked finite objective cutoff and a finite
-lower bound on every remaining objective contribution. A cutoff-based row
-is valid only in that objective sublevel and must be scoped accordingly;
-it must not exclude a protected equal-quality incumbent. Refuse the bridge
-when these bounds or its scope are unavailable. Never
-divide an admitted cone row by a near-zero selector. A nominal tolerance name
-alone does not establish any of these residual budgets.
+\paragraph{Global cone-carrier bridge.}
+After the positive normalization above, let $Q(t)=\sum_a q_at_a$ and certify
+$x_a^2\le t_a z_i+g_a$, $t_a\ge-n_a$, and $L_i\le z_i\le\kappa$,
+where $g_a,n_a\ge0$ and $\kappa=1+\max_i\epsilon_i\ge1$.
+The identity
+\[
+ t_az_i-\kappa t_a=(z_i-\kappa)(t_a+n_a)
+                              +(\kappa-z_i)n_a
+ \le(\kappa-L_i)n_a
+\]
+gives
+\[
+ C(x)\le\kappa Q(t)+E_{\rm cone},\qquad
+ E_{\rm cone}=\sum_a q_a\bigl(g_a+(\kappa-L_i)n_a\bigr).
+\]
+It holds at off and on labels and needs no upper carrier bound. Suppose the
+reciprocal erosion or capped repair proves
+$C(x)\ge\alpha+\beta^Tb-E_{\rm flow}$, and an owned carrier obeys
+$\theta\ge Q(t)-r_\theta$. The accepted-set-valid affine row is
+\[
+ \kappa\theta\ge\alpha+\beta^Tz-E_{\rm flow}-E_{\rm cone}
+             -\sum_i|\beta_i|\epsilon_i-\kappa r_\theta.
+\]
+Use $E_{\rm flow}=0$ for a reciprocal row rebuilt with eroded demands, or the
+certified capped-repair loss for a capped row. Bounds and row evaluation
+errors enter $g_a,n_a,L_i$ after normalization. This global bridge admits
+unbounded nonnegative carriers, including all fourteen authenticated cone
+models, without an objective cutoff or sublevel scope. It never divides by an
+actual near-zero selector. A nominal tolerance setting alone is insufficient
+to certify its residual budgets.
+
+Normalization need not round an unbounded carrier's objective coefficient:
+keep $Q$ in its original stored coefficients $c_t$, and enclose the virtual
+positive ratio $c_ta/h$ only in price and error calculations. Choose a stored
+dyadic $\kappa$ outward above the selector bound. If assembling $\kappa Q$
+rounds a carrier coefficient upward by $\Delta_a\ge0$, this weakens the row
+for a nonnegative carrier; with lower bound $-n_a$, subtract the additional
+$\sum_a\Delta_a n_a$ from its right-hand side. Downward coefficient changes
+on an unbounded nonnegative carrier are refused. This sign-aware publication
+needs only the lower bounds already used in the bridge, not upper bounds.
 
 When a feature tests original rows it follows the protocol's three outcomes:
 exact satisfaction permits acceptance; violation beyond the solver's feasibility
@@ -386,30 +552,57 @@ operation and memory budget, a bounded number of root separation rounds and
 at most one pooled row per accepted anchor. Ordinary supports survive a failed
 pooled check. The initial engineering budget is ten million counted scalar
 operations and 128 MiB of feature memory, at most eight support rounds and
-two pooled anchors at the root. These limits bound cost and do not define
-mathematical applicability. Repeated separation beyond the root is deferred.
+two pooled anchors at the root for the projection consumer. These limits bound
+cost and do not define mathematical applicability. Repeated custom projection
+separation beyond the root is deferred; the SCIP rewrite relies on native SOC
+handling at all nodes.
 
 \section{Plan per solver}
 
 \paragraph{SCIP.}
-Implement a default-off separator named \texttt{allocproj}, switched by
-\texttt{separating/allocproj/enabled}. Class C is conservative until measured
-gate costs justify G. Recognize the original owned block, map it to active
-transformed variables, and refuse unsupported aggregations. Retain all native
-perspective, quadratic and SOC handling. Add capped projected supports first,
-then a certified pooled correction at root anchors; also retain the uncapped
-pooled proposal when it is stronger. The structural affected set consists of
-models with such owned positive diagonal quadratic or private perspective-cone
-costs, nonnegative flows, affine fixed-demand balances and explicit binary
-on/off caps, within the declared resource budget. Additional rows are retained.
-The authenticated initial benchmark set has 28 allocation formulations.
-There is time-saving headroom on plain models, but most timeout tails have
-already negligible gaps; only two have reconstructed gaps above $10^{-4}$
-at 600 seconds. The fast cone encodings are controls, not a reason to expect
-large further gains on them. The separator must pay for itself on those controls.
+Implement a default-off presolver named \texttt{allocperspective}, switched by
+\texttt{presolving/allocperspective/enabled}. Conservatively declare class C
+until measured detection costs justify G. Capture each owned positive square
+and its verified binary off link, introduce its cone carrier and replace the
+cost occurrence before nonlinear-handler detection. Preserve original bounds,
+all other uses and every unrelated row. A general affine-plus-positive-diagonal
+objective is admitted; demand balances are not required for this reformulation.
+The initial fast path substitutes carrier costs directly into the objective,
+removing only a private generated objective variable when present. It never
+removes a public variable or its bounds. Existing cone costs are left alone. The fresh source screen finds seventeen
+plain test cases: fourteen allocation models and three additional nonallocation
+models. The latter are fast controls in SCIP and must not regress.
+
+The data favor this reformulation over the proposed root-only aggregate bank.
+A fresh rewrite of plain inputs, retaining their original rows and opening
+objective coefficients, gives stronger roots and short-run completions where
+plain inputs and eight static aggregate supports remain unfinished. Retaining
+the original aggregate quadratic cost row as well is mathematically redundant
+but performs poorly on the larger prototype; it is not the selected variant.
+The complete saved cone family supplies further headroom evidence. Most plain
+timeout gaps are already small, so the intended gain is completion and reduced
+search cost, not rounding away a numerical tail.
+
+Pooled rows are deferred from the initial SCIP feature. Unprotected rows built
+at independently optimized anchors improve the larger root and supply one
+additional local short-run completion, while lowering the smaller finite root.
+That is positive screening evidence. However, the anchor optimization is not
+paid by the bounded native loop and the rows omit accepted-point losses.
+Illustrative certified-form losses can exceed their raw pooled corrections;
+no protected native pooled gain has yet been established. Keep the theorem for Discopt and later comparisons; do not spend a
+second matrix budget on SCIP without a protected native violation and benefit.
+
+The exact reformulation theorem is not an assertion that the two floating
+representations accept identical near-integral points. Map returned allocations
+back to the original source, check all retained source rows and recompute its
+objective. Record the difference from carrier cost. The prototype's normalized
+objective drift stays within the harness's $10^{-6}$ absolute plus $10^{-4}$
+relative acceptance criterion; that is numerical evidence, not an exact-value
+identity or permission to change either solver gap limit. Phase 2 must test
+leakage, scaling and original objective reconstruction explicitly.
 
 \paragraph{Discopt.}
-Implement the same class-C structural producer under
+Implement the class-C projection producer under
 \texttt{DISCOPT\_ALLOCATION\_PROJECTION=1}, default off. Place source capture and
 pricing in a dedicated allocation module beside
 \texttt{python/discopt/\_relax/perspective.py}; attach linear cuts to the OA
@@ -418,10 +611,12 @@ attach them to the existing spatial master through its valid-row owner without
 reclassifying an indefinite polynomial as a convex function. If that master
 cannot consume the rows cheaply, a separate cone-aware reformulation requires
 review; it is not silently enabled here. Existing disaggregated perspective
-objective cuts are already active on plain models. Projected rows should reduce
-the cost of reaching their closure; pooled rows are the extra mathematical
-strength. The same 28 structural test cases include all 14 difficult cone
-encodings and four unfinished plain models. No new conic rewrite is proposed:
+objective cuts are already active on plain models. Use their per-term cost
+columns to deliver customer supports; if the decomposition is unavailable,
+aggregate fallback has a separate activity count and no eight-round closure
+claim. The measured round-limited customer loop approaches the perspective
+bound, while pooled rows remain the additional mathematical strength. The
+same 28 structural test cases include all 14 difficult cone encodings and four unfinished plain models. No new conic rewrite is proposed:
 its effect on routing is an identified risk.
 The spatial integration points are
 \texttt{python/discopt/\_relax/lp\_spatial\_bb.py} and the fixed-row assembly in
@@ -436,8 +631,15 @@ prices, singular and full-rank pooled matrices, and extra coupling that destroys
 attainment. Include cap-active versus uncapped strength, carrier ownership,
 permuted/scaled balances, and rejection on uncertain near-zero coefficients or
 residuals. Check exact stored-row weakening and accepted-point leakage, including
-near-zero cone selectors and unavailable carrier bounds. Compare root values
+near-zero cone selectors, unbounded carriers, slightly negative accepted
+carriers, normalized cone rows and omitted-arc leakage. Include the
+one-large-but-closed-cap counterexample and explicit rejection of negative
+integer-direction weights. Test arbitrary-price cap remainders and the fixed
+diagonal-halving rule. For SCIP test exact forward/reverse cost maps, retained
+coupling rows and original-objective evaluation after the rewrite. Compare root values
 with independently solved perspective models and check that pooled cuts can
 exceed that relaxation. Then run the protocol's off-checks, feature tests and
-required solver suites before any queue entry. No implementation, benchmark
-speedup or solver decision is claimed by this Phase 1 theory.
+required solver suites before any queue entry. The short local solves choose
+a development; they are not decision runs or general speedup measurements.
+No solver-fork implementation or benchmark decision is claimed by this
+Phase 1 theory.
