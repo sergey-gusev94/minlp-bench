@@ -36,11 +36,13 @@ Solver bugs found in the work are reported upstream:
 | SCIP | [#267](https://github.com/scipopt/scip/issues/267)–[#277](https://github.com/scipopt/scip/issues/277) | in `baseline` |
 | SCIP | [#266](https://github.com/scipopt/scip/issues/266) | not fixed: stack overflow in presolve on a huge exponent |
 | SCIP | [#278](https://github.com/scipopt/scip/issues/278) | in `baseline`: convex estimators built from points outside the variable bounds cut off feasible solutions; wrong optima on p_ball_10b_5p_4d_h and p_ball_30b_7p_2d_h at 600 s |
+| SCIP | [#279](https://github.com/scipopt/scip/issues/279) | not fixed: a dual bound published with `SCIPupdateLocalDualbound` during presolving is converted twice; no default plugin calls it in that stage, and features publish bounds in the solving stage |
 | SCIP | [#246](https://github.com/scipopt/scip/issues/246), [#247](https://github.com/scipopt/scip/issues/247) | none: performance only |
 | Discopt | [#1952](https://github.com/jkitchin/discopt/issues/1952)–[#1956](https://github.com/jkitchin/discopt/issues/1956), [#1958](https://github.com/jkitchin/discopt/issues/1958) | upstream [#1967](https://github.com/jkitchin/discopt/pull/1967), in `baseline` |
 | Discopt | [#1964](https://github.com/jkitchin/discopt/issues/1964)–[#1966](https://github.com/jkitchin/discopt/issues/1966) | upstream [#1971](https://github.com/jkitchin/discopt/pull/1971), in `baseline` |
 | Discopt | [#2090](https://github.com/jkitchin/discopt/issues/2090), [#2091](https://github.com/jkitchin/discopt/issues/2091) | upstream [#2094](https://github.com/jkitchin/discopt/pull/2094), in `baseline` |
 | Discopt | [#2097](https://github.com/jkitchin/discopt/issues/2097)–[#2100](https://github.com/jkitchin/discopt/issues/2100) | fixed upstream, after the baseline: wrong results on constructed rows, and a time-limit overrun on shared sums |
+| Discopt | [#2190](https://github.com/jkitchin/discopt/issues/2190) | not fixed: interval sine and cosine miss the true value after argument reduction; wrong optimum on a constructed model, none on the benchmark |
 
 GitHub Actions are disabled in both solver repositories so that pushes do not run the upstream
 CI. The SCIP repository omits upstream history because an old upstream commit
