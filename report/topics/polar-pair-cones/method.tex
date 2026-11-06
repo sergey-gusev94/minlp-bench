@@ -8,8 +8,8 @@ can strengthen a relaxation even when the angle has no finite bounds. This is
 useful for polar power flow, but recognition uses expressions, not application
 names.
 
-The base method has two separately switchable actions. Orientation sharing is an exact
-expression reformulation. Cone separation adds valid rows to the lifted LP
+The base method has two separately switchable actions. Orientation sharing adds the exact identities between existing LP auxiliaries.
+The original expressions and their feasibility checks remain unchanged. Cone separation adds valid rows to the lifted LP
 relaxation. It must retain the ordinary envelopes and must not add a redundant,
 always active nonlinear inequality to an NLP subproblem. The latter distinction
 matters for primal heuristics and the bound tightening that uses their incumbents.
@@ -137,6 +137,27 @@ direction. Overflow, nonfinite data, or an uncertifiable direction causes a
 refusal. Normalizing a floating vector without certifying its norm is
 insufficient.
 
+For the included signed one-variable case, let $s\in\{-1,1\}$ with
+$sx\geq0$ certified from valid bounds. A certified dyadic direction with
+$a^2+b^2\leq1$ gives $ap+bq-sx\leq0$ by Cauchy--Schwarz.
+It has the same stored-row certification requirement as the rotated support.
+
+Exactly representable proposed coefficients are insufficient. Variable
+substitution, merging, row cleanup and insertion can drop or round them.
+For example, $a=2^{-21}, b=0, c=1-2^{-40}$ is a certified direction.
+Dropping $-2^{-40}u_i$ and rounding the other diagonal coefficient to $-2$
+cuts the exact graph point $x_i=2^{22},x_j=1,\phi=0$ by 2.
+The implementation must certify the final native row, including its active
+columns, constant and sides, after conversion and merging and before it is
+eligible for the LP. It may accept only an unchanged certified inequality or
+a proved outward relaxation. Otherwise it refuses the row. Keep nonzero terms
+on unbounded variables; never compensate their loss with an unavailable bound.
+Use a coarse dyadic grid chosen against native zero/integrality thresholds,
+active unaggregated columns and exact power-of-two scaling, and bypass
+uncompensated rowprep cleanup. Verify the stored row and the row submitted to
+the cut store agree. The same contract covers sharing links, one-scale and
+perspective supports, chord rows and on/off rows in both solvers.
+
 The single-scale paraboloid can alternatively be written
 $\|(2p,2q,u_i-1)\|_2\leq u_i+1$; its supports have the same proof. This does
 not justify enabling an otherwise untested scale class.
@@ -164,19 +185,31 @@ the disk suffices. The formula holds also for $\pi/2\leq h<\pi$.
 A negative scale reverses the chord inequality unless both pair coordinates
 are negated and $t=-r$ is used. A sign-crossing scale cannot use a single
 signed chord. A valid proof of an arc support requires verified enclosures of
-all transcendental constants and outward angle bounds. The initial feature
-omits arc rows: they add a numerical obligation and do not explain the large
-free-angle power-flow improvements.
+all transcendental constants and outward angle bounds. The power-flow pair angles are not free: all eighteen powerflow/transswitch
+source models contain linear rows bounding these exact affine differences by
+$[-0.26,0.26]$. Individual variable boxes can leave the argument interval much
+wider. Match the complete stored linear row to the canonical affine angle,
+including its constant and orientation, and transfer its outward-rounded bounds
+to the existing argument auxiliary. This is a separately switchable action.
+For symmetric bounds $[-h,h]$, the chord needs only a certified lower bound
+$k\leq\cos h$, with $k\geq0$. The elementary inequality
+$\cos h\geq1-h^2/2$ supplies one without argument reduction. A dyadic upper
+bound on $h$ and exact dyadic arithmetic give a certified $k$.
+For sign-definite factors, combine $\sigma p\geq k|r|$ with McCormick lower
+planes for $|r|$ to obtain linear supports in the existing columns. Keep these
+supports out of the NLP. General nonsymmetric arcs remain deferred.
+The reviewed root probes support including this inexpensive extension, while
+also showing that a finite root procedure need not improve on every model.
 
 \subsection{Switched pairs and perspective extension}
 
 Suppose a binary $z$ multiplies the pair, and define
 $P=z x_ix_j\cos\phi$, $Q=z x_ix_j\sin\phi$.
-Let $U_i=zu_i$ and $U_j=zu_j$. Then, for binary $z$,
+Let $U_i=zu_i$ and $U_j=zu_j$. Then, for every real $z$,
 \[
  P^2+Q^2=z^2u_iu_j=U_iU_j,\qquad U_i,U_j\geq0.
 \]
-Thus the same rotated cone applies to $(P,Q,U_i,U_j)$. It is valid for
+For $z\geq0$, the same rotated cone applies to $(P,Q,U_i,U_j)$. It is valid for
 arbitrary signs of $x_i,x_j$. It applies to the two scaled components, not to
 a line-flow variable that also includes diagonal or other terms.
 
@@ -185,13 +218,14 @@ For known global $0\leq L_k\leq u_k\leq H_k<\infty$, retain
  L_kz\leq U_k\leq H_kz,\qquad
  L_k(1-z)\leq u_k-U_k\leq H_k(1-z),\quad k\in\{i,j\}.
 \]
-These four linear inequalities are the convex hull of $U_k=zu_k$ over its
-box: they contain both binary branches; conversely, at $0<z<1$, the values
+These four linear inequalities are valid for $z\in[0,1]$ and are the convex
+hull of $U_k=zu_k$ with binary $z$ over its box: they contain both binary branches; conversely, at $0<z<1$, the values
 $U_k/z$ and $(u_k-U_k)/(1-z)$ lie in $[L_k,H_k]$ and reconstruct the point
 as a convex combination of the branches. The cone on the on-branch variables
 is the homogeneous perspective of the base cone. The on-cone, these rows,
 and the off-branch boxes describe the hull of the bounded cone disjunction
-in these coordinates, by the same reconstruction. Extra original graph and
+in coordinates $(z,u_i,u_j,U_i,U_j,P,Q)$, excluding the unscaled pair
+$(p,q)$, by the same reconstruction. Extra original graph and
 network relations remain and may have a weaker relaxation.
 
 The complete switched linear combination must use the same $U_k,P,Q$.
@@ -226,8 +260,8 @@ product envelopes of useful information. A weaker reported root bound is
 therefore possible without a modelling error or an invalid cone. This mechanism
 is isolated in the Phase~1 memo for \texttt{lnts50}.
 
-The implementation avoids exporting redundant cone inequalities to NLP
-subproblems. It separates their convex supports in LP auxiliary coordinates,
+The implementation avoids exporting every redundant cone or auxiliary-link
+row to NLP subproblems. It separates their convex supports in LP auxiliary coordinates,
 retains existing nonlinear-handler participation and native envelopes, and
 preserves any independently certified pre-separation bound after a failed
 re-solve. These properties prevent the identified loss of an NLP incumbent
@@ -248,15 +282,16 @@ unmatched component refuses this action. Existing simplification of fixed
 factors runs first. No cone is created from a one-sided inequality purporting
 to define a pair or a square.
 
-For a single scale, preserve the source's factored expressions and their
-ordinary envelopes. Expose new products additively rather than replacing
+When the solver retains factored expressions, preserve them and their
+ordinary envelopes. SCIP already distributes these products during native
+simplification, including lnts; use its existing complete-product auxiliaries. Expose new products additively rather than replacing
 $r(\alpha\cos\phi_1+\beta\cos\phi_2)$ by two independently relaxed
 products. If $w$ is the source aggregate's auxiliary, the exact linear link
 $w=\alpha p_1+\beta p_2$ may be added in auxiliary coordinates while
 retaining the aggregate's original envelopes. This follows by distribution
 on every original point. It applies equally to sine and mixed combinations.
-The pair definitions are well-posed new-variable definitions; the redundant
-cone must stay out of the NLP. The seeded single-scale probe establishes
+Every redundant link, as well as the cone supports, must stay out of the NLP;
+its gradient is also dependent on the defining graph equalities. The seeded single-scale probe establishes
 headroom for this route, while the unseeded probe supplies a regression test.
 Sign-crossing one-variable scales, bare pairs and repeated scale factors
 remain outside the initial action gate.
@@ -274,21 +309,27 @@ exact keys. It is capped at two million node/coefficient visits, 8192 pairs,
 and eight supported terms per local distribution. Exceeding a recognition cap
 refuses the cone action before mutation. There is no model-specific size or
 data threshold. Initially separate at the root only, in at most eight passes
-with at most 512 accepted rows per pass, and stop on no efficacy. Source pairs
+with at most 512 accepted rows per pass, and stop on no efficacy. Native pairs
 are ordered deterministically; limits only omit valid redundant rows. The
 sharing scan has the same visit cap and commits changes only after recognition.
 These are proposed work budgets, to be checked against actual native graphs
 before the affected set is finalized.
 
-Class G is proposed for each bounded structural gate. A is defined separately:
-sharing requires both affine-angle orientations; base cones require a qualifying
-unswitched one- or two-factor pair within the recognition budget; perspective
-cones require the switched gate above. The source census finds 25, 25 and nine
-candidate models respectively. The cone gate needs a native
-post-simplification census before A is committed: fixed factors, aliases and
-representation can change eligibility. The nine switched models form the
-perspective A candidates and are outside the base cone A. Initial source bounds can be infinite, so the perspective
-count remains an upper bound until presolve establishes finite square bounds.
+Class G is proposed for the bounded structural gates. Define each affected
+set from stored native expressions after the stated simplification stage,
+using the implemented gate and work caps. Base and perspective affected sets
+may overlap: fixing a switching binary, or substituting $z=1-z'$, can expose
+both unswitched and switched pairs in one model. There is no family exclusion.
+An aggregated scale that becomes a nontrivial affine expression is refused
+in the initial scalar-factor gate; a literal variable surviving substitution
+is reconsidered normally. A complement $1-z'$ is not treated as a binary
+variable factor: its distributed native terms are gated separately.
+For a factored $z\,\mathrm{sum}(\ldots)$, the inner base pair may receive
+its valid unscaled cone, while the switched cone requires explicit complete
+products and switched diagonals. No binary context is silently dropped.
+Mixed sums, such as truck's extra linear terms, are not distributed by the
+feature; complete products already exposed by native simplification can act.
+The earlier source counts are source classifications, not bounds on native A.
 
 \subsection{Floating-point and feasibility contract}
 
@@ -313,12 +354,14 @@ a safe new pair bound does not repair a pre-existing unsafe input bound. Any
 feature path that cannot establish this contract refuses. This is a scoped
 feature requirement, not a change to the frozen baseline.
 
+Scale sign bounds must be declared or certified without unsafe trigonometric
+intervals; an inherited sign from unverified FBBT is insufficient.
 The dyadic supports above use no transcendental constants. Native scaling,
 row insertion and efficacy tests use the solver's feasibility tolerance.
 When an exact point or interval row test is used to accept or exclude a point,
 there are three outcomes: exact satisfaction permits acceptance, a violation
 larger than the solver's actual feasibility tolerance permits exclusion, and a
-smaller positive violation refuses the entire attempted certification. At an
+positive violation at most equal to the tolerance refuses the entire attempted certification. At an
 uncertain separation test, simply add nothing. A proposal is never itself a
 feasibility or optimality certificate. Original nonlinear feasibility checks
 remain authoritative; cone satisfaction cannot certify the defining graphs.
@@ -390,3 +433,11 @@ loop. The same safe trigonometric policy must govern every bound this feature
 consumes. Test huge angles and narrow intervals at reduction boundaries, and
 require refusal or $[-1,1]$ when a verified range is unavailable. No baseline
 change is part of this topic.
+
+For sign-definite two-factor scales, $\|(p,q)\|_2\leq w$ with
+$w=|x_ix_j|$ and its product envelopes is a complementary valid strengthening.
+It need not dominate the square-diagonal cone. It is deferred unless an existing
+product carrier makes its addition cheaper than introducing another graph.
+The additive sharing implementation leaves the original libm evaluations and
+summation order checked; it does not assume that replacing their expressions
+would preserve floating-point values bitwise.
