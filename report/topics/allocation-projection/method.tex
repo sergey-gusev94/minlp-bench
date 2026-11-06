@@ -1,22 +1,20 @@
 \section{What the method does and why it should help}
 
-Continuous allocations coupled by demand balances can hide a small cost function
-of the opening binaries. For SCIP, the selected development is an exact
-perspective reformulation of owned separable on/off costs, so that its native
-SOC handler separates and propagates the strengthened model throughout the tree.
-For Discopt, the selected development keeps the representation and adds affine
-supports of the capped allocation value, with optional verified pooled curvature.
-Neither method supplies an optimality claim or relies on a known solution.
+Continuous allocations with demand balances and binary on/off links have a
+convex projected cost. Capped supports and pooled curvature expose this cost
+without weakening the original model's rows or objective checks. For SCIP,
+ordinary square feasibility must not prevent separating a violated perspective
+cut. For Discopt, a recognized rotated cone can supply a convex separation
+oracle and a convex route instead of a spatial relaxation. Both developments
+retain original-source feasibility and objective evaluation before an incumbent
+can be accepted or used as a cutoff.
 
-A projected support is one row per customer only when customer cost expressions
-are available. Otherwise each price vector gives one row for the whole owned
-cost. This distinction affects finite-round strength. Pooled curvature can
-exceed the complete separable perspective relaxation because all customers use
-the same binaries. Ordinary projection and perspective reformulation are
-established mechanisms; the development to test is structural recognition and
-reliable delivery through each solver's stronger native representation.
-The topic is separate from \texttt{onehot-transport-floor}, whose allocations
-choose discrete labels rather than continuous divisible flows.
+An affine support is one row per customer only when customer cost expressions
+are available; otherwise it sums all customers on one owned carrier. Pooling
+can strengthen the complete independent perspective relaxation because customers
+share the binaries. Neither finite-round closure nor a speedup follows from
+these exact inequalities. This topic concerns divisible continuous allocation,
+unlike the discrete labels in \texttt{onehot-transport-floor}.
 
 \section{Mathematics}
 
@@ -50,11 +48,13 @@ $q=c_ta/h$, so that $x^2\le\bar t z$ and $c_tt=q\bar t$.
 A normalized residual is the original row residual divided by $a$, with all
 coefficient and evaluation error charged outward. This is a symbolic change
 of units; implementations need not rescale the stored carrier column.
-Carrier bounds and all additional carrier uses remain; no substitution deletes
-them. A general convex remainder in the objective needs separate ownership and
+The cone allocation-bound path must also contain the certified affine on/off link
+$x_{ij}\le u_{ij}z_i$ for every selected flow. A cone alone does not bound
+accepted off-flow when its carrier is unbounded. Carrier bounds and all
+additional carrier uses remain; no substitution deletes them. A general convex remainder in the objective needs separate ownership and
 is outside the initial gate.
-The SCIP term-reformulation gate described below is broader and does not need
-an allocation block; it retains every unselected cost term explicitly.
+The SCIP perspective-only separation gate below can act on a positive owned
+square without an allocation block; it retains all source rows and costs.
 
 Zero demands are omitted from the pure quadratic lower-bound producer: their
 cost remains nonnegative, including accepted-point flow leakage. Under exact
@@ -316,90 +316,166 @@ cap-pattern coefficients, are deferred until a native violation justifies
 their extra recognition and numerical contracts. They are not prerequisites
 for the projection or diagonal method.
 
-\section{Exact perspective reformulation and cost carriers}
+\section{Perspective separation with the original model checked}
 
-\subsection{The SCIP reformulation}
+\subsection{SCIP: separate the missing violation}
 
-Suppose a minimized owned cost contains $q x^2$, $q>0$, and source bounds or
-rows establish $z\in\{0,1\}$ and $0\le x\le uz$, with finite $u\ge0$.
-Replace that cost occurrence by $qt$, introduce a fresh private $t\ge0$, and
-add $x^2\le tz$. Retain every other occurrence of $x,z$ and every source row.
-For an owned epigraph $\theta\ge\sum_a q_ax_a^2$, replace its right-hand side
-by $\sum_a q_at_a$. When the old carrier is only a private generated objective
-variable, substitute this sum directly into the objective and remove that
-unused carrier. A public carrier with bounds or other source uses must remain;
-the initial SCIP direct-objective gate refuses an unsupported public-carrier
-elimination. This is a reformulation, not a cut on an arbitrary
-inefficient allocation.
+For $0\le x\le uz$, $z\in\{0,1\}$, and a square epigraph $w\ge x^2$,
+\begin{equation}\label{allocation-projection:squarecut}
+ w\ge 2rx-r^2z\qquad(r\in\mathbb R)
+\end{equation}
+is valid: at $z=1$ its slack is at least $(x-r)^2$, and at $z=0$ the link
+forces $x=0$. For $0<z\le1$ the strongest such tangent at a query has
+$r=x/z$, subject to finite reference bounds. This avoids introducing a new
+checked product row or changing the objective.
 
-\begin{proposition}
-At binary openings, minimizing over the new carriers gives the original cost
-at every source-feasible allocation. The objective epigraph has the same
-projection onto the original variables, even with extra allocation constraints.
-\end{proposition}
-\begin{proof}
-If $z=1$, the cone requires $t\ge x^2$, with equality available. If $z=0$,
-the source link forces $x=0$ and the smallest feasible carrier is zero. Thus
-every old point has an equal-cost lift, and every new point has cost at least
-the old cost at its original coordinates. Fresh carriers have no other uses.
-The same inequalities prove both inclusions for the owned epigraph. Extra
-source rows involve only retained original variables.
-\end{proof}
+More generally, a convex $f$ with $f(0)=0$ and subgradient $g\in\partial f(r)$
+gives $w\ge gx+(f(r)-gr)z$ for an owned on/off cost. At an open label this is
+the subgradient inequality; at a closed label its right side is zero.
+Thus the missing-violation principle concerns convex separable on/off costs,
+although the initial recognizer and accepted-point certificate specialize to
+positive squares.
 
-The general mechanism is the closed perspective epigraph
-$t\ge z f(x/z)$ for a convex on-state cost with $f(0)=0$ and a verified off
-state. At $z=1$ it is the original epigraph; at $z=0$ it requires $x=0,t\ge0$.
-Negative on-state costs require their proper carrier lower domain, not an
-unconditional $t\ge0$. The initial SCIP implementation uses positive squares,
-whose perspective is a rotated SOC. It recognizes individual cost terms and
-their links; it does not require any allocation balance, a complete facility
-matrix, a model size or a particular coefficient value. The initial objective
-grammar is a sum of positive diagonal squares and an affine remainder; linked
-continuous terms are rewritten and unlinked terms are retained. Arbitrary
-additional rows remain. Unsupported cost ownership or transformed mappings
-refuse the corresponding rewrite.
+A point can satisfy $w\ge x^2$ and violate
+\eqref{allocation-projection:squarecut}. For example $x=z=1/2,w=1/4$
+satisfies the ordinary square but requires $w\ge1/2$ in perspective form.
+The existing SCIP call chain has three relevant gates:
+\texttt{consSepa} can skip when no original nonlinear constraint is violated;
+\texttt{enforceExpr} skips an expression with no original auxiliary violation;
+and \texttt{nlhdlrEnfoPerspective} requires a below-violation against another
+handler's square value. Thus ordinary feasibility can suppress exactly the
+perspective-only gap. The supplemental pass must precede those gates and judge
+the perspective row's own violation, not merely remove one inner test.
 
-SCIP's existing perspective handler does not perform this replacement. It
-requires an auxiliary variable and an estimator from another handler, finds
-common binary off states for an expression, and strengthens selected estimates.
-Its detection and separation gates can skip expressions or estimates, including
-small auxiliary violations. It already acts on the plain test models. The
-rewrite changes the representation handled throughout the tree: explicit cones
-receive the SOC handler's separation and propagation. Both methods have the
-same complete perspective authority in the isolated term, but neither finite
-native cut bank nor its search path must be identical. The observed difference
-is representation and finite enforcement, not a missing validity theorem.
+The narrow initial gate is an owned positive square with an existing square
+auxiliary, an exactly certified zero off state, a nonnegative flow and a finite
+on-state cap. The auxiliary's defining expression and direction must be verified.
+It is not a new customer carrier. At an original feasible point its natural
+lift is $w=x^2$; all original constraint and objective checks remain active.
+For a public epigraph whose accepted residual is $r_w$, include that allowance.
+An internal auxiliary requires a certified lift through its defining rows and
+the owned source-cost row, including their accepted residuals. Do not infer an
+independent customer allowance from an internal square column. If this lift
+cannot be certified, aggregate the term estimators onto the source cost
+expression and pay its complete $r_\theta$, or refuse that auxiliary path.
 
-\subsection{Which cost expression a projected row uses}
+For a protected label $b$ with $|z-b|\le\epsilon$ and off-flow magnitude at
+most $L_x^0$, the weakened term row is
+\[
+ w\ge2rx-r^2z-2|r|L_x^0-r^2\epsilon-r_w.
+\]
+At $b=1$ the square identity loses at most $r^2\epsilon+r_w$; at $b=0$
+use $x^2\ge0$, $|x|\le L_x^0$ and $z\ge-\epsilon$.
+The off-flow bound comes from the actual affine link and bound acceptance
+rules, with its row scaling, not from the perspective cone or an approximate
+semicontinuity match. Include the negative-flow bound, for example
+$L_x^0=\max(\ell,n_x)$ when $-n_x\le x\le\ell$ off-state. Compensate stored-coefficient error over the finite
+$x,z$ box as well. Reference clipping, row efficacy and a work limit bound the
+supplemental pass. Empty passes do not consume a cut-round budget needed later
+when the original square has become feasible.
 
-The plain input has one quadratic-objective carrier, called \texttt{nlobjvar}
-after the SCIP NL import, plus affine opening costs. Its demand equalities do
-not create customer epigraphs. Without certified term auxiliaries a projected
-row on that carrier must sum all customers. SCIP's nonlinear constraint handler
-can create square auxiliaries for its internal expression relaxation. They
-are usable only with a verified original-cost identity and their correct
-underestimating direction; the plan does not assume that arbitrary auxiliaries
-exist or that they can be added by a separator. The selected SCIP reformulation
-instead explicitly creates one carrier per rewritten square during presolve.
+\subsection{Why the checked cone rewrite is rejected}
 
-In an explicit cone encoding the existing linear expression
-$\theta_j=\sum_i q_{ij}t_{ij}$ supplies each customer's cost without a new
-variable. Discopt's plain OA path already has per-term perspective epigraph
-columns when its default disaggregation is active; summing those columns gives
-the same customer expression. Its residual objective carrier retains all
-other terms. Validate this objective decomposition before using the columns;
-if it is unavailable, use aggregate supports on the one owned cost carrier.
-The spatial cone path uses its source cone carriers, not OA-only columns.
+The exact-real replacement $qx^2\mapsto qt$, $x^2\le tz$, $t\ge0$ is an
+objective-epigraph equivalence at binary openings with a verified off link.
+It is not a general numerical safety contract. With $q=2^{40}$ and
+$x=2^{-12}$, a carrier $t=0,z=1$ violates the cone by only $2^{-24}$ while
+underpricing the source cost by $65536$. The source cost row rejects that
+candidate; the unprotected checked-cone replacement accepts it. A cancelling
+affine objective term makes relative-error tests on positive carrier costs
+insufficient too. Recomputing the source objective only after solving cannot
+undo a bad incumbent or an invalid cutoff.
 
-Eight support rounds are a work limit, not a closure guarantee. An independent
-loop from the all-open point and from the cheapest covering LP, with no
-perspective-optimal seed, shows a material difference between aggregate and
-customer carriers. The aggregate loop can remain below SCIP's ordinary root
-after eight rounds on a tested source. A one-carrier root-only separator is
-therefore not the selected SCIP development. For Discopt, eight customer-support
-rounds remain a bounded experiment, with aggregate fallback reported separately.
-Pooling uses at most two anchors obtained during that bounded loop; it must
-not use an independently optimized anchor without charging its acquisition.
+Accordingly, no selected feature replaces the checked source objective or
+relaxes its original row test. The saved cone ``optimal'' statuses cannot be
+counted as plain-model improvements when their final bound is below a bound
+the plain model already established. Use root bounds, time to a common fixed
+bound, and final proved bounds against the same source objective instead.
+
+The measured alternative adds cones and a carrier-cost link only as redundant
+separated rows, with checking and enforcement disabled for those added rows.
+The original square cost remains checked and supplies the objective. This
+preserves source-candidate rejection but can add substantial LP/NLP work;
+its exact equivalence does not promise useful performance. New carriers must
+not enter the checked objective. If any later implementation aggregates a
+private \texttt{nlobjvar}, it must use SCIP multi-aggregation with a valid
+original-space reconstruction, never delete an original-problem variable.
+The selected model-preserving path does not need either operation.
+
+\subsection{Discopt: a convex cone oracle, not a convexity claim about a polynomial}
+
+For $a,h>0$ and $t,z\ge0$,
+\begin{equation}\label{allocation-projection:normcone}
+ ax^2\le htz\quad\Longleftrightarrow\quad
+ \sqrt{4ax^2+(ht-z)^2}\le ht+z.
+\end{equation}
+The difference of the squared sides is $4(htz-ax^2)$ and the right side
+is nonnegative. The norm minus its affine right side is convex, although
+$ax^2-htz$ has an indefinite Hessian. Recognizing this set as convex must supply
+the norm's supporting rows; tangents of the indefinite polynomial are not
+valid global convex supports. At a zero norm use a valid norm subgradient,
+including the zero vector, without dividing by its magnitude.
+
+A bounded recognizer checks the exact sparse square/product coefficients,
+nonnegative factor bounds and row orientation, then provides this oracle to
+the convexity router and OA owner. It does not alter the caller's objective,
+variable layout or original candidate checker. Every candidate must pass the
+original polynomial rows before it updates an incumbent or cutoff. A final
+postsolve rejection alone is insufficient. If that source gate cannot be
+provided in the chosen route, retain the old route; a successful norm-model
+prototype is only a routing screen until this obligation is implemented.
+
+Original accepted rows also need a safe support oracle. Suppose
+$ax^2-htz\le g$, $t\ge-n_t$ and $z\ge-n_z$, with nonnegative allowances.
+Put $T=t+n_t$, $Z=z+n_z$ and $G=g+hn_tn_z$. Then $T,Z\ge0$ and
+$htz\le hTZ+hn_tn_z$, whence
+\[
+ \sqrt{4ax^2+(hT-Z)^2}\le hT+Z+2\sqrt G.
+\]
+This convex outer row contains every accepted original point. Its supports,
+with outward evaluation and coefficient allowances, preserve that source
+acceptance set. Exact source checks and objective evaluation remain the
+incumbent arbiter; no broader norm tolerance may replace them. Additional
+unknown nonconvex rows prevent routing the complete model as convex.
+
+Unbounded factors also require safe support coefficient publication. Propose
+stored dyadics $p,s$ and independently certify
+\[
+ p^2/(4a)+s^2\le1.
+\]
+Weighted Cauchy--Schwarz gives the global support
+\[
+ p x+h(s-1)T+(-s-1)Z\le2\sqrt G.
+\]
+If certification fails, halve both dual components within the work budget or
+use the zero direction. Keep $p$ as that certified stored coefficient; round
+the $T,Z$ coefficients downward, which weakens this $\le$ row because $T,Z$
+are nonnegative. Substitute their shifts with an outward constant allowance
+and round $2\sqrt G$ upward. This construction needs no upper factor bound
+or error compensation on an unbounded column. Nonfinite intermediate values
+or uncertifiable row evaluation refuse the new oracle.
+
+\subsection{Cost expressions and bounded projected delivery}
+
+The plain SCIP NL input has one quadratic-objective carrier,
+\texttt{nlobjvar}, plus its affine opening fees. Customer balances do not
+create customer epigraphs. Without certified existing term auxiliaries,
+a projected row on that carrier sums all customers. Internal square auxiliaries
+are usable only with verified source-cost ownership and a natural feasible
+lift; a separator cannot assume arbitrary customer columns exist.
+
+In a cone encoding, $Q_j=\sum_i q_{ij}t_{ij}$ is already a customer cost
+expression. Discopt's default disaggregated plain OA master also has per-term
+perspective columns, whose verified sum supplies the customer expression.
+Validate its residual-objective decomposition. If those columns are unavailable,
+use an aggregate support and report its activity separately. Spatial cone
+rows must use source carriers, not OA-only columns.
+
+Eight rounds are a budget rather than a closure guarantee. Cold all-open and
+covering-LP starts show that aggregate delivery can remain weaker than the
+ordinary SCIP root after eight rounds. Pooled proposals must use anchors from
+charged bounded acquisition, not a supplied perspective optimum. A supplemental
+perspective pass and projected/pool rows are separately measured actions.
 
 \section{Numerical contract and bounded acquisition}
 
@@ -441,7 +517,12 @@ $\ell_{ij}=u_{ij}\epsilon_i+g_{ij}$ if $g_{ij}$ is its certified row residual.
 All allowances are label independent: sum the conditional off-flow bounds
 over every source arc, not just the arcs that happen to be off at a query.
 Include zero-cap and other omitted source arcs, with their accepted residual
-and bound allowances. Let $d_j^- =\max(0,d_j-r_j-\sum_i\ell_{ij})$.
+and bound allowances. For retained arcs $R_j$ and omitted source arcs $O_j$, with unconditional
+positive-flow bounds $B_{ij}$ on the omitted arcs, put
+\[
+ d_j^-=\max\left(0,d_j-r_j-\sum_{i\in R_j}\ell_{ij}
+                                  -\sum_{i\in O_j}B_{ij}\right).
+\]
 The same $d_j^-$ and the same affine row protect every label. On open labels the flow sum is
 at least $d_j^-$, so Cauchy--Schwarz proves
 $\theta+r_\theta\ge\sum_j(d_j^-)^2/s_j(b)$ on retained positive-demand terms.
@@ -453,35 +534,49 @@ $\alpha+\beta^Tb\le\sum_j(d_j^-)^2/s_j(b)$, publish
 \[
  \theta\ge\alpha+\beta^Tz-r_\theta-\sum_i|\beta_i|\epsilon_i.
 \]
-This is a complete conservative allowance for reciprocal rows. A cap-active
-row may have stronger exact authority than the eroded reciprocal. It cannot
-use that same bridge without another bound. For an uncoupled capped quadratic
-block, a finite alternative is as follows. Let $e_{ij}$ be the extra accepted
-upper-bound allowance on an on-labeled arc, and let $n_{ij}$ bound accepted
-negative flow. Clamp each open flow to $[0,u_{ij}]$ and close all off flows.
-Its demand deficit is at most $R_j=r_j+\sum_i\ell_{ij}+\sum_i e_{ij}$.
-If the labeled open capacities are at least $d_j$, add at most $R_j$ flow to
-reach demand, or remove surplus flow, within the open caps. Clamping and
-removing never increase the square cost. Adding increases it by at most
-$L_jR_j$, where $L_j=\max_i2q_{ij}u_{ij}$. Therefore the exact capped value
-at the labels is at most the original cost plus $\sum_jL_jR_j$.
-This transports any cap-active or pooled capped row with loss
-$r_\theta+\sum_jL_jR_j+\sum_i|\beta_i|\epsilon_i$.
-Negative-flow allowances are included when certifying the maximum possible
-closed-flow leakage and the balance residual; they do not increase cost on
-clamping. A labeled capacity deficit in $(0,\varepsilon_{\rm feas}]$ refuses
-the entire capped attempt; a larger deficit can exclude the label only under
-the solver's own row contract. The initial capped publication gate must certify
-capacity feasibility for every protected label. A simple sufficient condition
-is that \emph{every usable} on-state arc cap satisfies $u_{ij}\ge d_j$, and each
-protected label opens a usable arc for that customer. One large cap somewhere
-in the block is insufficient. Alternatively certify the full capacity inequality
-for all protected labels. Include omitted-arc leakage in $R_j$ as well.
-A positive $d_j^-$ certifies the required nonempty label for that customer.
-If it is zero, require an independent opening certificate or skip that
-customer's capped contribution; nonnegative square costs may be omitted safely.
-Otherwise use only reciprocal rows until a complete accepted-set bridge is
-available. Shared-capacity feasibility is not asserted by this repair.
+\paragraph{Capped rows from relaxed data.}
+For each retained source arc certify, independently of the queried label,
+\[
+ b_i=0\ \Longrightarrow\ x_{ij}\le\ell_{ij},\qquad
+ b_i=1\ \Longrightarrow\ x_{ij}\le u_{ij}+e_{ij},
+ \quad e_{ij}\ge0.
+\]
+For a normalized affine link an admissible choice is
+$e_{ij}=\ell_{ij}=u_{ij}\epsilon_i+g_{ij}$, with the actual normalized
+row allowance $g_{ij}$. A usable arc in the relaxed block is a retained arc
+with positive widened cap $\bar u_{ij}=u_{ij}+e_{ij}$; this definition does
+not depend on its relation to demand. Nominal zero-cap arcs with positive
+accepted allowance can be retained with that widened cap. If an arc is omitted
+instead, subtract a label-independent bound on its entire possible positive
+flow, not just a conditional off-state allowance. Missing arcs have no flow.
+
+Use the same label-independent eroded demand $d_j^-$, subtracting all retained
+off allowances and all omitted-flow bounds, and define
+\[
+ \widetilde P_j(z)=\min\left\{\sum_i q_{ij}y_{ij}^2/z_i:
+ \sum_i y_{ij}=d_j^-,\quad 0\le y_{ij}\le\bar u_{ij}z_i\right\}.
+\]
+Every accepted point has open-label flow sum at least $d_j^-$. Raise its
+negative open flows to zero and reduce some positive flows until that sum is
+exactly $d_j^-$. Both operations decrease square cost and keep each flow in
+$[0,\bar u_{ij}]$. Thus
+\[
+ C_j(x)\ge\widetilde P_j(b).
+\]
+In particular every accepted label automatically has enough widened capacity.
+No per-label capacity certificate, capacity-deficit refusal or added-flow
+repair is needed. All capped support and arbitrary-price pooled theorems apply
+to $(d_j^-,\bar u_{ij})$ unchanged. If they produce
+$\alpha+\beta^Tb\le\sum_j\widetilde P_j(b)$, publish
+\[
+ \theta\ge\alpha+\beta^Tz-r_\theta-\sum_i|\beta_i|\epsilon_i.
+\]
+Terms with $d_j^-=0$ can be omitted safely for pure squares.
+The relaxed capped value dominates the uncapped value at the same eroded
+demand; this orders the complete value bounds, not arbitrary finite cut banks
+or different diagonal proposals. Shared capacities and other retained rows
+can only raise cost, so omitting them still supplies a lower bound; the relaxed
+allocation is not a reconstruction of the original source solution.
 
 \paragraph{Global cone-carrier bridge.}
 After the positive normalization above, let $Q(t)=\sum_a q_at_a$ and certify
@@ -499,15 +594,18 @@ gives
  E_{\rm cone}=\sum_a q_a\bigl(g_a+(\kappa-L_i)n_a\bigr).
 \]
 It holds at off and on labels and needs no upper carrier bound. Suppose the
-reciprocal erosion or capped repair proves
+reciprocal erosion or the relaxed capped block proves
 $C(x)\ge\alpha+\beta^Tb-E_{\rm flow}$, and an owned carrier obeys
 $\theta\ge Q(t)-r_\theta$. The accepted-set-valid affine row is
 \[
  \kappa\theta\ge\alpha+\beta^Tz-E_{\rm flow}-E_{\rm cone}
              -\sum_i|\beta_i|\epsilon_i-\kappa r_\theta.
 \]
-Use $E_{\rm flow}=0$ for a reciprocal row rebuilt with eroded demands, or the
-certified capped-repair loss for a capped row. Bounds and row evaluation
+For both reciprocal rows and capped rows built from the eroded demand and
+widened caps, use $E_{\rm flow}=0$. For a customer row use only that customer's
+$E_{{\rm cone},j}$, $r_{\theta,j}$ and coefficient allowance; a summed row uses
+the sum of the owned customer allowances. Never charge the full block loss to
+each customer or omit a customer's own loss. Bounds and row evaluation
 errors enter $g_a,n_a,L_i$ after normalization. This global bridge admits
 unbounded nonnegative carriers, including all fourteen authenticated cone
 models, without an objective cutoff or sublevel scope. It never divides by an
@@ -554,75 +652,115 @@ pooled check. The initial engineering budget is ten million counted scalar
 operations and 128 MiB of feature memory, at most eight support rounds and
 two pooled anchors at the root for the projection consumer. These limits bound
 cost and do not define mathematical applicability. Repeated custom projection
-separation beyond the root is deferred; the SCIP rewrite relies on native SOC
-handling at all nodes.
+separation beyond the root is deferred. The separate SCIP perspective-only pass
+has at most sixteen successful root passes and two successful passes per node,
+with a global two-million-term-visit and twenty-thousand-row ceiling inside the
+shared operation budget. Empty passes count toward work, not successful rounds.
+These engineering limits are provisional; the observed large-case regression
+requires measuring total separation and downstream LP/NLP cost, not just the
+cost of forming a cut.
 
 \section{Plan per solver}
 
 \paragraph{SCIP.}
-Implement a default-off presolver named \texttt{allocperspective}, switched by
-\texttt{presolving/allocperspective/enabled}. Conservatively declare class C
-until measured detection costs justify G. Capture each owned positive square
-and its verified binary off link, introduce its cone carrier and replace the
-cost occurrence before nonlinear-handler detection. Preserve original bounds,
-all other uses and every unrelated row. A general affine-plus-positive-diagonal
-objective is admitted; demand balances are not required for this reformulation.
-The initial fast path substitutes carrier costs directly into the objective,
-removing only a private generated objective variable when present. It never
-removes a public variable or its bounds. Existing cone costs are left alone. The fresh source screen finds seventeen
-plain test cases: fourteen allocation models and three additional nonallocation
-models. The latter are fast controls in SCIP and must not regress.
+Select source-preserving separation, not a checked cone rewrite. Use a
+default-off switch \texttt{nlhdlr/perspective/separateonly}, with named activity
+counts for perspective-only rows and for ordinary and pooled allocation rows.
+Conservatively declare class C. Put the supplemental pass with
+\texttt{nlhdlr\_perspective.c}, invoked by \texttt{cons\_nonlinear.c} before
+its ordinary-violation gates. Reuse verified square auxiliaries and off states;
+keep the original cost expression, objective and candidate checks. The narrow
+term gate is a positive owned square, a certified binary zero off state,
+nonnegative flow, finite cap and certified transformed auxiliary mapping.
+No assignment balance is needed for this action. Existing cone formulations
+are identity controls, rather than targets for rewriting.
 
-The data favor this reformulation over the proposed root-only aggregate bank.
-A fresh rewrite of plain inputs, retaining their original rows and opening
-objective coefficients, gives stronger roots and short-run completions where
-plain inputs and eight static aggregate supports remain unfinished. Retaining
-the original aggregate quadratic cost row as well is mathematically redundant
-but performs poorly on the larger prototype; it is not the selected variant.
-The complete saved cone family supplies further headroom evidence. Most plain
-timeout gaps are already small, so the intended gain is completion and reduced
-search cost, not rounding away a numerical tail.
+On quadratic-source allocation blocks, also acquire ordinary capped supports
+and at most two independently verified pooled proposals within the shared root
+budget. They remain on the original aggregate cost expression unless certified
+term ownership supplies a finer expression. This is a separately counted action,
+so the comparison must isolate ordinary supports, their pooled correction, the
+perspective-only pass, and their combination. It adds no checked carrier rows.
+Capture allocation identities before presolve and verify their transformed
+variable and cost-expression maps before publishing a row. Unsupported
+aggregation refuses. Global rows use global link/bound certificates; rows
+using a local face or bound are local.
+The source screen has seventeen candidate plain models: fourteen allocation
+models and three additional on/off-square models. The transformed auxiliary
+and numerical certificates can reduce actual activation; regenerate the
+structural affected set from the implemented gate before queueing. The three
+fast nonallocation cases are required nonregression controls.
 
-Pooled rows are deferred from the initial SCIP feature. Unprotected rows built
-at independently optimized anchors improve the larger root and supply one
-additional local short-run completion, while lowering the smaller finite root.
-That is positive screening evidence. However, the anchor optimization is not
-paid by the bounded native loop and the rows omit accepted-point losses.
-Illustrative certified-form losses can exceed their raw pooled corrections;
-no protected native pooled gain has yet been established. Keep the theorem for Discopt and later comparisons; do not spend a
-second matrix budget on SCIP without a protected native violation and benefit.
+The native screen supports a bounded experiment, not a general improvement
+claim. On \texttt{squfl025-040}, the focused perspective-only pass raises the
+root from $193.497$ to $194.906$ and reaches the common dual target $197.314$
+in $45.55$ seconds versus $59.94$ for the base. All source checks remain active.
+On \texttt{squfl030-150}, it regresses the sixty-second bound from $425.363$
+to $416.756$. Ordinary protected-form rows alone reach $429.512$, pooling raises
+that to $429.571$, and adding the focused pass reaches $429.573$. These row
+proposals use cold, charged anchors and illustrative acceptance allowances;
+full native residual and outward coefficient/matrix certificates remain
+implementation obligations. No claim of pooled benefit beyond these measured
+bounds is made. Large-case regression and LP growth must be resolved or that
+action rejected before a decision run; no instance-name or size exception is
+permitted.
 
-The exact reformulation theorem is not an assertion that the two floating
-representations accept identical near-integral points. Map returned allocations
-back to the original source, check all retained source rows and recompute its
-objective. Record the difference from carrier cost. The prototype's normalized
-objective drift stays within the harness's $10^{-6}$ absolute plus $10^{-4}$
-relative acceptance criterion; that is numerical evidence, not an exact-value
-identity or permission to change either solver gap limit. Phase 2 must test
-leakage, scaling and original objective reconstruction explicitly.
+The separated-only cone alternative raises the smaller root to $196.377$ and
+reaches its common target in $26.78$ seconds, but stalls the larger bound at
+$111.959$ after sixty seconds. Its extra representation and nonlinear work are
+not selected. The historical eight-static-support comparison must also be
+retained: on \texttt{squfl030-150} its root is $429.412$ and its sixty-second
+bound is $430.576536$ (gap about $3.7\,10^{-8}$), exceeding the rejected direct
+rewrite's $429.993$ (gap about $1.4\,10^{-3}$). Neither a finite cut bank nor
+one local timing run orders the complete formulations.
+
+Every arm reports its final proved bound against the base arm's proved bound,
+its root completion or interruption, time to the same prespecified dual target,
+and original objective evaluated at its actual returned flows. A separately
+reoptimized allocation at the returned opening label is a different diagnostic,
+not pointwise objective reconstruction. Twelve of fourteen saved cone final
+``optimal'' bounds are below the paired plain arm's proved bound; these statuses
+are not evidence of stronger mathematics or plain-model completion gains.
 
 \paragraph{Discopt.}
-Implement the class-C projection producer under
-\texttt{DISCOPT\_ALLOCATION\_PROJECTION=1}, default off. Place source capture and
-pricing in a dedicated allocation module beside
-\texttt{python/discopt/\_relax/perspective.py}; attach linear cuts to the OA
-master in \texttt{python/discopt/solvers/oa.py}. For explicit cone encodings,
-attach them to the existing spatial master through its valid-row owner without
-reclassifying an indefinite polynomial as a convex function. If that master
-cannot consume the rows cheaply, a separate cone-aware reformulation requires
-review; it is not silently enabled here. Existing disaggregated perspective
-objective cuts are already active on plain models. Use their per-term cost
-columns to deliver customer supports; if the decomposition is unavailable,
-aggregate fallback has a separate activity count and no eight-round closure
-claim. The measured round-limited customer loop approaches the perspective
-bound, while pooled rows remain the additional mathematical strength. The
-same 28 structural test cases include all 14 difficult cone encodings and four unfinished plain models. No new conic rewrite is proposed:
-its effect on routing is an identified risk.
-The spatial integration points are
-\texttt{python/discopt/\_relax/lp\_spatial\_bb.py} and the fixed-row assembly in
-\texttt{python/discopt/\_relax/spatial\_producer.py}. Projected rows must survive
-native-kernel conversion as fixed valid rows, rather than being mistaken for
-box-dependent envelopes and regenerated or dropped.
+Select a rotated-cone convex oracle and routing improvement under the
+default-off \texttt{DISCOPT\_ROTATED\_CONE\_ORACLE=1}, class C. The initial gate
+is an affine objective, affine rows plus exactly recognized positive-square /
+negative-product cone rows with certified nonnegative factors, and at least
+one discrete variable. Recognition is structural; the full-set source scan
+finds fourteen test cases. Unknown nonlinear rows retain the previous route.
+Plain positive-quadratic allocation objectives already have convex routing
+and disaggregated perspective columns; they are identity controls for this
+feature. The gate needs no allocation balance or model-family name.
+
+Put exact cone-set recognition beside
+\texttt{python/discopt/\_relax/soc\_rewrite.py} and the existing
+\texttt{\_relax/convexity} rules; supply the convex norm oracle to dispatch in
+\texttt{python/discopt/solver.py} and its convex relaxation owner, including the
+shifted outer oracle for accepted source residuals. Verify the original nonlinear row and
+objective before \emph{every} incumbent/cutoff update in the selected convex
+route. Preserve original model data and variable maps. No tangent of the
+indefinite polynomial may be presented as a convex supporting row. Refuse the
+new route if the source gate or a safe oracle cannot be supplied.
+
+The routing screen on \texttt{squfl010-025persp} changes the spatial path's
+sixty-second bound $105.941$ to a convex-route bound $214.091899$ in $19.42$
+seconds, with an original-row-feasible incumbent $214.110953$ and the ordinary
+$10^{-4}$ gap termination. This is measured routing/strength evidence. On
+\texttt{squfl025-040persp}, both routes fail to obtain a finite bound within
+sixty seconds; no broad completion claim follows. The prototype replaced
+expressions to exercise the router and checked returned points afterwards;
+production must retain source authority before incumbent acceptance, as above.
+
+Defer the allocation-projection consumer in Discopt. It would improve a spatial
+master whose choice is itself the main demonstrated bottleneck: the saved
+baseline solves ten of fourteen plain files and none of fourteen cone files.
+The cone oracle has the larger measured strength gain and a simpler first
+integration. The projection and pooling theorems remain useful if convex root
+work or row delivery still limits the implemented route. Their current
+complete-relaxation and cold-round evidence does not establish that they add
+native benefit on top of the new consumer. No further spatial integration or
+custom multi-price optimizer belongs in this first feature.
 
 \paragraph{Required implementation checks.}
 Test observable cut validity on tiny enumerated quadratic blocks with unequal
@@ -632,14 +770,24 @@ attainment. Include cap-active versus uncapped strength, carrier ownership,
 permuted/scaled balances, and rejection on uncertain near-zero coefficients or
 residuals. Check exact stored-row weakening and accepted-point leakage, including
 near-zero cone selectors, unbounded carriers, slightly negative accepted
-carriers, normalized cone rows and omitted-arc leakage. Include the
-one-large-but-closed-cap counterexample and explicit rejection of negative
+carriers, normalized cone rows, omitted-arc leakage, cap excess and negative
+flows. Check the eroded-demand/widened-cap bridge without a capacity certificate,
+including the previously undersized-cap example, and explicitly reject negative
 integer-direction weights. Test arbitrary-price cap remainders and the fixed
-diagonal-halving rule. For SCIP test exact forward/reverse cost maps, retained
-coupling rows and original-objective evaluation after the rewrite. Compare root values
-with independently solved perspective models and check that pooled cuts can
-exceed that relaxation. Then run the protocol's off-checks, feature tests and
-required solver suites before any queue entry. The short local solves choose
-a development; they are not decision runs or general speedup measurements.
-No solver-fork implementation or benchmark decision is claimed by this
-Phase 1 theory.
+diagonal-halving rule.
+
+For SCIP include $x=z=1/2,w=1/4$, no ordinary square violation, and a complete
+call-chain test proving a perspective-only row is separated. Check empty-pass
+budgets, local faces, auxiliary lifts, retained coupling rows and unchanged
+source objective checks. The $2^{40}$-cost/$2^{-12}$-flow candidate and a
+cancelling affine objective must still be rejected by the original source row,
+with and without redundant separated-only cones. For Discopt check both cone
+orientations and positive scales, the norm apex, negative bound allowances,
+accepted source residuals, rejection of indefinite lookalikes and genuinely
+nonconvex remaining rows, and source checks before incumbent/cutoff updates.
+Compare root values with independently solved perspective models and check
+that pooled cuts can exceed that relaxation. Then run the protocol's
+off-checks, feature tests and required solver suites before any queue entry.
+The local source-preserving probes select developments; they are not decision
+runs, production implementations or general speedup measurements. Stop for the
+mathematics re-check before Phase 2.
