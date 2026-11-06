@@ -94,11 +94,12 @@ reason. Agents follow this rule and record the reason in the ledger note.
    | --- | --- |
    | nothing changed | nothing; decisions carry over with a ledger note |
    | some results changed | features whose A or activation overlaps the changed instances, or that directly call a changed function |
-   | widespread changes (over 5% of `full`, or the SGM outside the band), or a new upstream commit | all features worth keeping (`on` and `off` features, and those whose note says `reconsider`), as one batch, `on` features first |
+   | a new upstream commit | all features worth keeping (`on` and `off` features, and those whose note says `reconsider`), as one batch, `on` features first |
 
-   A move that adds only targeted fixes to the same upstream commit lists its changed
-   instances exactly, so it reruns the overlapping features even above 5%, and adds a run of
-   `main` against the new baseline to check the merged features together.
+   Only what is definitely affected is rerun, however many results changed. A feature that
+   is not rerun keeps its decision and its runs, and the report's summary table names the
+   baseline it was measured on. After any rerun, a run of `main` against the new baseline
+   checks the merged features together.
 
    A result **changed** if its class differs, or (SCIP) nodes or LP iterations differ
    on instances both arms finish, or the dual gap moved materially. Times alone do
