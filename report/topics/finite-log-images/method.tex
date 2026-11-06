@@ -1,212 +1,393 @@
 \section{What the method does and why it should help}
 
-The relaxation of $\log(a(x))$ for an affine integer expression $a(x)$ is weak, because a
-concave function over a long interval has a large secant gap and the argument can only take
-a few values. An affine expression of bounded integer variables often has far fewer distinct
-values than assignments. This method computes that finite image exactly, adds a binary
-selector for each value, and tabulates rigorous bounds on the logarithm at each value. The
-log term then becomes linear in the selectors, and at integral selectors the relaxation
-sees a tight rigorous enclosure of the value.
+A nonlinear expression can have a small finite image even in a large mixed integer
+model. For example, an affine expression of binary variables can select a square from
+an explicit menu. Its square root then selects the corresponding root. A logarithm,
+reciprocal or power of a finite-valued expression has the same table structure.
+Exposing that structure can replace spatial branching by ordinary integer branching.
+The method constructs and shares these local tables, while retaining the rest of the
+model. It never enumerates complete model assignments or requires the remaining
+continuous variables to be determined by the integers.
 
-The two solvers use this differently. Discopt solves a linear table relaxation, validates
-its bound independently with exact arithmetic, and returns a checked optimal result when the
-gap closes. It applies only to models where a log argument's box contains nonpositive values,
-because there the selectors also exclude the values outside the strict domain. SCIP adds the selectors and
-tables as a redundant extension of the model and lets ordinary branch and bound use them. The
-method should help on small integer models with affine-log objectives and narrow variable
-boxes.
+There are two actions. Exactly representable rational tables replace nonlinear
+expressions by linear equations and bounded selector products. Other tables give
+outward enclosures alongside the original nonlinear graph. An enclosure is a
+relaxation aid, not an exact replacement. Both actions apply to objectives and
+constraints of either sense, with coefficients of either sign.
 
 \section{Mathematics}
 
-\subsection{Exact affine integer images}
+\subsection{Finite images and their certificates}
 
-Consider $a(x)=a_0+\sum_ia_ix_i$ with rational coefficients and $x_i\in\{l_i,\dots,u_i\}$. Stored
-binary64 coefficients denote their exact rational values. Choose a positive common denominator
-$D$ of the variable coefficients, put $A_i=Da_i$, and let $g=\gcd_i|A_i|$, with $g=1$ if all
-$A_i$ vanish. Then
+All statements in this section concern exact feasibility for the stored real model.
+A stored binary64 coefficient denotes its exact dyadic rational, rather than a nearby
+decimal. Numerical acceptance is addressed separately below.
+
+Let $s(x)=a_0+\sum_i a_i x_i$, where every nonfixed variable with nonzero
+coefficient is integer and has finite integer bounds $l_i\le x_i\le u_i$.
+Starting with $S_0=\{a_0\}$, compute
 \[
- m_i=A_i/g\in\mathbb Z,\qquad s=g/D>0,\qquad a(x)=a_0+s\sum_im_ix_i.
+ S_i=\{v+a_i k:v\in S_{i-1},\ k\in\mathbb Z\cap[l_i,u_i]\}.
 \]
-Starting from $\{0\}$ and convolving with $\{m_it:l_i\le t\le u_i\}$ computes the image
-\[
- T=\Bigl\{\sum_im_ix_i: l_i\le x_i\le u_i,\ x_i\in\mathbb Z\Bigr\}.
-\]
-Other constraints can remove image values but never add new ones, so the construction does not
-need all of the box to be feasible.
+Induction shows that $S_i$ is exactly the image of the first $i$ coordinates over
+their box. The induction takes unions of all possible last-coordinate choices, so
+it neither loses values nor needs a feasible model assignment. The image of the
+constrained model is a subset of $S_n$. A certified superset suffices; an interrupted
+convolution does not supply one. A rational grid, obtained by clearing denominators
+and taking the greatest common divisor of the resulting integer coefficients, can
+reduce the storage, but a congruence alone does not prove reachability.
 
-\begin{proposition}\label{finite-log-images:lift}
-For $T'\subseteq T$ containing the image of every feasible point, every feasible point lifts to
-binary $y$ with
-\[
- \sum_{t\in T'}y_t=1,\qquad \sum_im_ix_i=\sum_{t\in T'}ty_t,
-\]
-by selecting its actual image value. In an integral lift, $y_t=1$ implies $a(x)=a_0+st$.
-\end{proposition}
+An existing binary choice group is cheaper. Suppose an affine equality gives
+\begin{equation}\label{finite-log-images:choice}
+ s=a_0+\sum_{i\in B}(a_i-a_0)b_i,\qquad
+ b_i\in\{0,1\},\quad \sum_{i\in B}b_i\le1.
+\end{equation}
+Use $p_i=b_i$ and $p_0=1-\sum_{i\in B}b_i$. These weights select
+$S=\{a_0\}\cup\{a_i:i\in B\}$. If exactly one member of $B$ must be active,
+omit the base choice instead. If $B$ is only part of an exactly-one group, the
+base choice must remain. A unit positive-coefficient packing row covering $B$
+also establishes the required at-most-one condition. Coefficient normalization
+and row senses must be verified exactly.
 
-\subsection{Discopt: a table relaxation with an exact bound}
+An equality defining a continuous carrier is usable only when its \emph{entire}
+body is affine and the other unfixed variables satisfy the certificate above.
+A linear part extracted from a nonlinear row is not a definition. Multiple
+possible definitions need not be combined: choose one verified equality, and
+retain all others as coupling rows. No encoding variable has to be private,
+because its original occurrences, bounds and side constraints remain.
 
-The model minimizes
-\[
- f(x)=c_0+\sum_ic_ix_i+\sum_jw_j\log a_j(x)
-\]
-over integer boxes and affine rows, with strict domains $a_j(x)>0$ and weights of either sign.
-For each argument keep $T_+=\{t\in T:a_0+st>0\}$. A feasible point has a positive argument, so
-it lifts by Proposition~\ref{finite-log-images:lift}. Conversely, an integral lift has a positive
-argument. An empty $T_+$ causes refusal.
+\subsection{The shared table graph}
 
-\begin{proposition}\label{finite-log-images:lower}
-Let $L(v)\le\log v\le U(v)$ be rational enclosures. Let $q_{jt}$ be $w_jL$ (if $w_j\ge 0$) or $w_jU$
-(if $w_j<0$) at $v=a_{j0}+s_jt$, rounded down to binary64. Put $r_j=\min_tq_{jt}$, let
-$d_{jt}$ be $q_{jt}-r_j$ rounded down to binary64, let $C=c_0+\sum_jr_j$, and let $S$ be an exact
-power of two. With the linear objective
-$c^{\mathsf T}z=S\bigl(\sum_ic_ix_i+\sum_{j,t}d_{jt}y_{jt}\bigr)$,
-\[
- C+\frac{c^{\mathsf T}z}S\le f(x)
-\]
-at every feasible point and its lift.
-\end{proposition}
+Let $S=\{v_1,\ldots,v_m\}$ contain every possible argument value, and let $f$
+be a single-valued real function defined at these values. Introduce binary
+selectors $y_j$, unless existing choices already supply them, and write
+\begin{equation}\label{finite-log-images:table}
+ \sum_{j=1}^m y_j=1,\qquad s(x)=\sum_{j=1}^m v_j y_j,
+ \qquad r=\sum_{j=1}^m f(v_j)y_j.
+\end{equation}
 
-\begin{proof}
-At the selected value, $w_j\log v\ge q_{jt}\ge r_j+d_{jt}$, and the one-hot row makes $r_j$ a
-constant.
-\end{proof}
-
-The table relaxation has rational costs $c$, finite column boxes $\ell\le z\le u$, and rows
-$L_r\le A_rz\le U_r$. Rows of the model enter with their sides relaxed by
-$\varepsilon_{\mathrm{feas}}$ (Section~\ref{finite-log-images:contract}). One-hot and selector link rows keep
-their exact sides.
-
-\begin{theorem}\label{finite-log-images:dual}
-Let $\lambda$ be any vector of finite rationals. Set $b_r=L_r$ if $\lambda_r\ge0$ and $b_r=U_r$ if
-$\lambda_r<0$, replacing $\lambda_r$ by zero if that side is missing. Then
-\[
- \mathcal L(\lambda)=\sum_r\lambda_rb_r+\sum_i\min\bigl\{(c-A^{\mathsf T}\lambda)_i\ell_i,\,
- (c-A^{\mathsf T}\lambda)_iu_i\bigr\}
-\]
-is a lower bound on $c^{\mathsf T}z$ over all feasible points of the relaxation.
+\begin{theorem}\label{finite-log-images:exact}
+Replacing an occurrence of $f(s(x))$ by $r$ in~\eqref{finite-log-images:table}
+preserves the feasible set projected onto the original variables and preserves
+the objective, provided all remaining source restrictions are retained.
 \end{theorem}
-
 \begin{proof}
-Each feasible $z$ has $\lambda_r(b_r-A_rz)\le0$. Adding these terms to $c^{\mathsf T}z$ can only
-lower it, and the remaining linear part is minimized over the column box separately for each
-column.
+A source point lifts by choosing its actual argument value and setting $r=f(s(x))$.
+Conversely, integral selectors choose exactly one $v_j$, and the two linking
+equations force $s(x)=v_j$ and $r=f(v_j)$. Substitution is therefore an identity
+in every affected occurrence. It does not depend on an objective sign or a
+monotonicity assumption.
 \end{proof}
 
-Neither dual feasibility nor LP convergence is required. The LP solver only proposes $\lambda$,
-and exact arithmetic recomputes the residuals. A proper prefix of the rows remains valid by giving
-the others zero multipliers. The original lower bound is $B$, the downward binary64 rounding of
-$C+\mathcal L(\lambda)/S$.
+With selectors relaxed to the simplex, the isolated $(s,r)$ graph is the convex
+hull of its table points: every feasible vector is their displayed convex
+combination, and every such combination has feasible weights. This is not a hull
+claim about the original variables or the coupled model. In particular, a value
+link to an integer-affine expression does not make newly introduced selectors
+integral. Keeping those selectors continuous would generally be incorrect.
+For example, $s=x\in\{0,1,2\}$ and $f(s)=s^2$ admit $x=1$, $r=2$ by mixing
+values zero and two instead of selecting value one.
 
-When the original box has at most 256 points, complete enumeration is a second certificate. It
-applies the row test of Section~\ref{finite-log-images:contract} to each point, and a row violated by at
-most $\varepsilon_{\mathrm{feas}}$ ends the attempt. The smallest lower objective endpoint over all points that pass the rows and domains is a global lower
-bound, and an empty result proves infeasibility. Interrupted enumeration supplies neither. A
-completed enumeration may raise $B$.
+Functions of the same certified argument share the selectors and value link;
+their output variables can differ. This also preserves their common choice in
+the fractional relaxation. Existing choice bits are kept even when two choices
+have the same value, because other rows may distinguish those choices. Cache keys
+use exact normalized expressions and source-variable identities, not names or
+approximate coefficient comparisons.
 
-A rounded integer candidate also gets the row test, and a row violated by at most
-$\varepsilon_{\mathrm{feas}}$ ends the attempt. For a candidate that satisfies the box, rows and domains exactly, directed
-evaluation gives an interval $[F_-,F_+]$ containing $f$. The gap closes when $d=F_+-B\ge0$ and
-either $d\le\varepsilon_{\mathrm{abs}}$ or
-$d\le\varepsilon_{\mathrm{rel}}\max\{|F_+|,|B|,10^{-10}\}$, compared exactly using the published
-bound. A MIP solver can propose candidates, but its bound and status are never used as a
-certificate.
+The empty image and singleton image are separate cases. An empty image is not
+an infeasibility certificate unless the image construction and all exclusions
+were complete and certified. The initial consumer refuses instead. A singleton
+needs no new binary. Constants and already affine tables need no redundant graph.
 
-\subsection{SCIP: a redundant log graph}
+\subsection{Rational coefficients without rounded substitutions}
 
-SCIP requires the minimum of the argument over its full box to be at least one, so
-$T_+=T$. Put $m=\min T$. For rational enclosures $L_t\le\log(a_0+st)\le U_t$, it adds binary
-selectors, a continuous $\ell$, and
-\[
- \sum_{t\in T}y_t=1,\qquad\sum_im_ix_i-\sum_{t\in T}(t-m)y_t=m,\qquad
- \ell=\log a(x),\qquad\sum_tL_ty_t\le\ell\le\sum_tU_ty_t.
-\]
+A rational table need not have dyadic entries. Suppose $f(v_j)=N_j/D$, with
+integers $N_j$ and $D>0$. Replace its last equation by
+\begin{equation}\label{finite-log-images:scaled}
+ D r=\sum_j N_j y_j.
+\end{equation}
+This is exactly the same real equation. It can be represented exactly by a
+binary64 solver when its coefficients are exactly representable after common
+scaling. In particular, sufficiently small integer coefficients work. Compute
+common denominators and remove common factors exactly; refuse on arithmetic,
+coefficient-range or conditioning limits. Do not round a coefficient merely
+because the rational function value itself is finite.
 
-\begin{theorem}\label{finite-log-images:redundant}
-Projection onto the original variables preserves the feasible set and the objective.
+For a positive menu of integer lengths, the table for $1/s$ uses the least common
+multiple of the lengths. The source coefficient in $c/s$ remains $c$ on the new
+reciprocal variable. Thus the objective can be exact without tabulating rounded
+values of $c/s$. This is also preferable to changing the objective scale.
+
+Integer powers, reciprocals at nonzero rationals, and square roots of rational
+squares have rational tables. A rational square is recognized by integer square
+root tests on its reduced numerator and denominator, with the nonnegative root
+chosen. General rational powers require an explicit real branch and exact root
+tests. Decimal exponents stored as binary64 are not silently replaced by nearby
+small rational exponents. Logarithms and exponentials usually need enclosures.
+
+\subsection{Compact products with a bounded expression}
+
+Let $p_0,\ldots,p_k$ be a choice partition, binary at integer points, with
+$\sum_i p_i=1$. Let $L\le t\le U$, with finite valid bounds; $t$ may be an
+existing variable, another table output, or an auxiliary satisfying an unchanged
+nonlinear equality $t=g(z)$. Introduce
+\begin{equation}\label{finite-log-images:partition}
+ \sum_{i=0}^k z_i=t,\qquad Lp_i\le z_i\le Up_i,
+ \qquad w=\sum_{i=0}^k f(a_i)z_i.
+\end{equation}
+
+\begin{theorem}\label{finite-log-images:product}
+At integral choices,~\eqref{finite-log-images:partition} forces
+$z_i=p_i t$ and $w=f(s)t$. With $p$ continuous in the simplex, its $(p,t,z)$
+part is the convex hull of the isolated choice times interval disjunction.
 \end{theorem}
-
 \begin{proof}
-Each feasible point lifts with its actual selector and the exact value of the logarithm, and
-the table inequalities hold at the selected value by the enclosure. Conversely, the original
-rows and objective are kept, so a lifted point projects to a feasible point with the same
-objective.
+An inactive choice forces $z_i=0$ even when $L$ or $U$ is negative. The unique
+active choice then has $z_i=t$. For a fractional point with $p_i>0$, the value
+$t_i=z_i/p_i$ belongs to $[L,U]$. The point is the convex combination, with
+weights $p_i$, of the points that choose $i$ and use $t_i$. Zero weights have
+$z_i=0$ and can be omitted. Every such convex combination satisfies the rows.
 \end{proof}
 
-The extension is valid for either objective sense, for either sign of a log weight, and alongside
-other restrictions. It gives no certificate of its own. SCIP's ordinary machinery keeps authority
-over bounds and incumbents. Each completely installed group is redundant by itself, so stopping
-between groups leaves a valid model.
+For at-most-one bits, eliminate $p_0=1-\sum_{i=1}^k b_i$ and
+$z_0=t-\sum_{i=1}^k z_i$. The construction then needs $k$ continuous product
+variables, $2k+2$ inequalities, and one output equation. Its output is
+$f(a_0)t+\sum_{i=1}^k(f(a_i)-f(a_0))z_i$. Use a scaled output equation for
+rational coefficients, as in~\eqref{finite-log-images:scaled}. No new binary is
+needed when the bits already exist. Bounds can straddle zero, and $L=U$ reduces
+the products directly to constants times choices.
 
-\subsection{Rational enclosures of the logarithm}
+The familiar four McCormick inequalities for each $z_i=b_it$ are another exact
+integer formulation. The partition rows imply them: bounds on the sum of the
+other $z$ variables give
+$t-U(1-p_i)\le z_i\le t-L(1-p_i)$.
+The partition relaxation can be stronger when several bits share one $t$.
+This strength concerns the isolated product block; adding $t=g(z)$ or other
+coupling does not make the entire relaxation ideal. The smaller partition
+construction is the proposed default; larger transport lifts require separate
+evidence.
 
-Write a positive rational as $a=2^kr$ with $1\le r<2$, and put $z=(r-1)/(r+1)$. Then
-$\log r=2\sum_{j\ge0}z^{2j+1}/(2j+1)$, and with $S_N$ the sum of the first $N$ terms,
+An implicit equation can avoid large reciprocal table coefficients altogether.
+Suppose $s=a_0+\sum_i d_i b_i$ has a verified choice image containing no zero,
+and $n$ has valid finite bounds. To replace $w=n/s$, bound $w$ by taking the
+minimum and maximum of $n_L/v$ and $n_U/v$ over all image values $v$, with
+outward rounding. Apply the partition construction to $z_i=b_iw$ and impose
+\begin{equation}\label{finite-log-images:quotient}
+ a_0w+\sum_i d_i z_i=n.
+\end{equation}
+At an integral choice the left side is exactly $sw$, so nonzero $s$ forces
+$w=n/s$. Conversely the true quotient and its products satisfy every row.
+This proof permits either sign of numerator and denominator and equality uses.
+The numerator's original expression remains; if it is affine, this quotient
+introduces only linear rows. For a carrier definition
+$\alpha s+\sum_i c_i b_i=d$, the equivalent output row is
+$dw-\sum_i c_i z_i=\alpha n$. Check every assembled coefficient for exact
+export; it is often possible to keep the original dyadic coefficients rather
+than export reciprocals. The same carrier residual and source-validation
+requirements apply. For $n=1$ this is an exact reciprocal representation.
+Finite output bounds are essential; clearing an unbounded quotient is refused.
+
+For two finite nonnegative arguments, $\sqrt{uv}=\sqrt u\sqrt v$. Tabulate
+both roots and apply~\eqref{finite-log-images:partition} in one orientation,
+using the finite root bounds for the other factor. This removes the root product
+exactly when the tables are exact. Both arguments must be nonnegative: a
+positive product of two negative values does not justify this splitting.
+Choose the orientation with the smaller estimated added representation, breaking
+ties deterministically. Share root outputs and repeated product blocks. Arbitrary
+signs, equality uses and repeated occurrences are allowed because this is an
+identity, rather than a root hypograph substitution.
+
+For completeness, two finite images also admit a joint table. Nonnegative
+$h_{ij}$ with marginals $p_i$ and $q_j$ give
+$w=\sum_{ij}\psi(a_i,b_j)h_{ij}$. Integral marginals force one active cell,
+which proves exactness. There are $mn$ cells for images of sizes $m,n$.
+Fractional pairwise tables need not have a common joint distribution across
+several interacting groups. Full joint tables, both compact orientations at
+once, and global assignment enumeration are outside the initial consumer.
+
+\subsection{Outward tables and strict domains}
+
+When exact coefficients cannot be exported, obtain certified outward values
+$\ell_j\le f(v_j)\le u_j$ and retain the original graph $r=f(s)$ together with
+\begin{equation}\label{finite-log-images:enclosure}
+ \sum_j\ell_jy_j\le r\le\sum_j u_jy_j.
+\end{equation}
+Every source point has its actual-value lift, so these rows are redundant and
+valid for either objective sign. The converse follows from the retained graph.
+Replacing the graph by the band alone would only be a relaxation, even with
+integral selectors. The same warning applies when an interval table is used
+inside a product. The initial consumer keeps that product's native relation
+unless its full substitution is exact.
+
+Enclosures use directed arithmetic with documented error guarantees, not an
+assumed accurate system function. For a positive rational $x=2^h r$, $1\le r<2$,
+set $z=(r-1)/(r+1)$. Integrating the geometric series for $1/(1-z^2)$ gives
 \[
- 0\le\log r-S_N\le\frac{2z^{2N+1}}{(2N+1)(1-z^2)},
+ \log r=2\sum_{j=0}^{N-1}\frac{z^{2j+1}}{2j+1}+R_N,
+ \qquad 0\le R_N\le\frac{2z^{2N+1}}{(2N+1)(1-z^2)}.
 \]
-by bounding each omitted denominator by $2N+1$ and summing the geometric series. The same
-formula with $z=\frac13$ encloses $\log2$. SCIP uses $N=24$, adds $k$ times the interval for
-$\log 2$ with endpoints swapped if $k<0$, and converts outward to binary64, comparing each
-conversion with its exact dyadic value. This does not rely on the accuracy of a system logarithm.
+The bound follows by replacing each omitted denominator by $2N+1$ and summing
+the remaining geometric series. The same construction at $z=1/3$ encloses
+$\log 2$; combine it with $h\log2$, reversing endpoints when $h<0$.
+Rational bisection with square comparisons encloses a square root. Other
+functions require a solver interval evaluator with a suitable guarantee or
+cause refusal. All output conversions are outward and checked.
 
-Discopt encloses the argument between 80-digit decimals, computed with directed rounding. It
-uses the correctly rounded decimal logarithm and steps to the adjacent decimal in each
-direction, which encloses the logarithm of both decimals. It relies on the documented correct
-rounding of that function.
-
-\subsection{Algorithm and complexity}
-
-Capture the source in its small grammar and compute each image by successive convolution. Each
-step costs at most (image size) times (box width) set insertions. Compute the enclosures once per
-distinct value. In SCIP, install the groups. In Discopt, build and solve the table LP, compute
-$\mathcal L$ exactly, and try the LP point; if needed, try the complete enumeration, and then a
-MILP as a source of candidates. Every part shares the time limit of the solve.
+Strict domains remain part of the source model. A zero reciprocal denominator,
+a nonpositive logarithm argument, or an invalid power branch cannot become a
+finite surrogate value. For a directly finite argument, an image value proved
+outside its native domain can be disabled only by the native domain rule.
+For a carrier known through an equality, domain reasoning must also account for
+its numerical residual as described below. Ambiguous values cause refusal.
+The initial implementation does no additional row-based choice filtering.
 
 \subsection{Numerical contract}\label{finite-log-images:contract}
 
-Row tests belong to the Discopt certificate, since the SCIP extension is redundant and keeps the original
-rows. Exact tests alone are not enough, because the solver accepts points within a tolerance and binary64
-cannot store most decimal data. As exact values, $0.1\cdot3>0.3$ by about $2.8\times10^{-17}$, so an exact test
-would exclude $x=3$ from $0.1x\le0.3$ although the solver accepts it. Let $\varepsilon_{\mathrm{feas}}$ be
-the solver's feasibility tolerance under its actual comparison, which can be relative to the size of the row;
-for the dual bound, take its largest value on the box. A row test, evaluated exactly on the stored values, has three
-outcomes:
-\begin{enumerate}
-\item satisfied exactly: the point may be accepted;
-\item violated by more than $\varepsilon_{\mathrm{feas}}$: the point may be excluded;
-\item violated by at most $\varepsilon_{\mathrm{feas}}$: the attempt refuses and produces no output.
-\end{enumerate}
-A larger margin only causes more refusals. The dual bound has the same margin:
-Theorem~\ref{finite-log-images:dual} holds for any finite sides, so relaxing the sides of the model's rows makes
-$B$ valid at every integral point the solver accepts. If the attempt completes, the result is optimal, or the
-model infeasible, for the stored data and for every integral point of the box that the solver accepts.
+Recognition walks the original expression DAG, combines coefficients as exact
+rationals, and checks the complete defining and packing rows. Approximate
+coincidence is not an identity. Source bounds, integrality declarations,
+functions and row senses remain authoritative. Denominator growth, integer
+conversion overflow, nonfinite intervals, or unsupported expression ownership
+cause refusal before mutation.
 
-Selector links use integer coefficients exactly representable in binary64. Discopt also requires
-exact binary64 row coefficients and scales costs only by a power of two. All table costs are
-rounded downward; the rounding is part of Proposition~\ref{finite-log-images:lower}. In SCIP, table
-bounds are outward, and the original nonlinear log relation stays in the model, so SCIP's own
-tolerances apply to its solutions exactly as without the feature. In Discopt, a candidate must
-agree with the original float64 evaluator within the requested accuracy, otherwise it is not
-published. Rationals over 512 bits (Discopt) or 8192 bits (SCIP) cause refusal.
+Exact real projection equivalence is different from equality of the sets that
+separately scaled floating point rows accept. In particular, a continuous carrier
+in $\alpha s+\beta(b)=d$ can differ from its menu value by the source equality's
+accepted residual divided by $|\alpha|$. Neither small residuals nor a successful
+square test on the nominal menu prove the carrier itself takes square values
+under numerical feasibility tests.
 
-\section{Implementation}
+The destructive consumer must use the solver's equality elimination and original
+solution reconstruction contract, preserving all carrier bounds and other uses.
+It must validate reconstructed incumbents in the original model and evaluate the
+original objective. It must not publish an optimum or infeasibility from a
+standalone rounded table solve. If that native mapping and validation contract
+cannot be preserved, the safe consumer retains the original graph. Its redundant
+table uses enclosures of $f([v_j-\delta_j,v_j+\delta_j])$, where $\delta_j$
+encloses the defining-row residual under the solver's actual feasibility test.
+Only bounds on the interval's valid native domain may be used. If such an interval
+crosses a strict domain boundary, refuse that group. A corresponding value link
+uses the same residual allowance. For a syntactically finite integer-affine
+argument there is no carrier residual. Near-integral proposals are rounded and
+then checked in the source model; rounding itself is no feasibility certificate.
 
-\textbf{SCIP.} The method is the presolver \texttt{finitelog}, enabled by
-\texttt{presolving/\allowbreak finitelog/\allowbreak enabled}, and it needs a build with Boost. It runs once per solve on
-the current model, without pricers, Benders or reoptimization. The gate admits at most 128 current
-variables and rows, nonlinear rows made only of affine terms and scaled logs of affine integer
-arguments, at most 16 variables per argument with integer bounds of width at most 16 and magnitude
-at most $2^{20}$, at most eight logs, and images of two to 32 values with minimum argument at least
-one. All checks finish before anything is added. The action installs selectors, a value variable and
-five constraints for each log, as in Theorem~\ref{finite-log-images:redundant}. It fixes nothing.
+Any custom original-row test has three outcomes, evaluated on stored coefficients
+with a certified residual: exact satisfaction permits acceptance; violation by
+more than the solver's applicable feasibility tolerance permits rejection;
+otherwise the entire attempt refuses and changes nothing. The tolerance includes
+the solver's row scaling and relative comparison. A source row that is only
+approximately satisfied must not be used to exclude a choice through an exact
+comparison. This applies to reconstructed candidates and any later extension
+that filters choices or certifies bounds. Native optimization continues on refusal.
 
-\textbf{Discopt.} The method is a hook in \texttt{solve\_\allowbreak model} before solver dispatch, in
-\texttt{discopt.\allowbreak \_\allowbreak relax.\allowbreak finite\_\allowbreak log\_\allowbreak images}, enabled by \texttt{DISCOPT\_\allowbreak FINITE\_\allowbreak LOG\_\allowbreak IMAGES=1}. It
-applies to default single-threaded calls. The gate admits a minimization over at most 32 scalar
-integer variables of box width at most 16, at most 256 affine rows, at most 16 logs in the objective,
-64 image values per log and 256 selectors, and a cost ratio of at most $10^6$. At least one log image
-must include a nonpositive argument. The action solves the validated table LP, the optional
-enumeration and a MILP for candidates. It returns an optimal result if the exact gap closes and
-otherwise a feasible or limit result with the validated bound. If no result is available, the ordinary
-solve continues. This implementation tests rows and computes its dual bound exactly on stored values, so its
-result can differ from the solver's own tolerance-based feasibility on decimal data.
+For example, exact binary64 arithmetic has $0.1\cdot3>0.3$, while a solver can
+accept $x=3$ in $0.1x\le0.3$. No exact certificate may discard that point merely
+because of the tiny discrepancy. Conversely, an outward table is not a license
+to accept a point that fails the original nonlinear row. Enclosures used only as
+redundant rows supply no separate incumbent, bound or termination status.
+
+\section{Gate, cost and solver integration}
+
+\subsection{Structural admission and budgets}
+
+The gate finds local, certified finite integer-affine arguments or verified
+binary choice definitions. It requires a supported function table that removes
+a nonlinear occurrence exactly or gives a nontrivial outward graph band.
+Finite-factor products additionally require valid finite bounds for the other
+factor. A continuous argument inside an exponential, a squared difference or a
+ratio is not finite merely because some of its variables are coded. Unsupported
+occurrences remain unchanged. An already affine occurrence or a product already
+handled by the solver's exact binary-product machinery gets no duplicate lift.
+There are no model-name tests, family recognizers, fixed data menus, whole-model
+size gates or instance-fitted constants.
+
+Discovery, rational arithmetic, reachability and construction are all charged to
+one bounded attempt. The proposed initial resource limits are $2^{18}$ DAG visits
+and convolution insertions each, 4096-bit intermediate integers, 4096 table entries,
+4096 new binaries, 16384 continuous auxiliaries, 65536 rows, $2^{18}$ added nonzeros,
+and 64 MiB of owned working memory. These are ceilings on work and representation,
+not mathematical class definitions. Check the remaining solve time throughout;
+stop detection after at most 0.1 s, the protocol's small-cost allowance, and abandon
+an incomplete plan without mutation. The byte and operation ceilings apply even
+with an unlimited solve time. Precision escalation has the same budget. These
+limits are provisional engineering limits to verify locally, not measured
+promises of a cheap gate.
+
+Existing groups cost linear time in their incidences. General image convolution
+costs $\sum_i |S_{i-1}|(u_i-l_i+1)$ attempted insertions before deduplication.
+An argument with $m$ distinct values requires $m$ binaries only if no source
+partition exists. Shared functions add their table equations but reuse these
+binaries. Each oriented product needs only a number of continuous auxiliaries
+linear in the chosen source partition, instead of the Cartesian product of both
+images. A complete plan includes all coefficients, uses and reconstruction data;
+installation is transactional. Declining a group must not leave bounds, variables,
+rows, caches or branching decisions changed.
+
+The mathematical affected set $A$ consists of models with at least one occurrence
+admitted by this certificate and action, within the declared resource budget.
+The actual lists must be generated from native reader activation with the final
+code. A static syntax screen is an upper candidate list, not $A$. Whether a table
+repays its size is a performance question: eliminating nonlinearity is a useful
+admission reason, but neither that fact nor a stronger LP proves a speedup. Full
+outside-$A$ identity and gate cost must be measured under the protocol.
+
+\subsection{SCIP}
+
+Implement the extended method behind the existing
+\texttt{presolving/finitelog/enabled=TRUE} switch and the named
+\texttt{finitelog} plugin; retain the feature name \texttt{finite-log-images}.
+This is a presolve reformulation, not a second optimizer. The problem-stage entry
+in \texttt{src/scip/scip\_solve.c}, before \texttt{SCIPtransformProb}, provides
+access to unsimplified source definitions. The public
+\texttt{SCIPchgExprNonlinear} interface is restricted to that stage. Build fresh
+expression roots for affected occurrences, rather than mutating shared DAG
+children in place. Native equality elimination, aggregation and reconstruction
+must be coordinated with that stage; otherwise use the conservative graph action.
+
+Keep source variables, sides, objective coefficients and nondefining constraints.
+Install exact table equations and partition products as linear rows, or redundant
+outward graph bands under the numerical contract. Reuse native binary-product
+handling where it already provides the same formulation. Original checking,
+reconstruction and objective mapping must work before enabling replacement.
+Pricers, reoptimization, Benders or unsupported external ownership refuse the
+rewrite. Proposed class G depends on the measured bounded gate, not on the label.
+The hard root-product models justify implementation in this solver; quick
+reciprocal-menu models are controls rather than an additional promised gain.
+
+\subsection{Discopt}
+
+Use the existing \texttt{DISCOPT\_FINITE\_LOG\_IMAGES=1} switch, feature name and
+module path \texttt{discopt.\_relax.finite\_log\_images}. A disabled switch must
+avoid importing or walking the method. Hook into \texttt{solve\_model} before the
+factorable and integer-product reformulations can obscure the source definitions,
+and before final linear/nonlinear routing. The existing factorable pass already
+constructs a fresh model and forwards validation guards, objective provenance and
+complementarity information; this pass needs the same ownership discipline.
+Original variable objects and their bounds must not be mutated through a shared
+copy. Callbacks, lazy rows, warm starts and other objects tied to the caller's model
+need a complete mapping or a refusal.
+
+Return an equivalent model to ordinary dispatch when exact replacements are
+supported; a truly linear model then uses the existing MILP route. Confirm that
+no nonlinear occurrence was silently dropped using the expression classifier,
+not only the linear extractor. Residual nonlinear graphs continue through the
+usual spatial solver. The existing integer-product pass handles integer-factor
+products but does not discover a continuous carrier's finite function image;
+this is the additional capability. Outward tables retain original graphs and
+native validation guards. There is no independent table LP/MILP certificate,
+whole-model enumeration or private termination path. Hard root-product and
+reciprocal-menu targets justify implementation here as well. Proposed class G
+and the exact affected lists remain subject to the same gate-cost and identity
+checks as SCIP.
+
+\subsection{Scope of the extension}
+
+This formulation subsumes affine-integer logarithm tables, including signed
+objective weights and strict logarithm domains. Exact rational functions and
+products are additional cases of the same local image mechanism. The separate
+small whole-model certificate search is unnecessary for this consumer.
+The topic \texttt{finite-fibers} remains distinct: it completes enumeration of
+an entire small integer core and reconstructs every continuous variable to finish
+a solve. Here each finite expression has its own table, arbitrary source coupling
+and free continuous variables remain, and the ordinary solver performs the search.
