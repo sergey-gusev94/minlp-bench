@@ -41,6 +41,7 @@ Solver bugs found in the work are reported upstream:
 | Discopt | [#1964](https://github.com/jkitchin/discopt/issues/1964)–[#1966](https://github.com/jkitchin/discopt/issues/1966) | upstream [#1971](https://github.com/jkitchin/discopt/pull/1971), in `baseline` |
 | Discopt | [#2090](https://github.com/jkitchin/discopt/issues/2090), [#2091](https://github.com/jkitchin/discopt/issues/2091) | upstream [#2094](https://github.com/jkitchin/discopt/pull/2094), in `baseline` |
 | Discopt | [#2097](https://github.com/jkitchin/discopt/issues/2097)–[#2100](https://github.com/jkitchin/discopt/issues/2100) | fixed upstream, after the baseline: wrong results on constructed rows, and a time-limit overrun on shared sums |
+| Discopt | [#2190](https://github.com/jkitchin/discopt/issues/2190) | not fixed: interval sine and cosine miss the true value after argument reduction; wrong optimum on a constructed model, none on the benchmark |
 
 GitHub Actions are disabled in both solver repositories so that pushes do not run the upstream
 CI. The SCIP repository omits upstream history because an old upstream commit
