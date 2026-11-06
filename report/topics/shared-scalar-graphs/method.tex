@@ -231,10 +231,31 @@ Scaled powers in discopt must also be read from
 rather than misidentified as bare powers.
 With the switch off, do no feature traversal.
 
-Cap traversal at 100000 expression visits and two million work units.
-One unit is one visited expression edge, one block comparison or one
-scalar arithmetic/row-coefficient operation; loops and arithmetic
-certificates charge their actual iterations. Retain at most 1024 complete
+The declared affected sets are conservative structural inventories: 138
+SCIP models and 182 discopt models. They contain all 84 source models
+with several powers of a scalar, all positive matches in each solver's
+canonical NL representation (57 and 40 models respectively), and every
+unresolved nonquadratic case in the bounded census. Thus they retain
+one-sided and higher-power candidates even when presolve removes a pair.
+The canonical scan includes the solver's aliases and square expansions;
+it finds models absent from the literal source inventory. Census limits
+were two seconds of SCIP presolve and four seconds of discopt relaxation
+construction, with the same recognition caps as the feature. Unfinished
+cases are not treated as negative matches. Purely quadratic unfinished
+cases need no cubic support under affine aliasing and polynomial expansion.
+The source and canonical counts, completion flags and conservative
+inclusions are recorded in \texttt{inventory.csv}; the two files in
+\texttt{sets/affected/} are the declared sets. Inclusion makes no activity
+or performance claim and uses no baseline outcomes.
+
+Cap traversal at 100000 expression visits and separation at two million
+work units. SCIP conservatively shares its arithmetic allowance with traversal.
+Traversal charges one unit per visited expression. A cone proposal reserves
+512 units for its fixed arithmetic and coefficient certificate. SCIP also
+charges 16 units per retained-row comparison and four per batch candidate;
+these are conservative operation allowances, not wall-clock predictions.
+Discopt caps rational numerators and denominators at 16384 bits.
+Retain at most 1024 complete
 blocks in deterministic order. Exhaustion refuses incomplete work without
 changing the original model.
 
@@ -248,7 +269,10 @@ The allowance is $\max(1000,I_0)$ iterations, where $I_0$ is the LP work
 already spent at the first batch. Stop new batches once it is exhausted.
 This is an observed-work stop at batch boundaries, not a guarantee that
 one LP reoptimization cannot overshoot. Do not change another plugin's
-LP limits or the solver's certificate policy.
+LP limits or the solver's certificate policy. Discopt caps its extra root
+loop, including any initial LP it must solve, at five seconds cooperatively
+and passes the remaining iteration allowance to each warm LP solve.
+A failed or interrupted reoptimization restores the preceding row set.
 
 Stop after three consecutive batch reoptimizations without an objective
 bound improvement exceeding the solver's feasibility tolerance times
@@ -261,8 +285,9 @@ under its existing LP row-age policy; release the feature's reference as
 soon as a row leaves the LP. Never restore an aged row from a private pool.
 Discopt drops rows slack by more than the feasibility tolerance for three
 successive batch solutions and inherits at most the remaining 128 rows,
-using semantic column identities. Retain previously certified bounds when
-rows are dropped. Record batches, LP work, active rows and stop reason.
+using semantic column identities. The Python path retains previously
+certified bounds when rows are dropped; the native kernel receives only
+the retained fixed rows and uses its ordinary bound certification. Record batches, LP work, active rows and stop reason.
 These safeguards are fixed before performance measurement.
 
 A floating eigenvalue pass or lack of efficacious rows makes no membership
@@ -280,7 +305,8 @@ This proves validity without trusting an eigenvalue computation.
 Overflow, an exhausted arithmetic budget, or unresolved interval
 cancellation causes refusal. Exact rational arithmetic itself has no
 cancellation uncertainty. Refuse rows failing the solver's usual cut
-numerics safeguards, including excessive coefficient range; mathematical
+numerics safeguards, including nonzero coefficient ranges exceeding
+$10^8$; mathematical
 validity does not imply LP stability. Use no arbitrary endpoint window.
 
 For an exact row $c^\top y\ge r$, let its exported coefficients be
@@ -302,7 +328,20 @@ For source one-sided carriers, also preserve the exported sign as proved
 above. Exact power-of-two scaling is allowed, but certify the final row.
 Column aggregation, coefficient dropping, near-integer rounding and
 cleanup can change validity. Certify their actual stored result with its
-actual columns, or refuse before submitting the row.
+actual columns, or refuse before submitting the row. In SCIP, finish the
+cached row extensions, merging and linking before reading coefficients.
+Compute the correction from those stored values, including every dropped
+term. If a missing term on an unbounded coordinate needs an infinite
+correction, refuse the row. Use only distinct active LP columns and at
+least two nonzeros, so no later aggregation or row-to-bound conversion
+is needed. Check the row's columns, coefficients, sides and constant
+again immediately after insertion. An unexpected change is an unsupported
+interface and stops the solve with an error. On the pinned interface LP
+insertion captures and locks the linked row; a regression checks it in the
+actual LP, as well as the unsafe tiny-coefficient half-line case.
+Refuse optional exact-solving mode: it can perform another coefficient
+conversion later, when separation rows enter the LP, which this certificate
+does not cover. The pinned benchmark build disables that mode.
 Never silently relax or rescale original nonlinear definitions.
 
 \paragraph{Three outcomes.}
@@ -332,7 +371,9 @@ Request the paired powers' internal coordinates through nonlinear-handler
 detection and expression-usage registration, and separate their actual
 LP coordinates. The coordinate provider does not claim enforcement from
 SCIP's ordinary nonlinear handlers and does not rewrite their expressions.
-Source equality carriers may be used where suitable.
+The implementation pairs powers whose canonical child is a scalar variable;
+more general common expressions are deferred. The separator runs after
+ordinary cuts, at optimal root LPs with no pending rows.
 
 SCIP marks expression auxiliaries relaxation-only. Its warning against
 other plugins relying on them concerns lifecycle and reductions: never
