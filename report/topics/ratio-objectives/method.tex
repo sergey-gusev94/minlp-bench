@@ -1,0 +1,479 @@
+\section{What the method does and why it should help}
+
+A fractional objective divides a profit or cost by a positive quantity such as
+production, cycle length or resource use. Relaxing its numerator and denominator
+separately can give a very weak objective bound. A common change of scale,
+$s=1/D(x)$ and $y=sx$, removes an affine denominator and keeps the linear side
+rows coupled to the objective. This is the classical Charnes--Cooper
+transformation.\footnote{A. Charnes and W. W. Cooper, \emph{Programming with
+linear fractional functionals}, Naval Research Logistics Quarterly 9 (1962),
+181--186, \url{https://doi.org/10.1002/nav.3800090303}. For nonlinear fractional
+duality see S. Schaible, \emph{Duality in fractional programming: a unified
+approach}, Operations Research 24 (1976), 452--461,
+\url{https://doi.org/10.1287/opre.24.3.452}.}
+
+The proposed first implementation uses this scale to compute a separate root
+relaxation and verifies its dual bound before giving it to the original solver.
+The original model and integer search remain authoritative. This also permits
+extra nonlinear side rows: the relaxation can omit them. An outer solution is
+never an incumbent or evidence that the original model is feasible.
+
+There are two useful source forms: an affine numerator divided by an affine
+positive denominator, and a concave sum of exponential production perspectives
+divided by an affine positive denominator, with the profit maximized. The first
+gives an LP relaxation; the second gives a convex relaxation with LP outer
+approximations. Bounded binary products admit an exact MILP formulation, but an
+exact presolve replacement is a separate consumer with additional numerical and
+solution-mapping obligations. It is not required by the first implementation.
+
+\section{Mathematics}
+\subsection{Source ownership and domains}
+
+Write a minimization objective as
+\[
+ F(x)=\kappa+\alpha N(x)/D(x),\qquad \alpha>0.
+\]
+Negating a maximization objective gives this convention. An affine objective
+carrier $z$ and a row $D(x)z=N(x)$ also supply this form, provided that the
+coefficient of $z$ and every other use of $z$ are accounted for. For exact
+elimination the carrier must have no other observations unless all of them,
+including its bounds, are transformed. The initial recognizer requires a private
+carrier; the bound consumer retains the carrier and every original row.
+
+A positivity proof supplies $0<\delta\le D(x)\le M<\infty$ on the domain being
+certified. These are derived bounds, never starting levels or incumbent data.
+The initial operational gate requires both finite bounds. Positivity only on the
+exact feasible set is insufficient for a bound advertised for the solver's
+accepted row neighborhood; that neighborhood needs its own bounds. A negative
+sign known throughout the domain can be handled by negating both $N,D$.
+A sign change, an unknown sign or a possible zero refuses this normalization.
+The domain of each internal division is retained. In particular, a positive
+count floor is not replaced by an invented zero-count closure.
+
+\subsection{Exact affine-denominator transformation}
+
+Suppose $D(x)=d_0+d^{\mathsf T}x$. Let $P$ be any source feasible set, including
+its domains and integer restrictions. Define
+\[
+ \mathcal H(P)=\{(y,s):1/M\le s\le1/\delta,\quad
+ d^{\mathsf T}y+d_0s=1,\quad y/s\in P\}.
+\]
+\begin{theorem}\label{ratio:exact}
+The maps $x\mapsto(x/D(x),1/D(x))$ and $(y,s)\mapsto y/s$ are inverse
+bijections between $P$ and $\mathcal H(P)$. The transformed objective is
+$\kappa+\alpha sN(y/s)$.
+\end{theorem}
+\begin{proof}
+For $x\in P$, $s=1/D(x)>0$ lies in the stated interval and
+$d^{\mathsf T}(sx)+d_0s=sD(x)=1$. Conversely the normalization implies
+$D(y/s)=1/s$, so applying the first map to $y/s$ recovers $(y,s)$.
+Finally $N(x)/D(x)=sN(y/s)$. All original predicates are retained in
+$y/s\in P$, so this argument also covers nonlinear rows and integers.
+\end{proof}
+
+This identity does not make arbitrary fractional models convex. For an affine
+numerator $N(x)=c_0+c^{\mathsf T}x$, its perspective is
+$c^{\mathsf T}y+c_0s$. Every affine row and bound becomes
+\[
+ a^{\mathsf T}x\le b\ \Longleftrightarrow\ a^{\mathsf T}y\le bs,
+ \qquad \ell_js\le y_j\le u_js.
+\]
+Equalities keep both sides. Thus a continuous linear fractional program becomes
+an LP. An offset in the numerator must be multiplied by $s$; an objective offset
+$\kappa$ stays constant. There is no numerator-sign assumption in this affine
+case. The positive lower bound $s\ge1/M$ prevents spurious points at $s=0$.
+Without a finite $M$, the open formulation $s>0$ is still bijective, but replacing
+it by $s\ge0$ requires a separate recession/closure proof. The initial gate
+refuses that case.
+
+\begin{lemma}\label{ratio:perspective}
+If $f$ is convex on a convex domain, $\widehat f(y,s)=sf(y/s)$ is convex for
+$s>0$. If $f$ is concave, its perspective is concave.
+\end{lemma}
+\begin{proof}
+For two points $(y_i,s_i)$ and $0\le\theta\le1$, put
+$s=\theta s_1+(1-\theta)s_2$. Then
+$y/s=(\theta s_1/s)(y_1/s_1)+((1-\theta)s_2/s)(y_2/s_2)$.
+Convexity, multiplied by $s$, gives the claimed inequality. Reverse the
+inequality for concavity.
+\end{proof}
+
+Consequently a convex minimized numerator, affine positive denominator and
+convex inequalities $g_r(x)\le0$ give a convex continuous formulation with
+$\widehat g_r(y,s)\le0$. A concave maximized numerator works with the opposite
+objective orientation. Nonlinear equality rows generally remain nonconvex:
+both orientations must be valid. A function homogeneous of degree one satisfies
+$sN(y/s)=N(y)$, but homogeneity alone proves no convexity. Nonhomogeneous convex
+functions are also allowed by the theorem; they require their full perspective,
+not deletion of their powers of $s$.
+
+\subsection{Binary and general integer coordinates}
+
+Let $L\le s\le U$, $L\ge0$, and retain a source binary $b$ in addition to
+$w=sb$. The four rows
+\begin{equation}\label{ratio:binary}
+ Lb\le w\le Ub,\qquad s-U(1-b)\le w\le s-L(1-b)
+\end{equation}
+are exact for $b\in\{0,1\}$.
+\begin{proof}
+At $b=0$ the first pair forces $w=0$; the second pair states $L\le s\le U$.
+At $b=1$ the second pair forces $w=s$ and the first states its bounds.
+For $0<b<1$ these rows describe the convex hull: set
+$s_1=w/b$, $s_0=(s-w)/(1-b)$. The four rows say $s_0,s_1\in[L,U]$, and the
+point is the convex combination of $(s_0,0,0)$ and $(s_1,1,s_1)$.
+The endpoint cases follow directly.
+\end{proof}
+
+The transformed coordinate of a binary is $y_b=w$, not the retained binary
+$b$. All scaled linear rows use $w$. Setting $y_b$ itself binary would change
+the model. A certified finite $U=1/\delta$ is essential for these rows.
+A finite $L=1/M$ strengthens them and keeps the normalization closed.
+An underestimated $U$, or a bound obtained only after an incumbent cutoff that
+is later withdrawn, invalidates the global formulation.
+
+An integer $k\in\{\ell,\ldots,u\}$ with integer endpoints has an exact finite
+encoding
+\[
+ k=\ell+\sum_{j=0}^{m-1}2^jb_j,\qquad
+ \sum_j2^jb_j\le u-\ell,\qquad 2^m>u-\ell.
+\]
+Then $y_k=\ell s+\sum_j2^jw_j$ with~\eqref{ratio:binary} is exact. Every allowed
+integer has its binary expansion, and every allowed bit pattern gives an
+allowed integer, which proves both directions. Fixed integers need no bits.
+The expansion needs explicit finite bounds and an output budget. Unbounded
+integers cannot be replaced this way. Simply dropping integrality gives a valid
+relaxation; declaring $y_k$ integer does not preserve $k=y_k/s$.
+
+With affine numerators and affine side rows this gives an exact MILP for bounded
+mixed-integer linear fractional programs. With convex oriented nonlinear rows
+it gives a mixed-integer convex formulation, provided their perspectives are
+represented with their certified domains. An arbitrary extra nonlinear row
+still has the exact substitution of Theorem~\ref{ratio:exact}, but there is no
+promise of a convex or easier model. Omitting the row is permitted only in a
+bound relaxation. The first implementation relaxes all integer coordinates;
+it needs neither binary products nor a general-integer expansion.
+
+\subsection{Nonlinear denominators: the additional Schaible assumptions}
+
+A nonlinear denominator makes $sD(y/s)=1$ a nonlinear equality. Convexity of
+$D$ alone does not make this equality convex. For completeness, a useful
+value-equivalent convex transformation is available for minimization when
+$N\ge0$ is convex, $D>0$ is concave and the continuous feasible set is convex:
+\[
+ \inf_{s>0,\ y/s\in P}\{sN(y/s):sD(y/s)\ge1\}.
+\]
+\begin{proof}
+For any transformed feasible point put $x=y/s$. The constraint says
+$s\ge1/D(x)$; nonnegativity of $N$ gives $sN(x)\ge N(x)/D(x)$.
+Every source point has the equal-value image with $s=1/D(x)$. These two
+inequalities prove equality of infima, including unattained infima.
+The objective is convex and the denominator superlevel set is convex by
+Lemma~\ref{ratio:perspective}; the perspective of the source convex set is convex
+by the same mixing argument. A finite transformed point recovers a source point
+with no larger objective, but arbitrary slack points need not have equal values.
+\end{proof}
+For maximization use a nonnegative concave numerator, a positive convex
+ denominator and $sD(y/s)\le1$; then $sN(x)\le N(x)/D(x)$ and the same
+argument reverses. These sign assumptions matter: minimizing $N=-1,D=1$ with
+$s\ge1$ gives $-\infty$, while the original value is $-1$.
+These nonlinear-denominator cases are theory extensions, not in the initial
+recognizer. Integer restrictions still require their exact scaled encoding or
+relaxation; they do not disappear in this theorem.
+
+\subsection{Fractional constraints and several denominators}
+
+For a constant $b$ and a denominator known positive on the admitted domain,
+\[
+ N(x)/D(x)\le b\quad\Longleftrightarrow\quad N(x)-bD(x)\le0.
+\]
+Multiplication by $D>0$ proves the equivalence; reverse the row for $\ge$.
+Affine $N,D$ therefore give an affine row even without changing variables.
+This works separately for any number of different denominators. Their positivity
+proofs and every native division domain must remain valid. If a row has a
+variable right side or an additional nonconstant affine expression outside the
+quotient, multiplication introduces a product and is not a linearization.
+For nonlinear $N,D$, convexity must be checked for the complete oriented cleared
+row; for example convex $N$ and concave $D$ suffice for $b\ge0$.
+This cheap row operation can assist the relaxation, but the initial action is
+triggered by a fractional objective, not by a quotient hidden inside an arbitrary
+constraint expression.
+
+A sum of ratios with one common positive affine denominator can be combined into
+one numerator, including its signed weights. Convexity is tested on that complete
+numerator. For distinct denominators, separate scales $s_k=1/D_k(x)$,
+$y^k=s_kx$ are exact only if their common-point links are retained:
+\[
+ s_\ell y^k=s_k y^\ell.
+\]
+\begin{proof}
+A source point satisfies every link. Conversely $s_k>0$ and the links imply
+$y^k/s_k=y^\ell/s_\ell$, so all normalized blocks represent the same $x$.
+Each normalization then recovers its denominator and objective term.
+\end{proof}
+Those links are bilinear. Dropping them enlarges the feasible set and gives a
+valid bound, not an exact reformulation. Each ratio's full domain and objective
+must be retained in its copy, or bounded with the correct orientation. Finite
+boxes allow McCormick outer rows for the cross products, which are valid because
+each product lies between its four rectangle planes; the planes follow by
+expanding $(a-\ell_a)(b-\ell_b)\ge0$ and its three endpoint variants.
+These rows do not generally make the links exact.
+
+For example, minimizing $x/(1+x)+(1-x)/(2-x)$ on $[0,1]$ has value $1/2$:
+the sum equals $2-3/((1+x)(2-x))$, and the product ranges from $2$ to $9/4$.
+Independent copies attain zero by choosing $x=0$ for the first and $x=1$ for the
+second. Thus independent normalizations lose essential coupling even with
+positive affine denominators. Negative weights must be absorbed into each
+oriented numerator before constructing a lower relaxation; a lower estimate
+cannot be multiplied by a negative weight and called a lower estimate.
+The initial recognizer refuses distinct-denominator sums. Nested quotients in
+logs, powers, norms or other nonlinear functions are not mistaken for a single
+fractional objective.
+
+\subsection{Production perspectives and a certified LP outer approximation}
+
+The second admitted numerator, in maximization convention, is
+\begin{equation}\label{ratio:profit}
+ G(x)=c_0+c^{\mathsf T}x+\sum_i p_i n_i(1-\exp(-b_it_i/n_i)),
+ \qquad p_i\ge0,\ b_i>0,\ t_i\ge0,\ n_i>0.
+\end{equation}
+The affine part may include negative setup charges. The denominator is affine
+and positive. The complete objective is $-G/D$ in minimization convention.
+Each nonlinear term is homogeneous of degree one and concave. Indeed, with
+$r=t/n$, the Hessian of $n(1-\exp(-bt/n))$ is
+\[
+ -\frac{b^2e^{-br}}n
+ \begin{pmatrix}1&-r\\-r&r^2\end{pmatrix},
+\]
+which is negative semidefinite since the matrix is $(1,-r)^{\mathsf T}(1,-r)$.
+It follows that the homogenized objective is the convex function
+$-c_0s-c^{\mathsf T}y-\sum_i p_i v_i(1-\exp(-b_iu_i/v_i))$,
+where $u_i=y_{t_i}$ and $v_i=y_{n_i}$.
+This argument holds for all real $t$ with $n>0$; the extra $t\ge0$ gives the
+nonnegative reward bound used below.
+
+Let $u_i=y_{t_i}$, $v_i=y_{n_i}>0$ and introduce a reward $h_i$. For any anchor
+$a\ge0$, concavity of $q(r)=1-e^{-r}$ gives the global tangent
+\begin{equation}\label{ratio:tangent}
+ h_i\le [1-(1+a)e^{-a}]v_i+b_ie^{-a}u_i.
+\end{equation}
+The exact reward $v_iq(b_iu_i/v_i)$ satisfies this row. It also satisfies
+$0\le h_i\le v_i$ for $u_i\ge0$. Use any finite bank of these rows and maximize
+$c_0s+c^{\mathsf T}y+\sum_i p_ih_i$. Every original feasible point supplies these
+rewards after normalization, so this LP is an upper bound on profit per unit
+and its negation is a lower bound on the minimized objective. Adding anchors
+can only strengthen the exact outer LP. Its maximizer need not be a source
+point, and its primal value is not by itself a certified bound.
+
+For nonnegative $u,v$, rational enclosures $E_-\le e^{-a}\le E_+$ give the
+safe rational tangent coefficients
+$A=1-(1+a)E_-$, $B=bE_+$. The safe tangent is $h\le Av+Bu$.
+A simple enclosure needs no transcendental oracle. For rational $a\ge0$ and
+integer $K$ with $a<K+2$, let
+\[
+ S_K=\sum_{j=0}^K a^j/j!,\qquad
+ R_K=\frac{a^{K+1}}{(K+1)!}\frac1{1-a/(K+2)}.
+\]
+The positive series and the geometric bound on successive tail ratios imply
+$S_K\le e^a\le S_K+R_K$, hence
+$1/(S_K+R_K)\le e^{-a}\le1/S_K$. Outward rounding to fixed dyadic endpoints
+preserves this enclosure. The anchor and arithmetic budgets are explicit.
+For accepted slightly negative $u$, coefficient rounding is instead paid by
+interval dot-product error on its full signed box. The bound $h\ge0$ must then
+be replaced by a valid interval lower bound or paid as row debt; it cannot be
+retained without justification.
+
+\subsection{A dual certificate with residual and row allowances}
+
+Consider a minimized outer LP with exact coefficient records,
+\[
+ \min c_0+c^{\mathsf T}v,\qquad l\le Av\le u,\quad L\le v\le U,
+\]
+where the variable box is finite. For any rational row vector $\pi$, use only
+finite lower sides when $\pi_i>0$ and finite upper sides when $\pi_i<0$;
+otherwise set that multiplier to zero. Define
+\begin{equation}\label{ratio:dual}
+ B=c_0+\sum_{\pi_i>0}\pi_i l_i+\sum_{\pi_i<0}\pi_i u_i
+       +\sum_j\min\{r_jL_j,r_jU_j\},\qquad r=c-A^{\mathsf T}\pi.
+\end{equation}
+\begin{theorem}\label{ratio:certificate}
+Every feasible point of this LP has objective at least $B$. No optimality,
+stationarity or primal-feasibility claim about the proposed multipliers is needed.
+\end{theorem}
+\begin{proof}
+For a feasible point, each $\pi_i(Av)_i$ is at least its selected side times
+$\pi_i$. Each residual term $r_jv_j$ is at least the smaller of its two box
+endpoint values. Add these inequalities to
+$c^{\mathsf T}v=\pi^{\mathsf T}Av+r^{\mathsf T}v$.
+\end{proof}
+
+This is also the numerical contract for an interrupted LP solve: its multipliers
+are only proposals. Verification recomputes $r$ and $B$ with exact stored dyadics
+or directed enclosures, and rounds the bound down. A maximization bound is obtained
+by negating the certified lower bound for the negated objective, with outward
+rounding in that direction. A primal objective, solver status, near-zero gap,
+KKT norm or \texttt{optimal\_inaccurate} flag is not this certificate.
+No infeasibility or unboundedness conclusion is imported from the auxiliary LP.
+
+\subsection{Accepted rows, carrier errors and refusal}
+
+The exact-source theorems and a numerical solver's accepted set are different
+contracts. The implementation must authenticate the original row evaluator,
+its actual scaling, feasibility tolerance, bound allowances and internal division
+domains. Each required original row has three outcomes: exactly satisfied may be
+accepted; a violation greater than its feasibility tolerance may exclude a point;
+a positive violation within tolerance makes the entire point-based attempt refuse
+and leaves the model unchanged. Structural identities are checked exactly on the
+stored coefficients, not with an almost-equal test. No coordinate is snapped to
+make a proof pass.
+
+For bounds, the stronger all-point contract is needed. Enclose the source accepted
+set by a box and row allowances before deriving $\delta_{\rm acc}>0$ and
+$M_{\rm acc}<\infty$. For example,
+$a^{\mathsf T}x\le b+\epsilon$ implies
+$a^{\mathsf T}y-bs\le\epsilon s\le\epsilon/\delta_{\rm acc}$.
+Alternatively retain $(b+\epsilon)s$ exactly. Affine propagation uses these
+expanded rows and bounds, with outward arithmetic. Every substitution and helper
+row used in deriving the denominator floor pays its own allowance. Scaled or
+relative tolerances need finite magnitude covers; a nominal fixed tolerance is
+not automatically an absolute allowance on an unscaled source row.
+
+More generally, certify that the mapped source accepted points obey
+$l_i-\eta_i^-\le(Av)_i\le u_i+\eta_i^+$ and lie in a finite box
+$[L^{\rm acc},U^{\rm acc}]$. Formula~\eqref{ratio:dual} then uses these expanded
+sides and this expanded box. This pays every row residual with its actual
+multiplier sign, as well as the residual $c-A^{\mathsf T}\pi$. Tangent rounding,
+expression evaluation and coefficient-conversion errors must enter these
+allowances or a separate objective allowance. This follows from the same proof
+as Theorem~\ref{ratio:certificate}, so it covers every accepted source point,
+not just a recovered optimizer.
+
+For an objective carrier with
+$|D(x)z-N(x)|\le\epsilon_z$ the objective may be below the ideal ratio by
+$\epsilon_z/\delta_{\rm acc}$. Subtract the correspondingly scaled allowance
+and any objective evaluator allowance from the certified floor. For a direct
+fractional objective there is no carrier debt, but its actual evaluation error
+still needs a cover. In particular, rescaling a carrier by a small $s$ does not
+preserve its absolute feasibility tolerance.
+
+Missing accepted-domain positivity, an unbounded residual direction, an unknown
+row or evaluator allowance, arithmetic overflow, a work limit, or a failed
+certificate means refusal with no published bound. If an earlier complete
+certificate exists it remains usable. The current prototypes certify exact
+binary64-coefficient source models only; they do not authenticate either solver's
+accepted neighborhood. Production publication is conditional on completing the
+accepted-row accounting above. Exact source bounds must not be silently installed
+as accepted-set bounds.
+
+An exact presolve consumer would additionally need a reversible model/solution
+map, source bounds on eliminated carriers, a containing transformed tolerance
+model, original-point validation for every incumbent and a bound correction on
+return. Merely finding one valid recovered incumbent does not certify its global
+bound. These obligations are why the initial consumer keeps the original solve.
+
+\section{Gate and proposed implementation}
+
+\paragraph{Structural affected set.}
+The proposed set $A$ consists of models whose complete scalar objective is one
+quotient with an affine denominator, or a private objective carrier with that
+identity, and whose numerator is affine or has the oriented form
+\eqref{ratio:profit}. Exact expression identities, coefficient signs and native
+domains must match. The affine part includes constants with their correct
+perspective. A denominator sign normalization is permitted. All coordinates
+retained in the outer packet must have finite source bounds obtainable from the
+declared box and a bounded affine propagation pass, and that pass must prove a
+strict denominator floor and finite ceiling. Unsupported side rows are omitted
+from the packet and remain in the original model. A single-fraction constraint
+with constant right side may be cleared only under its own sign certificate.
+The initial census uses twelve affine propagation sweeps; production also caps
+work at two million coefficient visits, intermediate numbers at 4096 bits and
+packet storage at 128 MiB. Declared finite boxes with a positive denominator
+interval need no propagation. Exceeding any cap refuses. The gate is class C
+until local gate measurements justify calling it cheap.
+
+The source census gives nine candidates for this gate: \texttt{milinfract}, the
+four \texttt{csched} models, \texttt{primary}, \texttt{st\_e32},
+\texttt{ex7\_2\_2} and \texttt{super3t}. This is a proposed source set, not yet
+an asserted import/accepted-domain set or a committed affected list. The first
+five give useful prototype bounds; the other four give weak bounds. Names do
+not enter recognition. The proposed numerical limits are general work budgets;
+Phase 2 must reconcile the counted gate with the source set before declaring $A$.
+
+\paragraph{Bound action.}
+Build the normalized continuous relaxation once at the root, retaining all
+supported affine rows and original bounds and relaxing integrality. For the
+production perspectives use a finite rational tangent bank and a bounded number
+of LP-guided anchors. Solve only to acquire multipliers, verify
+\eqref{ratio:dual} with the accepted-row allowances, and bank the best complete
+certificate. Proposed limits are ten LP calls, an aggregate acquisition allowance
+of at most the smaller of two seconds and five percent of the remaining solve
+time, and two million emitted nonzeros; verification and recognition share the
+solve deadline and their own operation caps. An unfinished verification publishes
+nothing. No wall-clock budget is extended after exhaustion. The action updates a
+dual bound only when it improves the existing bound; it gives no original
+infeasibility, incumbent or completion conclusion. Solver timing and benefit are
+unmeasured. A tight root floor can help pruning, but the original nonlinear
+relaxation and integer search may remain difficult.
+
+\paragraph{SCIP.}
+Implement a named presolver \texttt{fractional} in
+\texttt{src/scip/presol\_fractional.c}, with switch
+\texttt{presolving/fractional/enabled=TRUE}, default off. Read the original model
+before destructive expression aggregation, at the problem-stage transition in
+\texttt{SCIPpresolve} in \texttt{scip\_solve.c}; retain a small owned packet
+across transformation. Acquire LP multipliers with SCIP's LPI/SoPlex, verify with
+directed arithmetic or exact dyadics and charge all time to presolving. Publish
+an original-objective bound through \texttt{SCIPupdateLocalDualbound} at the root,
+which handles original minimization/maximization orientation. Tightening an
+objective carrier is allowed only with its proved affine objective map and
+accepted-row correction. Do not confuse \texttt{SCIPsetObjlimit}, an objective
+cutoff, with a dual floor. All models and original constraints remain in SCIP.
+The existing \texttt{nlhdlr\_perspective.c} detects binary on/off implications;
+it is not a general certificate for the continuous exponential perspective used
+here. No new nonlinear handler or conic dependency is needed for a tangent LP.
+
+\paragraph{Discopt.}
+Implement \texttt{python/discopt/\_relax/fractional\_homogenization.py}, called
+early from \texttt{solve\_model} in \texttt{solver.py}, behind
+\texttt{DISCOPT\_FRACTIONAL\_HOMOGENIZATION=1}, default off. With the switch off,
+do not import or inspect the model. Extract literal model-layer expressions and
+plain affine rows without changing caller objects. Unsupported callbacks,
+custom constraints or options that prevent authenticating the original evaluator
+refuse. Use \texttt{solvers/lp\_backend.py} to propose LP multipliers, then exact
+rational or directed interval verification; its backend's word ``exact'' means a
+simplex/vertex route and is not a replacement for residual verification.
+
+Bank the normalized minimizing floor before route selection, seed the applicable
+search's lower bound and combine it with every return path's independently valid
+bound. Convert back once for maximization, preserving bound provenance and the
+ordinary gap calculation. The existing root-pool and
+\texttt{\_root\_relaxation\_lower\_bound} paths in \texttt{solver.py} show these
+consumers; the latter runs too late to be the sole hook. The diagnostic
+\texttt{eigenvalue\_root\_bound} hook does not affect the search and is not a
+suitable consumer. A dedicated bank must survive early exits and spatial-tree
+taint handling. The existing \texttt{\_relax/perspective.py} handles switched
+convex squares, not this common-denominator normalization.
+
+\paragraph{Why both solvers, and why a separate bound.}
+Both baselines have large gaps on \texttt{milinfract}, \texttt{csched2} and
+\texttt{csched2a}. Discopt also has material headroom on \texttt{csched1} and \texttt{csched1a};
+SCIP already solves it quickly. The verified root LPs support a common bound
+consumer in both solvers. The affine binary formulation is mathematically exact
+and its prototype solves \texttt{milinfract}, but full presolve replacement adds
+source-solution and tolerance obligations. The initial root-bound implementation
+captures substantial demonstrated bound headroom without that extra machinery.
+General-integer expansion, nonlinear-denominator normalization, distinct-ratio
+coupling relaxations and exact presolve replacement are deferred. They remain
+proved possibilities, not parts of the initial affected-set claim.
+
+\paragraph{Required Phase 2 checks.}
+Use observable tests for both objective senses and offsets, a denominator zero or
+sign change, a positivity proof depending on perturbed rows, small positive
+binary-product bounds, negative integer endpoints and unsupported unbounded
+integers. Exercise the variable-right-side fractional-row refusal, extra nonlinear
+row omission, the distinct-ratio counterexample, signed tangent-coordinate debt,
+wrong-sign multipliers, nonzero stationarity residuals and interrupted
+verification. Verify that a rescaled carrier pays its original residual and that
+in-tolerance point violations refuse. Compare imported expressions with the
+source census on the proposed set, and check off-state identity and activity
+markers. Complete the protocol's solver checks before any decision run. No solver
+implementation or decision run belongs to this phase.
