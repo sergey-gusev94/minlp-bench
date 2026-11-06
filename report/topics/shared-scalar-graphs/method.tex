@@ -1,96 +1,337 @@
 \section{What the method does and why it should help}
-Some models define a square and a cube of the same bounded variable through explicit
-equalities, $v=x^2$ and $t=x^3$. Water-network models with pipe flows are a typical
-case. The solver usually relaxes each of these on its own in terms of $x$. That can
-leave combinations of $v$ and $t$ that no value of $x$ produces.
 
-The method adds a two-column linear row in $v$ and $t$ at the root, using the bounds of
-$x$. It adds no column. A violated row removes the current LP point, which can raise
-the root bound and reduce later LP or tree work. It should help on models with such
-equality pairs where the square and cube columns reach the LP. It costs a source scan
-and one extra row with its reoptimization.
+Separate envelopes of several functions of one bounded scalar can use different
+distributions of that scalar. Their joint graph hull requires one distribution
+for every function. For a square and a cube, the hull has a small description:
+two positive semidefinite matrices of order two, equivalently two rotated
+second-order cones. Their linear supports strengthen an LP without a conic solver.
+This is the classical interval moment description. The solver development
+is automatic recognition and bounded linear separation of that description.
+
+The method specified here repeatedly separates both cones at the current root
+LP point, over every eligible square/cube block within a fixed work budget.
+Powers inside larger expressions are included when their coordinates have exact
+graph semantics. The two-column rows $\ell v\le t\le uv$ are only two members
+of this family. The recorded decision and run tables concern those weaker rows;
+they do not measure this stronger separator.
 
 \section{Mathematics}
-\subsection{Valid rows}
-\begin{theorem}\label{shared-scalar-graphs:thm:valid}
-If $v=x^2$, $t=x^3$ and $a\le x\le b$ for real $a,b$, then
-\[
- av-t\le0,\qquad t-bv\le0.
-\]
+\subsection{The cubic interval hull}
+
+Let $\ell<u$ be finite real endpoints and
+$C_{\ell,u}=\operatorname{conv}\{(s,s^2,s^3):\ell\le s\le u\}$.
+For a candidate $(m_1,m_2,m_3)$, put $m_0=1$ and
+\begin{align*}
+ H&=\begin{pmatrix}1&m_1\\m_1&m_2\end{pmatrix},&
+ K&=\begin{pmatrix}m_1&m_2\\m_2&m_3\end{pmatrix},\\
+ A&=K-\ell H
+   =\begin{pmatrix}m_1-\ell&m_2-\ell m_1\\m_2-\ell m_1&m_3-\ell m_2\end{pmatrix},&
+ B&=uH-K
+   =\begin{pmatrix}u-m_1&um_1-m_2\\um_1-m_2&um_2-m_3\end{pmatrix}.
+\end{align*}
+
+\begin{theorem}\label{shared-scalar-graphs:thm:hull}
+A candidate belongs to $C_{\ell,u}$ if and only if $A\succeq0$ and
+$B\succeq0$. Every such point is a convex combination of at most two graph
+points. Negative and zero-crossing intervals are allowed.
 \end{theorem}
 \begin{proof}
-$t-av=(x-a)x^2\ge0$ and $bv-t=(b-x)x^2\ge0$, since $x^2\ge0$. No sign assumption on
-$a$, $b$ or $x$ is used, so the bounds may be negative or cross zero.
+On the graph at $s$, the matrices are respectively
+$(s-\ell)(1,s)^\top(1,s)$ and $(u-s)(1,s)^\top(1,s)$.
+Both are positive semidefinite; averaging proves necessity.
+
+Conversely, $A+B=(u-\ell)H$ implies $H\succeq0$, and the top left
+entries give $\ell\le m_1\le u$. If $H$ is positive definite, give
+$\mathbb R^2$ the inner product $\langle a,b\rangle_H=a^\top Hb$.
+The operator $T=H^{-1}K$ is self-adjoint in this inner product and obeys
+$\ell I\preceq T\preceq uI$. Its eigenvalues therefore lie in $[\ell,u]$.
+For the coordinate vectors $e_0,e_1$, $Ke_0=He_1$, so $Te_0=e_1$.
+Consequently
+\[
+ \langle e_0,e_0\rangle_H=1,\quad
+ \langle e_0,Te_0\rangle_H=m_1,\quad
+ \langle e_0,T^2e_0\rangle_H=m_2,\quad
+ \langle e_0,T^3e_0\rangle_H=m_3.
+\]
+The last two expressions are $\langle e_1,e_1\rangle_H$ and
+$\langle e_1,Te_1\rangle_H=e_1^\top Ke_1$.
+Expand $e_0$ in an $H$-orthonormal eigenbasis. The squared coefficients
+are nonnegative weights summing to one; the identities give their moments
+of orders zero through three. There are at most two atoms.
+
+If $H$ is singular, $m_2=m_1^2$. For $z=(-m_1,1)^\top$,
+$z^\top(A+B)z=0$ implies $Az=Bz=0$: a positive semidefinite matrix with
+zero quadratic form on $z$ annihilates $z$, as follows by diagonalization.
+Thus $Kz=0$, giving $m_3=m_1m_2=m_1^3$.
+This is the graph point at $m_1$.
 \end{proof}
 
-\paragraph{The rows are not implied by separate envelopes.}
-Let $x\in[0,1]$. The point $(x,v,t)=(\tfrac12,\tfrac14,\tfrac12)$ satisfies the square
-envelope $x^2\le v\le x$ and the cube envelope $x^3\le t\le x$, yet $t-bv=\tfrac14>0$.
+For $M=\bigl(\begin{smallmatrix}a&b\\b&c\end{smallmatrix}\bigr)$,
+\[
+ M\succeq0
+ \quad\Longleftrightarrow\quad a,c\ge0,\ ac\ge b^2
+ \quad\Longleftrightarrow\quad \|(2b,a-c)\|_2\le a+c.
+\]
+The principal-minor test proves the first equivalence, including $a=0$,
+which forces $b=0$. Squaring the norm inequality, retaining $a+c\ge0$,
+proves the second. Determinants alone are insufficient.
+If $\ell=u$, the hull is the singleton $(\ell,\ell^2,\ell^3)$;
+normalization is unnecessary. Infinite endpoints are outside this theorem.
 
-\paragraph{The equalities are needed.}
-With only $t\ge x^3$, the point $x=v=0$, $t=1$ satisfies the premises for $x\in[0,1]$
-and violates $t-bv\le0$. So a one-sided auxiliary variable of the nonlinear relaxation
-cannot in general be used as $t$ or $v$. The method reads the rows of the original model, where the
-relation is an enforced equality.
+\subsection{Linear separation}
 
-\paragraph{Renamed carriers.}
-If the original model has the literal equality $u-v=0$, then $u$ can replace $v$ in the
-theorem. This lets the rows reach LP columns when presolve has kept only an alias of
-the original carrier. General affine or aggregated relations are not used, because
-presolve aggregation records can round coefficients.
+For any real direction $(a,b)$, the nonnegative polynomials
+$(s-\ell)(a+bs)^2$ and $(u-s)(a+bs)^2$ yield
+\begin{align}
+ -\ell a^2+(a^2-2\ell ab)m_1+(2ab-\ell b^2)m_2+b^2m_3&\ge0,
+       \label{shared-scalar-graphs:eq:lower}\\
+ ua^2+(2uab-a^2)m_1+(ub^2-2ab)m_2-b^2m_3&\ge0.
+       \label{shared-scalar-graphs:eq:upper}
+\end{align}
+These are $q^\top Aq\ge0$ and $q^\top Bq\ge0$ for $q=(a,b)^\top$.
+A negative eigenvector of either matrix supplies a separating row.
+Conversely, all these rows imply the exact hull by
+Theorem~\ref{shared-scalar-graphs:thm:hull}. Diagonal violations can use
+coordinate vectors. No SDP solve or determinant linearization is needed.
 
-\subsection{Recognition and separation}
-\paragraph{Source scan, once per transformed problem.}
-Scan the original constraints in linear time and collect:
-\begin{itemize}
-\item \emph{power equalities} $\pm(x^p-y)=0$ with $p\in\{2,3\}$ and a variable base;
-\item \emph{unit equalities} $\pm(u-w)=0$.
-\end{itemize}
-Each must be original, global, nonmodifiable, enforced and checked, with sides and
-constant exactly zero and unit coefficients exactly opposite. A \emph{triple} is a
-square and a cube equality on the same base with distinct carriers, where the declared
-bounds of $x$ are finite, satisfy $a<b$, have magnitude at most $10^6$, and, if
-nonzero, magnitude at least $10^{-6}$.
+The choice $(a,b)=(0,1)$ gives only $\ell m_2\le m_3\le um_2$.
+Their weakness is strict: on $[0,1]$, the point $(1/2,1/4,1/4)$ satisfies
+these rows and both separate graph hulls
+$m_1^2\le m_2\le m_1$, $m_1^3\le m_3\le m_1$.
+But $B$ has determinant $-1/16$.
 
-\paragraph{Separation, at a root LP.}
-The pass needs an optimal LP and no pending cuts. For each triple, re-read the source
-rows and check the bounds. Find the LP columns of $x,v,t$, each directly or through a
-walk over unit equalities visiting at most 32 variables, and require them to be
-distinct. Consider both rows, except that a row with a zero endpoint is skipped because
-it is just a bound on $t$. Build each remaining row, and require that it is applicable,
-efficacious by SCIP's root threshold, new in the cut pool and not already in the LP.
-Add the row with the highest efficacy. At most one row is added per solve.
+\paragraph{Scaling and points to separate.}
+For direction selection, use $z=(s-\ell)/d$, $d=u-\ell>0$, whose moments are
+\[
+ n_1=\frac{m_1-\ell}{d},\qquad
+ n_2=\frac{m_2-2\ell m_1+\ell^2}{d^2},\qquad
+ n_3=\frac{m_3-3\ell m_2+3\ell^2m_1-\ell^3}{d^3}.
+\]
+The two localizers become
+\[
+ \begin{pmatrix}n_1&n_2\\n_2&n_3\end{pmatrix},\qquad
+ \begin{pmatrix}1-n_1&n_1-n_2\\n_1-n_2&n_2-n_3\end{pmatrix}.
+\]
+Evaluate them using the current optimal LP solution's base and power
+coordinates. Evaluating $(x,x^2,x^3)$ at the LP base alone always gives a
+graph point and cannot separate anything. Convert a normalized direction
+back by expanding its nonnegative polynomial in $s$.
+A computed eigenvector is only a proposal; its accuracy affects strength,
+not validity, if the final polynomial and exported row are certified.
 
-\paragraph{Complexity.}
-The scan is linear in the number of original constraints, limited to 20000 constraints
-and variables. Matching is limited to 1024 power equalities and 256 triples. Exceeding either limit
-discards all triples, and the separator does nothing.
-A unit-equality walk is limited to 1024 unit equalities and 32 visited variables. Each
-solve has at most 64 calls and 64 nonzero row candidates, and a budget of $10^6$ abstract
-work units, all under the solve's time limit.
+\subsection{Exact carriers and nested expressions}
 
-\subsection{Numerical contract}
-A stored binary64 endpoint is an exact real number, and the theorem is applied to that
-number. The coefficient of $v$ is a copy or negation of it, the coefficient of $t$ is
-$\pm1$, and the right-hand side is zero. There is no arithmetic, scaling or cleanup, so
-no rounding enters the row. After construction, the row is read back. It must have
-exactly the two columns and coefficients, zero constant and right-hand side, an infinite
-left-hand side, and global, nonmodifiable status. Otherwise it is refused.
+An exact carrier means $y=f(x)$ at every feasible point of the lifted
+formulation. Source equalities $v=x^2,t=x^3$ give such carriers.
+Such equalities must be global, nonmodifiable, enforced and checked;
+a relaxation-only row is not a source definition.
+Literal unit aliases can be followed. General affine substitutions require
+exact arithmetic and certified export; nearly matching coefficients are
+not identities.
 
-On a build declared to use IEEE binary64 arithmetic, with the standard rounding mode and
-no flush-to-zero, an outward-rounded floating-point screen skips rows that cannot pass the
-efficacy threshold or beat the current best. A skip only avoids work. Any unsupported
-case builds the row and uses SCIP's own checks.
+For powers inside larger expressions, replace their recorded occurrences
+by common carriers $v,t$ and add $v=x^2,t=x^3$.
+An original feasible point extends by evaluating its powers. Conversely,
+substitution of the definitions recovers every original expression.
+Thus this is an exact extended formulation, even inside products,
+constraints or objectives. Retain all original rows and expression domains.
+Add no absent powers merely to complete a moment sequence.
+Repeated products of one scalar can be recognized exactly.
+A common affine argument can itself be lifted once and used as the scalar,
+with certified bounds on that argument. Do not round an algebraic rescaling
+of an expression into a supposedly equivalent definition.
 
-Validity holds for exactly feasible points of the stored model. A point that is feasible
-only within solver tolerances has no such guarantee.
+A one-sided auxiliary column is not automatically an exact carrier.
+For example, $v\ge x^2,t\ge x^3$ on $[0,1]$ allows $x=v=0,t=1$,
+which violates a graph-hull row.
+More precisely, a valid graph support
+$c_0+c_1x+\sum_jc_jf_j(x)\ge0$ remains valid on one-sided carriers if
+$c_j\ge0$ for every $y_j\ge f_j(x)$ and $c_j\le0$ for every
+$y_j\le f_j(x)$. Add the signed nonnegative slacks to prove this claim.
+Without these sign conditions, establish exact graph semantics or refuse.
+Keep the nonlinear definitions: replacing them by their hull gives a
+relaxation, not an equivalent nonlinear model.
 
-\section{Implementation}
+\subsection{Several functions and higher powers}
+
+For real continuous $f_1,\ldots,f_k$ on a compact interval $I$, write
+$\phi(s)=(s,f_1(s),\ldots,f_k(s))$. Then
+\[
+ \operatorname{conv}\phi(I)=
+ \left\{\sum_{i=1}^{k+2}w_i\phi(s_i):
+ w_i\ge0,\ \sum_iw_i=1,\ s_i\in I\right\}.
+\]
+Indeed any longer convex combination in $\mathbb R^{k+1}$ has an affine
+dependence. Subtract a multiple of that dependence from the weights until
+one vanishes, and repeat. The right side is a continuous image of a compact
+simplex times $I^{k+2}$, so the hull is compact.
+
+For any coefficients $c$, a certified bound
+\[
+ L\le\min_{s\in I}\left(c_1s+\sum_{j=1}^kc_{j+1}f_j(s)\right)
+\]
+gives the valid row $c_1x+\sum_jc_{j+1}y_j\ge L$.
+With every direction and exact minima these rows describe the hull:
+a point outside a compact convex set has a strictly separating hyperplane.
+Finitely many directions or weaker bounds give only an outer approximation.
+A sampling LP may propose a direction, but samples cannot certify its offset.
+Continuity throughout $I$ matters: reciprocals crossing zero and logarithms
+outside their domain are not included.
+Intersecting this hull with other model rows is valid but need not equal
+the hull obtained by imposing those rows at every atom.
+
+There is an exact extension for consecutive powers through odd degree
+$2r+1$. Set $m_0=1$, $H_r=(m_{i+j})_{i,j=0}^r$,
+$K_r=(m_{i+j+1})_{i,j=0}^r$.
+The inequalities $K_r-\ell H_r\succeq0$ and $uH_r-K_r\succeq0$
+describe their interval moment hull. Here is a proof including singular
+matrices. Their sum gives $H_r\succeq0$, and the zero-quadratic-form
+argument above gives $\ker H_r\subseteq\ker K_r$.
+On the quotient by $\ker H_r$, the bilinear form $a^\top K_rb$
+therefore defines a self-adjoint operator $T$ with spectrum in $[\ell,u]$.
+Moment consistency gives $Te_j=e_{j+1}$ on this quotient for $j<r$.
+Hence $T^je_0=e_j$ for $j\le r$.
+For $h\le2r$, choose $i,j\le r$ with $i+j=h$; then
+$\langle e_0,T^he_0\rangle=m_h$. For $h=2r+1$, use
+$\langle e_r,Te_r\rangle=m_{2r+1}$.
+Spectral weights of $e_0$ give at most $r+1$ graph atoms.
+Necessity follows by averaging rank-one localizers, as in the cubic proof.
+Missing moments require new coordinates; independent cubic blocks do not
+imply this larger hull.
+
+\section{Separation policy and numerical contract}
+
+\paragraph{Structural gate and work.}
+With the feature enabled, traverse the expression DAG once, grouping
+squares and cubes by their exact common scalar argument. The initial
+recognizer covers bare variables, repeated products and common
+multiplicatively scaled variable arguments; translated affine arguments
+are deferred.
+Require a nonconstant scalar with a certified finite global interval and
+usable graph coordinates. Skip binary scalars, whose powers coincide.
+A fixed scalar needs no cone.
+No model name, family, total model size or data value selects the method.
+Bound the scan by 100000 DAG visits and all detection and separation by
+two million counted work units. Retain at most 1024 complete blocks in
+deterministic order. These are resource limits, not applicability tests.
+Incomplete blocks cause no reformulation. With the switch off, do no scan.
+
+Use optimal root LP solutions. Propose at most one negative eigenvector row
+per cone per block per call, certify it, discard duplicates and submit the
+128 most efficacious rows at most. Reoptimization belongs to the ordinary
+solver loop; the next call separates its new point.
+Limit each solve to 32 calls and 4096 submitted rows, and obey its time limit.
+An exact pass finding no violated direction certifies membership of the
+inspected blocks. A budget stop, numerical refusal or lack of efficacious
+rows certifies nothing. Finite separation never claims to impose the exact
+cones. Use no unconditional tangent grid and no new separation below the root.
+Cuts from global intervals remain valid in the tree.
+Node-local intervals would require local cuts and are deferred.
+
+\paragraph{Polynomial certificate and stored row.}
+Treat finite stored binary64 endpoints and direction components as exact
+dyadic rationals. Expand the corresponding nonnegative polynomial exactly,
+or use outward interval arithmetic proving coefficient enclosures.
+This proves validity without trusting an eigenvalue computation.
+Overflow, unresolved cancellation on a narrow interval or an exhausted
+arithmetic budget causes refusal. Use no arbitrary endpoint-magnitude cutoff.
+
+For an exact row $c^\top y\ge r$, let its exported coefficients be
+$\widehat c$, and $\Delta=\widehat c-c$. With certified bounds
+$L_j\le y_j\le U_j$, choose
+\[
+ \widehat r\le r+\sum_j\min(\Delta_jL_j,\Delta_jU_j).
+\]
+Then $\widehat c^\top y=c^\top y+\Delta^\top y\ge\widehat r$.
+Compute the correction outward; graph-coordinate bounds follow outward
+from the scalar interval. Refuse if a nonzero correction needs an infinite
+bound. Exact power-of-two scaling is allowed, but certify the final row.
+Column aggregation, coefficient dropping, near-integer rounding and
+cleanup can change validity. Certify their actual stored result with its
+actual columns, or refuse before submitting the row.
+Never silently relax or rescale original nonlinear definitions.
+
+\paragraph{Three outcomes.}
+Enclose the proposed stored row's slack at the LP point and use the solver's
+own feasibility tolerance in its actual row normalization.
+A proved nonnegative slack is satisfied. A proved violation beyond the
+tolerance may be separated, also subject to solver efficacy.
+An enclosure overlapping zero or the tolerance band is ambiguous: that
+candidate attempt refuses and changes nothing.
+A negative floating eigenvalue alone is neither a row test nor a cutoff proof.
+This separator does not accept primal solutions, declare original rows
+satisfied or exclude source assignments by exact decimal tests.
+Validity concerns the exact stored model; tolerance-feasible points of
+original nonlinear rows need not belong to its exact graph hull.
+Incumbent checks remain the original solver row checks.
+Do not use a cut as a shortcut to certify an original solution or to claim
+infeasibility from a borderline source residual.
+
+\section{Per-solver design}
+
 \paragraph{SCIP.}
-The plugin is the separator \texttt{sharedscalar} (\texttt{src/scip/sepa\_sharedscalar.c}),
-a delayed separator that runs only at the root. The switch is
-\texttt{separating/sharedscalar/enabled=TRUE}. The gate is the source scan when the
-transformed problem is initialized. If there is no triple, every later call returns at
-once. Otherwise each root call checks the LP state, re-reads the source rows and tests the
-rows at the LP point. The action adds one global, removable row. Copies of the problem
-inside sub-SCIPs do not inherit this data.
+Keep the feature name \texttt{shared-scalar-cubic-cuts}, separator
+\texttt{sharedscalar}, and default-off switch
+\texttt{separating/sharedscalar/enabled=TRUE}.
+The scan and exact lifts belong with the feature's initialization and
+presolve support; repeated row generation belongs in
+\texttt{src/scip/sepa\_sharedscalar.c}.
+Reuse exact source carriers first.
+For nested powers, prepare complete exact lifts before changing constraints,
+rebuild affected nonlinear expressions with their sides and flags preserved,
+and add defining equalities. SCIP's expression-changing API is restricted
+to problem stage; a presolve implementation must create replacement
+constraints rather than call that API at an illegal stage.
+Include the nonlinear objective epigraph constraint in this treatment.
+
+\texttt{SCIPgetExprAuxVarNonlinear} can return a one-sided coordinate.
+Positive and negative expression locks distinguish its two directions;
+requesting an auxiliary variable does not create an equality.
+After presolve, map exact carriers to active LP columns. Certify affine
+aggregations or skip blocks whose columns cannot be used.
+Build global removable rows, verify their stored coefficients and sides,
+and use SCIP's feasibility and efficacy tests.
+Do not copy feature state into sub-SCIPs.
+
+This is class G: a budgeted structural scan followed by action on recognized
+blocks. Define the affected set conservatively by square and cube monomial
+occurrences of the same source variable, including nested powers and scalar
+factors. Keep candidates without finite declared bounds in this set:
+ordinary global propagation may supply a finite interval. Argument matching,
+presolve and numerical refusals can narrow activation.
+Report both gate time and submitted rows, including lift time if no cut follows.
+Without a complete recognized block, leave the model and search unchanged.
+
+\paragraph{Discopt.}
+Implement the same method behind the default-off switch
+\texttt{DISCOPT\_SHARED\_SCALAR\_}\allowbreak\texttt{CUBIC\_CUTS=1},
+with the same class G gate
+and work budgets.
+The uniform factorable relaxation already registers bare powers in
+\texttt{monomial\_map} and exposes column identities.
+Collect blocks there, including existing nested-power lifts.
+Separate in the root solve/reoptimization path of
+\texttt{python/discopt/\_relax/mccormick\_lp.py}; keep the mathematics and
+export in a cohesive \texttt{shared\_scalar.py} module.
+These relaxation-only coordinates have exact-graph image semantics,
+as in the validity argument for their ordinary envelopes.
+An arbitrary user epigraph variable has no such guarantee.
+
+Use the existing inherited-cut mapping to carry global root cuts into node
+LPs by semantic column identities, not column numbers alone.
+Keep the last valid bound if a later LP solve stops without a certified bound.
+An applicable native-kernel path must also receive the root cuts as fixed
+rows through its existing row interface, with identity checks.
+An unavailable root-separation hook there is an integration task, not a data
+reason to omit discopt: its baseline leaves seven explicit-carrier targets
+unfinished at 600 seconds.
+
+\paragraph{Scope.}
+Implement the cubic specialization in both solvers.
+Defer higher moment matrices, missing-moment lifts, general affine alias
+elimination and global certification of arbitrary function combinations.
+The general support construction is valid but adds direction search and
+scalar global minimization to every cut.
+Two constant-size localizer tests already address substantial unfinished
+structure. Evidence of a useful violation beyond ordinary relaxation on a
+different function class should precede a general curve-hull implementation.
