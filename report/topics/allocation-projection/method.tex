@@ -1,0 +1,443 @@
+\section{What the method does and why it should help}
+
+Continuous allocations coupled by demand balances can hide a small cost function
+of the opening binaries. The method keeps the original model and adds affine
+lower bounds on an owned allocation cost. It first projects a separable
+perspective relaxation, including the allocation caps. It can then strengthen a
+supporting row by pooling curvature across customers and using binary identities.
+It supplies neither an incumbent nor an optimality claim.
+
+The first step can deliver many allocation tangents as one row per customer.
+The second step can exceed the complete separable perspective relaxation because
+all customers use the same opening decisions. Neither step is a new general
+perspective or Benders principle. The development to test is their inexpensive
+source recognition, cap-aware projection and verified shared-binary correction.
+The topic is separate from \texttt{onehot-transport-floor}, which bounds costs
+between discrete labels; the allocations here are continuous and divisible.
+
+\section{Mathematics}
+
+\subsection{Source class and ownership}
+
+Let $z_i\in\{0,1\}$, and consider disjoint allocation variables with
+\begin{equation}\label{allocation-projection:source}
+ \sum_{i\in I_j}x_{ij}=d_j,\qquad
+ 0\le x_{ij}\le u_{ij}z_i,\qquad
+ C(x)=\sum_j\sum_{i\in I_j} f_{ij}(x_{ij}).
+\end{equation}
+Demands and finite caps are nonnegative. Each $f_{ij}$ is continuous and convex
+on $[0,u_{ij}]$, with $f_{ij}(0)=0$. Missing arcs are omitted. An owned carrier
+$\theta$ satisfies $\theta\ge C(x)$; equivalently, introduce an epigraph for
+this contribution while retaining the entire remaining objective. A nonzero
+on-state baseline in a cost belongs in its opening coefficient, and a global
+constant belongs in the objective constant. No coefficient can pay for two
+allocation blocks. Positive weighted balances reduce to this notation by
+$y_{ij}=a_{ij}x_{ij}$ with $a_{ij}>0$, changing both caps and costs.
+
+Other rows may couple these variables and remain in the model. The following
+lower bounds survive such rows, but exact elimination does not. The initial
+implementation admits positive quadratic costs $f_{ij}(x)=q_{ij}x^2$, affine
+remaining objective terms, and explicit affine balances and on/off links.
+A second admitted representation has private nonnegative carriers $t_{ij}$,
+positive cost $q_{ij}t_{ij}$ and rows $x_{ij}^2\le t_{ij}z_i$.
+Carrier bounds and all additional carrier uses remain; no substitution deletes
+them. A general convex remainder in the objective needs separate ownership and
+is outside the initial gate.
+
+Zero demands are omitted from the quadratic lower-bound producer: their square
+cost is nonnegative, even when extra rows prevent setting their flows to zero.
+Zero caps are omitted. A positive demand with no usable arc is left to the
+ordinary solver. Negative demands, nonpositive quadratic coefficients, uncertain
+signs and unsupported ownership cause refusal. The same binary may control
+several arcs; their reciprocal and support coefficients add.
+
+\subsection{Fixed openings and exactness limits}
+
+For $q_i>0$, fixed open set $S$ and demand $d>0$, weighted Cauchy--Schwarz gives
+\begin{equation}\label{allocation-projection:reciprocal}
+ \sum_{i\in S}q_ix_i^2\ge\frac{d^2}{\sum_{i\in S}1/q_i}.
+\end{equation}
+Equality requires $x_i=d/(q_i\sum_{k\in S}1/q_k)$. Thus the reciprocal is the
+exact fixed-set cost if and only if this allocation respects every retained
+restriction. For independent customers, $u_{ij}\ge d_j$ suffices for all
+nonempty sets. Smaller caps or shared capacities can destroy equality.
+An empty available set is infeasible for positive demand; the reciprocal at
+zero is interpreted as $+\infty$, never evaluated numerically.
+
+With caps, a fixed set is feasible exactly when $\sum_{i\in S}u_i\ge d$.
+Its unique quadratic minimizer is
+\[
+ x_i=\min(u_i,a/q_i),\quad i\in S,
+ \qquad \sum_{i\in S}\min(u_i,a/q_i)=d.
+\]
+Indeed these coordinates minimize $q_ix_i^2-2ax_i$ on their intervals;
+summing the scalar inequalities proves optimality. Strict convexity proves
+uniqueness. The root exists by continuity, including full saturation; at full
+saturation any sufficiently large price works. Sorting the breakpoints $q_iu_i$
+finds a root by affine interpolation. Zero denominators are skipped, equal
+breakpoints are processed together and breakpoint roots are allowed.
+No subset enumeration is needed to price a fixed opening vector.
+
+\subsection{The capped perspective projection}
+
+Define the closed perspective value, for $z\ge0$,
+\begin{equation}\label{allocation-projection:perspective}
+ P_j(z)=\min\left\{\sum_i z_i f_{ij}(x_i/z_i):
+       \sum_i x_i=d_j,\ 0\le x_i\le u_{ij}z_i\right\}.
+\end{equation}
+A zero opening forces zero flow and contributes zero. The value is infinite
+outside $\sum_i u_{ij}z_i\ge d_j$. On binary openings it is the exact capped
+fixed-set cost without extra rows, and is a lower bound with extra rows.
+
+Put $H_{ij}(\lambda)=\max_{0\le y\le u_{ij}}
+\{\lambda y-f_{ij}(y)\}$. Then
+\begin{equation}\label{allocation-projection:dual}
+ P_j(z)=\sup_{\lambda\in\mathbb R}
+ \left\{\lambda d_j-\sum_i z_iH_{ij}(\lambda)\right\}.
+\end{equation}
+To prove weak duality, sum $z_if_{ij}(x_i/z_i)\ge
+\lambda x_i-z_iH_{ij}(\lambda)$. For equality, with $z$ fixed the feasible
+allocation box is compact and its convex cost is continuous. Its value as a
+function of demand, extended by infinity, is proper, closed and convex.
+Conjugacy gives its biconjugate, exactly the supremum in
+\eqref{allocation-projection:dual}. This proves equality even at domain
+endpoints where a finite maximizing price need not exist for a general cost.
+It does not assume a Slater point at full saturation.
+
+Consequently every price gives the globally valid affine cut
+\begin{equation}\label{allocation-projection:support}
+ \theta\ge\sum_j\lambda_jd_j-
+               \sum_i z_i\sum_j H_{ij}(\lambda_j).
+\end{equation}
+Prices of equality rows are unrestricted. For $f(x)=qx^2$,
+\[
+ H(\lambda)=
+ \begin{cases}
+ 0,&\lambda\le0,\\
+ \lambda^2/(4q),&0\le\lambda\le2qu,\\
+ \lambda u-qu^2,&\lambda\ge2qu.
+ \end{cases}
+\]
+At a feasible fractional anchor $v$, acquire a price from
+$\sum_i v_i\min(u_i,\max(0,\lambda/(2q_i)))=d$.
+This is the same breakpoint scan with weights $v_i$; zero weights and full
+saturation need explicit treatment. Arbitrary prices remain valid if acquisition
+is stopped. An infeasible anchor does not establish infeasibility of the model.
+
+Without caps, write $a_{ji}=\sum_{\text{arcs controlled by }i}1/q_{ij}$,
+$s_j(z)=a_j^Tz$ and $F(z)=\sum_jd_j^2/s_j(z)$. The uncapped perspective
+projection is exactly $F$. Its tangent is
+\[
+ F(z)\ge\sum_j\left(2d_j^2/s_j(v)-
+                           d_j^2s_j(z)/s_j(v)^2\right).
+\]
+Capped projection dominates $F$, sometimes strictly. For example, at demand one,
+$q=(1,100)$ and $z=(1/2,1/2)$ with unit caps, the balance forces $x=z$.
+The perspective cost is $50.5$, whereas the reciprocal is $200/101$.
+Replacing the capped relaxation by the reciprocal loses information.
+
+Conversely, the complete bank of \eqref{allocation-projection:support} has
+exactly the capped perspective projection. It cannot improve its exact root
+bound. Its potential advantage over ordinary per-arc perspective cuts is
+fewer rows and faster delivery of the same projected cost information.
+Summing arc cuts at the optimizing per-customer price proves this equivalence;
+independent finite tangent banks need not contain those prices.
+
+\subsection{Pooled reciprocal remainder}
+
+Fix a binary face, let $I$ be its free coordinates and $U$ its upper corner.
+Choose an anchor $v$ in that face with positive customer denominators. Define
+\begin{equation}\label{allocation-projection:gram}
+ G=\sum_j\frac{d_j^2 a_{jI}a_{jI}^T}{s_j(v)^2s_j(U)}.
+\end{equation}
+For every feasible binary vector on the face,
+\begin{equation}\label{allocation-projection:remainder}
+ F(z)\ge F(v)+\nabla F(v)^T(z-v)+(z_I-v_I)^TG(z_I-v_I).
+\end{equation}
+Indeed $1/s-1/r+(s-r)/r^2=(s-r)^2/(r^2s)$, and
+$0<s_j(z)\le s_j(U)$. Apply this identity to each customer and sum.
+This is an anchor remainder bound, not a uniform Hessian bound.
+
+If $D=\operatorname{diag}(\delta_i)\ge0$ and $G-D\succeq0$, the binary identity
+$(z_i-v_i)^2=(1-2v_i)z_i+v_i^2$ gives the affine cut
+\begin{equation}\label{allocation-projection:pooled}
+ \theta\ge F(v)+\nabla F(v)^T(z-v)+
+            \sum_{i\in I}\delta_i\bigl((1-2v_i)z_i+v_i^2\bigr).
+\end{equation}
+All curvature corrections share this single matrix budget. Summing independently
+maximal diagonal or rank-one corrections without checking their sum is invalid.
+The correction at the anchor is $\sum_i\delta_iv_i(1-v_i)$.
+
+Pooling can be essential. A rank-one matrix $aa^T$ with at least two positive
+coordinates admits no nonzero nonnegative diagonal minorant: a kernel vector
+supported on any selected pair disproves a positive entry. In contrast, the
+sum in \eqref{allocation-projection:gram} is positive definite whenever its
+positive-weight reciprocal rows span the free coordinate space. A singular
+matrix can still fund a selected direction, but cannot fund a coordinate that
+is nonzero in one of its kernel vectors.
+
+A simple certificate for a positive definite $G$ uses $M=G^{-1}$,
+$s_i=M_{ii}$ and
+\[
+ r=\min\left\{|I|,\max_i\frac{\sum_k|M_{ik}|}{s_i}\right\},
+ \qquad \delta_i=1/(r s_i).
+\]
+To verify it, $S^{-1/2}MS^{-1/2}$, with $S=\operatorname{diag}(s_i)$,
+has trace $|I|$ and is similar to $S^{-1}M$. Its largest eigenvalue is bounded
+by both the trace and the absolute row-sum bound $r$. Therefore
+$D^{1/2}MD^{1/2}\preceq I$, equivalently $D\preceq G$.
+The alternative single-coordinate budget $\delta_i=1/M_{ii}$ is valid by
+metric Cauchy--Schwarz; choose between these proposals by their anchor
+corrections. A floating inverse proposes coefficients only. Publication still
+requires the independent matrix check below.
+
+\paragraph{Strict strength beyond separate perspectives.}
+Take three unit-demand customers, three openings and reciprocal rows given by
+$A=I+\boldsymbol{1}\boldsymbol{1}^T$, with unit caps and $q_{ij}=1/A_{ji}$.
+At $v=(1/2,1/2,1/2)$, all denominators are two. The allocations
+$x_{ij}=A_{ji}/4$ meet their caps and attain total perspective cost $3/2$.
+With unit opening costs, the perspective optimum is three: the reciprocal
+tangent gives $\theta+\sum_i z_i\ge3$ and this point attains it.
+Since $A^TA=I+5\boldsymbol{1}\boldsymbol{1}^T$,
+$G=A^TA/16\succeq I/16$. The pooled row is
+$\theta+\sum_i z_i\ge3+3/64$, a strict improvement.
+Each customer's candidate also belongs to its complete independent integer
+cost hull: mix its favored singleton and the complementary two-open set
+equally, using their true optimal allocations. Thus independent customer cuts
+alone need not supply this shared-binary correction. This is a constructed
+relaxation example, not a native performance prediction.
+
+\subsection{Cap-active remainder, general demands and costs}
+
+For quadratic costs let $v$ be a feasible anchor and $\lambda_j$ a finite
+maximizer in \eqref{allocation-projection:dual}. Set
+\[
+ \rho_{ij}=\min(u_{ij},\max(0,\lambda_j/(2q_{ij}))),\quad
+ T_j(z)=\lambda_jd_j-\sum_i z_iH_{ij}(\lambda_j),\quad
+ S_j=\sum_i U_i/q_{ij}>0.
+\]
+For every $0\le z\le U$,
+\begin{equation}\label{allocation-projection:caprem}
+ P_j(z)\ge T_j(z)+\frac{\bigl(\sum_i\rho_{ij}(z_i-v_i)\bigr)^2}{S_j}.
+\end{equation}
+For a proof put $D_j(\lambda;z)=\lambda d_j-\sum_i z_iH_{ij}(\lambda)$.
+The conjugate is continuously differentiable with derivative
+$H'_{ij}(\lambda)=\min(u_{ij},\max(0,\lambda/(2q_{ij})))$,
+whose Lipschitz constant is $1/(2q_{ij})$.
+Thus $D_j'$ has Lipschitz constant at most $S_j/2$. Integrating its derivative
+bound gives $D_j(\lambda+h;z)\ge D_j(\lambda;z)+D_j'(\lambda;z)h-S_jh^2/4$.
+At the anchor price $D_j'=-\sum_i\rho_{ij}(z_i-v_i)$.
+Choose $h=2D_j'/S_j$ and take the dual supremum. Prices are unrestricted, so
+this step can cross any cap breakpoint without a domain issue. The inequality
+is automatic when $P_j(z)=+\infty$.
+
+Sum \eqref{allocation-projection:caprem}, using
+$G_{\rm cap}=\sum_j\rho_{jI}\rho_{jI}^T/S_j$ and baseline $\sum_jT_j$,
+then apply the same jointly certified diagonal and binary identity.
+When every arc is uncapped at the anchor this reduces exactly to
+\eqref{allocation-projection:gram}. Otherwise neither pooled cut bank is
+asserted to dominate the other; retain accepted rows from both.
+The proof also permits $qx^2+cx$, using
+$\rho=\operatorname{clip}((\lambda-c)/(2q),0,u)$.
+For general $m_{ij}$-strongly convex costs, conjugate derivatives are
+$1/m_{ij}$-Lipschitz and the denominator becomes
+$2\sum_i U_i/m_{ij}$. Convexity alone supplies supports but no positive
+uniform quadratic remainder by this argument. General costs are theoretical
+extensions, not initial implementation promises.
+
+\subsection{Shared capacities and other extensions}
+
+Shared rows $\sum_jx_{ij}\le C_i z_i$ leave all preceding lower cuts valid,
+but usually make the customerwise fixed-set value inexact. A stronger dual
+support, for $\mu_i\ge0$, is
+\[
+ \theta\ge\sum_j\lambda_jd_j-
+  \sum_i z_i\left(\mu_i C_i+\sum_j H_{ij}(\lambda_j-\mu_i)\right).
+\]
+Add $\mu_i(\sum_jx_{ij}-C_iz_i)\le0$ to the cost, dualize demand and minimize
+each scalar on-state interval to prove the displayed sign and inequality.
+Optimizing these prices is extra work; it is not a closed-form reciprocal.
+Additional arbitrary coupling can be omitted for a bound but cannot be omitted
+for reconstruction or an exact reformulation.
+
+Integer aggregate directions can replace diagonal entries if
+$G-\sum_\ell\eta_\ell c_\ell c_\ell^T\succeq0$ with integer $c_\ell$.
+For $\xi=c_\ell^Tv_I$ and $k=\lfloor\xi\rfloor$ use
+\[
+ (c_\ell^Tz_I-\xi)^2\ge
+ (2k+1-2\xi)c_\ell^Tz_I+\xi^2-k(k+1).
+\]
+The difference is $(c_\ell^Tz_I-k)(c_\ell^Tz_I-k-1)\ge0$.
+This proves validity but supplies no cheap useful direction. Normal-form,
+graph-parity and approximate graph-template producers, or specialized sharp
+cap-pattern coefficients, are deferred until a native violation justifies
+their extra recognition and numerical contracts. They are not prerequisites
+for the projection or diagonal method.
+
+\section{Numerical contract and bounded acquisition}
+
+All preceding theorems concern exact stored model coefficients and binary
+labels. Recognition uses the solver's stored dyadics, not reconstructed decimal
+strings. Demand equalities, zero off-values and carrier ownership must be
+established by exact expression identities or certified outward enclosures.
+A nearly matching row is not snapped into the structure. Proposed prices are
+rounded to finite dyadics and their scalar conjugates are recomputed outward;
+price optimality is unnecessary for an ordinary support.
+
+Pooled acquisition must certify the anchor balance, price interval and matrix.
+Quadratic price roots can be represented by exact rational sums and divisions;
+an interval root enclosure must instead propagate its complete error into the
+support and Gram budget. Form $G$ outward and check the proposed $G-D$ by
+outward interval LDL elimination, accepting only strictly positive pivot lower
+bounds. An exact rational PSD check is another valid implementation. A numerical
+eigenvalue alone is insufficient. Singular or uncertain checks return no
+correction; $D=0$ still leaves the ordinary support available. Reduce a proposed
+diagonal if needed, within the same work budget. Fixed columns are substituted
+only on a certified binary face, and face-scoped cuts remain local.
+
+\paragraph{Accepted points.}
+A bound based on exact balance and Boolean identities also needs protection
+against the solver's accepted row residuals and near-integral binaries. For
+quadratic-source authority, obtain from the actual scaled acceptance rules
+\[
+ |z_i-b_i|\le\epsilon_i<1/2,\quad b_i\in\{0,1\},\qquad
+ \sum_i x_{ij}\ge d_j-r_j,\qquad
+ b_i=0\ \Longrightarrow\ x_{ij}\le\ell_{ij},\qquad
+ \theta\ge\sum_{ij}q_{ij}x_{ij}^2-r_\theta.
+\]
+The $b_i$ are proof labels only. No actual point is snapped or substituted.
+For a link, an admissible allowance is
+$\ell_{ij}=u_{ij}\epsilon_i+g_{ij}$ if $g_{ij}$ is its certified row residual.
+Let $d_j^- =\max(0,d_j-r_j-\sum_i\ell_{ij})$. On open labels the flow sum is
+at least $d_j^-$, so Cauchy--Schwarz proves
+$\theta+r_\theta\ge\sum_j(d_j^-)^2/s_j(b)$ on retained positive-demand terms.
+Terms with zero eroded demand are dropped, including from the Gram matrix.
+At least one positive term is required for this reciprocal bridge.
+
+Recompute the reciprocal pooled row with these eroded demands. If it gives
+$\alpha+\beta^Tb\le\sum_j(d_j^-)^2/s_j(b)$, publish
+\[
+ \theta\ge\alpha+\beta^Tz-r_\theta-\sum_i|\beta_i|\epsilon_i.
+\]
+This is a complete conservative allowance for reciprocal rows. A cap-active
+row may have stronger exact authority than the eroded reciprocal. It cannot
+use that same bridge without another bound. For an uncoupled capped quadratic
+block, a finite alternative is as follows. Let $e_{ij}$ be the extra accepted
+upper-bound allowance on an on-labeled arc, and let $n_{ij}$ bound accepted
+negative flow. Clamp each open flow to $[0,u_{ij}]$ and close all off flows.
+Its demand deficit is at most $R_j=r_j+\sum_i\ell_{ij}+\sum_i e_{ij}$.
+If the labeled open capacities are at least $d_j$, add at most $R_j$ flow to
+reach demand, or remove surplus flow, within the open caps. Clamping and
+removing never increase the square cost. Adding increases it by at most
+$L_jR_j$, where $L_j=\max_i2q_{ij}u_{ij}$. Therefore the exact capped value
+at the labels is at most the original cost plus $\sum_jL_jR_j$.
+This transports any cap-active or pooled capped row with loss
+$r_\theta+\sum_jL_jR_j+\sum_i|\beta_i|\epsilon_i$.
+Negative-flow allowances are included when certifying the maximum possible
+closed-flow leakage and the balance residual; they do not increase cost on
+clamping. A labeled capacity deficit in $(0,\varepsilon_{\rm feas}]$ refuses
+the entire capped attempt; a larger deficit can exclude the label only under
+the solver's own row contract. The initial capped publication gate must certify
+capacity feasibility for every protected label, for example from one verified
+on-state cap $u_{ij}\ge d_j$ and a nonempty-label certificate for each customer.
+Otherwise use only reciprocal rows until a complete accepted-set bridge is
+available. Shared-capacity feasibility is not asserted by this repair.
+
+For cone carriers, at labels near one a residual in
+$x^2-tz\le g$ and bounded $t$ supplies an additive square-cost allowance:
+$q x^2\le qt+q\epsilon_i T_{ij}+qg$, for $0\le t\le T_{ij}$.
+At off labels use $x^2\le\max(n_{ij}^2,\ell_{ij}^2)$ instead.
+Summing both allowances over all arcs is conservative, since unused allowances
+are nonnegative. Slight negative accepted carriers require an additional
+$q$ times their negative-bound allowance. Derive finite carrier bounds from
+the original model, or from a checked finite objective cutoff and a finite
+lower bound on every remaining objective contribution. A cutoff-based row
+is valid only in that objective sublevel and must be scoped accordingly;
+it must not exclude a protected equal-quality incumbent. Refuse the bridge
+when these bounds or its scope are unavailable. Never
+divide an admitted cone row by a near-zero selector. A nominal tolerance name
+alone does not establish any of these residual budgets.
+
+When a feature tests original rows it follows the protocol's three outcomes:
+exact satisfaction permits acceptance; violation beyond the solver's feasibility
+tolerance permits exclusion; an intermediate residual refuses the entire
+attempt with no mutation. Ambiguous detection, failed certificates and exhausted
+budgets also refuse, without fixing variables or declaring infeasibility.
+No bound is rounded to an incumbent to terminate a small-gap tail.
+
+For an exact affine row $\theta\ge\alpha+\beta^Tz$, stored coefficients
+$\widehat\alpha,\widehat\beta$ require subtracting an outward upper bound on
+\[
+ \max_{z\in B}\{(\widehat\alpha-\alpha)+
+                         (\widehat\beta-\beta)^Tz\}
+\]
+from the stored constant, on the complete protected box $B$. Normalize only
+with the same outward allowance. Publish only when the remaining separation
+exceeds the solver's row efficacy threshold. This validates the new row, not
+all subsequent floating LP calculations or a final solver status.
+
+\paragraph{Work and scope.}
+Sparse recognition costs one bounded pass over affine rows and owned cost
+terms. Price acquisition costs $O(\sum_j|I_j|\log |I_j|)$; sorting orders can be
+cached. Pooling costs $O(\sum_j|I_j|^2)$ and a dense matrix check costs $O(p^3)$
+in the free-opening dimension $p$. Exact bit lengths or interval enclosures,
+row assembly and rejected proposals count toward the budget. Use a fixed
+operation and memory budget, a bounded number of root separation rounds and
+at most one pooled row per accepted anchor. Ordinary supports survive a failed
+pooled check. The initial engineering budget is ten million counted scalar
+operations and 128 MiB of feature memory, at most eight support rounds and
+two pooled anchors at the root. These limits bound cost and do not define
+mathematical applicability. Repeated separation beyond the root is deferred.
+
+\section{Plan per solver}
+
+\paragraph{SCIP.}
+Implement a default-off separator named \texttt{allocproj}, switched by
+\texttt{separating/allocproj/enabled}. Class C is conservative until measured
+gate costs justify G. Recognize the original owned block, map it to active
+transformed variables, and refuse unsupported aggregations. Retain all native
+perspective, quadratic and SOC handling. Add capped projected supports first,
+then a certified pooled correction at root anchors; also retain the uncapped
+pooled proposal when it is stronger. The structural affected set consists of
+models with such owned positive diagonal quadratic or private perspective-cone
+costs, nonnegative flows, affine fixed-demand balances and explicit binary
+on/off caps, within the declared resource budget. Additional rows are retained.
+The authenticated initial benchmark set has 28 allocation formulations.
+There is time-saving headroom on plain models, but most timeout tails have
+already negligible gaps; only two have reconstructed gaps above $10^{-4}$
+at 600 seconds. The fast cone encodings are controls, not a reason to expect
+large further gains on them. The separator must pay for itself on those controls.
+
+\paragraph{Discopt.}
+Implement the same class-C structural producer under
+\texttt{DISCOPT\_ALLOCATION\_PROJECTION=1}, default off. Place source capture and
+pricing in a dedicated allocation module beside
+\texttt{python/discopt/\_relax/perspective.py}; attach linear cuts to the OA
+master in \texttt{python/discopt/solvers/oa.py}. For explicit cone encodings,
+attach them to the existing spatial master through its valid-row owner without
+reclassifying an indefinite polynomial as a convex function. If that master
+cannot consume the rows cheaply, a separate cone-aware reformulation requires
+review; it is not silently enabled here. Existing disaggregated perspective
+objective cuts are already active on plain models. Projected rows should reduce
+the cost of reaching their closure; pooled rows are the extra mathematical
+strength. The same 28 structural test cases include all 14 difficult cone
+encodings and four unfinished plain models. No new conic rewrite is proposed:
+its effect on routing is an identified risk.
+The spatial integration points are
+\texttt{python/discopt/\_relax/lp\_spatial\_bb.py} and the fixed-row assembly in
+\texttt{python/discopt/\_relax/spatial\_producer.py}. Projected rows must survive
+native-kernel conversion as fixed valid rows, rather than being mistaken for
+box-dependent envelopes and regenerated or dropped.
+
+\paragraph{Required implementation checks.}
+Test observable cut validity on tiny enumerated quadratic blocks with unequal
+caps, demands, missing arcs, zero demand/caps, breakpoint and full-saturation
+prices, singular and full-rank pooled matrices, and extra coupling that destroys
+attainment. Include cap-active versus uncapped strength, carrier ownership,
+permuted/scaled balances, and rejection on uncertain near-zero coefficients or
+residuals. Check exact stored-row weakening and accepted-point leakage, including
+near-zero cone selectors and unavailable carrier bounds. Compare root values
+with independently solved perspective models and check that pooled cuts can
+exceed that relaxation. Then run the protocol's off-checks, feature tests and
+required solver suites before any queue entry. No implementation, benchmark
+speedup or solver decision is claimed by this Phase 1 theory.
