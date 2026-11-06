@@ -80,7 +80,9 @@ Require $z_{ij}\ge0$ and
 Each amount has its own selector, distinct from the fresh selector and from
 all other amount selectors in that node's reload, and each appears once in the
 node assignment row. The same distinctness is required for F1 and F2 selectors.
-These rows suffice for the fuel cap. They do not assert $z_{ij}=y_{ij}k_{jT}$.
+The native peaking gate needs only the amount cap $z_{ij}\le K y_{ij}$;
+the donor upper row is unnecessary for that proof and, when present, stays in
+the model. These rows do not assert $z_{ij}=y_{ij}k_{jT}$.
 Weighted donor capacities or a fresh-volume equation, if present, do not turn
 this inequality formulation into an exact reload.
 
@@ -353,6 +355,37 @@ values, excessive majorants or work exhaustion refuse. No fixed epsilon replaces
 this calculation. Intermediate enclosures use the endpoint required by the
 inequality; the final upper bound is rounded upward.
 
+The native implementation uses a conservative specialization of these recurrences.
+It admits sums of scalar monomials of degree at most two, and refuses products
+of variable-dependent sums, squares, external evaluators and general powers.
+Every nonzero scalar literal and every uncancelled monomial coefficient is at
+least $2^{-500}$ in magnitude. Constant-only subprograms must evaluate exactly
+to a normal binary64 value (or zero). The captured product of all scalar
+amplification factors on any path, including reciprocal divisors, is $A_*\le10^{20}$.
+These checks prevent scalar-only underflow, including during scalar AD: any
+subproduct is bounded below by the checked monomial coefficient divided by
+$A_*$, hence remains normal. Underflow after a coordinate can be amplified by
+at most one remaining coordinate, since degree is at most two. The same holds
+for a derivative multiplied by its coordinate in the Jacobian scale.
+
+Let $E_r$ denote the unfolded expression visit count. Reserve
+$D_r=64(E_r+1)$ operations for value, scalar AD, weighted derivatives and row
+comparison. This exceeds the constant number of scalar operations per supported
+node; sums count each child occurrence, including repeated shared subtrees.
+Require $D_ru<1/8$. With $X_{\max}$ the largest finite binary64 value,
+$32\eta X_{\max}<2^{-45}$, so the recurrences are contained by
+\[
+ g_r=\operatorname{up}\frac{D_ru}{1-D_ru},\qquad
+ \omega_r=\operatorname{up}(D_r A_*2^{-45}).
+\]
+The factor 32 pays error products, summation and the weighted-derivative
+operations; $D_ru<1/8$ bounds their geometric rounding amplification by $8/7$.
+Use the same enclosing pair for value and Jacobian scale. This uniform allowance
+needs no fuel cap or coordinate box. Every rational comparison is exact;
+bound intermediates are enclosed upward or downward by decoding the resulting
+binary64 endpoint and checking its rational ordering. Overflow, nonfinite
+conversion, magnitude above $10^{20}$ or an unsupported runtime refuses.
+
 Let $v_r$ be a stored finite row side, and inflate comparison thresholds outward
 for their scalar arithmetic. For SCIP put
 $\varepsilon_{\rm cmp}\ge(\texttt{feastol}+\texttt{epsilon}+10^{-15})/(1-u)^8$.
@@ -539,7 +572,7 @@ actual assignment row. With its constants $\epsilon_{Ai},\tau_{Ai}$ and
 negative selector slacks summing to $D_i$, set
 \[
  S_i=\min\left(1+R_i,
-          \frac{1+\epsilon_{Ai}+\tau_{Ai}+2D_i}{1-\tau_{Ai}}\right),\quad
+          \frac{1+\epsilon_{Ai}+\tau_{Ai}+2D_i}{1-\tau_{Ai}}+\Delta_i^{\rm copy}\right),\quad
  g=\max_i\frac{(1+\tau_{ri})S_i}{1-\tau_{ri}},\quad
  h=\max_i\frac{\epsilon_{ri}}{1-\tau_{ri}}.
 \]
@@ -548,6 +581,13 @@ $(1-\tau_{Ai})\sum|y|\le1+\epsilon_{Ai}+\tau_{Ai}+2D_i$.
 Use declared negative slacks for direct selectors and the better of declared
 and alias-enclosed negative slacks for copies. This includes all off-support
 mass without paying its full integrality distance unnecessarily.
+The value $\Delta_i^{\rm copy}=0$ is valid when assignment and reload use the same
+actual selector occurrences. The implementation conservatively always takes
+$\Delta_i^{\rm copy}=2\sum_\tau\max(0,\rho_{i\tau}-\iota)$.
+Each copy differs from its binary root by at most $\rho-\iota$; triangle
+inequality therefore bounds the difference between assignment and reload
+absolute masses by $\Delta_i^{\rm copy}$. This pays for different continuous copies in the two
+rows. It leaves the direct-selector F2 calibration unchanged.
 For $M=\max_i k_{i0}$ the reload bands imply
 $M\le g\max(K,q_2 M+E_2)+h$. Require $gq_2<1$ and set
 \begin{equation}
@@ -657,7 +697,7 @@ be accepted, violation beyond the native allowance may be excluded, and an
 intermediate result refuses the whole attempt. Tightening uses the containing
 bound above; it never installs the unprotected exact-point cap after a refusal.
 
-\section{Recognition and implementation plan}
+\section{Recognition and implementation}
 Recognize roles from sparse incidence and exact row signatures, starting from the
 single objective variable, its terminal eigen rows and burn chains. Verify every
 participating node, time, coefficient, domain and alias, including unique role
@@ -675,26 +715,32 @@ This version publishes peaking only. Compute the strongest certified peaking
 candidate available and apply it
 only when it improves the current terminal upper bound.
 
-Sparse storage replaces fixed dense arrays. Planned safety limits are 32768
-variables and rows, 1024 terms per polynomial, one million total polynomial
-terms and expression visits, expression depth 64, 4096-bit exact numbers,
-$2\cdot10^8$ counted work units and 128 MiB of private storage. Limits are
-checked before allocation or arithmetic. A cheap objective and terminal-incidence
-screen precedes full expansion. The default vector proposal uses at most 256 sparse power iterations.
+Sparse storage replaces fixed dense arrays. Safety limits are 32768
+variables and rows, 1024 terms per polynomial, 500000 captured polynomial terms, one million expression visits, expression depth 512, 4096-bit exact numbers,
+$2\cdot10^8$ counted work units. SCIP additionally checks a term-scaled
+128 MiB admission estimate against its memory limit. This is an admission
+reserve, not a proof of allocator overhead; allocation failure also refuses. A single-variable negative objective screen precedes full expansion. The default vector proposal uses at most 256 sparse power iterations.
 Optional proposal LPs run only after its numerical contract and a complete structural
 match, with at most 32 proposals, 10000 simplex iterations per proposal, one
 thread and a shared one-second limit, also bounded by the solve deadline.
-Budget exhaustion returns any already certified bound, or refuses if none exists.
-The gate is class G only if measured refusal overhead stays small; otherwise it
-must be declared class C before a decision run.
+For the signed native box and two mass endpoints, the support dual adds a
+mass-price epigraph: $2N+2$ variables, $N+3$ inequalities, one equality
+and the stated variable bounds.
+A failed proposal may leave a previously certified candidate; exhaustion of the
+shared work or solve deadline conservatively refuses the entire attempt.
+Both solvers declare class C: full native capture and certification can cost seconds.
+Outside the admitted structure the action is identity; the decision run must also
+measure the gate cost over the full set.
 
 \paragraph{SCIP.}
-Extend \texttt{src/scip/presol\_nuclear.c} and its existing problem-stage hook in
+Use \texttt{src/scip/presol\_nuclear.cpp} and its existing problem-stage hook in
 \texttt{src/scip/scip\_solve.c}. Keep the plugin name \texttt{nuclear} and switch
 \texttt{presolving/nuclear/enabled=TRUE}. Use the existing LPI for proposals and
-directed interval arithmetic for certificate evaluation. Preserve original-to-
+exact rational checks with directed binary64 enclosures for certificate evaluation. Preserve original-to-
 transformed variable ownership and require unit scale and zero offset before
-tightening the transformed global upper bound. Unknown mappings refuse.
+tightening the transformed global upper bound. Unknown mappings refuse. A certificate below the current carrier lower bound
+is skipped; this version does not infer a cutoff from conflicting bound
+acceptance bands.
 
 \paragraph{Discopt.}
 Extend \texttt{python/discopt/\_relax/nuclear\_root\_bounds.py} and its
