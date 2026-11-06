@@ -3,13 +3,14 @@
 A nonlinear expression can depend on one scalar even though its expression tree has
 many operators. Relaxing those operators separately loses the fact that their inputs
 move together. This method adds affine lower and upper estimates of the complete
-scalar expression. It also treats a signed sum of smooth radial kernels in two input
-variables as one expression. In that case separate kernel envelopes can still lose
+scalar expression. In discopt it also treats a sum of smooth radial kernels in two input
+variables as one objective expression. In that case separate kernel envelopes can still lose
 most of the cancellation, so the second route retains the quadratic Taylor polynomial
 of the whole sum.
 
-Both routes certify a lower bound on $\inf_{x\in B}(F(x)-p^Tx)$ for a proposed slope
-$p$. They add the resulting support alongside the native relaxation. They do not
+Both routes certify ranges or a lower bound on $\inf_{x\in B}(F(x)-p^Tx)$ for a proposed slope
+$p$. Ranges enter native bound propagation at every node; nonzero-slope rows are additional
+root estimates. The radial objective bound is an additional discopt root bound. They do not
 replace nonlinear feasibility checks, delete model rows, or infer variable definitions
 from approximately satisfied equalities. A work limit may weaken a support or refuse
 it; it cannot authorize an unchecked support. This is a development plan, with no
@@ -19,19 +20,21 @@ solver implementation or decision-run result yet.
 
 \subsection{Support from a complete cover}
 
-Let $B$ be a nonempty compact box and let $F:B\to\mathbb R$ be continuous. The box
-must cover the domain on which a proposed row will be used. Fix a finite slope vector
+Let $B$ be a nonempty compact box, and let $D\subseteq B$ be the points where the
+captured expression $F$ is defined. Undefined expression values must make a point
+infeasible in the host solver. The box must cover the domain on which a proposed row
+will be used. Continuity is needed only for the convergence and envelope claims below. Fix a finite slope vector
 $p$, and let $\mathcal P$ be a finite closed-cell cover of $B$. Suppose that for each
 $C\in\mathcal P$ we have a verified lower bound
 \[
- b_C\le\inf_{x\in C}\{F(x)-p^Tx\},\qquad \beta=\min_{C\in\mathcal P}b_C.
+ b_C\le\inf_{x\in C\cap D}\{F(x)-p^Tx\},\qquad \beta=\min_{C\in\mathcal P}b_C.
 \]
 \begin{proposition}\label{composite-envelopes:support}
-The row $w\ge p^Tx+\beta$ holds whenever $x\in B$ and $w=F(x)$. Applying the same
+The row $w\ge p^Tx+\beta$ holds whenever $x\in D$ and $w=F(x)$. Applying the same
 construction to $-F$ gives an upper support for $w$.
 \end{proposition}
 \begin{proof}
-Every $x\in B$ belongs to a cell $C$. Thus $F(x)-p^Tx\ge b_C\ge\beta$.
+Every $x\in D$ belongs to a cell $C$. Thus $F(x)-p^Tx\ge b_C\ge\beta$.
 \end{proof}
 
 A proposed slope, a proposed minimizer and a proposed partition have no authority by
@@ -39,23 +42,30 @@ themselves. In particular a local optimizer's function value is an upper bound o
 scalar infimum, and cannot supply $\beta$. When a cell is split, its parent stays in
 the cover until verified bounds for all children are available. Interrupted refinement
 therefore keeps a complete cover. Retaining the old parent bound in each child makes
-refinement monotone. A domain failure, infinite enclosure or arithmetic failure keeps
-a previously verified bound or refuses the entire support.
+refinement monotone. A certified empty defined domain contributes no points. An unresolved
+domain, infinite enclosure or arithmetic failure keeps a previously verified bound or refuses the support.
 
 \subsection{Scalar composites and affine arguments}
 
 For a scalar composite $g(t)$ on $I=[l,u]$, an inclusion interval extension $G(J)$
 provides the cell bound
 \begin{equation}\label{composite-envelopes:scalar}
- b_J=\inf G(J)-\max\{s\inf J,s\sup J\}\le\inf_{t\in J}\{g(t)-st\}.
+ b_J=\inf G(J)-\max\{s\inf J,s\sup J\}\le\inf_{t\in J\cap\operatorname{dom}g}\{g(t)-st\}.
 \end{equation}
 All arithmetic in this formula is outward rounded. It needs neither derivatives nor
 a curvature classification. It remains valid for a finite continuous expression with
-an infinite derivative at an endpoint, such as a square root at zero. A logarithm or
-quotient with a domain violation is not silently extended across that violation.
+an infinite derivative at an endpoint, such as a square root at zero. An argument interval
+may be intersected with a primitive's defined domain: every
+defined point has its argument in both sets, so the intersection still encloses every
+value that needs protection. For example, square root on $[-3,5]$ may use $[0,5]$.
+An empty intersection proves that this cell has no defined points; an unresolved
+intersection does not. Open domains and poles may yield infinite endpoints and force
+refusal of that support direction. This is domain restriction, not a fabricated value
+for an undefined expression or permission to discard cells with defined points.
 
 \begin{proposition}\label{composite-envelopes:limit}
-If $G$ is inclusion isotone and convergent on $I$, complete partitions with maximum
+If $g$ is finite and continuous throughout $I$ and $G$ is inclusion isotone and
+convergent there, complete partitions with maximum
 cell width tending to zero make $\min_J b_J$ converge to
 $\min_{t\in I}(g(t)-st)$ for each fixed finite $s$.
 \end{proposition}
@@ -68,15 +78,20 @@ cell width. For any $t\in J$, inclusion gives
 The right side tends to zero uniformly over the cover. Taking infima proves the claim.
 \end{proof}
 
-With the exact scalar infimum $h(s)=\min_I(g(t)-st)$, the supremum
-$\sup_s\{st+h(s)\}$ is the lower convex envelope of $g$ on $I$. To see this, every
-such line lies below $g$ and hence below its convex envelope. Conversely the convex
-hull of the compact graph of $g$ is compact; separating any point below its lower
-boundary supplies affine minorants approaching that boundary. Equivalently that lower
-boundary is the supremum of its affine minorants. Finite-slope attainment at endpoints
-is not required. A bounded separation routine supplies valid approximate supports,
-not an exact envelope or a certified envelope error unless it also proves the slope
-optimization gap.
+When $g$ is finite and continuous on $I$, its exact scalar infimum
+$h(s)=\min_I(g(t)-st)$ satisfies
+$\sup_s\{st+h(s)\}=\operatorname{vex}_I g(t)$. Indeed let $K$ be the convex hull
+of the compact graph plus the upward vertical ray. Compactness of the graph hull and
+closedness of the ray make this sum closed; it is also convex. Its
+lower boundary is the convex envelope. Separate $(t,z)$ strictly below that boundary
+from $K$. Writing the separating inequality as $at+bw\ge c$, the upward ray requires
+$b\ge0$. The same abscissa $t$ occurs in $K$, so strict separation rules out $b=0$.
+Thus $b>0$, and normalization supplies an affine minorant of $g$ above $z$. Taking all
+$z$ below the boundary proves the supremum formula. Every line $st+h(s)$ is a minorant,
+and every affine minorant with slope $s$ has intercept at most $h(s)$. Finite-slope
+attainment at endpoints is not required. A bounded routine supplies valid approximate
+supports, not an exact envelope or a certified envelope error unless it also proves
+the slope optimization gap.
 
 If $t=a^Tx+b$, scalar supports give
 \[
@@ -96,7 +111,7 @@ scalar support validity, not the stronger box-aware ridge hull.
 
 \subsection{A radial profile that is safe at its centre}
 
-The second route recognizes the complete expression
+The discopt radial route recognizes the complete objective
 \begin{equation}\label{composite-envelopes:radial}
  F(x)=c+v^Tx+\sum_{i=1}^N w_i k_i(r_i(x)),\quad
  k_i(r)=(1+a_i r+b_i r^2)e^{-a_i r},\quad
@@ -104,8 +119,9 @@ The second route recognizes the complete expression
 \end{equation}
 where $a_i>0$, $b_i\ge0$, $d_{ij}\ge0$, and all data are the actual stored
 coefficients. We allow arbitrary signed $w_i$, different metrics and centres, rank
-deficiency, and extra model rows. The practical gate below requires both signs and at
-most two nonfixed input variables; these restrictions control work, not validity.
+deficiency, and extra model rows. There is no restriction on the coefficient signs;
+one-sign sums can also lose dependence. The practical gate permits at most two
+nonfixed input variables because the quadratic support then has at most nine faces.
 Identical atoms may be combined with exact coefficient arithmetic. No small weight
 is dropped without a certified reserve. An identically zero radius gives the constant
 $k_i(0)=1$.
@@ -150,8 +166,10 @@ third derivative at zero is not assumed.
 
 Let $M_i=\sum_j d_{ij}u_{ij}u_{ij}^T$ and acquire a verified
 $\sigma_i^2\ge\|M_i\|_2$; an upward trace bound suffices because $M_i\succeq0$.
-A conceptual factor $A_i$ with $A_i^TA_i=M_i$ puts each radius in Euclidean form;
-no rounded factorization is needed in the implementation. The chain rule and the lemma
+Use the rectangular matrix $W_i$ with rows $\sqrt{d_{ij}}u_{ij}^T$ and the vector
+$f_i$ with entries $\sqrt{d_{ij}}e_{ij}$. Then $r_i(x)=\|W_i x+f_i\|_2$ and
+$W_i^TW_i=M_i$. The offset need not lie in the range of $W_i$. No rounded
+factorization is needed. The chain rule and the lemma
 give the whole-sum Hessian Lipschitz constant
 \begin{equation}\label{composite-envelopes:lambda}
  \Lambda=\sum_i|w_i|\sigma_i^3L_3(a_i,b_i).
@@ -160,14 +178,18 @@ This reserve does not assume $a_i^2=3b_i$. Substituting that identity for nearly
 stored coefficients would change the model. In particular the general literal profile
 can be $C^2$ without being $C^3$ at its centre.
 
-\paragraph{A cheap scalar range certificate.}
-If $a^2\ge2b$, then $P(r)\le0$ for $r\ge0$. Since $k(0)=1$ and its polynomial
-prefactor and exponential are positive, $k$ is nonincreasing with $0<k(r)\le1$.
-For a direct scalar composite $g(t)=k(\sqrt t)$ on $0\le l\le t\le u$, its
-exact range is $[k(\sqrt u),k(\sqrt l)]$. Evaluate these endpoints outwards;
-external scalar multipliers and offsets use ordinary interval sign rules. This is a
-fast path before generic subdivision. It uses the literal inequality $a^2\ge2b$,
-not an ideal-kernel identity, and applies to any occurrence of this expression class.
+\paragraph{Representation restriction.}
+SCIP's default simplifier distributes these products, expands squared affine radii,
+and folds multipliers into exponentials using rounded logarithms. The resulting
+stored function is different from the literal expression above. Its radial derivative
+cancellation can fail exactly, and an expanded radius can have a slightly negative
+minimum. The centre and Taylor proofs therefore do not authorize a SCIP radial bound.
+The first implementation leaves this route out of SCIP. It uses generic inclusion
+intervals on the actual simplified scalar groups instead. It never recovers literal
+kernel coefficients approximately and never applies the endpoint monotonicity formula.
+Discopt captures the complete literal objective before canonical relaxation rewriting
+and verifies the identities exactly on that capture. Its bound applies directly to
+that original objective, not to a rounded reconstruction or a user graph equality.
 
 \subsection{Whole-sum Taylor support}
 
@@ -188,7 +210,10 @@ Cancellation is retained in $Q_p$, but not in the absolute reserve $\Lambda$.
 There is no claim of a cancellation-independent error constant.
 
 For verified interval coefficients choose a stored symmetric rational quadratic
-$\widehat Q_p$, with coefficient errors bounded by $E_0$, $E_j$, and $E_{jk}$.
+$\widehat Q_p(d)=\widehat v+\widehat g^Td+\tfrac12d^T\widehat H d$.
+Here $E_0$ bounds the constant-entry error, $E_j$ the gradient-entry error, and
+$E_{jk}$ the Hessian-entry error $|H_{jk}-\widehat H_{jk}|$, not the error in
+$H_{jk}/2$. Both off-diagonal entries occur in the following full double sum.
 The valid finite-precision cell bound is
 \begin{equation}\label{composite-envelopes:reserve}
  b_C=\min_{|d|\le\rho}\widehat Q_p(d)
@@ -226,146 +251,210 @@ source-dependent $\Lambda$. Coefficient reserves must also tend to zero for a
 convergence claim. The number of cells can grow exponentially in dimension; neither
 this rate nor the signed Taylor polynomial alone proves a solve-time benefit.
 
+\subsection{Range delivery and propagation}
+
+For a stored parent sum, collect all eligible terms on one common scalar carrier into
+$G(t)$, retaining their actual coefficients and signs. Do not manufacture a new SCIP
+sub-sum node. Write the existing expression as $S=G(t)+R$, where $R$ is the retained
+linear combination of the other child expressions. Inclusion ranges $G(I)\subseteq
+[L_G,U_G]$ and $R(B)\subseteq[L_R,U_R]$ give the activity enclosure
+$S(B)\subseteq[L_G+L_R,U_G+U_R]$. Dependence between $G$ and $R$ only makes this
+interval loose, never invalid. Every enclosure used for $R$ must itself have the
+required inclusion contract; an unsupported or unverified remainder makes this parent
+activity update refuse. Native interval metadata is not accepted merely because it
+exists. An affine estimate using existing remainder auxiliary columns does not need
+interval evaluation of those remainder functions.
+
+For reverse propagation, suppose a linear child $az$, $a\ne0$, has been isolated and
+the native row machinery supplies the accepted enclosure $S\in T$. Bound all other
+contributions, including $G$, in an interval $J$. Then necessarily
+\[
+ z\in(T-J)/a.
+\]
+This follows by subtracting $S-az\in J$ from $S\in T$. Interval division handles a
+negative $a$ by reversing endpoints. Other shared occurrences of $z$ may remain in
+$J$, evaluated on the old box; the conclusion stays necessary but can be weak. Use the
+same outward operations and bound-acceptance tests as native propagation. In particular
+$T$ includes the host's required row allowances; it is not replaced by an exact user
+equality. No original equation is substituted away.
+
+SCIP uses this enclosure in the existing parent's \texttt{INTEVAL} and
+\texttt{REVERSEPROP} callbacks. Thus the bound reaches other child activities, user
+variable bounds through a linear link, and auxiliary bounds used by parent estimators.
+Ranges are recomputed after carrier-bound changes at any node, with a per-call cap.
+A larger-box certificate remains valid on a subbox and provides a fallback when a local
+refinement stops. Cache keys include the exact stored expression, carrier map, domain,
+bounds and scope. Domain contraction or node backtracking must not reuse a local range
+on an enlarged box. These callbacks use the native propagation cache only through its
+public contract; private subdivision never changes native bound/activity state.
+
+For nonzero-slope separation estimate the same parent: replace $G(t)$ by its certified
+affine support and retain the other child terms as their existing native auxiliary
+columns. If those columns are unavailable, refuse this estimate. Do not add a sub-sum
+auxiliary merely to obtain a row. Discopt similarly tightens the existing complete
+expression column bounds, tied to its retained decomposition, in its bound-tightening
+pass. Root tangent/support rows are supplementary actions for remaining LP violations,
+not a substitute for range propagation.
+
 \subsection{Numerical and solver contract}
 
 \begin{enumerate}
-\item Capture the actual finite binary64 coefficients as exact dyadics for structural
- comparisons. No decimal snapping, approximate proportionality, ideal-profile replacement,
- or substitution through an original model equality is authorized. Overflow, unsupported
- syntax and exhausted budgets refuse. Exact numbers are limited to 16384 numerator and
- denominator bits, checked before an operation, and exact work to $10^6$ rational
- operations per model. All original constraints and evaluators remain.
-\item An interval evaluator must enclose every operation, including elementary functions,
- with outward rounding. A fixed safety shift or random cut checks are not a certificate.
- For scalar square roots, logs and powers, check their original domains. A failed domain
- check never licenses discarding part of the cover. Any safe extension must have its own
- proof and preserve the original evaluator's feasibility role.
-\item Certify supports against the actual exported finite slopes. If an affine scalar
- argument is expanded and its row coefficients are rounded from $sa_j$ to $\alpha_j$,
- reduce the intercept by an upward bound on
- $\max_{x\in B}\sum_j(\alpha_j-sa_j)x_j$. Include the constant $sb$ with its own
- enclosure. Round the final intercept outwards, and verify the stored row on its actual
- certified box before installation. Reject ill-conditioned or nonfinite rows.
-\item Attach supports to an internal auxiliary for the complete expression, tied to its
- native decomposition. Do not identify that auxiliary with a user variable through an
- approximately satisfied model equality. This avoids amplifying equality residuals or
- silently strengthening the user's graph row beyond its native acceptance policy.
-\item The certified domain must include the defined points admitted by the solver's bound
- allowances. Use those allowances in the enclosing box, or certify the corresponding
- coefficient/domain reserve; refuse if that domain cannot be enclosed. A cut using local
- bounds is local whenever those bounds differ from the certified global box, with no
- tolerance used to classify a local cut as global. Supports and column identities are
- invalidated when their expression or bound scope changes.
-\item Cut efficacy uses the solver's native scaled feasibility tolerance. The method does
- not accept candidate solutions. If an implementation tests original rows or proposes a
- point, each row has the protocol's three outcomes: exactly satisfied, satisfied for that
- test; violated beyond its native tolerance, rejected; intermediate or undecidable, the
- whole attempt refuses and changes nothing. A sampled midpoint is not an incumbent until
- the unchanged solver independently accepts all original rows and bounds.
-\item On interruption keep only completed, independently valid supports. Never delete an
- unresolved cell, fix a narrow interval at a sampled point, or prune from a proposal's
- value. Every resource limit includes failed proposals and certification work.
+\item Capture the actual finite binary64 coefficients as exact dyadics. In SCIP the target
+ is the currently simplified expression, including sum coefficients, fractional powers
+ and exponential offsets. No decimal snapping, inverse rounded simplification, approximate
+ proportionality, ideal-profile replacement or substitution through a user equality is
+ authorized. The discopt radial target is instead its literal original objective capture.
+ Overflow, unsupported syntax and exhausted budgets refuse. Exact numbers are limited to
+ 16384 numerator and denominator bits, checked before an operation, and exact work to
+ $10^6$ rational operations per model. All original constraints and evaluators remain.
+\item Every primitive needs an independently verified inclusion contract, including domain
+ intersection and elementary-function error. A fixed shift or random checks do not prove
+ inclusion. Trigonometric certification is refused in the first implementation in both
+ solvers. In particular discopt's existing sine/cosine argument reduction is not used;
+ its one-ulp endpoint adjustment does not cover that error. This feature does not change
+ the discopt baseline. For supported primitives, use native verified interval operations
+ only after their required contract is checked; otherwise refuse that opcode.
+\item Certify against the actual exported finite slopes. If affine expansion rounds $sa_j$
+ to $\alpha_j$, reduce the intercept by an upward bound on
+ $\max_{x\in B}\sum_j(\alpha_j-sa_j)x_j$. Enclose the constant $sb$ too. Round the
+ final intercept outwards and verify the stored row on its actual box. Reject nonfinite
+ or ill-conditioned rows. Range endpoints are rounded outwards before bound tightening.
+\item Scalar ranges describe the true stored parent expression and its retained native
+ decomposition. They do not equate an expression auxiliary to a user variable through
+ a tolerance-admitted equality. Reverse propagation uses the native enclosure of that
+ row. Discopt's radial lower bound is published directly as an objective bound, with
+ native objective sense and scale accounted for; it does not reuse a canonical column
+ unless equality with the captured expression is proved exactly.
+\item The certified box covers the defined points admitted by native bound allowances.
+ Use those allowances or a certified domain/coefficient reserve; refuse otherwise.
+ A row based on local bounds is local whenever these differ from its certified global
+ box, without a tolerance in the scope comparison. Every cached range and column identity
+ is invalidated or restricted when its expression, bounds or scope changes.
+\item Cut efficacy and propagation improvement tests use native scaled feasibility
+ tolerances. This method accepts no candidate solutions. Any original-row or point test
+ has three outcomes: exactly satisfied, satisfied for that test; violated beyond the
+ native tolerance, rejected; intermediate or undecidable, the whole attempt refuses and
+ changes nothing. A sampled midpoint is not an incumbent before independent native
+ checks of every original row and bound.
+\item Keep parents until all replacement cells have certified bounds. Only a proof of an
+ empty defined domain permits deleting a domain cell without children. An arithmetic
+ failure or cap is never such a proof. No sampled minimum, narrow-interval fixing or
+ unchecked proposal can prune. Charge failed proposals, exact work and publication too.
+ Detection registration is read-only metadata. Any solver-state mutation requires a
+ completed certificate and counts as action; refusal before commitment changes no solver
+ variables, rows or caches.
 \end{enumerate}
 
 \section{Planned scope and implementation}
 
-\paragraph{Gate and affected set.}
-The scalar route recognizes a supported subtree, or a same-argument sum group, with
-at least two nonlinear operations, at most 256 expression nodes, and a nonconstant
-scalar carrier with finite declared bounds. Subsequent tightening may strengthen a support
-but does not qualify an originally unbounded carrier. A carrier is one variable or an
-exactly common affine direction on at most eight variables. Affine scaling and addition alone are not counted as
-nonlinear operations. Products of two nonconstant operands, division by a nonconstant
-operand, powers, square roots, exponentials, logarithms and trigonometric operators are
-counted. Initial primitive support is sums, products, constant powers, quotients,
-square roots, exponentials, logarithms, sine and cosine, with explicit domain checks.
-An operator whose inclusion implementation is unavailable refuses. Single native atoms
-and estimates already provided in the same direction need no duplicate cut. The radial
-route recognizes~\eqref{composite-envelopes:radial} directly in an expression, with both
-coefficient signs, at most two nonfixed input variables and finite enclosing bounds.
-It does not inline chains of model equalities.
+\paragraph{SCIP gate.}
+On stored, default-simplified nonlinear expressions, recognize a supported subtree or a
+group of children of an existing sum with at least two nonlinear operations and at most
+256 expression nodes. The carrier is one current variable or an exactly common affine
+direction on at most eight current variables, with a finite nonfixed enclosing interval.
+Finite bounds established by native presolve may qualify a carrier. Include the literal sum coefficients and constants, powers such as
+\texttt{pow(.,0.5)}, and exponential offsets. Supported opcodes are value, variable,
+sum, product, constant power, exp and log. Primitive powers/exp/log count as nonlinear;
+a product with two nonconstant operands does too. Affine operations do not. Refuse
+unsupported primitives, including trig, and do not apply a literal-profile fast path.
+One complete recognition uses at most 200000 expression-occurrence visits.
 
-The structural affected set is the union of these two expression classes in the
-original model under a complete recognition budget of 200000 expression visits.
-Numerical certification and efficacy may still refuse inside this set. The fresh
-OSiL screen finds 97 scalar/ridge candidates and seven additional radial candidates,
-so the provisional affected set has 104 models for either solver. This is a structural
-screen, not 104 certified activations. It uses declared bounds and includes candidates
-native curvature handlers may already cover. Presolve, expression canonicalization and
-final domain checks must be reconciled with each solver's activity before declaring A
-for a decision run. The screen refuses eleven files at its visit cap.
+For $S=G(t)+R$, use the current parent sum and its native columns; neither $-y$ next to
+$G(t)$ nor several differently scaled exponential terms prevent grouping. Capture all
+same-carrier children with their exact stored coefficients before checking the group
+budget. A synthetic group used in the private tape need not be a node of SCIP's DAG.
+SCIP's radial route is empty in this implementation: the seven reduced kernel source
+models do not authorize radial Taylor supports after its default rewrites.
 
-The planned feature is class C in each solver: a bounded gate does not by itself make
-interval support search cheap. Use the proved monotone-profile endpoint range when its
-grammar and sign test hold; otherwise use the generic interval cover. Initially separate
-only at the root, reuse expression
-and cover data there, and preserve the ordinary relaxation. Prioritize zero-slope range
-supports. Request other slopes only when the complete expression remains violated at
-the current LP point after those bounds; do not install a precomputed bank of tangents.
-Recognition is one pass;
-scalar candidates share a limit of $10^6$ interval opcode evaluations per model, and
-radial candidates share a limit of $10^6$ atom derivative evaluations, including proposals
-and replay. Exact arithmetic, cover construction and row publication also have counted limits and a deadline from
-the solve's remaining time. The implementation must record both detection and support
-cost. Reuse an existing linear representation of a sum group when available. Create any
-new auxiliary only with a completed certified support, and count its creation as an
-action. A refusal before commitment changes no solver variables, rows or caches. These are work limits, not assumptions about model names, dimensions of particular
-instances, or numerical kernel data. Local supports at later nodes are a possible
-follow-up only after root cost and gain are measured.
+\paragraph{Discopt gate.}
+The scalar gate applies to the actual canonical factorable CNodes read from the model's
+\texttt{.nl} expression, with the same opcode, carrier and size rules, before any new
+feature mutation. Ranges certify that stored expression and tighten its existing column
+bounds. The radial gate independently checks the complete original objective for
+\eqref{composite-envelopes:radial}, with at most two nonfixed input variables and
+finite bounds. After exact combination of identical atoms and removal of constants,
+at least one nonzero-weight atom with a nonconstant radius must remain. Coefficient signs are unrestricted. A read-only literal capture before
+canonicalization preserves the exact radius and profile identities used in the proof.
+The radial certificate is a lower bound on that objective on its box, regardless of
+additional constraints; those rows can only restrict the feasible set. This route does
+not inline model equalities or attach a literal bound to a different rounded function.
 
-\paragraph{SCIP.}
-Implement a nonlinear handler \texttt{composite}, with switch
-\texttt{constraints/\allowbreak{}nonlinear/\allowbreak{}composite/\allowbreak{}enabled=TRUE}, default off. Detection registers
-an auxiliary for an accepted complete expression without suppressing default handlers.
-The estimator uses a private interval evaluation tape, not temporary changes to native
-variable bounds or expression-activity caches. Same-carrier sum groups need an internal
-sum auxiliary tied to the retained child decomposition. A radial expression may be an
-objective expression or an expression in a nonlinear row; both use the same support
-interface. Native root separation, feasibility, propagation and branching remain in
-charge. Report activity through the named handler and explicit feature markers if the
-harness cannot obtain its full cost from handler statistics.
+\paragraph{Affected sets and cost.}
+The solver-specific affected sets consist of models containing these structures at their
+respective root capture points within the recognition budget. Eligibility is fixed on a
+read-only root snapshot before the first feature mutation. Later bound changes refine
+these ranges; they do not qualify an initially ineligible model or carrier. They include numerically
+refused and native-covered candidates. Fresh native stored-form screening confirms 179 SCIP
+scalar/ridge models, with 70 unresolved captures. Discopt screening confirms 83 scalar/ridge
+models and seven additional literal radial objectives, with 125 unresolved captures.
+These are positive inventories, not final declared A files. Capture caps and full lists
+are recorded separately in the Phase 1 memo; final A files require native
+activity reconciliation before a run. Incomplete captures are unknown, never negative
+structural tests, and must be included conservatively until resolved.
 
-SCIP's convexity handler handles recognized globally convex or concave compositions,
-quadratics, signomials and some products $f(ch+d)h$. Its product test imposes sign,
-monotonicity and curvature conditions. Entropy simplification already recognizes
-$x\log x$ on its native domain, and the quotient handler supplies other special
-univariate envelopes. These cases are not evidence of missing capability. Mixed
-curvature Gaussian terms and general polynomial--exponential radial composites do not
-receive arbitrary whole-expression scalar supports from these tests.
+Both implementations are class C. Range propagation runs at every node with changed
+carrier bounds. An initial range call is capped at 100000 interval opcode evaluations;
+a later local call at 16384, with a shared model allowance of $10^7$ such operations
+including root separation. The stored-profile experiment used 10296 opcode evaluations
+for a global range at 0.1\% relative maximum accuracy; this motivates an initial budget
+above that cost without requiring any particular accuracy or kernel data. Sharing exact
+scalar templates is permitted only for identical captured functions and certified boxes.
+If the cap stops a refinement, keep the completed cover or valid inherited range.
 
-\paragraph{Discopt.}
-Implement \texttt{\_relax/\allowbreak{}composite\_\allowbreak{}envelopes.py}, with switch
-\texttt{DISCOPT\_\allowbreak{}COMPOSITE\_\allowbreak{}ENVELOPES=1}, default off and with no import when off.
-In \texttt{uniform\_relax.py}, bind complete-expression auxiliaries to the ordinary
-\texttt{\_Builder.rep} decomposition; add budgeted root supports from the McCormick LP
-root separation path in \texttt{mccormick\_lp.py}. Use the existing outward interval
-primitives and exact small rational systems for certification. Vectorize radial atom
-arithmetic where its outward enclosures remain valid. Reuse stable expression/column
-identities for every row. Emit the protocol's feature marker with total work time.
+Nonzero-slope supports initially run only in root separation when range propagation
+leaves a violated LP point. The discopt radial root search is capped at $2\cdot10^6$
+atom-centre derivative evaluations, with all proposal and verification work counted.
+Certify each cell once during refinement rather than rebuilding a separate replay pass
+in production. The verified 512-cell study used about 768000 atom evaluations with its
+separate proposal/replay; a float planning estimate on \texttt{kriging\_peaks-red500} needed about
+$1.02\cdot10^6$ to approach its reference. These observations justify headroom beyond $10^6$, not a
+promise to close that target. All exact work, output, memory and remaining-time limits
+also apply. Stop when the solve's deadline intervenes, retaining only completed bounds.
 
-Discopt's composite convex lift requires certified convexity or concavity, and its
-current registration also requires at least two original variables. It does not
-provide this arbitrary scalar support route. Its separate rigorous $\alpha$BB path is
-disabled when the McCormick LP relaxer exists. Generic interval differentiation through
-$\sqrt q$ also introduces $1/\sqrt q$ and $q^{-3/2}$; a box containing a kernel centre
-therefore makes that route abstain. The proposed radial support both preserves the
-whole sum and handles the removable derivative singularity; merely enabling the old
-$\alpha$BB path would not supply it.
+\paragraph{SCIP implementation.}
+Plan nonlinear handler \texttt{composite}, option
+\texttt{constraints/\allowbreak{}nonlinear/\allowbreak{}composite/\allowbreak{}enabled=TRUE}, default off.
+Detection stores read-only pattern/tape data. It declares participation in
+\texttt{ACTIVITY} and separation, but does not claim to enforce separation: the default
+handler must still build its child decomposition. The initial feature action starts on
+the surviving expressions at root initialization; prior detection alone must not change
+solver state. Implement \texttt{INTEVAL}/\texttt{REVERSEPROP} as above with native
+bound updates, following the interfaces used by the quotient and quadratic handlers.
+\texttt{ESTIMATE} supplies the parent-sum affine support only for a remaining violation.
+Do not add sub-sum nodes, mutate activity caches privately, or turn off simplification.
+Report complete gate, propagation and separation cost through the named handler and,
+if necessary, protocol feature markers.
+
+Native entropy, quotient and convexity handlers already cover some candidates.
+SCIP's product-composition rule requires a matching factor, sign, monotonicity and
+curvature; it is not a scalar global support routine. The panel also measured sizable
+isolated native gaps for sigmoid, Gaussian, thermodynamic and proportional log-sum
+composites outside kriging. These provide a reason to implement the generic scalar route
+even though SCIP's radial route is excluded.
+
+\paragraph{Discopt implementation.}
+Plan \texttt{\_relax/\allowbreak{}composite\_\allowbreak{}envelopes.py}, option
+\texttt{DISCOPT\_\allowbreak{}COMPOSITE\_\allowbreak{}ENVELOPES=1}, default off with no import when off.
+In \texttt{uniform\_relax.py} bind scalar range data to the retained factorable columns;
+apply bounds in the bound-tightening pass at changed node boxes. Root support rows use
+\texttt{mccormick\_lp.py}'s separation path and stable column identities. The radial
+objective capture is read-only before canonicalization, and its verified root bound is
+combined by maximum with the existing objective lower bound in the spatial solver.
+Do not force the old alpha-BB route on, change its baseline or use its trigonometric
+primitives for new certificates. It is suppressed beside an active McCormick LP, and
+its generic square-root Hessian still becomes unbounded at kernel centres.
 
 \paragraph{Evidence and limits.}
-Both solvers have unfinished targets in each selected route. A fresh root-only scalar
-prototype strengthens one lifted kernel model, almost entirely from whole-kernel range
-bounds rather than additional tangent rows, and an independently replayed whole-sum
-cover strengthens a reduced kernel model. These justify implementation studies in both
-solvers, not a performance decision. Python interval replay is expensive. Other risks
-are domain refusal, loose natural intervals, a pessimistic absolute remainder,
-repeated kernel evaluation, duplicate native cuts, auxiliary growth, and altered search
-on applicable easy models. No timing benefit or universal absence of regressions is
-claimed. The default remains off pending the protocol's checks and side-by-side runs.
+An internal-auxiliary ablation certifies the actual stored scalar profile by
+generic intervals, tightens only a private column, and observes native propagation
+through the retained linear link. It supports the proposed delivery topology without
+claiming that the new callbacks are implemented. The whole-sum certificate remains
+valid for the literal discopt objective capture, not for SCIP's rewritten function.
+No timing benefit or universal absence of regressions is claimed. Costs, domain refusal,
+native overlap, loose intervals, absolute Taylor reserves and altered search on easy
+applicable models require implementation checks and side-by-side runs.
 
-Box-aware ridge hulls, seven-variable Gaussian whole sums, kernel-centre geometry
-certificates and substitution of lifted kernel definitions are excluded from the first
-implementation. The scalar route still applies to bounded Gaussian subexpressions in
-larger models. The radial route covers unequal centres and metrics without a collinearity,
-midpoint, PSD-kernel or ideal-Mat\'ern assumption; those narrower geometric restrictions
-would add machinery without the fresh evidence needed to justify it.
+Box-aware ridge hulls, higher-dimensional whole sums, SCIP radial transport, substitution
+of lifted definitions and post-root radial Taylor search remain excluded. Scalar ranges
+continue to propagate after branching in both solvers. The default remains off pending
+review, local checks and measurement.
