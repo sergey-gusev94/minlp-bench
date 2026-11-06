@@ -1,0 +1,405 @@
+\section{What the method does and why it should help}
+
+Separate linearizations of binary products do not enforce the relations between
+products crossing an at-most-one row. This method adds those relations over product
+variables the solver already owns. It treats a product of two incompatible choices
+as zero even when no product variable was created. This matters in assignment
+models, where row and column choices can prove many products zero.
+
+The method is a targeted implementation of level-one reformulation--linearization
+(RLT), not a new hierarchy. It leaves original constraints and the objective in
+place. It neither constructs an incumbent nor declares optimality. Its purpose is
+to strengthen a weak relaxation without completing a dense matrix of missing
+products. Separation and bounds on added rows limit the extra LP work. A structural
+test excludes one-hot objectives for which even the full RLT relaxation has a
+zero-cost fractional solution.
+
+\section{Mathematics}
+
+\subsection{Rows, products and incompatibilities}
+
+Let $x_i\in\{0,1\}$. A recognized global set row has support $G$ and says
+$\sum_{k\in G}x_k\le1$ (packing) or $\sum_{k\in G}x_k=1$ (partition).
+The support is nonempty and has no repeated variable. For $j\notin G$, partition
+$G$ into three disjoint sets:
+\begin{itemize}
+\item $Z$: choices incompatible with $x_j=1$, proved by another global packing,
+partition or clique constraint;
+\item $K$: remaining choices with a trusted existing product $y_{kj}=x_kx_j$;
+\item $U$: the remaining choices, whose product is missing.
+\end{itemize}
+Incompatibility takes precedence over the existence of a product column. Its
+product is zero. The base relaxation contains $0\le x\le1$, the set rows,
+$x_k+x_j\le1$ for $k\in Z$, and, for each retained product,
+\[
+ 0\le y_{kj}\le x_k,\quad y_{kj}\le x_j,\quad
+ y_{kj}\ge x_k+x_j-1.
+\]
+These inequalities are called the McCormick bounds here. No sign restriction on
+objective coefficients or on other constraints is needed.
+
+Write $H=K\cup Z$ and $S=\sum_{k\in K}y_{kj}$. The targeted rows are
+\begin{align}
+ S&\le x_j,\label{onehot-rlt:upper}\\
+ S&\ge x_j+\sum_{k\in H}x_k-1.\label{onehot-rlt:lower}
+\end{align}
+They are valid for both packing and partition rows. If $G$ is a partition and
+$U=\varnothing$, use $S=x_j$. Completeness alone does not give an equality for a
+packing row. An isolated known product without incompatible choices gives only
+the usual McCormick inequalities and need not be added again.
+
+\begin{proposition}[Validity]\label{onehot-rlt:valid}
+Every feasible integer point, lifted with its actual products, satisfies
+\eqref{onehot-rlt:upper}--\eqref{onehot-rlt:lower}. A complete partition row gives
+$S=x_j$.
+\end{proposition}
+\begin{proof}
+If $x_j=0$, then $S=0$ and $\sum_Hx_k\le1$. If $x_j=1$, incompatibility gives
+$x_Z=0$, and $S=\sum_Kx_k\le1$; the lower inequality holds at equality. For a
+complete partition, $x_j=1$ also forces its selected member into $K$, giving $S=1$.
+\end{proof}
+
+\subsection{Exactly what projection preserves}
+
+For the missing products introduce $w_k=x_kx_j$, $k\in U$, with McCormick bounds.
+Put $t=x_j$, $q=\sum_Gx_k$, $T=S+\sum_Uw_k$. The full lifted row for a packing is
+\begin{equation}\label{onehot-rlt:full}
+ q+t-1\le T\le t.
+\end{equation}
+The two sides follow from $(1-q)(1-t)\ge0$ and $(1-q)t\ge0$ respectively.
+For a partition $q=1$, this is $T=t$. Merely adding $T\le t$ to a packing
+is a weaker system and is not the full row in the following claim.
+
+\begin{theorem}[Projection of one lifted row]\label{onehot-rlt:projection}
+With the stated base relaxation, projecting the missing products from
+\eqref{onehot-rlt:full} and their McCormick bounds gives exactly
+\eqref{onehot-rlt:upper}--\eqref{onehot-rlt:lower}. For several lifted rows the
+same statement holds if each missing unordered product occurs in only one
+row--multiplier pair and has no other use, apart from its own bounds.
+\end{theorem}
+\begin{proof}
+Necessity follows from $w_k\ge0$, $w_k\le x_k$, $q=\sum_Hx_k+\sum_Ux_k$,
+and \eqref{onehot-rlt:full}. For sufficiency, define
+\[
+ A=\sum_Hx_k,\quad B=\sum_Ux_k,\quad
+ l=\sum_U\max(0,x_k+t-1),\quad u=\sum_U\min(x_k,t).
+\]
+All sums of feasible missing products form the interval $[l,u]$ because their
+individual bounds are intervals. It suffices to show that this interval meets
+$[q+t-1-S,t-S]$. Both intervals are internally ordered, since $q\le1$.
+If no term in $l$ is positive, $l=0\le t-S$. Otherwise let $D$ be the nonempty
+set of positive terms. Then
+\[
+ l=\sum_Dx_k-|D|(1-t)\le B-(1-t)\le t-A\le t-S,
+\]
+using $A+B\le1$ and $S\le\sum_Kx_k\le A$.
+If every $x_k\le t$ on $U$, then $u=B$, and
+$u\ge q+t-1-S$ is exactly the targeted lower inequality. If some $x_k>t$,
+then $u\ge t\ge q+t-1-S$. These arguments also cover $U=\varnothing$.
+Thus the intervals meet and missing products can be chosen within their bounds.
+Independent missing products allow these choices for every pair simultaneously.
+\end{proof}
+
+Independence is necessary for this general assertion. For partitions
+$a_1+a_2=b_1+b_2=1$, take
+\[
+ (a_1,a_2)=(0.7,0.3),\qquad(b_1,b_2)=(0.4,0.6),\qquad
+ y_{a_1b_2}=0.3,\quad y_{a_2b_1}=0.1.
+\]
+All targeted rows and retained McCormick bounds hold. In a full completion,
+$y_{a_1b_1}$ must equal $0.7-0.3=0.4$ from one marginal and
+$0.4-0.1=0.3$ from the other, which is impossible. Therefore an observed equality
+of two LP bounds is not a general equality of relaxations.
+
+\subsection{Separation and work}
+
+Store a sparse map from an unordered variable pair to its product and an inverted
+index from a choice to its set rows. Each represented product $(k,j)$ proposes
+only rows containing exactly one endpoint. Deduplicate these row--multiplier
+pairs. Require at least one nonzero represented product; rows involving only
+zero and missing products are outside this feature's candidate set.
+
+At a point satisfying the base relaxation, the upper violation is $S-t$, and the
+lower violation is
+\[
+ t+\sum_Zx_k-1+\sum_K(x_k-y_{kj}).
+\]
+Both are evaluated in one pass. The full known set maximizes violation among its
+subsets because $y_{kj}\ge0$ and $x_k-y_{kj}\ge0$. Thus this separates the entire
+subset family under the base bounds. At a point with envelope residuals, selecting
+only positive contributions separately on each side gives a valid subset row;
+alternatively use the canonical full row and native violation checks. Never change
+coefficients by clipping product values.
+
+Let $I$ be the number of choice--row incidences, $D$ the number of products,
+$R$ the number of candidate pairs and $V=\sum_{(G,j)}|G|$. Product indexing and
+candidate construction cost $O(I+D+\sum_{(k,j)}(\deg_G(k)+\deg_G(j)))$ expected
+hash operations. Classification and each full separation scan cost $O(V)$
+bounded incompatibility and product lookups; clique-index construction and lookups
+also consume the work budget. Enumerating every absent pair or every pair in a
+clique is unnecessary. A canonical cut has at most $2|G|+1$ nonzeros before
+aggregation. Candidate and scan caps are enforced before making a partial index
+visible.
+
+\subsection{A structural test for no objective improvement}
+
+\begin{proposition}[Zero-cost fractional witness]\label{onehot-rlt:zero}
+Suppose the entire model consists of disjoint partitions of one common size
+$r\ge2$, ordinary binary bounds, and a minimized objective with no constant or
+unary terms. Within-group products vanish; every cross-group coefficient is
+nonnegative. Treat absent coefficients as zero. If each interacting $r\times r$
+cost block has a perfect matching of zero entries, the full set-row RLT relaxation
+and the targeted relaxation have optimal value zero, for every choice of the
+nonnegative coefficients on the other entries.
+\end{proposition}
+\begin{proof}
+Set $x_{ga}=1/r$. In each interacting block choose a zero-cost perfect matching
+and set its entries to $1/r$, all other entries to zero. Complete every other
+block with any permutation matching, and within-group products with zero.
+Every block has both marginals $1/r$, so every partition RLT row holds. The
+McCormick lower bound $2/r-1$ is nonpositive. Every source row holds, the objective
+is zero, and the nonnegative objective cannot be smaller.
+\end{proof}
+
+Nonnegative equal-label Potts penalties are a special case: a derangement is a
+zero-cost perfect matching for every block, whatever its weights. Matchings are
+independent across blocks; no globally consistent assignment of labels is needed.
+This is a relaxation witness, not an integer solution. Negative Potts weights,
+label-dependent unary costs, unequal group sizes, fixed labels, overlapping groups,
+or additional constraints do not pass this test automatically. In particular it
+does not exclude assignment models merely because their constraints are one-hot.
+The proposed gate checks the whole model and zero-entry matchings within its
+budget; a failed or incomplete check proves nothing and cannot justify a
+zero-bound claim. A cheap coefficient/support test for pure Potts blocks can
+precede matching. Refusal of this feature leaves existing reductions unchanged.
+The zero value concerns this RLT relaxation by itself. Other valid cuts can remove
+its fractional witness and interact with RLT; the exclusion is a conservative
+cost policy, not a proof that every possible combined separator is useless.
+
+For unequal group sizes $r_g\ge2$, the same proof works if every block has a
+zero-cost transport with uniform marginals $1/r_g$ and $1/r_h$. Test this by
+integer max-flow: give each left label supply $r_h$, each right label demand
+$r_g$, and allow flow only on zero-cost entries. A flow of $r_gr_h$, divided by
+$r_gr_h$, is the required transport. Transport entries are at most either
+marginal, and $1/r_g+1/r_h\le1$ proves the McCormick lower bounds. This bounded
+extension is included: it avoids assuming equal domains when the source does
+not have them. It does not assert zero value when this particular uniform
+witness is unavailable. Nonuniform witness discovery is deferred.
+For an objective represented by a free carrier, apply the test only after
+proving the defining objective-row equivalence and verifying that the zero-cost
+witness has an admissible carrier value. Other rows or bounds must not be
+silently discarded to obtain this exclusion.
+
+\subsection{Numerical contract}
+
+The equalities above concern exact integral points. Recognition must establish
+the structure of the stored model, not round nearby coefficients to fit it. A
+native global setppc or clique is trusted according to its solver semantics.
+An ordinary linear row is admitted only if its nonzero coefficients are exactly
+one common nonzero value and its finite side, after accounting for the constant,
+is exactly that value. Reverse signs when needed. A partition needs both sides.
+Use exact arithmetic on stored binary64 values for these comparisons. In an
+original-row recognizer, also require that a rounded binary assignment selecting
+two choices violates the source row beyond the solver's actual feasibility
+tolerance, including the movement allowed by integrality tolerances. Otherwise
+refuse that row. For a partition, also require this protection for selecting no
+choice. Tiny common coefficients are not automatically safe.
+
+Every source-row test has three outcomes: satisfied exactly, it may be used;
+violated beyond the solver's feasibility tolerance, it may be rejected; between
+these outcomes, refuse the attempt and publish no change. Incompatibilities must
+be global and proved in the same scope. Local cliques and local bounds cannot
+produce global cuts. A complemented literal needs its full affine identity;
+the initial implementation admits positive literals only. Product identities
+come from constraint-handler semantics or the relaxation builder's product
+registry, never from variable names or similar-looking rows. Fixed or aggregated
+variables require exact native affine substitution; refuse an unsupported map.
+
+Original rows, product definitions and objective checks remain active. To protect
+points accepted near integer coordinates, let $b$ be their integral witness,
+$|x_i-b_i|\le\eta_i$, and let $e_{kj}$ bound
+$|y_{kj}-b_kb_j|$ under the native product handler's acceptance tolerances.
+For example, a bound $|y_{kj}-x_kx_j|\le\delta_{kj}$ on $[0,1]^2$ gives
+$e_{kj}=\delta_{kj}+\eta_k+\eta_j$. Safe outward relaxations of the upper and
+lower sides have respective margins
+\[
+ \rho_U=\eta_j+\sum_K e_{kj},\qquad
+ \rho_L=\eta_j+\sum_H\eta_k+\sum_K e_{kj}.
+\]
+For a complete partition equality both sides use $\rho_U$, provided its rounded
+witness satisfies the partition. These formulas follow by evaluating the valid
+row at $(b,bb)$ and bounding every coordinate's movement. The implementation must
+use each handler's actual acceptance contract, with row scaling, to enclose these
+errors; it must refuse if no finite reliable margin can be obtained. A roundoff
+enclosure for affine aggregation is added outward. Emit violated sides through
+native row APIs only after native efficacy checks using these weakened sides.
+Exact unit coefficients alone do not eliminate summation error or tolerance risk.
+
+No new primal cutoff or claimed exact dual is derived from a numerical LP
+objective. For prototype minimization LPs with rows $l\le Az\le u$ and finite
+variable box $L\le z\le U$, any row-multiplier proposal $\pi$ gives the certificate
+\[
+ c_0+\sum_i\pi_i b_i+\sum_j\min\{r_jL_j,r_jU_j\},\qquad
+ r=c-A^{\mathsf T}\pi,
+\]
+where $b_i=l_i$ for $\pi_i\ge0$ and $b_i=u_i$ otherwise. Unsupported infinite
+sides force the corresponding multiplier to zero; a nonzero residual on an
+unbounded column refuses the certificate. The proof is $\pi^{\mathsf T}Az\ge
+\pi^{\mathsf T}b$ followed by a box minimum. Exact dyadic arithmetic and rounding
+the final lower bound downward make this independent of LP stationarity residuals.
+
+\section{Implementation plan}
+
+\subsection{Common gate and scope}
+
+Both solvers are candidates for implementation: each has unfinished targets and
+the new rows strengthen verified source relaxations. The proposed class is G:
+all detection and separation have deterministic work budgets. The switch is off
+by default and the off path reads only the switch. The affected set consists of
+models with a certified global packing or partition row crossing a trusted binary
+product, with at least one candidate side not already a single-product envelope,
+which pass the work and growth budgets and do not pass the zero-witness test.
+It does not depend on instance identifiers, cost magnitudes or baseline outcomes.
+Native presolve can reduce the set of usable products; actual activation is
+reported separately. Phase 2 must freeze the solver-specific affected lists.
+The source census over the full set finds 74 crossing models. With the proposed
+product/work limits and only nonredundant sides, 13 are expected to remain for
+each solver before native mapping and tolerance checks. Nine of these are open
+in SCIP's 600-second reference, two are slow solved cases, one is fast, and one
+has a near-zero-gap time limit that is not real dual headroom. All thirteen are
+open in Discopt's 600-second reference. This is a planning count, not a measured
+activation set.
+
+Proposed fixed resource allowances are two million counted inspection/lookup
+operations, at most $32\,768$ distinct source products, $32\,768$ candidate pairs,
+$10^6$ candidate member visits, and row support at most $1025$ after aggregation.
+An exhausted initial budget refuses transactionally. Separation is root-only,
+with at most 16 scans, 128 accepted rows per scan, 2048 accepted rows and
+$65\,536$ added nonzeros in total, charging both sides of an equality. Duplicate
+and single-product envelope rows are skipped. Persistent LP growth is bounded
+even if removable cuts are later purged. Candidate order is deterministic;
+violated rows are ranked by native efficacy with deterministic ties. These are
+resource limits, not assertions that every admitted model benefits. In particular
+dense product models must not trigger full static row insertion or all-pairs lifting.
+
+\subsection{SCIP}
+
+Use a separator named \texttt{onehotrlt}, enabled by
+\texttt{separating/onehotrlt/enabled=TRUE}. Read two-input global AND constraints
+with \texttt{SCIPgetVarsAnd} and \texttt{SCIPgetResultantAnd}, and retain their
+semantic identity even if presolve later changes the representation. Product
+resultants can be strongly implicit integer continuous variables; testing only
+their declared binary type would miss SCIP's own products. Set rows come from
+global \texttt{setppc} packing/partition constraints and positive-literal clique
+supports, plus exactly normalized global linear rows. A clique equality may be
+used as a partition only when its equation flag proves it. The separator uses
+native affine variable aggregation when building active LP rows. Captured global
+identities remain valid when a defining constraint is removed after equivalent
+presolve, but unsupported representative changes cause refusal. Retain variable
+references and release the registry at solve exit.
+
+SCIP's existing \texttt{sepa\_rlt.c} consumes the nonlinear handler's bilinear
+registry. \texttt{createSepaData} returns when that registry is empty and hidden
+product detection is off. In \texttt{cons\_nonlinear.c},
+\texttt{getBinaryProductExprDo} replaces binary products by AND resultants;
+\texttt{getFactorizedBinaryQuadraticExpr} instead creates a compact Glover
+linearization once an eligible factored sum has at least 50 terms. Thus enabling
+the generic RLT separator alone does not supply these AND products. This feature
+uses the solver-owned identities rather than disabling
+\texttt{constraints/nonlinear/reformbinprods} globally.
+
+For admitted structures, protect only crossing binary terms from the factorized
+collector before it assigns them to a factored sum. Let the normal AND path
+linearize these terms, and register the resultant at creation. Noncrossing terms,
+rejected structures and structures exceeding the budget retain normal factorization.
+Plan this protection transactionally before modifying an expression. Count
+newly retained pairwise products against the source-product allowance and at most
+$262\,144$ extra envelope nonzeros; reject the whole protection plan if it exceeds
+that growth allowance. Previously available AND products still need no new
+variables. The resource accounting distinguishes preserving source products
+from creating absent products, which is outside scope.
+
+Pairwise McCormick bounds imply the four compact Glover inequalities for the same
+factored sum: for $z=\sum_k c_ky_{kj}$, summing upper or lower envelopes according
+to the sign of $c_k$ gives $Lx_j\le z\le Ux_j$ and
+$\sum_k c_kx_k-U(1-x_j)\le z\le\sum_k c_kx_k-L(1-x_j)$, where
+$L=\sum_k\min(c_k,0)$ and $U=\sum_k\max(c_k,0)$. Thus preserving all terms of a
+selected factor does not weaken its projected LP. A partially protected factor
+is split into retained pairwise terms and an ordinary residual factor; their
+sum also satisfies the original four inequalities by summation. This does not
+prove faster solves: the added columns and LP work require measurement. If the
+nonlinear handler uses tighter implication-based factor bounds in the future,
+this dominance argument must be checked again before protection is allowed.
+
+Register products in \texttt{getBinaryProductExprDo} and the native two-input
+AND discovery pass; hook protected-term filtering into both callers of
+\texttt{getFactorizedBinaryQuadraticExpr}. Keep the math and cut selection in
+\texttt{sepa\_onehotrlt.c}, with a narrow internal query used by the nonlinear
+handler. Repeated presolve calls must neither duplicate products nor spend a new
+budget. Decline pricing, unsupported exact-solving modes and unverified local
+identities. The plugin statistics report gate time and action; retaining a
+product pairwise counts as an action even before a cut is accepted.
+
+\subsection{Discopt}
+
+Add \texttt{DISCOPT\_ONEHOT\_RLT=1}. Extend the ownership of
+\texttt{\_emit\_linear\_equality\_rlt} in
+\texttt{python/discopt/\_relax/uniform\_relax.py}: recognize the set-row subclass
+once, include packing rows, look up products in \texttt{ctx.bilinear\_map}, and
+count pairs sharing a certified set row as zero. Emit the targeted rows when
+some products are missing, rather than dropping that row or creating missing
+columns. Preserve the existing general equality-RLT behavior and its switch on
+all other rows. Deduplicate complete rows already supplied by that pass. The new
+switch has no effect on its existing nonbinary functionality.
+If an incompatible product already has a column, keep that column and its
+original uses, and add its tolerance-safe zero upper row within the same output
+budget. Substituting zero in a derived RLT row must not delete the original
+product definition or objective term. These zero rows also count as activity.
+
+The first implementation uses a bounded static subset of the canonical rows
+at relaxation construction: complete partitions first, then remaining candidates
+in stable source order, with a 4096-row and $65\,536$-nonzero allowance.
+Each inequality consumes one row and an equality consumes two. The larger row
+allowance compensates for the absence of adaptive selection while preserving
+the same nonzero limit. It does not add
+every candidate, solve an extra LP to rank them, or introduce a new root
+separation lifecycle. The exact separation algorithm above is used by SCIP;
+dynamic selection in Discopt is deferred until its native kernel can consume it
+without extra solves. For the native spatial route, export selected rows as fixed
+\texttt{nonenvelope\_rows}; the kernel must not mistake them for extra McCormick
+envelopes. Their identity is independent of node boxes. Recognition must use
+original model integrality and global bounds, not the artificial probe box used
+by \texttt{spatial\_producer.py}. Fix row selection before probe/real-box export
+so column and fixed-row layouts agree. Audit both the
+native spatial route and the Python tree's relaxation entry points in Phase 2;
+additive rows must reach both without restarting the solve or losing bounds.
+Cache the selected source-row signatures for the solve, so rebuilding node
+relaxations copies the fixed rows rather than rerunning recognition or resetting
+the output budget. The numerical margins use original global domains and
+handler tolerances, so they do not depend on the producer's probe box.
+
+\subsection{Distinct scope and validation}
+
+The existing Boolean and Potts methods perform exact finite optimization under
+whole-model restrictions. This method adds relaxation rows and allows other
+constraints and arbitrary signed objectives. The zero-witness gate excludes
+the pure nonnegative Potts case. Matching certificates, assignment-flow and
+cardinality-core require narrower complete-model certificates and are not
+extended here. The transport-floor method uses integrality and capacities to
+bound a complete line-metric objective; it can exceed the transportation RLT
+floor on crossdock. A crossdock gain against a baseline without that feature is
+not evidence of a gain over its enabled version. Capacity RLT, continuous
+multipliers, nonuniform zero-cost witness discovery, and missing-product
+completion are deferred; none is needed for the stated method.
+
+Phase 2 tests must cover integer validity for both row senses; shared-row zeros
+with and without a product column; complete and incomplete products; the
+projection theorem and its independence counterexample; a positive Potts block
+and a block with no zero perfect matching; additional rows, unary and negative
+costs that invalidate the zero-witness gate; local versus global cliques;
+implicit integer AND resultants; fixed, negated and aggregated representatives;
+factorization with mixed signs; refusal at every budget; artificial probe boxes;
+and tolerance-borderline scaled source rows. Original-model replay and final
+proved bounds, not just improved incumbents, determine whether any observed gain
+is genuine. Each solver also needs the protocol's off-check and required local
+suite before a decision run. No solver change or decision run belongs to Phase 1.
