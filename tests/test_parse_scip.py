@@ -143,9 +143,20 @@ class FeatureMarkerTest(unittest.TestCase):
         self.assertEqual((features["gate"]["applicable"], features["gate"]["acted"]), (1, 1))
         self.assertAlmostEqual(features["gate"]["seconds"], 0.35)
 
+    def test_real_termwise_markers_from_both_solvers(self):
+        for solver in ("scip", "discopt"):
+            with self.subTest(solver=solver):
+                text = (DATA / f"termwise_{solver}_markers.txt").read_text()
+                features = parse_features(text)
+                self.assertEqual(set(features), {"termwiseconvexity"})
+                feature = features["termwiseconvexity"]
+                self.assertEqual((feature["applicable"], feature["acted"]), (1, 1))
+                self.assertGreater(feature["seconds"], 0.0)
+
     def test_malformed_lines_are_ignored(self):
         for line in ("[feature] name=gate applicable=2 acted=0 seconds=1", "[feature] name=gate acted=0 seconds=1",
-                     "[feature] name=gate applicable=1 acted=0 seconds=nan", "x [feature] name=gate applicable=1 acted=0 seconds=1"):
+                     "[feature] name=gate applicable=1 acted=0 seconds=nan", "x [feature] name=gate applicable=1 acted=0 seconds=1",
+                     "[feature] name=gate applicable=1 acted=0 seconds=1 producer_units=100"):
             with self.subTest(line=line):
                 self.assertEqual(parse_features(line + "\n"), {})
 
