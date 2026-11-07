@@ -362,7 +362,8 @@ auxiliary $w$ must be generated internally: a public carrier or an auxiliary
 with an original-variable representative is refused. Its natural lift is the
 stored evaluation of $x^2$. No separate source-row residual is needed on this
 free lift; the source cost and its candidate checker remain unchanged. The
-three columns must already be LP columns, so an empty pass adds no columns.
+three variables must already have column objects (COLUMN status); they need not
+belong to the current LP. An empty pass creates no column objects.
 
 The row certificate protects the solver's accepted premise points, not only
 exact links. Let $\epsilon$ be SCIP's feasibility tolerance and let $\tau$ be
@@ -386,17 +387,23 @@ This widens the local square-evaluation enclosure to cover the source cost's
 owned arithmetic. The source walker has depth at most 64 and each monomial
 uses at most 16 stack entries; all visits share the recognition budget.
 
-SCIP can drop tiny row terms or round coefficients while flushing row
-extensions. Therefore certify the actual stored row
-$a x+b z-w+c\le R$, after flushing. Refuse any other column or any coefficient
-of $w$ different from $-1$. A valid outward right side is
+Rows are nonmodifiable. Before storage, multiply large rows by an exact
+power of two $\sigma\le1$ so their largest coefficient is at most two;
+rows already in that range keep $\sigma=1$. SCIP can drop tiny row terms or
+round coefficients while flushing row extensions. Therefore certify the
+actual stored row $\sigma a x+\sigma b z-\sigma w+c\le R$, after flushing.
+Refuse any other column or any coefficient of $w$ different from $-\sigma$.
+Recover $a,b$ from stored coefficients by exact power-of-two division.
+A valid outward right side is
 \[
- R=\max\{a^2/4+b+|b|\epsilon,\ |a|L+|b|\epsilon\}+\gamma+c.
+ R=\sigma\bigl(\max\{a^2/4+b+|b|\epsilon,\ |a|L+|b|\epsilon\}+\gamma\bigr)+c.
 \]
 At the open label, $ax-x^2\le a^2/4$; at the closed label use $w\ge-\gamma$
 and $|x|\le L$. The selector error costs $|b|\epsilon$ in both cases.
 These arguments hold for the stored coefficients themselves, including
-omitted terms. The proposal sets $a\approx2r$ and
+omitted terms. An infinite interval bound is refused before scaling; scaling
+cannot turn an unavailable certificate into a finite one.
+The proposal sets $a\approx2r$ and
 $b\approx2rL-r^2$, rather than paying the closed-state allowance uniformly.
 Ignoring stored rounding, this is
 $w\ge2rx-r^2z-2rL(1-z)-|b|\epsilon-\gamma$.
@@ -759,7 +766,7 @@ row assembly and rejected proposals count toward the budget. Use a fixed
 operation and memory budget, a bounded number of root separation rounds and
 at most one pooled row per accepted anchor. Ordinary supports survive a failed
 pooled check. These allocation and pooling costs describe retained theory and the offline
-prototypes. Phase 2 builds no allocation-row consumer or pooled-anchor LP.
+prototypes. Phase 2 builds no customer-price or pooled-row consumer or pooled-anchor LP.
 The measured banks used an offline per-customer-carrier LP master, starting
 from all-open or covering-LP points and taking its eighth cold update. They
 were not supplied by the native separator. A future integration must own and
@@ -775,60 +782,71 @@ First limit hits log run, node and depth; cumulative statistics count each
 limit, visits, rows, successful root/node passes and the last successful node.
 A restart releases and rebuilds candidates, resets per-node and root budgets,
 and reruns the root pass; rows need not survive. Cumulative counters and the
-row safety cap persist. SubSCIPs receive no action. The selected candidate
-includes bounded node separation; a separate root-only parameter supports
-the ablation.
+row safety cap persist. SubSCIPs receive no action. Candidate captures are
+released at nonlinear exit-solve before relaxation-only variables are freed,
+also on restart; the next run rebuilds them. The ablation-only root parameter
+is removed. The selected candidate includes bounded node separation.
 
 \section{Phase 2 implementation and evidence}
 
 \paragraph{SCIP decision.}
 Select the source-preserving supplemental perspective pass in
 \texttt{nlhdlr\_perspective.c}, called by \texttt{cons\_nonlinear.c}.
-Both parameters default false. The exact candidate option is
-\texttt{nlhdlr/perspective/separateonly=TRUE}, class C; this includes the
-bounded node pass. The root-only ablation additionally sets
-\texttt{nlhdlr/perspective/onlyroot=TRUE}.
+The exact candidate option is
+\texttt{nlhdlr/perspective/separateonly=TRUE}, default false, class G. Despite
+its name, it starts an independent supplemental pass; it does not restrict the
+existing handler to separation, and it runs also when
+\texttt{nlhdlr/perspective/enabled=FALSE}. Its fixed absolute violation filter
+can decline all rows on small flow scales (caps around $10^{-3}$ or less).
 No capped or pooled consumer is built. Offline pools add strength, but native
 anchor ownership and certification have not been measured. The simpler pass
 has a directly verified scheduling omission and needs neither another master
 LP nor new customer carriers. Pooling remains a possible later extension,
 not a rejected mathematical strengthening.
 
-Completed-root ablations use one thread, one node and a nonbinding 600-second
-limit. All roots completed separation before the node limit. For
-\texttt{squfl025-040}, base/root-only/node-enabled bounds are
-$193.496796/193.578607/193.578607$, taking $8.38/13.80/14.92$ local seconds.
-Their dual-LP calls are $26/20/20$ and iterations $9045/9564/9564$.
-For \texttt{squfl030-150}, bounds are
-$425.363054/427.720853/427.720853$, taking $125.94/212.18/206.56$ seconds,
-with $17/20/20$ dual-LP calls and $70824/76599/76599$ iterations.
-The larger root is stronger and more expensive; this is not a completion claim.
+The candidate retains 64 useful root passes and 256 attempts. An eight-pass,
+32-attempt ablation did not improve the tested large-model interrupted-root
+bound, so there is no measured reason to select that smaller cap. Its small-case
+completion differences occurred at tiny remaining gaps and are not evidence
+of useful strength or speed.
+Current checks use full 60-second on/off solves over
+all fourteen affected models per solver and separate completed-root probes.
+The comparison reports proved bounds, root time and LP work, rather than
+crediting near-zero-gap status changes. Source objective drift means direct
+evaluation at the actual returned point, not allocation reoptimization.
+Current numerical results and exact reproduction commands are indexed in
+\texttt{local-checks.md}. Completed roots use a one-node limit and a nonbinding
+600-second time limit. Times include presolving; calls are dual-LP calls, and
+iterations in this table are final root-LP iterations.
+\begin{center}\small
+\begin{tabular}{llrrrr}
+case & arm & bound & seconds & LP calls & root iterations\\
+\hline
+\texttt{025-040} & off & 193.496796 & 11.27 & 26 & 9045\\
+\texttt{025-040} & on & 193.578607 & 23.66 & 20 & 9564\\
+\texttt{030-150} & off & 425.363054 & 111.26 & 17 & 70824\\
+\texttt{030-150} & on & 427.720853 & 173.62 & 20 & 76599\\
+\end{tabular}
+\end{center}
+Thus both completed-root bounds improve, with a measured time cost. On
+\texttt{squfl025-040}, the common target $197.314148$ is the reference primal
+value times $1-10^{-4}$. With a 120-second native limit, off/on reach it in
+82.74/31.26 seconds, at 10312/22 nodes, using 19850/172 dual-LP calls and
+51266/36332 total LP iterations. Both stop at a proved bound of $197.333879$.
+These are single local pairs: machine variation prevents a general timing
+claim. Ordinary nonlinear separation runs in the same call as a successful
+supplemental pass. The useful node pass remains enabled.
 
-At the fixed small-case dual target $197.314148$, the base/root-only/node
-arms stop at $197.333879/197.331836/197.333879$. They use
-$10311/1331/21$ nodes, $39411/29735/29741$ LP iterations and
-$19850/2573/172$ dual-LP calls, taking $82.23/30.28/21.84$ local seconds.
-The root-only arm stops below the base's final bound, but exceeds the common
-target. The node-enabled arm reaches approximately the base's final bound
-with fewer nodes and dual-LP calls than root-only and similar LP iterations.
-Select that bounded node-enabled mode. These are fixed-target comparisons,
-not a claim of completion gains; local times support no speedup claim. Source cost at the actual saved flows
-is $197.333881241938$ in all small-case arms and $430.576552140423$ in all
-large-case arms. Differences from the reported carrier objectives are at most
-$1.2\,10^{-8}$, and affine residuals at most $2\,10^{-15}$. These are direct
-point evaluations, not reoptimized allocations at the saved label.
+The 60-second screen is especially unstable on \texttt{squfl030-150}: off/on
+stop in the first root at $109/47.8375$, below both completed-root bounds.
+This does not order the mathematical strength. On \texttt{squfl020-150},
+off/on give $549.733202/547.654802$; the on run stops after 65.36 seconds
+while entering restart setup. Its bound already had that value before 60
+seconds, so the overrun earns no bound gain. The eight-pass ablation did not
+remove this cost. All SCIP on incumbents have their original flow objective
+re-evaluated at the returned point; the largest discrepancy from the reported
+carrier objective is $9.991\,10^{-7}$. No allocation reoptimization is used.
 
-Both supplemental target runs make 21 useful root passes over two restarts.
-Root-only adds 769 rows. The selected node-enabled arm adds 1145 rows over
-127 calls and 22 useful node passes, last at node 18, depth 3. The per-node
-pass limit is hit 59 times; the attempt limit is not hit. There is no lifetime visit cutoff. The large root has 4500 cached
-candidates and hits the rotating 4096-visit limit on 17 calls; eleven useful
-root passes add 742 rows. Root-pass, per-pass-row and total-row limits do not
-bind in these ablations. Earlier local repeats with a constant allowance
-already showed variable wall times at identical node/iteration counts, so
-quoted small timing differences are not treated as performance evidence.
-A wider source-arithmetic allowance also changed pivots, roots and target work
-relative to an earlier version; the figures here all use the final code.
 
 Earlier 60-second comparisons did not finish every root. In particular the
 claimed large-case $425.363\to416.756$ regression is inconclusive: base runs
@@ -851,13 +869,19 @@ the complete formulations. Twelve of fourteen saved cone final ``optimal''
 bounds lie below the paired plain arm's proved bound. No completion is
 credited merely because a transformed checker stopped.
 
-The source affected set is a conservative structural superset: minimization
-models with an original nonnegative continuous flow, unit two-term affine
-binary upper link, and a positive diagonal quadratic occurrence or a nonlinear
-expression using that linked flow. It includes potential transformed cost
-ownership that the production gate may refuse. The exact source list and
-feature-on activation runs are supplied with the implementation checks.
-This larger list replaces the earlier seventeen-objective-only screen.
+The SCIP affected set has fourteen models. Its source condition is a
+minimization model with a checked positive diagonal-square cost epigraph
+$\sum q_kx_k^2-v\le0$, $q_k>0$, a single positively priced carrier and zero
+constant, with a unit binary upper link on a nonnegative continuous cost flow.
+The corresponding positive diagonal quadratic objective with affine opening
+charges is included because the reader creates that cost epigraph. An arbitrary
+nonlinear occurrence of a linked flow is insufficient. A two-pass source scan
+refines the complete unit-link/nonlinear-flow screen using this owned-cost
+condition, yielding the fourteen plain files; deterministic native recognition
+confirms their candidates. Cone files and other linked nonlinear models are
+excluded. The former 139-model screen is retained only as an outside-gate
+check, not as A: it would dilute speed and no-harm metrics. Recognition is
+bounded and measured as cheap; the action's LP growth remains a separate cost.
 All original rows and objectives remain checked in every arm. Objective drift
 means original objective evaluated at the actual returned point; reoptimizing
 allocations at its label is a separate diagnostic.
@@ -870,22 +894,53 @@ solver dispatch/node-bound entry points. The full-model grammar and numerical
 gate above define applicability, without names, dimensions or fitted data.
 Its source scan finds fourteen cone files; all are feature-on activation
 checks. Plain quadratic objectives and models with unknown remaining nonlinear
-rows keep the previous route. Explicit alternate engines, callback ownership
+rows keep the previous route. Explicit alternate engines or decomposition requests, callback ownership
 and disabled safe-node/abstention settings refuse this route.
 
-The earlier routing-only probe reached bound $214.091899$ with source-feasible
-incumbent $214.110953$ in 19.42 seconds on \texttt{squfl010-025persp}, versus
-the spatial screen's 60-second bound $105.941$. It replaced expressions and
-checked source points only afterwards, so this is evidence motivating the
-route, not a result of the final tolerance-protected implementation.
-The first protected shifted-cone bound alone gave a weaker $127.659012$
-bound at 120 seconds and a source-checked $220.675492$ incumbent; this motivated
-the link-based protected-label support derived above. A final one-node protected run on \texttt{squfl010-025persp} reaches bound
-$213.616437$ in 13.24 local seconds, with no incumbent and node-limit status.
-A longer 120-second screen exceeded its 180-second outer cap, so a completion
-gain is unestablished. Final required checks are recorded in the implementation memo. Missing bounds
-and unfinished cases are reported explicitly. No general completion or timing
-claim follows from these screens.
+The initial norm-only routing probe motivated this development, but its
+reported completion is not a result of the protected route. Likewise earlier
+protected-route numbers used exact-search node FBBT before bounding; that path
+is corrected and those numbers are superseded. Current source-protected
+60-second on/off results and deadline checks are recorded with the implementation.
+No general completion or timing claim follows from the earlier screens.
+
+The final full checks use fourteen on/off pairs per solver, each configured
+with a 60-second native limit. The following are final proved bounds. Row
+labels have prefix \texttt{squfl}; discopt uses the corresponding
+\texttt{persp} files. A dash means no published bound.
+\begin{center}\small
+\begin{tabular}{lrrrr}
+case & SCIP off & SCIP on & discopt off & discopt on\\
+\hline
+\texttt{010-025} & 214.110952 & 214.110952 & 20.000000 & 213.616440\\
+\texttt{010-040} & 240.598524 & 240.598524 & 12.000000 & 239.801800\\
+\texttt{010-080} & 509.706018 & 509.706018 & 0.000000 & 508.265945\\
+\texttt{015-060} & 366.621814 & 366.621814 & 0.000000 & 365.097896\\
+\texttt{015-080} & 402.375334 & 402.488526 & 0.000000 & 400.749294\\
+\texttt{020-040} & 209.254888 & 209.254888 & 0.000000 & 161.446531\\
+\texttt{020-050} & 230.202146 & 230.202146 & 0.000000 & 228.432036\\
+\texttt{020-150} & 549.733202 & 547.654802 & -- & 553.220432\\
+\texttt{025-025} & 168.807225 & 168.807225 & 0.000000 & 99.495334\\
+\texttt{025-030} & 205.501654 & 205.501654 & 0.000000 & 202.123481\\
+\texttt{025-040} & 196.990823 & 197.333879 & 0.000000 & 124.261554\\
+\texttt{030-100} & 361.960611 & 362.023204 & -- & 359.582748\\
+\texttt{030-150} & 109.000000 & 47.837500 & -- & 425.276790\\
+\texttt{040-080} & 262.595854 & 263.373111 & -- & 97.414976\\
+\end{tabular}
+\end{center}
+SCIP has material 60-second bound gains on four files and the explicit cost
+above on \texttt{squfl020-150}; the interrupted \texttt{squfl030-150} pair
+is inconclusive. Tiny-gap status changes on the remaining files are not
+credited. Thirteen SCIP on runs submit rows; the larger
+completed-root probe verifies action on the fourteenth. Discopt publishes a
+finite bound on all fourteen cone files, against zero, 12, 20 or no bound
+off, and returns seven source-checked incumbents. Several bounds are close to
+the best known value, but four remain far below it; this is not a completion
+claim. All fourteen discopt on solve clocks are at most 60.980 seconds, and all
+process clocks, including import/loading, are at most 62.370 seconds. The
+largest remaining solve overrun is subsecond; the former 80--95-second cone
+runs do not recur.
+
 
 The saved baseline solves ten of fourteen plain files and no cone files.
 Defer the separate allocation-projection consumer: routing is demonstrated
@@ -898,8 +953,8 @@ Native SCIP regressions test the missing violation $x=z=1/2,w=1/4$,
 source-link recognition, original cost ownership and cross-product refusal,
 weak-implied-selector refusal, internal versus public auxiliaries, stored tiny-term
 removal, altered auxiliary coefficients, successful-pass budgets and a native
-accepted near-tolerance point. In that regression a cap of 1024 and reference
-128 create a large selector coefficient; the raw cut rejects the accepted
+accepted near-tolerance point. In that regression a cap of 1024,
+flow 128, selector $1/2$, and tangent reference 256 create a large selector coefficient; the raw cut rejects the accepted
 point and the published stored row protects it. Original cost checking stays
 active. The no-submit switch-on control must match off in nodes and iterations,
 without changing nonlinear-handler participation.
@@ -909,20 +964,33 @@ subgradients, source checking before both tree entry paths, actual published
 supports at accepted link/cone/bound violations, unbounded carriers, exact
 recognition refusal and bounded work, source objective recosting, invalid-bound
 and None paths, stalled-search safe bounds and a small end-to-end solve.
-The SCIP root-only switch-on screen covers all 139 models in the conservative
-source affected set without errors. These one-node checks use the same root
-path as the selected mode: \texttt{onlyroot} changes behavior only at nonzero
-depth, and the default profile does not separate OBBT probing solutions.
-The two completed-root ablations also agree in bound, LP calls and iterations.
+The former broad 139-model switch-on screen had no errors. The tightened
+14-model affected set receives full 60-second switch-on/off checks.
 Short screens may stop before separation; the completed roots and target runs
 above verify scheduling and action. A selected-mode no-submit control on
 \texttt{ex4\_1\_9} makes 23 pass calls with no candidates or rows and matches
 baseline/off in five nodes and 34 LP iterations, as well as status and bounds.
-Baseline/off/off-repeat match on three controls. Discopt's full switch-on suite
-reports 18916 passed and seven failures, all on the baseline known-failure list,
-with no new failures. All fourteen affected cone files run with action markers
-and without exceptions: ten return finite bounds, four return source-checked
-incumbents, and four return no bound. Outside-gate baseline/off/off-repeat/on
+Baseline/off/off-repeat match on three controls. Discopt's full switch-on suite reports 18928 passes, seven known baseline
+failures, and one new wall-budget inventory failure. The inventory is updated
+to record the existing NLP attempt contract, and all ten inventory checks
+then pass. Only inventory, formatting and local-import ordering corrections
+follow the full run. The final wheel passes 63 focused
+feature, bound and inventory tests. All fourteen affected cone files receive full switch-on/off checks with
+activity and deadline records. Outside-gate baseline/off/off-repeat/on
 controls match in status, objective, bound, nodes and route on two models.
-These are local correctness checks. They do not establish campaign performance. No decision run is queued
+Node propagation must preserve the widened outer box. Exact-search node FBBT
+is skipped on this route; its private clipped box cannot prove outer emptiness.
+Each NLP attempt, retry and polish uses the live absolute solve deadline.
+The cone-owned callback adapter also polls the clock in derivative and
+iteration callbacks: a native wall-time option alone allowed two root NLP
+attempts to overrun. A finite timeout iterate is only a primal point for
+branching and independently certified supports, never a KKT bound. Native
+direct-AD ownership declines this route because it bypasses these callbacks.
+Generic root pump/diving helpers are skipped: their pinned model is different
+from the exact-search evaluator's model. The tree owns its clipped primal
+boxes. All owned bound-LP sources receive the remaining time. Expired stages
+abstain.
+Incumbents a few $10^{-4}$ below the best known optimum can come from the
+unchanged $10^{-4}$ row acceptance rule. Objective or completion differences at
+that scale are not credited as gains. These are local correctness checks. They do not establish campaign performance. No decision run is queued
 in Phase 2; stop for the code panel.

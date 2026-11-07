@@ -132,6 +132,21 @@ class FeatureMarkerTest(unittest.TestCase):
                 .replace("<float>", "0.5"))
         self.assertEqual(parse_features(line + "\n"), {"gate": {"applicable": 1, "acted": 0, "seconds": 0.5}})
 
+    def test_allocation_projection_real_scip_and_discopt_markers(self):
+        # Captured from the native debug restart and deadline regression logs.
+        # Counters belong on their own line, never after the seconds value.
+        for seconds in ("0.005034000", "1.478145248"):
+            line = ("[feature] name=allocationprojection applicable=1 acted=1 "
+                    f"seconds={seconds}\n")
+            with self.subTest(seconds=seconds):
+                text = "[allocationprojection] candidates=250 rows=134\n" + line
+                self.assertEqual(parse_features(text), {
+                    "allocationprojection": {
+                        "applicable": 1, "acted": 1, "seconds": float(seconds),
+                    },
+                })
+                self.assertEqual(parse_features(line.rstrip() + " rows=134\n"), {})
+
     def test_lines_aggregate_per_name(self):
         text = ("output\n"
                 "[feature] name=gate applicable=1 acted=0 seconds=0.25\n"
