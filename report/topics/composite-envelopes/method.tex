@@ -2,19 +2,19 @@
 
 A nonlinear expression can depend on one scalar even though its expression tree has
 many operators. Relaxing those operators separately loses the fact that their inputs
-move together. This method adds affine lower and upper estimates of the complete
-scalar expression. In discopt it also treats a sum of smooth radial kernels in two input
+move together. This method computes certified lower and upper ranges of the complete
+scalar expression. These are constant affine estimates. In discopt it also treats a sum of smooth radial kernels in two input
 variables as one objective expression. In that case separate kernel envelopes can still lose
 most of the cancellation, so the second route retains the quadratic Taylor polynomial
 of the whole sum.
 
 Both routes certify ranges or a lower bound on $\inf_{x\in B}(F(x)-p^Tx)$ for a proposed slope
-$p$. Ranges enter native bound propagation at every node; nonzero-slope rows are additional
-root estimates. The radial objective bound is an additional discopt root bound. They do not
+$p$. Ranges enter native bound propagation at every node. Native estimators continue
+to supply nonzero-slope rows. The radial objective bound is an additional discopt root bound. They do not
 replace nonlinear feasibility checks, delete model rows, or infer variable definitions
 from approximately satisfied equalities. A work limit may weaken a support or refuse
-it; it cannot authorize an unchecked support. This is a development plan, with no
-solver implementation or decision-run result yet.
+it; it cannot authorize an unchecked support. Both solver implementations are default off.
+Local checks establish validity and activation; no decision run has been submitted.
 
 \section{Mathematics}
 
@@ -99,8 +99,9 @@ If $t=a^Tx+b$, scalar supports give
 \]
 on a box whose affine image is enclosed by $I$. Exact proportionality of affine
 coefficient vectors, including signs and offsets, permits grouping subexpressions
-with this common argument. Zero coefficients disappear; fixed coordinates enter the
-constant; a constant argument is evaluated without slope search. Same-argument terms
+with this common argument. Zero coefficients disappear; native fixed-coordinate simplifications may enter the
+constant. The literal radial implementation keeps occurring fixed coordinates in its
+certified box instead of substituting them before applying bound allowances. Same-argument terms
 of a sum are grouped before certification. No private-variable assumption is needed,
 because all other occurrences remain in the native expression graph.
 
@@ -259,11 +260,12 @@ sub-sum node. Write the existing expression as $S=G(t)+R$, where $R$ is the reta
 linear combination of the other child expressions. Inclusion ranges $G(I)\subseteq
 [L_G,U_G]$ and $R(B)\subseteq[L_R,U_R]$ give the activity enclosure
 $S(B)\subseteq[L_G+L_R,U_G+U_R]$. Dependence between $G$ and $R$ only makes this
-interval loose, never invalid. Every enclosure used for $R$ must itself have the
-required inclusion contract; an unsupported or unverified remainder makes this parent
-activity update refuse. Native interval metadata is not accepted merely because it
-exists. An affine estimate using existing remainder auxiliary columns does not need
-interval evaluation of those remainder functions.
+interval loose, never invalid. The remaining-child activities and the row bounds are both accepted through SCIP's
+native propagation contract. The feature does not impose an additional primitive
+whitelist on $R$ while trusting the same native contract for the parent row.
+Unsupported syntax refuses certification of $G$, not use of an unrelated native child.
+An affine estimate using existing remainder auxiliary columns needs no interval
+evaluation of those remainder functions.
 
 For reverse propagation, suppose a linear child $az$, $a\ne0$, has been isolated and
 the native row machinery supplies the accepted enclosure $S\in T$. Bound all other
@@ -288,13 +290,9 @@ bounds and scope. Domain contraction or node backtracking must not reuse a local
 on an enlarged box. These callbacks use the native propagation cache only through its
 public contract; private subdivision never changes native bound/activity state.
 
-For nonzero-slope separation estimate the same parent: replace $G(t)$ by its certified
-affine support and retain the other child terms as their existing native auxiliary
-columns. If those columns are unavailable, refuse this estimate. Do not add a sub-sum
-auxiliary merely to obtain a row. Discopt similarly tightens the existing complete
-expression column bounds, tied to its retained decomposition, in its bound-tightening
-pass. Root tangent/support rows are supplementary actions for remaining LP violations,
-not a substitute for range propagation.
+Both implementations add bounds only. They retain the native tangent, secant and
+McCormick rows for the remaining LP violations. No new scalar separator or row is
+installed, and no original model row is replaced.
 
 \subsection{Numerical and solver contract}
 
@@ -345,116 +343,149 @@ not a substitute for range propagation.
  variables, rows or caches.
 \end{enumerate}
 
-\section{Planned scope and implementation}
+\subsection{Elementary enclosures used by the implementation}
+
+SCIP enables certification only on binary64 arithmetic without fast-math. Basic
+operations take one adjacent binary64 number outwards after each operation; floating
+contraction is disabled by the build. No error assumption about libm exp or log is
+accepted. For exp, reduce $x=2^k t$ exactly to $|t|\le1/8$, enclose the degree-20 Taylor
+polynomial with outward operations, add the absolute reserve $2^{-120}$, and square
+$k$ times. The remainder is at most $2(1/8)^{21}/21!<2^{-120}$.
+For $x\le-1024$, $[0,\mathrm{DBL\_MIN}]$ suffices; for $x\ge1024$,
+$[\mathrm{DBL\_MAX},+\infty]$ suffices. Such nonfinite results can make publication
+refuse. For log, write $x=2^e m$, $1\le m<2$, exactly and use
+\[
+ \log m=2\sum_{j=0}^{39}\frac{u^{2j+1}}{2j+1}+R,
+ \quad u=\frac{m-1}{m+1},\quad
+ 0\le R\le\frac{2(1/3)^{81}}{81(1-1/9)}<2^{-120}.
+\]
+The same series encloses $\log2$. The numerator, denominator, series, $e\log2$ and
+final sum are all evaluated outwards. A libm square root is only a proposal: outward
+products must verify the lower endpoint squared is at most the argument and the upper
+endpoint squared is at least the argument. Failure uses the verified exp/log formula.
+Integer powers with absolute exponent above 64 refuse; other finite constant powers
+use the verified exp/log route on their defined domain. No unchecked elementary
+function enters a new scalar certificate.
+
+Discopt uses the standard library Decimal context at 40 digits, with directed basic
+arithmetic. Decimal exp, ln and sqrt have a correctly rounded contract. Adjacent
+Decimal endpoints outwards enclose their results; binary64 conversion is checked
+against the Decimal endpoint and adjusted outwards if needed. The implementation
+checked the installed library's stated contract and tests against a separate
+100-digit context. Sampling is a regression check, not the inclusion proof.
+Partially undefined scalar argument intervals refuse in discopt. Thus its feature
+needs no assumption that an undefined point is excluded by every native solve path.
+The radial sum is defined everywhere because its literal squared radii are nonnegative.
+
+\section{Scope and implementation}
 
 \paragraph{SCIP gate.}
-On stored, default-simplified nonlinear expressions, recognize a supported subtree or a
-group of children of an existing sum with at least two nonlinear operations and at most
-256 expression nodes. The carrier is one current variable or an exactly common affine
-direction on at most eight current variables, with a finite nonfixed enclosing interval.
-Finite bounds established by native presolve may qualify a carrier. Include the literal sum coefficients and constants, powers such as
-\texttt{pow(.,0.5)}, and exponential offsets. Supported opcodes are value, variable,
-sum, product, constant power, exp and log. Primitive powers/exp/log count as nonlinear;
-a product with two nonconstant operands does too. Affine operations do not. Refuse
-unsupported primitives, including trig, and do not apply a literal-profile fast path.
-One complete recognition uses at most 200000 expression-occurrence visits.
+The nonlinear handler \texttt{composite} recognizes supported stored, simplified
+subtrees and complete same-carrier groups among the children of existing sums.
+Each group has at least two nonlinear operations and at most 256 expression
+occurrences. Supported operations are values, variables, sums, products, finite
+constant powers within the arithmetic guard above, exp and log. A product of two
+nonconstant operands and each power/exp/log count as nonlinear operations. The carrier
+is a variable or an exactly common affine direction on at most eight variables.
+Exact binary64 product equality tests proportionality; platforms without a 128-bit
+integer type use an exact sufficient test and refuse undecided directions.
+For native feasibility tolerance $f<1$, variable endpoints are expanded outwards by
+$f\max(1,|b|)/(1-f)$ before computing the carrier interval. Indeed
+$|x-b|\le f\max(1,|x|,|b|)$ implies that bound on $|x-b|$.
+A finite usable interval is required for each action. This permits bounds established
+by native presolve. There is no literal-profile fast path and no SCIP radial route.
 
-For $S=G(t)+R$, use the current parent sum and its native columns; neither $-y$ next to
-$G(t)$ nor several differently scaled exponential terms prevent grouping. Capture all
-same-carrier children with their exact stored coefficients before checking the group
-budget. A synthetic group used in the private tape need not be a node of SCIP's DAG.
-SCIP's radial route is empty in this implementation: the seven reduced kernel source
-models do not authorize radial Taylor supports after its default rewrites.
+A parent can contain several groups on different carriers, linear output terms and
+unrelated native expressions. All same-carrier terms and their actual parent
+coefficients enter one private tape before its size check. No artificial sub-sum or
+auxiliary is inserted. Detection registers activity usage only and participates only in
+\texttt{ACTIVITY}, without enforcing it. Default
+propagation and the default decomposition remain available after every refusal.
+\texttt{INTEVAL} and \texttt{REVERSEPROP} act during presolve and at later nodes.
+The handler supplies no enforcement or separation callback and adds no rows. Sub-SCIPs do not run this feature. Restarts recapture surviving stored
+expressions under the same model counters; they do not reset the budgets or admit an
+initially ineligible model. Bounds from a larger box remain valid on a contained box.
 
-\paragraph{Discopt gate.}
-The scalar gate applies to the actual canonical factorable CNodes read from the model's
-\texttt{.nl} expression, with the same opcode, carrier and size rules, before any new
-feature mutation. Ranges certify that stored expression and tighten its existing column
-bounds. The radial gate independently checks the complete original objective for
-\eqref{composite-envelopes:radial}, with at most two nonfixed input variables and
-finite bounds. After exact combination of identical atoms and removal of constants,
-at least one nonzero-weight atom with a nonconstant radius must remain. Coefficient signs are unrestricted. A read-only literal capture before
-canonicalization preserves the exact radius and profile identities used in the proof.
-The radial certificate is a lower bound on that objective on its box, regardless of
-additional constraints; those rows can only restrict the feasible set. This route does
-not inline model equalities or attach a literal bound to a different rounded function.
+The exact switch is \texttt{nlhdlr/\allowbreak{}composite/\allowbreak{}enabled=TRUE},
+default off. The framework skips detection and action callbacks when it is off.
 
-\paragraph{Affected sets and cost.}
-The solver-specific affected sets consist of models containing these structures at their
-respective root capture points within the recognition budget. Eligibility is fixed on a
-read-only root snapshot before the first feature mutation. Later bound changes refine
-these ranges; they do not qualify an initially ineligible model or carrier. They include numerically
-refused and native-covered candidates. Fresh native stored-form screening confirms 179 SCIP
-scalar/ridge models, with 70 unresolved captures. Discopt screening confirms 83 scalar/ridge
-models and seven additional literal radial objectives, with 125 unresolved captures.
-These are positive inventories, not final declared A files. Capture caps and full lists
-are recorded separately in the Phase 1 memo; final A files require native
-activity reconciliation before a run. Incomplete captures are unknown, never negative
-structural tests, and must be included conservatively until resolved.
+\paragraph{Discopt gate and delivery.}
+\texttt{DISCOPT\_\allowbreak{}COMPOSITE\_\allowbreak{}ENVELOPES=1}, default off,
+enables \texttt{\_relax/composite\_envelopes.py}; there is no import when off.
+Scalar covers use actual canonical factorable CNodes, with the same carrier and
+expression-size limits. They tighten the native bound calculation used to allocate
+existing nonlinear columns. Subsequent cold node builds refine these ranges on changed
+boxes; inherited larger-box bounds remain valid. Pure sums keep their existing linear
+representations: this version does not introduce a new column to bind a sum group and
+does not add a scalar support separator. The native tangent/secant decomposition stays.
+The measured private-column and linear-row probes justify starting with this delivery.
 
-Both implementations are class C. Range propagation runs at every node with changed
-carrier bounds. An initial range call is capped at 100000 interval opcode evaluations;
-a later local call at 16384, with a shared model allowance of $10^7$ such operations
-including root separation. The stored-profile experiment used 10296 opcode evaluations
-for a global range at 0.1\% relative maximum accuracy; this motivates an initial budget
-above that cost without requiring any particular accuracy or kernel data. Sharing exact
-scalar templates is permitted only for identical captured functions and certified boxes.
-If the cap stops a refinement, keep the completed cover or valid inherited range.
+The radial route captures the complete literal objective, checks every profile identity
+exactly, combines identical signed atoms exactly, and requires a nonzero nonconstant
+atom after cancellation. Its cheap initial subgate permits at most two nonfixed model
+variables; the captured objective itself may mention at most two scalar variables in
+total. Occurring fixed coordinates are retained. Its finite declared box is expanded
+outwards by the native $10^{-6}$ incumbent bound allowance. It uses no model equalities.
+Coefficient signs are unrestricted, and $a^2=3b$ is never substituted.
 
-Nonzero-slope supports initially run only in root separation when range propagation
-leaves a violated LP point. The discopt radial root search is capped at $2\cdot10^6$
-atom-centre derivative evaluations, with all proposal and verification work counted.
-Certify each cell once during refinement rather than rebuilding a separate replay pass
-in production. The verified 512-cell study used about 768000 atom evaluations with its
-separate proposal/replay; a float planning estimate on \texttt{kriging\_peaks-red500} needed about
-$1.02\cdot10^6$ to approach its reference. These observations justify headroom beyond $10^6$, not a
-promise to close that target. All exact work, output, memory and remaining-time limits
-also apply. Stop when the solve's deadline intervenes, retaining only completed bounds.
+A complete radial certificate is computed before native factorable model rewriting.
+Only after a certificate exists does the feature preserve that exact literal model
+instead of applying a global factorable rewrite that would replace its objective by a
+rounded lifted expression. The ordinary factorable LP relaxation still runs, and every
+original constraint and objective evaluator is retained. Without a completed certificate
+this preservation step refuses. Later changes of expression identity, variable layout
+or objective sense invalidate publication. The certified box need only \emph{contain}
+the actual root box. The verified lower bound seeds the spatial tree's permanent root
+floor; it is combined by maximum with native bounds and inherited by children. It is
+never installed as a bound on a different canonical column. A float-evaluated incumbent
+a few ulps below a certified bound is tolerated by the native nonnegative gap and
+pruning tests; it does not invalidate the real-arithmetic lower bound.
 
-\paragraph{SCIP implementation.}
-Plan nonlinear handler \texttt{composite}, option
-\texttt{constraints/\allowbreak{}nonlinear/\allowbreak{}composite/\allowbreak{}enabled=TRUE}, default off.
-Detection stores read-only pattern/tape data. It declares participation in
-\texttt{ACTIVITY} and separation, but does not claim to enforce separation: the default
-handler must still build its child decomposition. The initial feature action starts on
-the surviving expressions at root initialization; prior detection alone must not change
-solver state. Implement \texttt{INTEVAL}/\texttt{REVERSEPROP} as above with native
-bound updates, following the interfaces used by the quotient and quadratic handlers.
-\texttt{ESTIMATE} supplies the parent-sum affine support only for a remaining violation.
-Do not add sub-sum nodes, mutate activity caches privately, or turn off simplification.
-Report complete gate, propagation and separation cost through the named handler and,
-if necessary, protocol feature markers.
+\paragraph{Affected sets and budgets.}
+Both features are class C. The declared files in \texttt{sets/affected/} contain
+confirmed structurally eligible models and conservatively retained unresolved native
+captures. The inventory never fits model names, sizes or coefficient values. The
+production detector and the actual canonical and native-factorable forms are checked
+separately from the earlier source inventory. The accompanying metadata records the
+capture limits and unresolved set. A capture timeout is unknown, never a negative test.
+No benchmark decision is inferred from this inventory.
 
-Native entropy, quotient and convexity handlers already cover some candidates.
-SCIP's product-composition rule requires a matching factor, sign, monotonicity and
-curvature; it is not a scalar global support routine. The panel also measured sizable
-isolated native gaps for sigmoid, Gaussian, thermodynamic and proportional log-sum
-composites outside kriging. These provide a reason to implement the generic scalar route
-even though SCIP's radial route is excluded.
+Recognition is capped at 200000 expression visits per model. An initial scalar call
+has 100000 interval opcode evaluations; later calls have 16384,
+with a shared total of $10^7$. Covers have at most 512 leaves. A cache may share a
+range only when the entire outward instruction tape agrees and its certified interval
+contains the requested interval. Such a tape encloses every represented coefficient,
+so equality of tapes transfers an inclusion proof without assuming equality of rounded
+reconstructions. SCIP retains at most 128 such templates, discopt at most 4096 ranges.
 
-\paragraph{Discopt implementation.}
-Plan \texttt{\_relax/\allowbreak{}composite\_\allowbreak{}envelopes.py}, option
-\texttt{DISCOPT\_\allowbreak{}COMPOSITE\_\allowbreak{}ENVELOPES=1}, default off with no import when off.
-In \texttt{uniform\_relax.py} bind scalar range data to the retained factorable columns;
-apply bounds in the bound-tightening pass at changed node boxes. Root support rows use
-\texttt{mccormick\_lp.py}'s separation path and stable column identities. The radial
-objective capture is read-only before canonicalization, and its verified root bound is
-combined by maximum with the existing objective lower bound in the spatial solver.
-Do not force the old alpha-BB route on, change its baseline or use its trigonometric
-primitives for new certificates. It is suppressed beside an active McCormick LP, and
-its generic square-root Hessian still becomes unbounded at kernel centres.
+Discopt's radial allowance is $2\cdot10^6$ atom-centre derivative evaluations,
+$10^6$ exact rational operations, at most 16384 bits per exact number, and at most
+4096 cells. Each cell is certified once. Both children must finish before a parent is
+removed. SCIP additionally caps its own CPU cost at 10 seconds per model. Discopt uses the
+deterministic operation caps and the caller's solve deadline, without a component wall
+clock limit. Both retain completed proofs on interruption and report their measured
+certification cost. Cache hits and inherited
+bounds may remain useful after computation budgets are exhausted. These are universal
+work limits, not model-specific targets or accuracy guarantees.
 
 \paragraph{Evidence and limits.}
-An internal-auxiliary ablation certifies the actual stored scalar profile by
-generic intervals, tightens only a private column, and observes native propagation
-through the retained linear link. It supports the proposed delivery topology without
-claiming that the new callbacks are implemented. The whole-sum certificate remains
-valid for the literal discopt objective capture, not for SCIP's rewritten function.
-No timing benefit or universal absence of regressions is claimed. Costs, domain refusal,
-native overlap, loose intervals, absolute Taylor reserves and altered search on easy
-applicable models require implementation checks and side-by-side runs.
+The implemented callbacks preserve the internal-column delivery shown by the Phase 1
+ablation. On \texttt{kriging\_peaks-full050}, the SCIP root bound is near $-4.9$;
+a discopt LP built from the original model gives $-4.9426646$ with the new scalar
+bounds. The separate discopt user-column probe maximizes a variable linked by a retained
+linear row to $x\exp(-x)$ and obtains an upper bound below $0.369$, enclosing $1/e$.
+On \texttt{kriging\_peaks-red010}, the literal radial cover certifies $0.2910247$,
+with 1251 leaves and 25010 atom-centre evaluations; the local incumbent is $0.2911208$.
+These are validity and activation checks, not controlled speed comparisons.
 
-Box-aware ridge hulls, higher-dimensional whole sums, SCIP radial transport, substitution
-of lifted definitions and post-root radial Taylor search remain excluded. Scalar ranges
-continue to propagate after branching in both solvers. The default remains off pending
-review, local checks and measurement.
+The earlier stored-form screen found many hard non-kriging scalar candidates, including
+\texttt{kan\_*}, \texttt{eg\_*\_s}, \texttt{arki0015}, \texttt{hda},
+\texttt{uselinear}, \texttt{procurement*}, \texttt{feedtray} and proportional ridge
+terms in \texttt{ex6\_2\_*}. It also found native-covered candidates where the extra
+work may have no value. Native overlap, loose intervals, arithmetic refusals, absolute
+Taylor reserves and changes in search must be measured in side-by-side runs.
+
+Box-aware ridge hulls, higher-dimensional whole sums, SCIP radial transport,
+substitution of user definitions, separate scalar support rows and post-root
+radial Taylor search remain excluded. Both switches stay default off pending the code
+panel and measurement.
