@@ -280,12 +280,12 @@ checked for the cited color, qap and retained mbtd models; qap has integer data
 and no source constants. The qap integer lower bound from the complete LP is
 mathematical headroom, not a prediction for a capped native SCIP run.
 
-\section{Implementation plan}
+\section{Implementation}
 
 \subsection{Common gate and scope}
 
-Both solvers are candidates for implementation: each has unfinished targets and
-the new rows strengthen verified source relaxations. The proposed class is G:
+Both implementations add rows over existing product columns. Each has unfinished
+targets and the rows strengthen verified source relaxations. The class is G:
 all detection and separation have deterministic work budgets. The switch is off
 by default and the off path reads only the switch. The affected set consists of
 models with a certified global packing or partition row crossing a trusted binary
@@ -299,17 +299,19 @@ Discovering a clique later must not silently admit a new model outside the
 declared source class. This restriction makes the source-based affected-set
 definition auditable while still using presolve's stronger incompatibilities.
 Native presolve can reduce the set of usable products; actual activation is
-reported separately. Phase 2 must freeze the solver-specific affected lists.
-The source census over the full set finds 74 crossing models. With the proposed
-product/work limits and only nonredundant sides, 13 are expected to remain for
-each solver before native mapping and tolerance checks. Nine of these are open
-in SCIP's 600-second reference, two are slow solved cases, one is fast, and one
-has a near-zero-gap time limit that is not real dual headroom. All thirteen are
-open in Discopt's 600-second reference. This is a planning count, not a measured
-activation set.
+reported separately. The independent census over all 1609 source models finds
+74 crossing models. The affected lists use the implemented frontend gates,
+including product and work limits, rather than copying this source class.
+SCIP admits 13 models and Discopt admits 14; their lists differ because the
+frontends expose different products and exact set rows. A model remains in the
+affected set when its solve ends before the row emitter is reached.
+Open baseline cases with no LP bound, such as mbtd and the qspp models in
+Discopt, do not establish relaxation headroom. The smaller colors are the
+clearest observed Discopt targets; qap, wager and ghg remain less certain.
+Crossdock already has stronger rows from the enabled transport-floor feature.
 
-Proposed fixed resource allowances are two million counted source inspection/lookup
-operations, at most $32\,768$ distinct source products, $32\,768$ candidate pairs,
+The fixed resource allowances are two million counted source inspection/lookup
+operations, at most $32\,768$ source product entries, $32\,768$ candidate pairs,
 $10^6$ candidate member visits, and row support at most $1025$ after aggregation.
 An exhausted initial budget refuses transactionally. New separation work shares
 a separate $16\cdot10^6$ counted-operation allowance, with at most $10^6$ member
@@ -374,7 +376,7 @@ The initial implementation avoids this representation change entirely; it
 makes no dominance claim for lazy nonlinear estimators or a refactored graph.
 
 \paragraph{Current proofs after presolve.}
-Captured structure decides admission only. Every callback reads current active
+Captured structure decides admission only. Every callback reads current active, unmodifiable
 global setppc/linear rows and positive clique supports; a clique's equation flag
 is required for a partition. After mapping, row members and the outside multiplier
 must be distinct active binary/integer-typed variables in $[0,1]$ with
@@ -392,7 +394,11 @@ resultant while the other operand stays free, then checks that the reader return
 missing. This exercises the reader beyond the earlier fixture solved by presolve.
 
 Use the current global clique formulas $xy=0$, $xy=x$, $xy=y$, and
-$xy=x+y-1$ where the corresponding literal relations prove them. A trusted
+$xy=x+y-1$ where the corresponding literal relations prove them. Shared active
+set rows prove zero even when the clique-table budget omitted them. All clique
+incidence scans spend the inspection budget. After zero detection, prefer a
+trusted existing product column to a nonzero clique expression, preserving the
+column coupling and avoiding unnecessary clique queries. A trusted
 existing column for an incompatible pair gets an outward zero upper row; its
 original uses and product definition remain. No stale column is fixed from an
 old operand pair. Every set and incompatibility premise must protect the rounded
@@ -415,7 +421,10 @@ counter precedes the generic RLT round limit. Setting
 \texttt{separating/rlt/maxncuts=0} disables this extension too, providing the
 no-action identity test. No nonlinear handler is added. Report a marker named
 \texttt{onehot-rlt}, including detection and separation time, plus the admitted
-side/nonzero counts and the zero extra-product-column count.
+side/nonzero counts and the zero extra-product-column count on a separate line.
+Every activity line ends immediately after the seconds value. Initialization,
+first admission and incremental callback markers preserve activity even on an
+interrupted solve; teardown does not charge the same time twice.
 
 Write $\tau=\texttt{SCIPfeastol}$. The implementation uses
 $\eta=2\tau/(1-\tau)$ and $e=6\eta$ as conservative allowances for accepted
@@ -423,13 +432,23 @@ binary coordinates and checked AND/linear sides and bounds. AND checks use the
 absolute envelope violation; unit linear sides and bounds use SCIP's relative
 comparisons. Their magnitudes are bounded by the verified unit domains. The
 source row guard rejects a rounded wrong count even after the permitted
-coordinate movement and worst relative row allowance. Decline rows when
+coordinate movement, finite opposite-side scaling and floating evaluation error.
+It refuses repeated stored columns, modifiable premises and infinity-scale
+activity. Boxed packing sides are allowed when they pass this same guard. Decline rows when
 $(|G|+1)\eta\ge1/4$. These larger allowances enclose the displayed $\rho_U$ and
 $\rho_L$, including clique-derived affine expressions. Round sides outward.
 
-Tolerance rows are marked modifiable solely to prevent SCIP from converting a
-singleton into an integrality-rounded bound and losing its allowance. Pricing
-is refused; this feature never modifies a row or adds a column. Native tests
+After merging row coefficients, let $n$ be the support size,
+$A=\sum_i|a_i|$, $c$ the accumulated constant, and $r$ the shifted upper side.
+Use $\gamma=(2n+8)\epsilon/[1-(2n+8)\epsilon]$, with binary64 machine epsilon,
+and add $2\gamma[1+|r|+|c|+(1+\eta)A]$ outward before a final
+\texttt{nextafter}. This covers premise and final-row evaluation as well as
+side assembly. The coefficient sums are exact small integers.
+Normalize every added row by an exact power of two after aggregation, so its
+largest coefficient lies in $[1,2)$. Tolerance rows are marked modifiable solely
+to prevent SCIP from converting a singleton into an integrality-rounded bound
+and losing its allowance. Pricing is refused; this feature never modifies a
+row or adds a column. Native tests
 check an accepted three-AND point with aggregate violation $2.7\tau$, and an
 accepted positive resultant for incompatible operands. Both remain inside the
 outward rows. Original feasibility and objective checking are unchanged.
@@ -451,6 +470,21 @@ same one-node, at-most-600-second local profile. Otherwise drop this SCIP
 implementation and keep the Discopt work. This is an implementation headroom
 check, not the protocol's eventual performance decision. Numerical correctness,
 activity and no-action/off identity remain required independently.
+The final native root profile uses one node and a 600-second cap with ordinary
+presolve and factorization. It gives $58.6424$ on the smaller color model, with
+$1132$ admitted inequality sides and $4528$ nonzeros, meeting that stopping
+condition. On qap it gives $1016.4480$, with $421$ admitted sides and $4850$
+nonzeros, far below the full-pairwise probe and the recorded final dual $4066$.
+Both exhaust sixteen callbacks and add zero product columns. These are local
+headroom checks, not performance decisions. The larger color model keeps the
+ordinary 1640-variable representation and admits only 46 sides, but its root
+bound is $-6945.0633$ against the default $-6866.0613$. Zero product growth
+avoids the earlier sixteenfold expansion; it does not guarantee monotonic final
+bounds under SCIP's other cuts and heuristics. This remaining regression is
+reported for the performance decision. The counted clique-query budget is also
+binding on the three qspp models: their final native checks add no rows, so the
+earlier unbudgeted prototype gains are not claimed.
+
 
 \subsection{Discopt}
 
@@ -485,15 +519,28 @@ without extra solves. For the native spatial route, export selected rows as fixe
 envelopes. Their identity is independent of node boxes. Recognition must use
 original model integrality and global bounds, not the artificial probe box used
 by \texttt{spatial\_producer.py}. Fix row selection before probe/real-box export
-so column and fixed-row layouts agree. Audit both the
-native spatial route and the Python tree's relaxation entry points in Phase 2;
-additive rows must reach both without restarting the solve or losing bounds.
+so column and fixed-row layouts agree. The hook is in the common relaxation
+constructor used by the native spatial exporter and the Python tree. It does not
+restart the solve or change bound aggregation; a downstream invalid-bound result
+remains absent.
 Cache the selected source-row signatures for the solve, so rebuilding node
 relaxations copies the fixed rows rather than rerunning recognition or resetting
-the output budget. Recognition uses exact dyadic affine accumulation on the canonical source DAG.
+the output budget. Recognition uses exact dyadic affine accumulation on the canonical source DAG,
+then compares it with an independent walk of the original scalar expression.
+The original walk supports additions, negation, scalar variables/indices and
+power-of-two scalar products; unsupported array or nonlinear forms are refused.
+Repeated original columns are refused before using the canonical row.
+For $m$ original visits and absolute leaf magnitude $M$ (including constants and
+coordinates enlarged by $\eta$), let $S$ sum the absolute remaining outer
+power-of-two scales at all visited nodes. The original evaluation enclosure is
+$2\gamma_mM+2\,\mathrm{DBL\_MIN}S$, rounded outward, where
+$\gamma_m=(2m+8)\epsilon/[1-(2m+8)\epsilon]$.
+Intermediate outer multipliers must remain finite and normal. The $S$ term
+accounts for amplification of underflow by later scaling.
+This enclosure also catches constant cancellation hidden by canonicalization.
 The incumbent verifier snaps integers within \texttt{INT\_TOL}; its scaled
 row acceptance uses \texttt{ABS\_TOL}. Reject a source row if a wrong rounded
-count can pass that acceptance test. Use $\eta=\texttt{INT\_TOL}$ and
+count can pass that acceptance test plus the original evaluation enclosure. Use $\eta=\texttt{INT\_TOL}$ and
 $e=2\eta+\eta^2$ for the true products of accepted original coordinates;
 product columns are relaxation-only auxiliaries. The resulting outward margins
 use global domains and fixed verifier constants, so they are independent of the
@@ -504,9 +551,13 @@ Outside the admitted structure it must reproduce the ordinary relaxation.
 An invalid LP bound, a missing objective, an interrupted build or a refused
 representative map gives no feature bound and follows the ordinary solver's
 no-bound path.
-On qap this static policy certifies about $68\,586$, substantially below the
-complete targeted LP's integer lower bound $350\,646$. Its lower resource use,
-rather than complete-LP strength, is the implementation promise.
+The full-pairwise prototype with this static row ordering certifies about
+$68\,586$ on qap, below the complete targeted LP's integer lower bound
+$350\,646$. This is not a native Discopt bound: the actual one-node run
+returns no finite dual bound on qap. The native smaller-color bounds are
+$54.8131$ and $41.5159$. The implementation promises bounded row growth,
+not the prototype's LP strength. Its added coefficients are already $\pm1$:
+distinct source pairs map to distinct freshly allocated product columns.
 
 \subsection{Distinct scope and validation}
 
@@ -522,7 +573,7 @@ not evidence of a gain over its enabled version. Capacity RLT, continuous
 multipliers, nonuniform zero-cost witness discovery, and missing-product
 completion are deferred; none is needed for the stated method.
 
-Phase 2 tests must cover integer validity for both row senses; shared-row zeros
+The unit and integration checks cover integer validity for both row senses; shared-row zeros
 with and without a product column; complete and incomplete products; the
 projection theorem and its independence counterexample; a positive Potts block
 and a block with no zero perfect matching; additional rows, unary and negative
@@ -548,5 +599,10 @@ than assuming a universal value of $\tau$.
 Original-model replay and final
 proved bounds, not just improved incumbents, determine whether any observed gain
 is genuine. Each solver also needs the protocol's off-check and required local
-suite before a decision run. No production solver feature or decision run belongs
-to Phase 1.
+suite before a decision run. Full 60-second ON/OFF solves over the affected
+sets use no node limit and compare objectives, statuses and cross-arm primal/dual
+certificates. All 27 final pairs complete without a process error or conflicting
+certificate, but none certifies an optimum. Discopt's second smaller color
+returns no finite bound in the feature-on full solve while the off arm has one;
+its one-node improvement does not imply a final-bound improvement. These local
+checks are separate from the eventual decision run.
