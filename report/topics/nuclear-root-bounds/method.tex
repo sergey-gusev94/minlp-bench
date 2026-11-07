@@ -1,4 +1,9 @@
 \section{What the method does and why it should help}
+The declarations in this chapter describe the extension. Results tables from
+previous runs and the labelled earlier decisions concern the direct-selector
+version, not this extension; recounting those runs over the new affected sets
+is not evidence for the extension.
+
 The nuclear core reload problem chooses fuel placement and flux over several burn
 steps and minimizes minus the terminal eigenvalue, $-\lambda_T$. A weak upper bound
 on $\lambda_T$ leaves both the objective and its bilinear relaxations weak. The method
@@ -704,8 +709,9 @@ intermediate result refuses the whole attempt. Tightening uses the containing
 bound above; it never installs the unprotected exact-point cap after a refusal.
 
 \section{Recognition and implementation}
-Recognize roles from sparse incidence and exact row signatures, starting from the
-single objective variable, its terminal eigen rows and burn chains. Verify every
+The recognizers identify roles from sparse incidence and exact row signatures,
+starting from the single objective variable, its terminal eigen rows and burn
+chains. They check every
 participating node, time, coefficient, domain and alias, including unique role
 ownership. Extra supported constraints stay in place. Unsupported expressions,
 local or modifiable witnesses, active pricing and ambiguous matches refuse.
@@ -717,12 +723,16 @@ The native gate requires normalization and peaking rows at every burn time
 for its independent signed-power bounds, even though the exact peaking theorem
 uses only the terminal eigenstate. Earlier eigen rows, matrix invariance,
 irreducibility and injective predecessors are not native peaking requirements.
-Reject repeated selectors before building keyed incidence maps, including two F3
-amounts sharing a selector or a fresh selector reused as a donor. The OSiL census
+The recognizers reject repeated selectors before building keyed incidence maps,
+including two F3 amounts sharing a selector or a fresh selector reused as a donor.
+Alias canonicalization is tentative and valid only in selector roles. An alias
+or its binary root in any physical or average role refuses; physical domains
+are never inferred from a selector root. After the final formulation is known,
+every F3 node must have exactly one fresh selector, including a fresh-only node
+with no amounts. The OSiL census
 is evidence only; native witnesses and the numerical tests above are the gate.
-This version publishes peaking only. Compute the strongest certified peaking
-candidate available and apply it
-only when it improves the current terminal upper bound.
+This version publishes peaking only. It applies the strongest certified peaking
+candidate available only when it improves the current terminal upper bound.
 
 Sparse storage replaces fixed dense arrays. Safety limits are 32768
 variables and rows, 1024 terms per polynomial, 500000 captured polynomial terms, one million expression visits, expression depth 512, 4096-bit exact numbers,
@@ -733,8 +743,9 @@ bit limit; other ratios conservatively refuse.
 A single-variable negative objective screen precedes full expansion. The default vector proposal uses at most 256 sparse power iterations.
 Optional proposal LPs run only after its numerical contract and a complete structural
 match, with at most 32 proposals, 10000 simplex iterations per proposal, one
-thread and a shared one-second limit, also bounded by the solve deadline.
-Discopt routes that local limit through its existing role-2 deadline helper:
+thread, also bounded by the solve deadline. SCIP uses these counted limits
+without a component wall-clock slice. Discopt has a shared one-second slice and
+routes it through its existing role-2 deadline helper:
 deterministic mode removes the one-second slice, retaining the proposal and
 simplex iteration limits and the caller's solve deadline.
 For the signed native box and two mass endpoints, the support dual adds a
@@ -748,39 +759,38 @@ Outside the admitted structure the action is identity; the decision run must als
 measure the gate cost over the full set.
 
 \paragraph{SCIP.}
-Use \texttt{src/scip/presol\_nuclear.cpp} and its existing problem-stage hook in
-\texttt{src/scip/scip\_solve.c}. Keep the plugin name \texttt{nuclear} and switch
-\texttt{presolving/nuclear/enabled=TRUE}. Use the existing LPI for proposals and
-exact rational checks with directed binary64 enclosures for certificate evaluation. Preserve original-to-
-transformed variable ownership and require unit scale and zero offset before
-tightening the transformed global upper bound. With unit transformed objective
-scale and zero offset, also publish $-U$ through SCIP's original-space dual-bound
-API during presolve. This makes the certificate visible if presolve consumes the
-remaining solve budget before a search node is created. The one-shot FAST
-presolver runs at priority 10000000; a lower-priority interruption regression
-checks that the dual certificate survives an interrupted presolve. Unknown
-carrier mappings refuse. A certificate below the current carrier lower bound
-is skipped; this version does not infer a cutoff from conflicting bound
-acceptance bands.
+The implementation in \texttt{src/scip/presol\_nuclear.cpp} adds a problem-stage
+hook in \texttt{src/scip/scip\_solve.c} to capture original rows. Its plugin is
+\texttt{nuclear}; the switch is \texttt{presolving/nuclear/enabled=TRUE}.
+The LPI proposes multipliers, and exact rational checks with directed binary64
+enclosures certify them. Original and transformed carrier references are
+retained with checked ownership. A unit-scale, zero-offset mapping is required
+before the one-shot FAST presolver, at priority 10000000, tightens the transformed
+global upper bound. It never calls \texttt{SCIPupdateLocalDualbound} during
+presolve. An interrupted presolve retains the tightened variable bound, but need
+not report a finite objective dual bound before solving starts. Unknown mappings
+refuse. A certificate below the current carrier lower bound is skipped rather
+than inferring a cutoff across conflicting acceptance bands. Recognition returns
+immediately in sub-SCIPs, avoiding a second capture of heuristic subproblems.
 
 \paragraph{Discopt.}
-Extend \texttt{python/discopt/\_relax/nuclear\_root\_bounds.py} and its
-\texttt{solve\_model} hook. Keep
-\texttt{DISCOPT\_NUCLEAR\_ROOT\_BOUNDS=1}, exact rational checks, outward rounding,
-the model clone and the skip when caller-owned callbacks, warm starts or a
-decomposition structure prevent a safe clone. Use the existing HiGHS interface
-for bounded proposals. Keep the proved objective floor $-U$ in a solve-scoped
-context, restored across nested calls. On budgeted or uncertified global exits,
-retain it through the result's bound setter with validity and root-certificate
-provenance. Compare only with a finite bound that the solver marks valid;
-an absent or invalid bound cannot suppress this independent proof. Preserve a
-stronger valid bound and the infeasibility contract. Do not infer an incumbent,
-a closed gap or optimality. With no incumbent, the objective and gap remain absent.
-If the optional model clone cannot allocate, keep the input unchanged and
-retain only the already proved objective certificate. Failure during arithmetic
-or proposal allocation refuses the attempt. No general solver option or pass
-is enabled. Retain the activity marker
-\texttt{name=nuclear-root-bounds}, with applicability, action and total gate time.
+The implementation in \texttt{python/discopt/\_relax/nuclear\_root\_bounds.py}
+and its \texttt{solve\_model} hook uses the switch
+\texttt{DISCOPT\_NUCLEAR\_ROOT\_BOUNDS=1}. It checks exact rational inequalities
+with outward rounding and tightens a model clone. Caller-owned callbacks, warm
+starts and decomposition objects cause refusal. Squared-SOC row records remain
+on the caller's model even after cloning. HiGHS supplies bounded multiplier
+proposals; a proposal failure preserves an already certified candidate.
+The proved objective floor $-U$ lives in a solve-scoped context restored across
+nested calls. Budgeted or uncertified global exits retain it through the bound
+setter with validity and root-certificate provenance. Only a finite bound marked
+valid can supersede it. Stronger valid bounds and the infeasibility contract are
+preserved; no incumbent, closed gap or optimality is inferred. With no incumbent,
+the objective and gap remain absent. If the clone cannot allocate, the input is
+unchanged and only the independent certificate is retained. Failure before a
+certificate is complete refuses the attempt. The feature enables no general
+solver pass. The activity marker is \texttt{name=nuclear-root-bounds}, with
+applicability, action and total gate time.
 
 In both solvers the whole improved feature is built from \texttt{baseline},
 including the necessary earlier feature code. The development switch defaults
