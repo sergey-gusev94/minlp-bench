@@ -508,6 +508,13 @@ class DispatchTest(unittest.TestCase):
                 dispatch.add(self.add_args(), self.queue)
         self.assertEqual(self.entries(), [])
 
+    def test_add_refuses_a_set_name_bench_does_not_accept(self):
+        with mock.patch.object(dispatch, "on_main", return_value=True):
+            for name in ("investigate/scip-x-step2", "../full", "affected/sub/x"):
+                with self.subTest(name=name), self.assertRaisesRegex(SystemExit, "not a name bench.py accepts"):
+                    dispatch.add(self.add_args(set=name), self.queue)
+        self.assertEqual(self.entries(), [])
+
     def test_add_checks_an_affected_set_used_as_the_test_set(self):
         seen = []
         with mock.patch.object(dispatch, "on_main", side_effect=lambda path: seen.append(path) or True):

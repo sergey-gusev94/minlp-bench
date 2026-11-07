@@ -186,6 +186,10 @@ def add(a, path=QUEUE):
     bad = [item for item in (a.base_opts + " " + a.cand_opts).split() if "=" not in item]
     if bad:
         sys.exit(f"options must be key=value, not {bad}")
+    # bench.py accepts only these names; refuse others here instead of failing on the server.
+    if not re.fullmatch(r"(affected/)?[\w-]+", a.set) or (a.affected and not re.fullmatch(r"[\w-]+", a.affected)):
+        sys.exit(f"set {a.set!r} or affected list {a.affected!r} is not a name bench.py accepts: a .txt file directly "
+                 "in sets/ (NAME) or in sets/affected/ (affected/NAME)")
     wanted = [f"sets/{a.set}.txt"] + ([f"sets/affected/{a.affected}.txt"] if a.affected else [])
     absent = [f for f in wanted if not on_main(f)]
     if absent:
