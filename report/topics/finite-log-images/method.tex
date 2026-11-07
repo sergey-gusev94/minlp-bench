@@ -395,11 +395,16 @@ box and its small term is retained or the attempt is refused.
 
 The SCIP implementation prepares a 24-bit dyadic coefficient grid, charges all
 coefficient movement to this bound, then clears denominators and the integer
-gcd. Every retained linear coefficient is an exactly represented nonzero integer.
+gcd, then divides the entire prepared row and its error allowance by an exact
+power of two so its largest coefficient is at most one. Every retained
+coefficient is exactly represented. Keeping large integer coefficients in
+modifiable constraints can make native LP-based reasoning lose a feasible
+point; full on/off quotient solves regress this integration failure.
 It inspects the actual created constraint coefficients and widens the actual
 stored sides for any additional movement. Generated linear constraints are
 modifiable, which bypasses native normalization and constraint upgrades; they
-remain checked, enforced and in the LP. Graph links use $S h'-H$ with integer
+remain checked, enforced and in the LP, but do not propagate bounds through
+SCIP's linear constraint handler. Graph links use $S h'-H$ with integer
 power-of-two $S$, retain the source atom's coefficient $-1$, and refuse a scale
 that could make it negligible after normalization. Their stored expressions and
 sides are checked too. Added variables are marked against single and multiple
@@ -411,7 +416,8 @@ upstream SCIP, reported as \href{https://github.com/scipopt/scip/issues/280}{\#2
 A complete native solve of a binary reciprocal table checks the protection.
 A native regression uses $10^{-10}x$ at $x=2\cdot10^{10}$:
 an equivalent scaled row loses two units if this term is dropped without compensation. It checks lift
-feasibility against the stored constraints and the integer coefficient invariant.
+feasibility against the stored constraints and the normalized dyadic coefficient invariant.
+Tolerance-edge supplied points also check every stored linear row in exact rational arithmetic.
 Another regression refuses an unsafe scale on an unbounded carrier. Affine
 expression links use this protected linear path, with an allowance for the
 original affine syntax's evaluation error. They are never left to a later
@@ -562,11 +568,14 @@ Theorem~\ref{finite-log-images:numerical-lift}. It requires finite tolerance and
 bound certificates for every added row. Existing source rows and variables remain
 unchanged. A mixed exponential or squared difference is not a finite argument
 merely because some variables are coded. Pure affine subexpressions are skipped.
-A product with a raw single binary factor gets no duplicate partition block;
+A product with a direct affine single-bit factor gets no duplicate partition block;
 the solver's native binary-product handling remains responsible for it. Each source expression receives at most one admitted output block. Image links
 and identical encoded choice groups use caches; a skipped convex occurrence does
 not prevent admitting a nonconvex occurrence of the same source node. There are no names,
-family recognizers, whole-model size gates, fixed menus or fitted data constants.
+family recognizers, fixed menus or fitted data constants. Resource limits
+apply to the whole planning attempt, so sufficiently large models can refuse.
+Associative addition/subtraction chains count as one expression level in
+Discopt; their leaves and arithmetic still consume the work and memory budgets.
 Every admitted kernel must be defined on every retained choice neighborhood.
 The stated source and ownership certificates are required; an inactive occurrence
 never justifies dropping an image value or ignoring its domain condition.
@@ -575,8 +584,18 @@ Discovery, exact arithmetic, interval evaluation and construction use determinis
 work counters: $2^{18}$ charged scan, DAG, incidence and convolution operations in total,
 4096-bit integers, 4096 table entries, 4096 new binaries including copied and base
 selectors, 16384 new variables, 65536 rows, depth 128, and a conservative
-64 MiB estimate of owned memory. Charge scans and certificate operations as well as the
-final rows; precision escalation uses the same budget. These are resource ceilings, not promises of a cheap gate. There is no
+64 MiB estimate of owned memory. Charge scans, selector-group membership searches and certificate operations as well as the
+final rows; precision escalation uses the same budget. Every kernel interval
+passes through a charged evaluator; a logarithm or exponential interval costs
+200 work units. Convolution stops immediately on exceeding the image-entry
+limit. Rational logarithms use a fixed dyadic series argument and share the
+constant enclosure for log two. Expanded affine operation counts are bounded
+before arithmetic, and every rounding-error denominator must be positive.
+Negative radii or reversed row sides refuse. Affine and degree discovery stop
+as soon as the corresponding structural certificate is impossible, before
+assembling unneeded sum weights. Discopt first requires an explicit integer or
+binary variable: none of the implemented nonconstant image certificates can
+exist without one. This necessary-condition scan is charged to the work budget. These are resource ceilings, not promises of a cheap gate. There is no
 0.1 s wall-clock admission cutoff. An incomplete transaction is refused; a completed plan never depends on a
 wall-clock race between alternative certificates.
 
@@ -584,14 +603,18 @@ Existing groups cost linear time in their incidences. Convolution costs
 $\sum_i|S_{i-1}|(u_i-l_i+1)$ attempted insertions before deduplication. Sharing
 arguments, copied choices and product blocks limits added representation. Numerical
 copies add binaries even when the exact-real prototype needed none. A complete
-plan contains all rows and tolerance certificates before mutation. An incomplete
-plan changes no bounds, expressions, rows, caches or branching state.
+plan contains all rows and tolerance certificates before mutation. Scalar
+conversions are checked before SCIP installation; an installation transaction
+releases pending captures and removes registered objects on a failure.
+An incomplete plan changes no bounds, expressions, rows, caches or branching state.
 
-The affected set $A$ conservatively contains native models with at least one
-completely admitted nontrivial block within the declared budgets in the standalone
-consumer. Normal dispatch can still refuse a block under a particular solver
-route or ownership option. Native reader activation determines
-the final lists; syntax matches and exact MILP prototypes do not. A smaller or stronger relaxation need not improve solve time. A local SCIP
+The affected set $A$ consists of models on which the feature marker at the
+actual native solve hook reports action under the benchmark options. In
+Discopt this is after exact like-term canonicalization and bound refresh;
+standalone recognition on the raw reader model is not the gate census.
+Routes that bypass the hook have no measured gate time and retain the
+protocol's unknown-cost treatment. Syntax matches and exact MILP prototypes
+do not determine the lists. A smaller or stronger relaxation need not improve solve time. A local SCIP
 stockcycle check exposed a worse processed root bound after adding reciprocal
 graph equalities; this supported the same convex-occurrence refusal in both
 consumers, rather than an instance exclusion. Gate cost, identity outside $A$
@@ -670,7 +693,8 @@ with deterministic budgets. The decision run must measure that cost on all model
 
 Retain \texttt{DISCOPT\_FINITE\_LOG\_IMAGES=1}, feature name and module
 \texttt{discopt.\_relax.finite\_log\_images}. A disabled switch performs no import
-or expression walk. At \texttt{solve\_model}, before factorable/integer-product
+or expression walk. At \texttt{solve\_model}, after like-term canonicalization
+and bound refresh but before factorable/integer-product
 rewrites obscure the definitions, make an additive extension containing every
 source constraint and the unchanged source objective. Preserve source variable
 objects without mutating their bounds, original validation guards, objective
@@ -681,9 +705,9 @@ check this identity and the tls4 root bound. Copied choices and all added rows u
 integrality, row, gradient/relative scaling and evaluation tolerances, rather
 than SCIP constants. Unsupported native semantics cause refusal.
 
-The initial Discopt gate also leaves complete quadratic models native. It leaves
+Both native gates leave complete quadratic models native. They leave
 nonnegative integer powers to the native
-polynomial handlers and requires an explicit binary-choice encoding for an
+polynomial handlers and require an explicit binary-choice encoding for an
 identity finite factor times another expression. Negative integer powers,
 square roots, logarithms, exponentials, root products and encoded quotients
 remain supported. For a unary occurrence, the visitor carries the required
@@ -718,10 +742,13 @@ bands directly on compiler auxiliaries could revisit that case; it is deferred.
 
 \subsection{Scope of the extension and evidence}
 
-This method subsumes affine-integer logarithm tables with signed weights, while
+The exact-real method subsumes affine-integer logarithm tables with signed weights, while
 adding general finite functions and bounded products. Its exact-real identities
 explain the relaxation potential; its numerical action keeps the source model.
-The separate small whole-model certificate consumer is removed. The topic
+The separate small whole-model certificate consumer is removed. The former
+SCIP targets \texttt{cvxnonsep\_nsig20r}, \texttt{cvxnonsep\_nsig30r},
+\texttt{cvxnonsep\_psig20r}, \texttt{cvxnonsep\_psig30r} and
+\texttt{cvxnonsep\_psig40r} are now left to the native convex route. The topic
 \texttt{finite-fibers} remains distinct: it completes an entire small integer-core
 search and determines all continuous lifts. Here arbitrary coupling and free
 continuous variables remain and ordinary native search stays in charge.
@@ -738,27 +765,59 @@ the proposed additive consumer. Residual widening, copied selectors
 and retained graph enforcement must be measured before making a performance claim.
 
 \paragraph{Native consumer checks.}
-The final standalone admission scans on the 1609-model test set give 124 SCIP
-models and 30 Discopt models. Discopt's normal dispatch acts on 22 of its 30
-conservative candidates. The native SCIP one-node check on \texttt{tls4} raises
-the processed root bound from $3.223313$ to $5.576046$; the source and new links
-share all 16 root auxiliaries. Discopt's default uniform-relaxation LP raises
-its bound from zero to $5.365071$, with the shared compiler representation
-checked separately. These are relaxation checks, not solve-time results.
+The SCIP census admits 74 of the 1609 models. Five inputs are unsupported by the
+baseline NL reader as well; none belongs to $A$. Full 60-second solves of all 74
+models, without a node limit, finish with no errors or reference-wrong results in
+either arm. The disabled arm completes 47 and the enabled arm 48. These are local
+correctness checks, not a timing claim. The reported wrong-optimum case
+\texttt{rsyn0840hfsg} now gives a reference-consistent optimum in both arms.
+All ten previously admitted autocorrelation models are refused by the native
+polynomial/single-bit rules. Additional paired solves cover the complete
+44 \texttt{autocorr\_bern} models in the test set; completed pairs retain identical objectives,
+nodes and LP iterations, while harder pairs reach the time limit.
 
-Twenty-three Discopt feature regressions pass, and three end-to-end fixtures
-certify objectives 2, 1 and 0 for a root product, bounded quotient and finite
-logarithm. The full enabled suite has 18,908 passes and the six documented
-baseline failures: three checkout-versus-wheel layout checks and three tests
-needing unavailable \texttt{cyipopt}. Native SCIP regressions include accepted
-source-point lifts, stored rows, the scaled reciprocal full solve, explicit
-integrality and lifecycle reuse. Baseline-versus-off identity and switch-on
-identity outside the structure pass in both solvers; SCIP also compares LP
-iterations. No separate optimization result is published by either feature.
+Outside SCIP's $A$, measured gate time is 12.729 seconds against 52,263.08 seconds
+of baseline time. No measured instance exceeds $\max(0.1\text{ s},0.05t_{\rm base})$.
+The five unsupported readers have no gate measurement. This is local gate-cost
+evidence; the decision run still determines the protocol outcome.
 
-Native switch-on smoke solves cover all 124 SCIP and 30 Discopt candidates with
-a ten-second, one-node profile. Every process exits normally, with no result
-flagged wrong against the MINLPLib reference. SCIP acts on all 124; Discopt acts
-on 22 and normal dispatch declines eight. The checks include 38 missing SCIP
-incumbents, 29 missing Discopt incumbents and 24 missing or invalid Discopt bounds.
-They establish activation and these result paths, not completion or speedups.
+The SCIP one-node check on \texttt{tls4} retains the processed root bound
+$5.576046$, versus the baseline's $3.223313$, and shares all 16 source/link root
+auxiliaries. Discopt's default uniform-relaxation LP retains its value
+$5.365071$, versus zero without the bands, with canonical DAG and builder-form
+sharing checked separately. These are relaxation checks, not solve-time results.
+Discopt now admits the long-sum root structures in \texttt{tls6}, \texttt{tls7}
+and \texttt{tls12} within the original budgets.
+
+Thirty Discopt feature regressions pass. They cover the shared-DAG radius,
+long sums, charged evaluation, early structural refusal, stored rows and actual
+compiler sharing. Source variables, constraints and objective remain checked;
+no separate optimization result is published by either feature. The native
+SCIP target additionally covers full on/off quotient solves against analytic
+optima, exact stored-row checks at tolerance edges, budget refusal, complete
+and partial starts, explicit integrality and changed bounds across solves.
+Real marker lines from both consumers parse with the benchmark harness; extra
+counters must be printed on a separate line, as pinned by a parser regression.
+
+The Discopt census admits 20 models at the real solve hook after canonicalization
+and bound refresh. Measured gate time outside $A$ is 67.972 seconds against
+66,068.42 seconds of baseline time, or about $0.103\%$. No measured instance
+exceeds $\max(0.1\text{ s},0.05t_{\rm base})$. Forty inputs have no gate
+measurement: 38 native dispatch routes bypass the hook, and two larger source
+preprocessing runs reach the census's external 90-second cap before the hook.
+This coverage exceeds the protocol allowance, so cost remains unknown; these
+local figures do not establish the protocol's small-cost condition. The decision
+run must measure the complete outside-set slowdown.
+
+All 20 enabled Discopt models act in full 60-second solves: two complete and
+18 reach the limit, with no errors or reference-wrong results. Ten runs return
+no objective and one has a missing or invalid bound; result handling completes
+normally. Baseline incumbents for \texttt{tls2}, \texttt{tls4} and
+\texttt{p\_ball\_20b\_5p\_2d\_h} pass the source checker, have feasible
+auxiliary lifts and pass augmented verification. The lost incumbents in bounded
+search therefore do not show exclusion by the added rows. \texttt{tls2} remains
+a performance limitation: the disabled solve proves $5.3$ in about 2.8 seconds,
+while the enabled solve retains that incumbent but reaches 60 seconds with bound
+$4.9981$. Relaxing only the added selector integrality does not remove the extra
+graph/NLP work. The decision run must measure the runtime benefit and performance limits of
+the additive consumer.
