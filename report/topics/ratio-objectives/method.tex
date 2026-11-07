@@ -675,23 +675,30 @@ updated. The initial implementation uses propagation; this optional extension
 is deferred until its reach is measured.
 
 Recognition, construction, LP acquisition and verification share a deterministic
-budget of eight million visits and 100000 simplex iterations. Source coefficient
+budget of eight million visits and 100000 charged simplex iterations. Source coefficient
 paths are limited to 4096 bits; the packet and emitted LP each have at most two
 million nonzeros. Twelve propagation sweeps are available only when a retained
 coordinate lacks a finite bound. The gate is class C: its total cost belongs in
 the full-set comparison. A refusal leaves the original model unchanged.
 
 \paragraph{Local gate-cost census.}
-The revised discopt recognizer was measured on all 1609 direct \texttt{.nl}
+The discopt recognizer was measured on all 1609 direct \texttt{.nl}
 imports with four one-CPU workers. It admitted exactly the eight declared
-models, with no errors. The 1601 outside-A models used $7.208$ seconds of gate
-wall time in total, or $0.01083\%$ of their recorded baseline total
+models, with no errors. The 1601 outside-A models used $7.458$ seconds of gate
+wall time in total, or $0.01120\%$ of their recorded baseline total
 $66581.29$ seconds. There were no per-instance violations even against the
 conservative limit $\max(0.05\,t_{\rm base},0.1\mathrm{s})$. The largest local
-gates were \texttt{hadamard\_9} at $2.118$ seconds and \texttt{faclay80} at
-$0.513$ seconds. Import time is excluded and retained separately in the census.
+gates were \texttt{hadamard\_9} at $2.260$ seconds and \texttt{faclay80} at
+$0.540$ seconds. Import time is excluded and retained separately in the census.
 These local checks validate the recognition order and small-cost contract;
 they do not establish comparative solve speed.
+
+Gate wall time is sensitive to CPU sharing. A contended local sample, with the
+census and test suite sharing four pinned CPUs, used $13.634$ seconds outside A
+($0.02048\%$); \texttt{hadamard\_9} took $4.680$ seconds and exceeded the
+conservative per-instance proxy. The $7.458$-second sample uses a separate
+four-CPU allocation. Both measurements are retained. Actual cost and fairness
+remain measurements for the decision run.
 
 \paragraph{Bound action and budgets.}
 Build the normalized continuous root relaxation, preserving all supported affine
@@ -708,13 +715,29 @@ at one hour. A completed earlier certificate survives a failed later refinement.
 No solve-time speedup is inferred from this local budget choice.
 
 Discopt requires the pivot-capped Rust simplex backend. If it is unavailable,
-the feature refuses safely rather than calling POUNCE with an unsupported
+the feature reports inapplicable and refuses safely rather than calling POUNCE with an unsupported
 iteration option. Each call reserves its full remaining pivot grant. A successful
 call refunds only its trustworthy unused count; an unsuccessful call keeps the
-full grant charged. There are no candidate or child LPs. A failed refinement
+full grant charged. Feature proposal calls disable the adapter's failure
+verification: a numerical failure returns immediately without an auxiliary
+HiGHS feasibility LP or uncharged ray verification. Ordinary native callers
+retain the adapter's existing default recovery. At tiny iteration caps the Rust
+backend can report one or two extra pivots; an optimal proposal exceeding its
+grant is refused, and a failed call exhausts the reserved grant.
+There are no candidate or child LPs. A failed refinement
 retains an earlier complete certificate. Every source and algebra traversal,
 including shared-expression expansion and compact affine dictionaries, pays the
 same work counter. Budget exhaustion escapes structural alternatives immediately.
+
+The current \texttt{milinfract} import consumes 7558467 of eight million visits,
+leaving about $5.5\%$ headroom. A changed representation may exhaust this limit
+and safely refuse. Exact integer comparisons for the dyadic coefficient range
+replace repeated rational comparisons without changing the certificate or visit
+count. One local paired attempt took $33.2$ seconds before this change and
+$30.9$ seconds after it; the bound was identical. This remains a substantial
+class C cost inside the affected set. In the public 60-second check, the final
+attempt took $22.5$ seconds and retained the same ceiling. These local costs
+are not a comparative solve-speed claim.
 
 A root floor more than SCIP's comparison epsilon below its cutoff cannot by
 itself prune the focus node. A valid published bound within $10^{-9}$ of the
@@ -756,6 +779,17 @@ converts the argument as if it were transformed-space there, reversing a
 maximization bound or shifting an offset bound. The solving-stage path converts
 original units correctly. A solve ending before that event simply does not
 publish the packet. No workaround relying on the presolve inconsistency is used.
+At that event, refuse and log a bound crossing an existing incumbent beyond
+SCIP's comparison epsilon. Publish only if it improves both SCIP's stored local
+dual bound and its domain bound (the pseudo objective). At
+\texttt{NODEFOCUSED}, the latter has not yet been copied into the node;
+comparing only the node bound would overstate activity. Compare these two bounds
+and the transformed proposal in SCIP's minimization units, while the publication
+API still receives original objective units. The activity marker reports
+\texttt{acted=1} only for that improvement; recognizing a weaker certificate
+reports \texttt{acted=0}. Both senses are tested for weaker certificates and
+incumbent crossings as well as valid cutoff publication. A separate min/max
+regression checks a stronger domain bound before its copy into the node.
 Do not confuse the primal cutoff API with a dual bound. Test both objective
 senses with nonzero original offsets and with presolve-induced offsets/scales;
 check the bound actually stored, not only final solution status. Actual solve
@@ -786,6 +820,9 @@ ordinary solver receives its original options, with spent time removed only on
 an admitted model. At native return the decorator composes the certified floor
 with that result, replacing a missing or explicitly invalid native bound if
 necessary. It may certify the requested gap against the native incumbent.
+Before composition, refuse and log a bound crossing the native incumbent
+according to discopt's existing bound-inversion tolerance. Preserve the native
+result and certificate authority on refusal.
 It does not seed root cuts or enable a general solver feature, and does not
 promise earlier termination within native search. A context-local re-entry
 guard excludes sub-solves from recognition and marker output. Refusal reasons,
@@ -793,6 +830,11 @@ including unsupported solve options, are recorded in solver statistics. Metadata
 updates retain native runtime certificate authority. If the independent bound
 grants a new gap certificate, record the caller's own gap tolerances so the
 original-point repair check rejudges that certificate under the same contract.
+The option gate currently refuses non-default options, including
+\texttt{incumbent\_time\_extension} when public preprocessing supplies it.
+All eight affected models reach the route in the benchmark profile. The
+context-local guard covers nested calls on the current thread; new threads
+do not inherit it. The declared benchmark profile uses one thread.
 
 An unrecognized model receives the exact original call and options.
 Before exact conversion, a structural objective scan refuses unsupported forms.
@@ -836,6 +878,13 @@ including \texttt{primary}'s sum representation and safe missing-dual paths.
 A certified bound may close discopt's gap against its own incumbent on
 \texttt{csched1}; neither feature creates a new incumbent. Local checks establish
 activation and valid certificates, not comparative speed.
+
+In the local 60-second check, discopt returns \texttt{feasible}
+without the switch and \texttt{optimal} with it on \texttt{csched1}. Both arms
+have the same native objective, about $-30639.257845$. The independently
+certified floor is at least $-30641.09753$, meeting the requested relative gap
+$10^{-4}$. Bound composition closes this gap; no feature-generated incumbent
+contributes to that completion.
 
 \paragraph{Regression contract.}
 Exercise both accepted one-sided carrier directions and refusal of each opposite
