@@ -543,18 +543,57 @@ feasibility tolerance for both quantities. Discopt uses $10^{-5}$ and $10^{-6}$
 by default, so the factor scale includes an extra factor of at least ten before
 rounding up to a power of two. Its default scaling therefore admits blocks.
 
-SCIP additionally keeps inverse unary outputs in source units and requires
-$\eta(\max_j u_j-\min_j\ell_j)\le\tau_{\rm abs}$. This limits the physical
-integrality-sized movement to the graph row's absolute tolerance floor. Because
-SCIP uses its feasibility tolerance for both $\eta$ and $\tau_{\rm abs}$, the rule
-admits an inverse unary menu only when its output span is at most 1 in source
-units. It is a conservative numerical-hygiene screen for negative integer powers,
-independent of model names or fitted constants; explicit quotient blocks use their
-separate scaled construction. It does not narrow the exact-real theorem. Steep unary
-inverse menus outside this contract remain native. The rule was adopted after a
-local trial without it gave four reference-wrong optima from rows that passed the
-exact row checks; the cause of those results is not yet identified, and it can only
-decline blocks.
+\paragraph{Amplification screen.}
+Both consumers refuse every block, of any image type, whose generated rows
+amplify a graph output. For a graph output $h$ and a stored row with coefficients
+$a$ that contains it, the amplification is
+\[
+ R_h=\max_{j\ne h}|a_j|\,/\,|a_h|,
+\]
+computed from the coefficients actually stored after row preparation, never from
+model names, image types or fitted constants. A block is refused when one of its
+rows has $R_h>2$. The plan is then rebuilt without it; the refused expression stays
+native and its subexpressions are still visited. Like the other hygiene screens,
+it can only decline blocks and does not narrow the exact-real theorem.
+
+The reason is the tolerance gap around a graph. Its row sides are only
+$256u\max(1,|h|)$, far below the solver's row and propagation tolerance
+($\epsilon=10^{-9}$ in SCIP). Native propagation and cut generation may move a row
+activity by about $\epsilon$, which moves $h$ by up to $R_h\epsilon$. Once the
+integer arguments are fixed, the graph pins $h$ to within $\epsilon$ plus its pad.
+A large $R_h$ therefore lets steps that are valid within tolerance exclude feasible
+points.
+
+A local SCIP trial without any such screen gave four reference-wrong optima, on
+\texttt{syn15m02hfsg}, \texttt{syn15m04hfsg}, \texttt{syn20m02hfsg} and
+\texttt{syn30hfsg}. Their reciprocal blocks $h=1/(0.001+0.999b)$ have outputs up
+to 1000, graph pads of $5.7\cdot10^{-11}$ and $R_h\approx1000$:
+\begin{itemize}
+\item In two of them, SCIP's easy linear propagation set a slack below $\epsilon$
+  in a derived c-MIR constraint to zero and fixed $h$ at its outward bound, about
+  $10^{-9}$ from the feasible value. Nonlinear propagation of the graph then cut
+  off the node.
+\item In \texttt{syn30hfsg}, an aggregation cut violated the reference point by
+  $10^{-9}$ in activity, which is about $10^{-6}$ in $h$.
+\item The step responsible in \texttt{syn15m04hfsg} was not isolated.
+\end{itemize}
+SCIP behaves within its documented tolerances in each step, so this is not reported
+upstream. An earlier inverse-only screen, output span at most 1 in source units,
+removed these four cases. It missed exponential menus of the same shape, however:
+SCIP's \texttt{cvxnonsep\_pcon} blocks $h=2^{i+j}$ on $[1,1024]$ have
+$R_h=1024$, and \texttt{cvxnonsep\_pcon20} with a nondefault random seed returned
+a wrong optimum. The general screen leaves those blocks native. Every other model
+SCIP admitted keeps an identical extension.
+
+Discopt scales unary outputs to at most one, so its bands have $R_h\le1$. Its
+only blocks above the limit are the quotient links in \texttt{wager}, where
+denominator values up to 7 meet the numerator output's coefficient 1. They are now
+left native, and the other blocks of \texttt{wager} remain.
+
+A possible later extension, untested, is to widen each graph pad to at least
+$4\epsilon\max(1,R_h)$ instead of refusing the block. Tolerance-sized moves would
+then stay inside the graph tolerance. It would have to pass the trial models and
+seed sweeps before it could replace the screen.
 
 For unary bands, admission requires at least one conditional interval to be
 narrower than the global output interval by more than $1024\epsilon$ times
@@ -826,17 +865,26 @@ the proposed additive consumer. Residual widening, copied selectors
 and retained graph enforcement must be measured before making a performance claim.
 
 \paragraph{Native consumer checks.}
-The SCIP census admits 17 of 1609 models. Five inputs are unsupported by
+The SCIP census admits 14 of 1609 models; the amplification screen
+removes \texttt{cvxnonsep\_pcon20}, \texttt{cvxnonsep\_pcon30} and
+\texttt{cvxnonsep\_pcon40}, and leaves the stored extensions of the other 14
+unchanged. Five inputs are unsupported by
 the baseline NL reader as well; none belongs to $A$. Full 60-second solves,
 without a node limit, cover both arms of all admitted models and a 74-model control set, including the
 previously admitted clay and syn/rsyn cases. There are no errors
-or reference-wrong results. Within $A$, the disabled arm completes
-6 and the enabled arm 6. Steep inverse unary
-menus remain native under the source-unit conditioning rule. All 44
+or reference-wrong results. Within the current $A$, the disabled arm completes
+4 and the enabled arm 5. With the amplification screen, the three
+\texttt{cvxnonsep\_pcon} models decline and match switch-off in status, objective,
+bound and nodes. The four trial \texttt{syn} models decline and are correct, and
+\texttt{cvxnonsep\_pcon20} with seed 21 is correct. Four random seeds on each of
+the 14 admitted models give 56 enabled runs: 20 solved, 36 limited, none wrong. All 44
 \texttt{autocorr\_bern} models decline; previously completed
 controls and the fresh off-check retain native search identity. These are local
 correctness and activation checks, not timing-benefit evidence.
 
+Native regressions admit an exponential menu on one bit whose jump is below the
+output coefficient and refuse one with a jump of 1023. The cancelled square-root
+menu, with an amplification near 500, is now left native.
 A native regression creates two distinct copies of the same inverse expression
 and checks one continuous output, one graph link and no added binaries. This
 checks structural sharing before native common-subexpression merging. The
@@ -850,7 +898,7 @@ lines from both consumers parse with the benchmark harness; a regression require
 extra counters to be printed on a separate line.
 
 Structural sharing does not guarantee a better processed root bound. Of
-15 comparable roots within SCIP's final $A$, 5 are weaker,
+12 comparable roots within SCIP's final $A$, 2 are weaker,
 6 stronger and 4 equal with the switch on; 2
 root comparisons are unavailable. Added graph links change native relaxation
 construction and the cut loop. The fixed-relaxation hull statements therefore
@@ -863,8 +911,8 @@ SCIP declines \texttt{tls12} under its work budget. Discopt admits the long-sum
 root structures in \texttt{tls6}, \texttt{tls7} and \texttt{tls12} within the
 original budgets.
 
-Outside SCIP's $A$, measured gate time is 9.686 seconds against
-53,617.25 baseline seconds, a local proxy of 0.0181\%.
+Outside SCIP's $A$, measured gate time is 8.460 seconds against
+53,702.73 baseline seconds, a local proxy of 0.0158\%.
 No measured instance exceeds $\max(0.1\text{ s},0.05t_{\rm base})$.
 The five unsupported readers have no gate measurement. Discopt admits
 19 models at the real solve hook after canonicalization and bound refresh.
@@ -876,7 +924,10 @@ ratios use saved baseline times as local proxies; the protocol uses candidate
 solve times. Discopt's missing coverage exceeds the allowance, so its cost remains
 unknown. The decision run must apply the 1.05 outside-set slowdown rule.
 
-All 35 Discopt feature regressions pass. They cover both cancelled-scalar
+All 39 Discopt feature regressions pass, including a quotient link that is
+admitted with denominator values $\{1,2\}$ and refused with $\{1,7\}$. In both
+consumers one work budget covers every refusal round, and regressions check that
+a rebuild cannot restart it. They cover both cancelled-scalar
 orientations through the native tape, canonicalization and real public hook;
 invalid shared-DAG radii; long sums; compiler sharing; charged evaluation; late
 whole-plan budget refusal; and path/cycle admission on carrier graphs of different
