@@ -37,6 +37,7 @@ Solver bugs found in the work are reported upstream:
 | SCIP | [#266](https://github.com/scipopt/scip/issues/266) | not fixed: stack overflow in presolve on a huge exponent |
 | SCIP | [#278](https://github.com/scipopt/scip/issues/278) | in `baseline`: convex estimators built from points outside the variable bounds cut off feasible solutions; wrong optima on p_ball_10b_5p_4d_h and p_ball_30b_7p_2d_h at 600 s |
 | SCIP | [#279](https://github.com/scipopt/scip/issues/279) | not fixed: a dual bound published with `SCIPupdateLocalDualbound` during presolving is converted twice; no default plugin calls it in that stage, and features publish bounds in the solving stage |
+| SCIP | [#280](https://github.com/scipopt/scip/issues/280) | not fixed upstream: probing aggregates a scaled reciprocal graph from near-fixed bounds and certifies a wrong optimum; the finite-image extension protects its added variables against aggregation |
 | SCIP | [#246](https://github.com/scipopt/scip/issues/246), [#247](https://github.com/scipopt/scip/issues/247) | none: performance only |
 | Discopt | [#1952](https://github.com/jkitchin/discopt/issues/1952)–[#1956](https://github.com/jkitchin/discopt/issues/1956), [#1958](https://github.com/jkitchin/discopt/issues/1958) | upstream [#1967](https://github.com/jkitchin/discopt/pull/1967), in `baseline` |
 | Discopt | [#1964](https://github.com/jkitchin/discopt/issues/1964)–[#1966](https://github.com/jkitchin/discopt/issues/1966) | upstream [#1971](https://github.com/jkitchin/discopt/pull/1971), in `baseline` |
