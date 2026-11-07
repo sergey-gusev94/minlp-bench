@@ -269,10 +269,15 @@ The allowance is $\max(1000,I_0)$ iterations, where $I_0$ is the LP work
 already spent at the first batch. Stop new batches once it is exhausted.
 This is an observed-work stop at batch boundaries, not a guarantee that
 one LP reoptimization cannot overshoot. Do not change another plugin's
-LP limits or the solver's certificate policy. Discopt caps its extra root
-loop, including any initial LP it must solve, at five seconds cooperatively
-and passes the remaining iteration allowance to each warm LP solve.
+LP limits or the solver's certificate policy. Discopt reuses a compatible
+root basis and counts the warm simplex iterations already spent in that
+relaxation. If it needs its own initial pure LP, that solve has a fixed
+100000-iteration cap. Subsequent solves receive the remaining extra-iteration
+allowance. There is no feature wall-clock cap: counted work controls the
+loop, and only the enclosing solver deadline can interrupt it.
 A failed or interrupted reoptimization restores the preceding row set.
+An invalid or absent root objective bound refuses the loop; its private LP
+solve follows the same objective-validity contract.
 
 Stop after three consecutive batch reoptimizations without an objective
 bound improvement exceeding the solver's feasibility tolerance times
@@ -281,8 +286,10 @@ Use the internal minimization objective for both senses.
 The stop is permanent for this solve.
 Retain at most 128 feature rows at once.
 SCIP rows are removable, never placed in the global cut pool, and age
-under its existing LP row-age policy; release the feature's reference as
-soon as a row leaves the LP. Never restore an aged row from a private pool.
+under its existing LP row-age policy; release references to rows outside
+the LP at each feature callback, including after a stop, and at solve exit.
+Final statistics count actual LP members. Never restore an aged row from
+a private pool.
 Discopt drops rows slack by more than the feasibility tolerance for three
 successive batch solutions and inherits at most the remaining 128 rows,
 using semantic column identities. The Python path retains previously
@@ -369,11 +376,17 @@ Keep feature \texttt{shared-scalar-cubic-cuts}, separator
 \texttt{separating/sharedscalar/enabled=TRUE}.
 Request the paired powers' internal coordinates through nonlinear-handler
 detection and expression-usage registration, and separate their actual
-LP coordinates. The coordinate provider does not claim enforcement from
-SCIP's ordinary nonlinear handlers and does not rewrite their expressions.
+LP coordinates. The coordinate provider declares no participation in any enforcement or
+estimation method and does not rewrite expressions. Usage counters on the
+requested power expressions persist independently of root enforcement data;
+no dummy enforcement registration keeps them alive.
 The implementation pairs powers whose canonical child is a scalar variable;
-more general common expressions are deferred. The separator runs after
-ordinary cuts, at optimal root LPs with no pending rows.
+more general common expressions are deferred. Set separator frequency to
+zero (root only), priority to $-100000$ and delay to false. It runs after
+higher-priority separators at an optimal root LP, even when they have
+queued rows. A support is valid independently of those pending rows;
+waiting for an empty queue would starve the separator. It does no tree
+separation or delayed-round scheduling at nonroot nodes.
 
 SCIP marks expression auxiliaries relaxation-only. Its warning against
 other plugins relying on them concerns lifecycle and reductions: never
@@ -389,8 +402,10 @@ Report detection and coordinate-request costs even if no cut follows.
 With no complete block, leave the model and search unchanged.
 The feature does not replace squares by columns in existing convex,
 quadratic or SOC expressions. Measure handler activation and root bounds
-with coordinate requests enabled but cut submission disabled, to detect
-any indirect weakening; original-model solution checks are required.
+with coordinate requests enabled but cut submission disabled. Request-only
+regressions compare nodes and LP iterations through the tree and verify
+that the provider appears in no root enforcement list. Original-model
+solution checks also assert that a cut was submitted.
 
 \paragraph{Discopt.}
 Implement the same method behind the default-off switch
@@ -408,14 +423,20 @@ These relaxation-only coordinates have exact-graph image semantics,
 as in the validity argument for their ordinary envelopes.
 An arbitrary user epigraph variable has no such guarantee.
 
-Use the existing inherited-cut mapping to carry global root cuts into node
-LPs by semantic column identities, not column numbers alone.
+Carry global root cuts into node LPs by semantic column identities, not
+column numbers alone. Feature-only private chunks do not enable the
+solver's normally disabled general root cut pool. Affine-power identities
+contain the original base, exact stored scale, shift and exponent; opaque
+or missing expressions refuse replay. Existing general-pool eligibility
+and identities stay unchanged.
 Keep the last valid bound if a later LP solve stops without a certified bound.
-An applicable native-kernel path must also receive the root cuts as fixed
-rows with identity checks. Append supports from the real root interval
-only after its probe-box structural validation, or use its explicit
-\texttt{root\_box\_rows} treatment. A direction from an artificial probe
-interval must never be frozen into the real problem.
+The native kernel receives fixed rows as soon as its first real-root spec
+passes probe-box structural validation, before primal seeding and cutoff
+OBBT consume the solve budget. If a tighter cutoff spec replaces it, replay
+only feature rows whose semantic identities match, and only into a box
+contained in the first real-root box. Artificial probe bounds never certify
+a support or set the applicability marker. Discovery time includes every
+feature traversal; applicability is set only at an admitted real root.
 An unavailable root-separation hook there is an integration task, not a data
 reason to omit discopt: its baseline leaves seven explicit-carrier targets
 unfinished at 600 seconds.
