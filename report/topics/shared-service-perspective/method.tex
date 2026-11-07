@@ -245,13 +245,19 @@ retained entries, rather than by a model-family or dimension test. The
 limits are 100000 visited expression nodes, 200000
 coefficient operations, and 4096 retained mode records. Exhausting a
 recognition budget discards the private plan. These are general effort
-limits. The metered exact discovery is the class G gate.
+limits. Discopt first screens nonlinear rows by node types and scalar-column incidence,
+with no rational arithmetic. Only candidate capacity rows are decoded exactly;
+affine premises are decoded only after an exact capacity match. Nonlinear
+candidates contain two or three columns. The metered exact discovery is the
+class G gate.
 The class is G; discovery uses the stated fixed work budgets.
 
 The root policy first seeds each group with aggregate rows at common
 $k\in\{1,2,4,8,16,32,64,128\}$, in ascending $k$ order, visiting
 all groups at each $k$. This scale-free grid is a seed, not a replacement
-for the complete independent family. Subsequent rounds use independent
+for the complete independent family. At most $128/8=16$ candidate groups
+receive numerical qualification, with 20000 interval-expression visits in total.
+Subsequent rounds use independent
 references. For finite LP values with $y_j>10^{-9}$, put
 \[
  \tau_j=\min\{\max\{t_j/y_j,0\},\alpha_j(1-1/128)\},\qquad
@@ -262,13 +268,25 @@ undefined denominator. A nonfinite value or questionable indicator uses
 $k_j=1$. References choose valid rows, not new domain restrictions.
 The seed counts as the first of at most 16 rounds. Generate at most one
 refinement row per group per subsequent round, and at most 128 stored
-rows total, including every seed row. Deduplicate and stop without an
+distinct rows total, including every seed row. After a root restart SCIP may
+replay at most these 128 certificates on columns still active; replay does not
+reopen discovery or the refinement budget. Deduplicate and stop without an
 effective refinement. Native cut suitability and feasibility tolerances
 can refuse a proposed refinement. These effort limits are fixed before
 speed measurements. The capped LP prototype uses exactly this schedule
 and resolves after the last permitted batch; its bound is compared with
 the converged family as an upper reference for this minimization
-relaxation, not as a claim that the native policy reaches that reference.
+relaxation, not as a claim that the native policy reaches that reference. Those
+prototype values use zero-side supports and are ideal references for the
+tolerance-weakened implementation; current native producer checks use the
+certified positive sides.
+
+The final Discopt producer, including positive certified sides, gives numerical
+LP values $554984.1456$ on \texttt{sssd15-08}, $555462.7340$ on
+\texttt{sssd15-08persp}, and $830715.5727$ on
+\texttt{sssd18-08persp}, with 128, 128 and 116 rows respectively. These replay
+the current policy and its stopping tests. They are local relaxation checks,
+not speed measurements or independent bound certificates.
 
 A lifted alternative uses mode epigraph columns $\sigma_j$, the row
 $s\ge\sum_j\sigma_j$, and rotated cones
@@ -294,41 +312,134 @@ $A_j=(c_j/\alpha_j)k_j^2$ and $B_j=c_j(k_j-1)^2$, insert
  \qquad \underline A_j\le A_j,\quad \overline B_j\ge B_j.
 \]
 The established nonnegative load and indicator bounds make this stored
-row no stronger than the exact valid row. The service coefficient is
-exactly $-1$. Any later scaling, coefficient merging or substitution
+row no stronger than the exact valid row. The unscaled service coefficient is exactly $-1$. Any later scaling, coefficient merging or substitution
 needs its own outward error allowance. Refuse nonfinite coefficients,
 unqualified signs and rows rejected by the solver's numerical row checks.
-SCIP constructs an unmodifiable row directly, without rowprep cleanup or
-scaling. After variable conversion it reads the actual stored columns,
-coefficients, side and constant and certifies componentwise weakening on
-nonnegative columns. A dropped negative term refuses the row, even on an
-unbounded variable. It locks the row during insertion and checks the
-actual separation-store row again. On the pinned non-exact path,
-separation storage retains this same row and LP application does not
-round its coefficients; exact mode is refused. A native regression
-constructs a certified cone support whose tiny negative unbounded-column
-coefficient is dropped by conversion: the altered row excludes an exact
-graph point by two, and the certificate refuses it before
-insertion. A second support is verified after actual storage.
+\subsection{Preserving the source solver's accepted points}
 
-The general signed-load theorem does not license this particular
-coefficient-rounding rule for signed variables. At the reference cap the
-load coefficient reaches $16384c_j/\alpha_j$ and the indicator magnitude
-$16129c_j$. Tests cover that range and cancellation near $t_j=\alpha_jy_j$;
-source tolerance feasibility alone need not imply cut tolerance feasibility.
+The implemented row has a nonnegative, outward-rounded right side $\Delta$;
+it is not the zero-side exact-model support. Tolerance settings stay fixed during the owning solve. The certificate covers every point
+accepted by the original bound, integrality and premise-row checks, including
+seeds. The source rows and the objective remain present.
 
-For any point test used by the feature, apply the solver's actual scaled
-feasibility tolerance with certified residual bounds: a row satisfied
-exactly may pass; a violation proved larger than that tolerance may be
-separated; a positive violation within the tolerance, or an enclosure
-straddling a required comparison, refuses the attempt and changes nothing.
-Uncertain separation refuses that row; uncertain structural premises refuse
-the entire group. This separator does not accept primal solutions, exclude
-assignments, fix variables, report infeasibility or supply an independent
-dual bound. Native cut management and the ordinary solver retain those
-responsibilities. Validity refers to the exact model defined by the stored
-data; no claim is made that a new cut preserves every point the original
-rows would accept solely because of their tolerances.
+Write $z_j$ for the nearest binary integer to an accepted $y_j$, and put
+$S=\max\{s,0\}$ and $T_j=\max\{t_j,0\}$. Bound and integrality checks give
+$s\ge-\delta_s$, $t_j\ge-\delta_{t,j}$ and $|y_j-z_j|\le\delta_y$.
+SCIP uses an outward evaluation enclosure of its current feasibility tolerance $\epsilon$, with conservative bound
+margins $\epsilon\max\{1,|b|\}/(1-\epsilon)$ and integrality margin $\epsilon$.
+Here the envelope adds $8\,2^{-52}+8\,2^{-1074}$ to the configured tolerance,
+including rounding in the addition used by SCIP's integral-floor test near one.
+A native boundary test compares that envelope with the actual integrality API.
+Discopt uses the verifier's constants: bound margins
+$10^{-6}+10^{-4}|b|$, padded for the binary64 bound comparison, and integrality margin $10^{-5}$.
+Finite tolerance-valid load upper bounds are required; an unbounded service
+variable is allowed. When a load has no declared upper bound, its off link
+provides one. With $at-by+C\le0$, $|y|\le1+\delta_y$, an uncancelled
+source-expression magnitude $A|t|+B|y|+C_0$, and a certified error factor
+$\rho$, the bound is obtained by dividing the constant allowance by
+$a-\rho A$. A nonpositive denominator refuses. This solves the tolerance
+inequality itself rather than treating a mathematical off link as exact.
+Declared finite bounds may further tighten the interval. Unsupported or unbounded auxiliary
+terms in a premise refuse that group.
+
+Each premise retains its source expression and scaling. Exact rational
+interval arithmetic bounds both its real value and the forward error of
+binary64 evaluation, including subnormal error. The admitted operations are
+addition, multiplication, square and reciprocal, with certified positive
+denominators throughout the tolerance-expanded box. For an exact value interval with magnitude $M$ and evaluation error $e$,
+addition bounds the new error by
+$e_a+e_b+u(M_a+M_b+e_a+e_b)+h$; multiplication uses
+$M_ae_b+M_be_a+e_ae_b+u(M_a+e_a)(M_b+e_b)+h$.
+For reciprocal, with $\ell=\min|I|>e$, use
+$e/[\ell(\ell-e)]+u/(\ell-e)+h$. Here $u=2^{-52}$ and $h=2^{-1074}$;
+these enclose the pinned binary64 arithmetic and its admitted square and
+reciprocal evaluations by a full ulp, including subnormal rounding. A box
+allowing overflow refuses. Interval differentiation
+also encloses the scalar source row's floating derivative evaluation in Discopt.
+For SCIP nonlinear rows the acceptance allowance is the absolute $\epsilon$;
+for its affine rows the certificate uses the larger bound
+$\epsilon(1+\sum|\text{term}|)/(1-\epsilon)$, covering relative side/activity
+checks and the optional maximum-term scale. Discopt's allowance is bounded by
+$10^{-6}\max\{1,\max_i |J_i x_i|\}$. Its distance cap can only reduce this.
+All these bounds include evaluation error. A nonfinite enclosure, an uncertain
+denominator or exhaustion of the certificate's fixed work limit refuses.
+
+The affine packing certificate must rule out two rounded selectors under those
+allowances, after all selected-indicator and other-column bound margins. Thus
+$\sum_j z_j\le1$ remains a numerical premise. A row such as
+$10^{-13}\sum_jy_j\le10^{-13}$ refuses: its absolute acceptance floor does not
+certify exclusivity. An off-link certificate gives $T_j\le\eta_j^{\rm off}$
+when $z_j=0$. For an active mode, let its normalized cleared capacity be
+$q_j[(S+c_j)T_j-\alpha_jS]$. Source evaluation and the projection from
+$(s,t_j,y_j)$ to $(S,T_j,1)$ give
+\[
+ (S+c_j)T_j-\alpha_jS\le E_j(S)/q_j.
+\]
+Projection error is bounded by interval polynomial derivatives times
+$\delta_s,\delta_{t,j},\delta_y$. This includes conditional indicator errors;
+setting an approximately integral indicator to one without this allowance
+would be unsound.
+
+For $a_j=(c_j/\alpha_j)k_j^2$ and $b_j=c_j(k_j-1)^2$, direct expansion gives
+\[
+ a_jT_j-b_j-S=
+ \frac{a_j[(S+c_j)T_j-\alpha_jS]-[S-c_j(k_j-1)]^2}{S+c_j}.
+\]
+Consequently an enclosure $E_j(S)/(q_j(S+c_j))\le\eta_j^{\rm on}$
+gives active support error at most $a_j\eta_j^{\rm on}$.
+Only a finite service range needs examination: above
+$R=\sum_j a_j^{\max}\overline t_j+\sum_jb_j^{\max}\delta_y+\delta_s$
+the exact candidate row cannot be positive, regardless of its premises.
+Here $a_j^{\max}=16384c_j/\alpha_j$ and $b_j^{\max}=16129c_j$ cover all
+admitted anchors. The certificate bounds $E_j$ on $[0,c_j]$, then successive
+service intervals whose endpoints double, stopping at $R$. Each interval is
+intersected with $[0,R]$, and its first box also includes $[-\delta_s,0]$.
+At most 128 intervals and 256 expression visits per evaluation are allowed.
+The denominator in the error ratio is bounded below by $c_j$ plus that
+interval's nonnegative left endpoint. No sampling or LP estimate certifies an
+allowance.
+
+Summing the active and off estimates, using numerical exclusivity and then
+returning to the accepted point, proves the valid allowance
+\[
+ \Delta_0=\delta_s+\sum_j\{a_j(\eta_j^{\rm off}+\eta_j^{\rm on})
+                                     +b_j\delta_y\}.
+\]
+Pay also for downward coefficient rounding on tolerance-negative columns:
+add $(a_j-\widehat a_j)\delta_{t,j}$ and
+$(-b_j-\widehat d_j)\delta_y$. The implementation adds a forward-error bound
+for evaluation of the new affine row itself and rounds the final side upward.
+Its dot-product bound uses $\gamma_n=nu/(1-nu)$, $u=2^{-52}$,
+$n=2\,\mathrm{nnz}+4$, twice the resulting error to cover the added side,
+and the subnormal floor. Up to twice the row's finite positive-activity radius
+plus one, all terms have finite interval bounds; beyond that range the negative
+service term dominates this error bound. Coefficients above $10^{12}$ or
+unqualified arithmetic refuse.
+
+Before insertion both solvers divide the entire certified row by two in exact
+rational arithmetic, then round its coefficients and side outward. The service
+coefficient is exactly $-1/2$. This prevents overflow from adding a negative
+constant to $-s$ at the largest finite accepted service value; a verifier test
+covers that unbounded-service case. The coefficient-error payments above use
+the scaled exact coefficients.
+
+SCIP creates an unmodifiable row directly, without rowprep cleanup or scaling.
+It checks the actual converted columns, coefficients, side and constant,
+requires the coefficient dictionary to stay unchanged, and checks the actual
+separation-store row after locked insertion. Thus a dropped small term refuses,
+including one on an unbounded variable. Exact mode is refused. Native
+regressions cover the lost-term example, independently anchored nonrepresentable
+coefficients, and a source-accepted capacity point with a violation of about
+$7.8\,10^{-7}$ which the old zero-side seed amplified to $10^{-4}$, including a
+scaled-source version. Discopt regressions call its authoritative verifier
+before and after row insertion for capacity and off-link tolerance points;
+the numerically nonexclusive packing example refuses.
+
+For refinement, an uncertain or tolerance-sized cut violation produces no new
+row. This test selects references only; the source allowance is what certifies
+each row. The general signed-load theorem does not license the implementation's
+coefficient-rounding rule on signed columns. The feature does not accept
+incumbents, fix variables or publish external dual bounds.
 
 \section{Implementation}
 
@@ -339,7 +450,11 @@ cross-constraint recognition and root separation. It reads original nonlinear ex
 including linear, varbound and setppc storage. Integer columns with exact
 bounds in $[0,1]$ qualify as binary-valued. Original-to-transformed lookup
 must resolve to distinct active columns; fixed, negated or aggregated
-columns refuse in the first implementation. This avoids uncertified
+columns refuse in the first implementation. Unchecked, unenforced or modifiable source rows
+refuse as premises. A thread-local ownership guard spans presolve and solve,
+so nested heuristic sub-SCIPs are skipped even without a copy-depth marker.
+Column order uses variable indices. The C callback contains all C++ exceptions
+and drops its private plan. This avoids uncertified
 substitution arithmetic and still covers the observed native presolve
 forms. The final gate is tested on real NL inputs with ordinary presolve. The initial cuts are
 global, with native efficacy tests and duplicate filtering. The activity
@@ -371,8 +486,8 @@ Its existing snapshot and finally restoration remove the rows on every
 return or exception, and nested calls do not derive a second plan. An acting attempt
 deducts its recognition and reference time from the solve allowance. A
 nonmatching gate preserves the original forwarded budget exactly. The
-reference LP loop also has a 5-second ceiling, reduced to ten percent of
-the caller's time allowance when smaller. It returns rows only, never a
+reference LP loop uses at most 15 serial dual-simplex solves, each capped at
+1000 iterations, with no wall-clock stopping rule. It returns rows only, never a
 bound. The implementation emits the protocol activity marker on standard error,
 so structured standard output stays valid.
 
@@ -388,7 +503,7 @@ that code's certified convex-square split contract.
 
 For both solvers, define the affected set $A$ as models with at least two
 retained modes satisfying the rational-capacity, off-link, sign and packing
-premises within the fixed recognition budget. This definition is independent
+premises and tolerance certificates with finite load enclosures within the fixed work budgets. This definition is independent
 of model names, dimensions, the objective and observed speed. The declared
 affected set is the 26 plain and conditional \texttt{sssd} models; the
 structural census and solver-native detection agree on this set.
