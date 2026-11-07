@@ -1,8 +1,9 @@
 \section{What the method does and why it should help}
 
 Separate linearizations of binary products do not enforce the relations between
-products crossing an at-most-one row. This method adds those relations over product
-variables the solver already owns. It treats a product of two incompatible choices
+products crossing an at-most-one row. This method adds those relations over trusted
+represented products; SCIP may retain selected source products separately when
+its normal reformulation would absorb them into compact factors. It treats a product of two incompatible choices
 as zero even when no product variable was created. This matters in assignment
 models, where row and column choices can prove many products zero.
 
@@ -37,6 +38,11 @@ $x_k+x_j\le1$ for $k\in Z$, and, for each retained product,
 \]
 These inequalities are called the McCormick bounds here. No sign restriction on
 objective coefficients or on other constraints is needed.
+If a product column exists for a member of $Z$, the comparison relaxation fixes
+that column to zero and omits it from $S$ and $T$ below. McCormick bounds alone
+would allow a positive value there. Native implementations retain the column's
+original uses and either prove the fixing in the active model or supply a
+tolerance-safe zero upper row within their output budget.
 
 Write $H=K\cup Z$ and $S=\sum_{k\in K}y_{kj}$. The targeted rows are
 \begin{align}
@@ -110,6 +116,11 @@ All targeted rows and retained McCormick bounds hold. In a full completion,
 $y_{a_1b_1}$ must equal $0.7-0.3=0.4$ from one marginal and
 $0.4-0.1=0.3$ from the other, which is impossible. Therefore an observed equality
 of two LP bounds is not a general equality of relaxations.
+In ordinary one-hot models a missing crossing pair usually occurs in the
+row--multiplier systems of both endpoints. The independence premise then fails:
+the theorem supplies an exact projection for each row separately, and the
+intersection of these projections is a valid, possibly strictly weaker relaxation
+of the shared full lift. No simultaneous completion is promised for the targets.
 
 \subsection{Separation and work}
 
@@ -143,6 +154,12 @@ visible.
 
 \subsection{A structural test for no objective improvement}
 
+Here the full set-row RLT relaxation has a column for every unordered binary
+product, binary diagonals $y_{ii}=x_i$, all McCormick bounds, and every source
+set row multiplied by each binary variable and its complement. A partition
+gives equality, and a packing gives both sides of
+\eqref{onehot-rlt:full}. There are no row-times-row products or higher moments.
+
 \begin{proposition}[Zero-cost fractional witness]\label{onehot-rlt:zero}
 Suppose the entire model consists of disjoint partitions of one common size
 $r\ge2$, ordinary binary bounds, and a minimized objective with no constant or
@@ -160,6 +177,7 @@ Every block has both marginals $1/r$, so every partition RLT row holds. The
 McCormick lower bound $2/r-1$ is nonpositive. Every source row holds, the objective
 is zero, and the nonnegative objective cannot be smaller.
 \end{proof}
+
 
 Nonnegative equal-label Potts penalties are a special case: a derangement is a
 zero-cost perfect matching for every block, whatever its weights. Matchings are
@@ -210,12 +228,14 @@ violated beyond the solver's feasibility tolerance, it may be rejected; between
 these outcomes, refuse the attempt and publish no change. Incompatibilities must
 be global and proved in the same scope. Local cliques and local bounds cannot
 produce global cuts. A complemented literal needs its full affine identity;
-the initial implementation admits positive literals only. Product identities
+the initial set-row recognizer admits positive literals only. Product identities
 come from constraint-handler semantics or the relaxation builder's product
 registry, never from variable names or similar-looking rows. Fixed or aggregated
 variables require exact native affine substitution; refuse an unsupported map.
 
-Original rows, product definitions and objective checks remain active. To protect
+The feature does not remove source rows, product definitions or objective checks
+to obtain a gain. Native presolve may remove a premise; only the current proofs
+specified below may then be used. To protect
 points accepted near integer coordinates, let $b$ be their integral witness,
 $|x_i-b_i|\le\eta_i$, and let $e_{kj}$ bound
 $|y_{kj}-b_kb_j|$ under the native product handler's acceptance tolerances.
@@ -229,7 +249,9 @@ the upper and lower sides have respective margins
  \rho_L=\eta_j+\sum_H\eta_k+\sum_K e_{kj}.
 \]
 For a complete partition equality both sides use $\rho_U$, provided its rounded
-witness satisfies the partition. These formulas follow by evaluating the valid
+witness satisfies the partition \emph{and every incompatibility used for $Z$}.
+Ordinary linear incompatibility rows require the same protected rounded-count
+test as ordinary set rows. These formulas follow by evaluating the valid
 row at $(b,bb)$ and bounding every coordinate's movement. The implementation must
 use each handler's actual acceptance contract, with row scaling, to enclose these
 errors; it must refuse if no finite reliable margin can be obtained. A roundoff
@@ -249,6 +271,13 @@ sides force the corresponding multiplier to zero; a nonzero residual on an
 unbounded column refuses the certificate. The proof is $\pi^{\mathsf T}Az\ge
 \pi^{\mathsf T}b$ followed by a box minimum. Exact dyadic arithmetic and rounding
 the final lower bound downward make this independent of LP stationarity residuals.
+This certificate is exact for the floating-point LP supplied to it. A builder
+that has already rounded coefficient sums or shifted sides has not thereby
+certified the unrounded source model: it must independently compare exact source
+assembly or subtract a proved assembly-error allowance. Such a comparison was
+checked for the cited color, qap and retained mbtd models; qap has integer data
+and no source constants. The qap integer lower bound from the complete LP is
+mathematical headroom, not a prediction for a capped native SCIP run.
 
 \section{Implementation plan}
 
@@ -278,75 +307,199 @@ has a near-zero-gap time limit that is not real dual headroom. All thirteen are
 open in Discopt's 600-second reference. This is a planning count, not a measured
 activation set.
 
-Proposed fixed resource allowances are two million counted inspection/lookup
+Proposed fixed resource allowances are two million counted source inspection/lookup
 operations, at most $32\,768$ distinct source products, $32\,768$ candidate pairs,
 $10^6$ candidate member visits, and row support at most $1025$ after aggregation.
-An exhausted initial budget refuses transactionally. Separation is root-only,
-with at most 16 scans, 128 accepted rows per scan, 2048 accepted rows and
+An exhausted initial budget refuses transactionally. New separation work shares
+a separate $16\cdot10^6$ counted-operation allowance, with at most $10^6$ member
+visits per callback. SCIP separation is root-only,
+with at most 16 scans, 128 submitted inequalities per scan, 2048 submitted
+inequalities and
 $65\,536$ added nonzeros in total, charging both sides of an equality. Duplicate
 and single-product envelope rows are skipped. Persistent LP growth is bounded
-even if removable cuts are later purged. Candidate order is deterministic;
+even if submitted cuts are rejected or later purged. Candidate order is deterministic;
 violated rows are ranked by native efficacy with deterministic ties. These are
 resource limits, not assertions that every admitted model benefits. In particular
 dense product models must not trigger full static row insertion or all-pairs lifting.
 
 \subsection{SCIP}
 
-Use a separator named \texttt{onehotrlt}, enabled by
-\texttt{separating/onehotrlt/enabled=TRUE}. Read two-input global AND constraints
-with \texttt{SCIPgetVarsAnd} and \texttt{SCIPgetResultantAnd}, and retain their
-semantic identity even if presolve later changes the representation. Product
-resultants can be strongly implicit integer continuous variables; testing only
-their declared binary type would miss SCIP's own products. Set rows come from
-global \texttt{setppc} packing/partition constraints and positive-literal clique
-supports, plus exactly normalized global linear rows. A clique equality may be
-used as a partition only when its equation flag proves it. The separator uses
-native affine variable aggregation when building active LP rows. Captured global
-identities remain valid when a defining constraint is removed after equivalent
-presolve, but unsupported representative changes cause refusal. Retain variable
-references and release the registry at solve exit.
+The implementation belongs to the existing \texttt{rlt} separator and the binary
+product reformulation in \texttt{cons\_nonlinear.c}. The proposed switch is
+\texttt{separating/rlt/onehot=TRUE}, default off. Reuse that separator, with a
+canonical set-row candidate pass; do not add a separate AND-product separator.
+On an admitted source structure, leave its
+crossing products nonlinear so that SCIP's current bilinear registry and RLT
+machinery can use them; keep normal reformulation elsewhere. Allow missing
+products for this gated path, without creating them. Retain SCIP's clique
+simplifications before deciding to preserve a nonlinear term. Also expose
+currently proved AND/varbound products to this same lookup, without replacing
+their checked constraints. The current bilinear registration API can reuse an
+existing resultant; source capture alone cannot justify its registration.
 
-SCIP's existing \texttt{sepa\_rlt.c} consumes the nonlinear handler's bilinear
-registry. \texttt{createSepaData} returns when that registry is empty and hidden
-product detection is off. In \texttt{cons\_nonlinear.c},
-\texttt{getBinaryProductExprDo} replaces binary products by AND resultants;
-\texttt{getFactorizedBinaryQuadraticExpr} instead creates a compact Glover
-linearization once an eligible factored sum has at least 50 terms. Thus enabling
-the generic RLT separator alone does not supply these AND products. This feature
-uses the solver-owned identities rather than disabling
-\texttt{constraints/nonlinear/reformbinprods} globally.
+The native alternative is substantive: with binary-product reformulation off,
+unknown products allowed and the native parallelism filters relaxed, SCIP's
+existing root separator reaches stronger color bounds than the bare targeted
+LPs. Therefore failure to cut after changing RLT settings alone is not evidence
+that a new separator is necessary. The source-gated selective representation is
+compared with global non-reformulation on all thirteen proposed targets. The
+complete qap LP certificate is not an expected native SCIP result under a cut
+budget. The accompanying memo reports both the native bounded run and a separate
+adaptive targeted-row probe, with their different representations stated.
+Selective preservation matches the unrestricted native color bounds
+$67.8236$ and $44.1445$. Under the proposed 2048-inequality budget these become
+$44.6601$ and $15.5283$, and native qap stays approximately zero. Recognizing
+current clique zeros as known terms in exact partition equalities, and then
+supplying full native auxiliary envelopes, still leaves qap approximately zero.
+A separate native probe retaining and registering $21\,424$ active AND products
+reaches only $603.15$ with 1664 submitted inequalities. These are the native
+bounded results, not $350\,646$. The separate full-McCormick MILP probe reaches
+$142\,591.27$ with 2048 adaptively selected inequalities; its different graph
+and disabled presolve prevent claiming that bound for native integration.
+Thus selective preservation with generic native selection alone does not
+recover the planned rows' headroom under the chosen budget. Include the
+canonical candidate pass inside native RLT, while treating its final native
+strength as an implementation measurement still required in Phase 2.
 
-For admitted structures, protect only crossing binary terms from the factorized
-collector before it assigns them to a factored sum. Let the normal AND path
-linearize these terms, and register the resultant at creation. Noncrossing terms,
-rejected structures and structures exceeding the budget retain normal factorization.
-Plan this protection transactionally before modifying an expression. Count
-newly retained pairwise products against the source-product allowance and at most
-$262\,144$ extra envelope nonzeros; reject the whole protection plan if it exceeds
-that growth allowance. Previously available AND products still need no new
-variables. The resource accounting distinguishes preserving source products
-from creating absent products, which is outside scope.
+\paragraph{Factor ownership and growth.}
+Plan the ordinary greedy factorization on \emph{all} original eligible terms,
+including its original variable order and factor anchors. Assign every term to
+its original star before filtering anything. Within each assigned star, separate
+protected crossing terms from the residual, keeping the residual on the same
+anchor. A residual with at least the normal 50 terms may remain compact. Below
+that threshold it goes pairwise; all its unprotected terms, auxiliary columns,
+envelopes and linking rows count against the growth budget too. Never reassign
+these released terms to a later anchor. Plan and count the entire change before
+modifying the expression; an over-budget plan preserves the ordinary factorization.
+Both callers of \texttt{getFactorizedBinaryQuadraticExpr} use this rule.
+Bound the additional pairwise graph separately by $262\,144$ envelope/linking
+nonzeros, including all protected and induced columns, every envelope side and
+any auxiliary links needed to express their sum. Count before mutation, and
+retain baseline factorization transactionally if the plan exceeds the allowance.
+This allowance is distinct from the $65\,536$ RLT-cut nonzero budget. Repeated
+presolve calls neither duplicate products nor reset either budget. Retain and
+release variable references through the solve lifecycle. Decline pricing and
+unsupported exact-solving modes.
 
-Pairwise McCormick bounds imply the four compact Glover inequalities for the same
-factored sum: for $z=\sum_k c_ky_{kj}$, summing upper or lower envelopes according
-to the sign of $c_k$ gives $Lx_j\le z\le Ux_j$ and
-$\sum_k c_kx_k-U(1-x_j)\le z\le\sum_k c_kx_k-L(1-x_j)$, where
-$L=\sum_k\min(c_k,0)$ and $U=\sum_k\max(c_k,0)$. Thus preserving all terms of a
-selected factor does not weaken its projected LP. A partially protected factor
-is split into retained pairwise terms and an ordinary residual factor; their
-sum also satisfies the original four inequalities by summation. This does not
-prove faster solves: the added columns and LP work require measurement. If the
-nonlinear handler uses tighter implication-based factor bounds in the future,
-this dominance argument must be checked again before protection is allowed.
+For a \emph{fixed} anchor $x_j$ and $z=\sum_k c_ky_{kj}$, full pairwise McCormick
+bounds imply
+\[
+ Lx_j\le z\le Ux_j,\qquad
+ \sum_kc_kx_k-U(1-x_j)\le z\le
+ \sum_kc_kx_k-L(1-x_j),
+ \quad L=\sum_k\min(c_k,0),\quad U=\sum_k\max(c_k,0).
+\]
+Indeed, for a lower bound use lower envelopes on positive coefficients and upper
+envelopes on negative ones; reverse these choices for an upper bound. The same
+signed summation gives the two bound-factor sides. Splitting a fixed star preserves
+these inequalities because $L$ and $U$ add over its disjoint parts. Pairwise
+terms must have the full envelopes for this comparison; one-sided native
+estimators alone are not a proof of that premise. For each split star require
+the full live auxiliary envelopes within the representation-growth budget;
+otherwise retain the baseline factorization. Count induced noncrossing terms
+as well. The native selective measurements leave ordinary lazy estimation in
+place and therefore do not establish this dominance guarantee for their LPs.
+This is a pre-presolve relaxation comparison, not a guarantee of identical LPs
+or faster search after other presolvers act.
 
-Register products in \texttt{getBinaryProductExprDo} and the native two-input
-AND discovery pass; hook protected-term filtering into both callers of
-\texttt{getFactorizedBinaryQuadraticExpr}. Keep the math and cut selection in
-\texttt{sepa\_onehotrlt.c}, with a narrow internal query used by the nonlinear
-handler. Repeated presolve calls must neither duplicate products nor spend a new
-budget. Decline pricing, unsupported exact-solving modes and unverified local
-identities. The plugin statistics report gate time and action; retaining a
-product pairwise counts as an action even before a cut is accepted.
+Changing anchors invalidates this claim. For example, the original stars in
+$AB+A\sum_{i=0}^{98}C_i+B\sum_{i=0}^{49}F_i$, all with unit coefficients, are
+anchored at $A$ then $B$. Protecting the 51 terms crossing
+$\sum_{i=0}^{50}C_i\le1$ before choosing anchors instead moves $AB$ into a new
+$B$ star. At $A=C_i=0$, $B=1/2$, $F_i=1$, that refactoring permits total value
+$24.5$ where the original factors force $25$. The fixed-anchor split retains
+$25$ and produces 51 protected pairwise terms plus 49 induced unprotected ones.
+A regression must check both the anchor order and this induced growth.
+
+\paragraph{Live premises after presolve.}
+Captured source rows and products decide admission and representation protection
+only. They are not separation certificates. Dual presolve may preserve an optimum
+without preserving every old identity. In particular, AND dual presolve can merge
+a resultant into an operand; retaining its pointer and applying the resulting
+affine variable map does not prove that it remains their product.
+
+At separation accept a represented product only from a live nonlinear product
+and its relaxation auxiliary, an active global two-input AND, a registered
+varbound/linear triple whose three current sides imply the binary product, or
+current fixings/merges that prove the identity exactly. With
+\texttt{reformbinprodsand=FALSE}, require the active two-varbound/one-linear
+representation instead of assuming an AND. Check current constraints and mapped
+coefficients, not their names or creation history. If a defining constraint has
+disappeared and no current proof remains, put that pair in $U$, even if its old
+column still has other uses. Never set such a stale column to zero merely
+because its old operands now conflict.
+
+Use set rows only from active global setppc/linear constraints or the current
+clique table, including its equation flag for a partition. After mapping,
+recheck distinct row members, $j\notin G$, binary domains and supported affine
+representatives. Refuse a collapsed or unsupported row, including a multiplier
+merged with, or complementary to, one of its members. Operands must be genuine
+binary or strongly implied binary integers: \texttt{SCIPvarIsBinary} alone must
+not admit \texttt{SCIP\_IMPLINTTYPE\_WEAK}. A strongly implied integer continuous
+AND resultant remains admissible. Revalidate the premises after a representation
+change; do not reuse an unverified source snapshot.
+
+Use clique-derived linear product expressions where available. A positive clique
+gives zero; $x+(1-y)\le1$ gives $xy=x$; the symmetric mixed clique gives $xy=y$;
+and $(1-x)+(1-y)\le1$ gives $xy=x+y-1$. These formulas use the current global
+literal relations and exact affine substitution. Their error allowances include
+the literal coordinates and the accepted clique premises. Initial candidate
+set rows use positive literals; this does not require ignoring complemented
+cliques when proving a product formula. For a still-trusted existing product
+column whose operands are incompatible, require a current zero fixing or add
+its outward-relaxed zero row within the output budget.
+
+\paragraph{Selection, scheduling and numerical checks.}
+Reuse native RLT term assembly, including its existing clique expressions.
+Prioritize the violated canonical set-row candidates within that separator
+before spending the shared budget on generic RLT candidates. Count clique-zero
+terms as known when testing completeness of an exact active partition row;
+ordinary native row acceptance currently counts such absent columns as unknown
+and can miss the equality. Apply the numerical margins to checked premises.
+This extends native selection and premise handling; it is not a second generic
+separator or a claim that native RLT lacks the underlying inequalities.
+Unknown-product handling remains no-lifting. Cap the new work as well as output:
+each new candidate inspection,
+product/clique lookup and row assembly consumes the shared counted budget.
+Effective missing-term and parallelism settings are changed only for the admitted
+main problem, without changing a user's global settings or subproblem defaults.
+Every additional row enabled by this gated policy must meet the numerical
+contract; refuse a generic candidate when its active premises do not support a
+certified allowance or the relaxation-only exemption.
+
+The separator remains root-only, at native priority 10, frequency zero, no delay,
+and not in sub-SCIPs. At most 16 callbacks contribute 128 inequalities each,
+with cumulative limits of 2048 inequalities and $65\,536$ nonzeros; purging a row
+does not restore its allowance. Candidate admission must not be postponed behind
+unrelated pending cuts indefinitely: verify its callback and activity on the
+targets. Report the named native RLT statistics plus a \texttt{onehotrlt} marker
+for the source gate, representation changes and targeted actions. Preserving a
+product or changing the effective gated policy counts as action.
+
+Native nonlinear product auxiliaries are relaxation-only variables; rows on
+these auxiliaries use the lead brief's exemption from source-row acceptance
+allowances. A derived row on checked AND resultants or original variables is not
+exempt: apply the displayed outward margins from its actual active premise rows,
+or refuse it. For a two-input AND checked through McCormick sides, accepted
+integral-witness deviations $\eta_k,\eta_j$ and side/bound violations at most
+$\tau$ give the conservative bound
+$|y-b_kb_j|\le\eta_k+\eta_j+\tau$: when either bit is zero use its upper side,
+and when both are one use the lower side; the opposite direction follows from
+the resultant's bounds. Take $\tau$ from the actual scaled comparisons, not a
+hard-coded feasibility tolerance. Affine product expressions use their own
+coordinate-error sums. Global set and incompatibility premises still require the
+rounded-witness checks in the numerical contract.
+
+Splitting a compact checked factor changes how its objective expression is
+accepted. Product errors can accumulate by $\sum_k|c_k|e_{kj}$ rather than the
+single factor row's allowance. This must be budgeted in the acceptance contract,
+with original-model feasibility and objective replay of incumbents before
+attributing a completion or a lower objective to the feature. A materially
+changed accepted point is a refusal or a correctness finding, not a gain.
+Do not provide a nonlinear handler unless necessary; if one is needed, declare
+only the activity/estimation methods actually implemented, never enforcement
+methods it does not supply. A mode that changes no representation and submits
+no row must reproduce switch-off nodes and LP iterations.
 
 \subsection{Discopt}
 
@@ -385,6 +538,14 @@ Cache the selected source-row signatures for the solve, so rebuilding node
 relaxations copies the fixed rows rather than rerunning recognition or resetting
 the output budget. The numerical margins use original global domains and
 handler tolerances, so they do not depend on the producer's probe box.
+The switch enables no general root cut-pool reuse or other solver tuning.
+Outside the admitted structure it must reproduce the ordinary relaxation.
+An invalid LP bound, a missing objective, an interrupted build or a refused
+representative map gives no feature bound and follows the ordinary solver's
+no-bound path.
+On qap this static policy certifies about $68\,586$, substantially below the
+complete targeted LP's integer lower bound $350\,646$. Its lower resource use,
+rather than complete-LP strength, is the implementation promise.
 
 \subsection{Distinct scope and validation}
 
@@ -406,8 +567,25 @@ projection theorem and its independence counterexample; a positive Potts block
 and a block with no zero perfect matching; additional rows, unary and negative
 costs that invalidate the zero-witness gate; local versus global cliques;
 implicit integer AND resultants; fixed, negated and aggregated representatives;
-factorization with mixed signs; refusal at every budget; artificial probe boxes;
-and tolerance-borderline scaled source rows. Original-model replay and final
+factorization with mixed signs and fixed anchors; refusal at every budget;
+artificial probe boxes; and tolerance-borderline scaled source rows. Include an
+AND whose dual presolve merges its resultant into an operand: without another
+current proof that product must be missing. Test positive, negative and collapsed
+active representatives, all four clique product formulas, and the varbound/linear
+form with \texttt{reformbinprodsand=FALSE}.
+Outside-class SCIP controls include sonet22v5 and pb351535: neither may inherit
+the gated RLT settings or a product representation change.
+
+For an acceptance test take a packing witness $(x_1,x_2,x_3)=(1,0,0)$ and $x_j=1$,
+with three active checked AND resultants. Perturb each resultant down by
+$0.9\tau$ within its native side/bound acceptance allowance. Each premise can
+still be accepted, but their sum violates the unweakened lower RLT row by
+$2.7\tau$. The outward row must retain the accepted point; also test the upward
+perturbation on the upper side and a large objective coefficient that amplifies
+these errors. Use the solver's actual acceptance checks for the test rather
+than assuming a universal value of $\tau$.
+Original-model replay and final
 proved bounds, not just improved incumbents, determine whether any observed gain
 is genuine. Each solver also needs the protocol's off-check and required local
-suite before a decision run. No solver change or decision run belongs to Phase 1.
+suite before a decision run. No production solver feature or decision run belongs
+to Phase 1.
