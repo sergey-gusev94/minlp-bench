@@ -27,8 +27,8 @@ gives an LP relaxation; the second gives a convex relaxation with LP outer
 approximations. Bounded binary products give an exact MILP formulation for the
 affine class.
 Its LP projection is the continuous homogenized relaxation; its additional
-strength comes from integer search. Both solvers should implement this exact
-consumer as well as the separate bound consumer. A numerical MILP status alone
+strength comes from integer search. Discopt implements this exact consumer as well as the separate bound consumer.
+SCIP implements only the root-bound consumer, under the protocol scope decision. A numerical MILP status alone
 will not certify the original fractional optimum.
 
 \section{Mathematics}
@@ -436,11 +436,100 @@ preserve its absolute feasibility tolerance.
 Missing accepted-domain positivity, an unbounded residual direction, an unknown
 row or evaluator allowance, arithmetic overflow, a work limit, or a failed
 certificate means refusal with no published bound. If an earlier complete
-certificate exists it remains usable. The current prototypes certify exact
-binary64-coefficient source models only; they do not authenticate either solver's
-accepted neighborhood. Production publication is conditional on completing the
-accepted-row accounting above. Exact source bounds must not be silently installed
-as accepted-set bounds.
+certificate exists it remains usable. The source prototypes and the installed bounds therefore have different numerical values. The implementations below expand the accepted rows and boxes before normalization, and pay carrier and evaluator error afterward. Exact source bounds are not installed as accepted-set bounds.
+
+\subsection{Stored-row acceptance in the implementations}
+
+Write $e$ for the native feasibility tolerance. SCIP's default linear checker
+uses relative difference with scale $\max(1,|a^Tx|,|b|)$, whereas its nonlinear
+checker uses absolute violation. This distinction applies to every retained
+premise row, including an affine row stored by the nonlinear handler.
+The feature refuses the nondefault linear \texttt{checkrelmaxabs} mode.
+For a linear upper row, accepted floating activity implies the mathematical
+containing row
+\[
+ a^Tx\le b+{e\over1-e}\max(1,|b|)+E_a.
+\]
+Indeed $v=a^Tx-b>0$ and
+$v\le e\max(1,|b|,|b+v|)\le e(\max(1,|b|)+v)$.
+Here $E_a$ covers activity evaluation. A stored nonlinear affine upper row instead
+pays $e+E_a$ in its own units. Lower sides are negated with their own allowances.
+SCIP variable bounds receive the analogous relative expansion.
+
+Discopt uses its canonical verifier's bound allowance
+$10^{-6}+10^{-4}|b|$ and integrality neighborhood $10^{-5}$. The containing
+box additionally pays $16u(1+|b|)$, where $u=2^{-52}$, for the actual floating
+subtraction and threshold arithmetic; the exact real-valued tolerance formula
+alone need not contain every accepted binary64 point. Its row test uses
+$e\max(1,|b|,\max_j|J_jx_j|)$ with $e=10^{-6}$; the additional distance cap only
+shrinks that accepted set. For an affine stored expression, retain the absolute
+weights of its uncombined coefficient paths. These weights bound the gradient
+scale even in a cancellation. If $w_j$ are these weights and $c_a$ bounds its
+constant paths, a containing allowance is the row tolerance on that scale plus
+$\gamma_k(c_a+1+\sum_jw_j|x_j|)$ for evaluation and gradient error. Here
+$\gamma_k=k\,2^{-52}/(1-k\,2^{-52})$, with an operation-count overestimate $k$.
+
+An unbounded coordinate cannot be made finite using a nominal exact premise.
+The twelve propagation sweeps instead isolate a coordinate in rows of the form
+\[
+ \sum_j(a_jx_j-\tau w_j|x_j|)\le B.
+\]
+SCIP's $\tau$ pays evaluation error; discopt's also pays its relative row
+allowance. A summand is monotone only if $|a_j|>\tau w_j$. Its minimum over an
+already certified interval bounds all other summands. In the coordinate
+$u=a_jx_j$, solve $u-t|u|\le C$ using the upper endpoint
+$C/(1-t)$ for $C\ge0$ and $C/(1+t)$ otherwise, where
+$t=\tau w_j/|a_j|<1$. Outward rounding preserves containment at each sweep.
+If a required endpoint remains missing, the whole attempt refuses. Thus a large
+objective coefficient cannot amplify an uncharged premise violation into a
+false floor. Both forks test an accepted premise violation near $5\cdot10^{-7}$
+whose objective change is about $125$, and require the bound to cover it.
+
+Floating LP coefficients also receive a box support allowance: replacing exact
+$q_j$ by stored $\widehat q_j$ weakens a row by
+$\sum_j|q_j-\widehat q_j|\max(|L_j|,|U_j|)$. This covers the normalization row,
+scaled source rows, tangents and branch rows. SCIP then recomputes every signed
+dual and residual term as an exact rational of the stored binary64 values and
+rounds the final floor downward. Discopt uses directed interval evaluation of
+the same formula, with finite-sum error bounds for each sparse column and the
+final support sum. A deliberately poor dual is still valid after its complete
+residual is paid; neither an LP status nor a small residual is a certificate.
+
+The evaluator contract is IEEE binary64 with bounded-error elementary functions;
+the exponential cover allows four ulps. The local native exponential is the
+GNU libm implementation, whose published polynomial error is below one ulp.\footnote{GNU C Library,
+\url{https://github.com/bminor/glibc/blob/glibc-2.39/sysdeps/ieee754/dbl-64/e_exp_data.c}.}
+Original operation counts, uncombined magnitudes and a denominator evaluation
+error $E_D<\delta_{\rm acc}/2$ bound the quotient's error before publication.
+Outside-objective constants also keep their uncombined absolute mass. The
+corresponding $\gamma_k$ debt uses that mass, rather than the absolute value of
+the cancelled offset. For example, at $x=3$, evaluating
+$(10^{12}+1/(x+3))-10^{12}$ in the native order gives
+$0.1666259765625$, below the exact expression value $1/6$.
+The direct-objective and stored-carrier regressions require the floor to cover
+that evaluated value. Production exponent factors must be pure one-coordinate
+multiples without hidden constant or coefficient cancellation; carrier
+coefficients must likewise have an authenticated single source term. Other
+forms refuse instead of using an unproved evaluation cover.
+The implementation limits coefficient exponents and scalar coefficient paths to
+$[-128,128]$, box magnitudes to $2^{128}$, denominator floors to at least
+$2^{-128}$ and numerator/denominator magnitude covers to $2^{256}$.
+These arithmetic range limits leave room for the underflow cover and refuse
+unsupported scales. They are independent of model names and baseline values.
+The production tangent enclosure uses the positive rational series, rather than
+trusting a library exponential as a tangent coefficient.
+
+A relative carrier allowance can contain its own unknown magnitude. After
+normalizing to a minimizing carrier value $v$, the checked implication has form
+$v\ge B-\eta-\tau|v|$, with $0\le\tau<1$. Its global lower floor is
+\[
+ \min\{B-\eta,(B-\eta)/(1-\tau),(B-\eta)/(1+\tau)\}.
+\]
+This follows by solving separately on $v\ge0$ and $v\le0$ and weakening to the
+minimum. Restore the outside objective offset only afterward. A product carrier
+pays its actual denominator and row scale; a quotient carrier pays its quotient
+row scale. The evaluator debt on a product carrier's $Dz$ term includes
+$\gamma_k M_{\rm abs}/\delta_{\rm acc}$ times $|v|$, not just $\gamma_k|v|$.
 
 \subsection{Exact affine search with original-model authority}
 
@@ -472,7 +561,9 @@ $\min(\{P\}\cup\{B_t:t\text{ live}\})$ is a global lower bound.
 If no live leaf remains, $P$ is a certified optimum.
 \end{theorem}
 \begin{proof}
-Integer branching preserves a cover of all source integer points. A source point
+An interrupted or failed child inherits its parent's verified floor; it does not
+lose its bound or disappear. Integer branching preserves a cover of all source
+integer points. A source point
 in a closed leaf is infeasible or has objective at least $P$; a point in a live
 leaf has objective at least its $B_t$. The minimum gives the global bound.
 A validated incumbent attains $P$, proving the final statement.
@@ -489,16 +580,19 @@ certificate authority covers the original packet. The minimal implementation
 uses verified LP node bounds and original-integer branching; unverified backend
 MIP duals or deletions are not imported as a closed cover.
 
-Every candidate uses the retained integer coordinates, not $y_j/s$ rounded to an
-integer, and recovers continuous coordinates by $y/s$. Re-evaluate the original
+Integer labels may be proposed by retained coordinates, branch fixings or
+rounding $y_j/s$; none of these proposals establishes feasibility. The original
+model check, or a newly solved fixed-integer original-space LP, decides.
+Continuous coordinates are proposed by $y/s$. Re-evaluate the original
 rows, variable bounds, integer domains and objective, with their actual
 numerical contract, before it can set any native or auxiliary cutoff. If recovery
 fails, a fixed-integer original-space feasibility/optimization solve may propose
 a new point; that new point undergoes the same checks. No coordinate is silently
 clipped or snapped. A positive violation within tolerance triggers the protocol's
 refusal; native acceptance alone is insufficient to bypass that rule. Recover
-an equality carrier from its ratio; for a free one-sided carrier set $z=f(x)$
-and check the stored row as well. Never compare auxiliary objective values to
+an equality carrier from its ratio; for a free one-sided carrier round $f(x)$ toward its feasible side
+(up for a minimizing epigraph, down for a maximizing hypograph), then check the
+stored row. Use the stored carrier objective for cutoffs. Never compare auxiliary objective values to
 a source cutoff without this map.
 
 To cover the solver's accepted integer neighborhood in a global certificate,
@@ -522,7 +616,7 @@ This consumer develops exact fractional integer search; a candidate-only helper
 without the bound/cover authority would be an incumbent heuristic and is not the
 selected capability.
 
-\section{Gate and proposed implementation}
+\section{Gate and implementation}
 
 \paragraph{Stored-model recognition.}
 The gate reads the complete scalar objective as held after the benchmark's
@@ -530,7 +624,8 @@ The gate reads the complete scalar objective as held after the benchmark's
 carrier, or the correctly oriented private one-sided carrier of
 Lemma~\ref{ratio:one-sided}, with a positive carrier objective coefficient.
 It refuses the opposite side, unexplained objective terms and unsupported
-carrier observations. It recognizes division both as an explicit quotient and
+carrier observations and unauthenticated cancellation in carrier coefficients.
+It recognizes division both as an explicit quotient and
 as a product with an exponent exactly $-1$, preserving the denominator domain.
 Only exact algebraic identities on stored coefficients are normalized.
 
@@ -543,7 +638,7 @@ The imported forms, variable ordering, types, sides and coefficients are checked
 on \texttt{.nl} in both solvers; OSiL is census evidence, not the import contract.
 No generated variable or constraint name enters recognition.
 
-The complete oriented numerator must be affine or the production perspective
+The denominator must be nonconstant affine in the implemented gate; constant-denominator objectives already belong to ordinary linear or convex routes. The complete oriented numerator must be affine or the production perspective
 sum~\eqref{ratio:profit}. Each atom is matched in full, including all factors,
 children, coefficients, domains, sums and observations. Finding the first
 exponential and a matching constant is not a complete match; extra nonlinear
@@ -557,16 +652,14 @@ bounds on every retained packet coordinate. Bounds come first from the declared
 box and a bounded affine propagation pass. Unsupported side rows remain in the
 original model and are omitted only from this outer packet. Carrier coordinates
 removed by their bound implication are excluded from its finite box.
-The source census gives nine candidates: \texttt{milinfract}, the four
+The source census gave nine candidates: \texttt{milinfract}, the four
 \texttt{csched} models, \texttt{primary}, \texttt{st\_e32},
-\texttt{ex7\_2\_2} and \texttt{super3t}. The first five have useful bound
-headroom. The other four remain in the proposed set despite their weak bounds.
+\texttt{ex7\_2\_2} and \texttt{super3t}. The first five have useful bound headroom. Actual \texttt{.nl} recognition refuses \texttt{ex7\_2\_2}, whose complete stored objective has an additional linear term. Both declared affected sets contain the other eight models. Their weak bounds do not justify removing a model from a structural set. Discopt recognizes \texttt{super3t} but its LP acquisition returns no usable dual; this is a tested fallback, not an imported infeasibility conclusion.
 
 The exact consumer's set $A_E\subseteq A_B$ additionally requires the entire
 remaining model to be affine, a complete observation-preserving carrier map,
 and finite budgeted integer domains. Its census candidate is \texttt{milinfract}.
-No row may be omitted here. These are structural sets; final import, accepted-domain
-and work-counter checks precede their Phase 2 affected lists. Names, dimensions
+No row may be omitted here. The implementation further requires a continuous free private carrier if a carrier is eliminated; finite or integer carriers retain only the bound consumer. These are structural sets; import, accepted-domain and work-counter checks determine the affected lists. Names, dimensions
 of a particular instance and baseline results are not recognition conditions.
 The feature's declared affected set is their union, with both activities recorded.
 
@@ -581,52 +674,59 @@ admits a newly reached model, and the structural affected list must then be
 updated. The initial implementation uses propagation; this optional extension
 is deferred until its reach is measured.
 
-Recognition and packet construction are capped at two million coefficient visits,
-4096-bit intermediate exact numbers and 128 MiB of packet storage. Declared
-finite boxes with a positive denominator interval need no propagation. The gate
-is class C until measurements establish cheap detection. A cap refusal changes
-nothing and cannot be hidden by an instance-name exception.
+Recognition, construction, LP acquisition and verification share a deterministic
+budget of eight million visits and 100000 simplex iterations. Source coefficient
+paths are limited to 4096 bits; the packet and emitted LP each have at most two
+million nonzeros. Twelve propagation sweeps are available only when a retained
+coordinate lacks a finite bound. The gate is class C: its total cost belongs in
+the full-set comparison. A refusal leaves the original model unchanged.
 
 \paragraph{Bound action and budgets.}
 Build the normalized continuous root relaxation, preserving all supported affine
-rows and bounds and relaxing integrality. For production perspectives use rational
-tangents and a bounded number of LP-guided anchors. Verify the signed residual
-certificate with directed interval evaluation and accepted-row allowances.
-Bank only complete certificates and improve the original dual bound when possible.
-There are at most ten LP acquisitions and two million emitted nonzeros. The
-\emph{entire bound attempt}, including recognition, packet construction,
-acquisition and verification, shares at most the smaller of two seconds and five
-percent of the solve time remaining on entry, as well as its operation caps.
-No phase receives a new clock allowance after that deadline.
+rows and bounds and relaxing integrality. Production perspectives start with
+seventeen rational tangent anchors and permit eight LP-guided refinement rounds;
+there are at most nine root LP acquisitions. Verify the signed residual
+certificate with accepted-row allowances before using its value.
+The binding budgets are the deterministic visit and pivot counts. The ordinary
+remaining solve deadline is a safety cap shared by the entire attempt, rather
+than a fresh allowance for each LP. SCIP additionally caps that safety deadline
+at one hour. A completed earlier certificate survives a failed later refinement.
+No solve-time speedup is inferred from this local budget choice.
 
-On $A_E$, a separate exact-search attempt may use at most the smaller of thirty
-seconds and half the time remaining after the bound attempt, with at most
-10000 proposed nodes and the same arithmetic/storage caps. Source checks, node
-certificates and any basis reconstruction count in that budget. Failure leaves
-open nodes open; it never turns a proposal into a certificate. These are general
-work budgets, not a timing claim. The native solve resumes on refusal or exhaustion.
+Discopt's complete-affine consumer uses the same work budget and at most 128
+processed nodes, also respecting the caller's node limit. It branches directly
+on original integer labels using scaled branch rows; the binary projection
+lemma shows why extra relaxed binary-product rows are unnecessary. Original-space
+proposal LPs, exact row/bound checks and all node certificates count in the
+budget. Every new child initially owns its parent's certified floor. Failed or
+interrupted LPs leave that inherited floor in the cover. There is no imported
+auxiliary infeasibility or unboundedness claim. Exhaustion retains complete
+certificates and returns to the ordinary solve.
 
-A global root floor strictly below the optimum cannot prune SCIP nodes against
-an incumbent above the optimum, and cannot finish at gap limit zero. Its benefit
+A root floor more than SCIP's comparison epsilon below its cutoff cannot by
+itself prune the focus node. A valid published bound within $10^{-9}$ of the
+cutoff may let SCIP close itself even at gap limit zero. This must be tested
+inside the root event handler, including bounds at and beyond that cutoff. Its benefit
 is dual-bound progress. In \texttt{milinfract} the LP upper bound is within
 about $3.6\cdot10^{-6}$ relative of the optimum, while SCIP's baseline incumbent
 is about $1.89$ against $2.634$ and discopt has none. The remaining difficulty
 is finding and certifying a good integer solution; adding relaxed binary hull
-rows does not strengthen the root. This motivates the exact consumer. Discopt's
+rows does not strengthen the root. This motivates discopt's exact consumer. Under the accepted-row contract,
+SCIP's imported quotient carrier alone pays at least $10^{-6}$ of allowance,
+larger than its $10^{-9}$ comparison epsilon. On the current affine target,
+SCIP's exact search would therefore add only an incumbent beyond the root bound,
+which the protocol excludes. SCIP runs no exact search. Discopt's
 relative gap tolerance $10^{-4}$ may also let the bound consumer finish
 \texttt{csched1} once the original incumbent and corrected floor pass its gap
 test. SCIP's \texttt{csched1} is already quick; \texttt{csched1a} is a tiny-gap
 600-second tail. Neither is a SCIP completion claim for this root bound.
 
 \paragraph{SCIP decision and publication.}
-Implement both consumers in the named plugin \texttt{fractional}, behind the
-default-off switch \texttt{presolving/fractional/enabled=TRUE}. Keep recognition
-and owned packets in \texttt{src/scip/presol\_fractional.c}. A plugin initialization
-callback reads \texttt{SCIPgetOrigConss} and \texttt{SCIPgetOrigVars} before
+SCIP implements only the certified root-bound consumer in the named plugin \texttt{fractional}, behind the
+default-off switch \texttt{presolving/fractional/enabled=TRUE}. Recognition and owned packets are in \texttt{src/scip/presol\_fractional.cpp}. A plugin initialization callback reads \texttt{SCIPgetOrigConss} and \texttt{SCIPgetOrigVars} before
 aggregation; no change to \texttt{scip\_solve.c} is needed. Acquire LP proposals
-through LPI/SoPlex. The affine exact-search consumer uses the transformed MILP
-with the original checks and verified node-bound/cover contract above; a native
-MIP backend's unverified completion does not bypass that contract.
+through LPI/SoPlex. SCIP neither searches the affine reformulation nor transfers incumbents.
+Its declared effect is dual-bound progress on the structural affected set.
 
 Store the original-objective bound during presolve. Publish it once, on the first
 root \texttt{NODEFOCUSED} event, after asserting
@@ -643,34 +743,45 @@ check the bound actually stored, not only final solution status.
 
 The existing \texttt{nlhdlr\_perspective.c} handles binary on/off implications,
 not general continuous exponential perspectives. The bound route needs no new
-nonlinear handler or conic dependency. A source-validated incumbent can enter
-SCIP only after the full source check and native \texttt{SCIPtrySol} check;
-its original objective is the only admissible cutoff value.
+nonlinear handler or conic dependency. The root publication handler tests publication at and beyond an existing
+cutoff; it does not implement an independent solved path or override SCIP's
+ordinary stopping and node-cutoff logic.
 
 \paragraph{Discopt decision and integration.}
-Implement both consumers in
+Discopt implements both consumers in
 \texttt{python/discopt/\_relax/fractional\_homogenization.py}, called early from
 \texttt{solve\_model} in \texttt{solver.py}, behind the default-off switch
 \texttt{DISCOPT\_FRACTIONAL\_HOMOGENIZATION=1}. With the switch off, neither
 import the module nor inspect the model. Keep the caller's original model and
 objective evaluator. Unsupported callbacks, custom constraints or options that
-prevent source authentication refuse the route. Use
+prevent source authentication refuse the route. The actual canonical native binary64 tape is authenticated before publication; a selected legacy evaluator or an unsupported tape refuses without enabling another evaluator. Use
 \texttt{solvers/lp\_backend.py} for LP proposals and directed interval residual
 verification; its word ``exact'' for a simplex backend is not this certificate.
 For $A_E$, use an owned affine MILP/search packet with retained integer labels,
 the original candidate check and the same verified node-bound/cover contract.
 The pure-MILP backend can supply search proposals; raw MIP duals are insufficient.
 
-Bank the minimizing floor before route selection, seed applicable search and
-preserve it through all early exits and spatial-tree taint recovery. Convert
-back once for maximization and retain bound provenance and the ordinary gap test.
-The existing root-pool and \texttt{\_root\_relaxation\_lower\_bound} paths show
-the consumers; the latter runs too late to be the sole hook. The eigenvalue hook
-is diagnostic, and \texttt{\_relax/perspective.py} handles switched convex squares.
-Neither supplies this normalization or exact fractional search.
+The decorator computes and owns the floor before route selection. Its exact
+consumer can return a checked point with that floor when the requested gap is
+proved. Otherwise the ordinary solver receives its original options, with only
+the spent time removed on an admitted model. The decorator composes a completed
+floor with the final native result, replacing a missing or explicitly invalid
+native bound as needed. It retains the independently valid floor through native
+uncertified exits and may certify the requested gap against the original
+incumbent. It does not seed native root cuts or enable a general solver feature.
+This first bound-only integration can report or close a gap at native return;
+it does not promise earlier termination inside a native search.
+
+An unrecognized model receives the exact original call and options. Tests compare
+switch-on and switch-off status, objective, bound, nodes, route and certification
+on unrelated linear, quadratic and integer models. Other regressions cover
+\texttt{None} objectives and missing, nonfinite or explicitly invalid native
+bounds. Diagnostic activity lines follow the existing benchmark marker option;
+ordinary CLI JSON output remains clean. Original models and objective evaluators
+remain authoritative.
 
 \paragraph{Evidence and deferred exact convex search.}
-Both solvers justify an exact affine attempt: the independent affine MILP
+Discopt justifies an exact affine attempt: the independent affine MILP
 prototype finds the near-optimal integer point where SCIP retains a poor
 incumbent and discopt none. A fresh packet built from the actual \texttt{.nl}
 import has affine rows identical between the two readers. SCIP's baseline
@@ -687,7 +798,11 @@ can substantiate an exact completion.
 Decision evidence must compare both arms' final proved bounds, root bounds and
 time to a fixed valid bound, as well as original-checked incumbents; a raw
 auxiliary completion or lower numerical objective is not that evidence.
-A candidate-only helper is not the selected substitute for the exact consumer.
+Independent plain-LP search proposals need only four to nine LPs on
+\texttt{milinfract}; the open cost is verification per node, rather than tree
+size. In discopt, record whether the root bound plus a checked solution, an
+improved cover bound, or a closed cover met its requested gap. SCIP uses only
+the certified root bound. A candidate-only helper is not a separate capability.
 
 For the \texttt{csched} class, binaries enter affine side rows and the normalized
 reward is concave. Retaining their exact binary products therefore gives an exact
@@ -702,7 +817,22 @@ unsupported nonlinear side rows can genuinely prevent a convex exact rewrite.
 Distinct-denominator coupling, nonlinear-denominator normalization and new
 curvature certificates remain deferred as well.
 
-\paragraph{Required Phase 2 checks.}
+\paragraph{Local implementation evidence.}
+With the switch on, discopt's public solve path was exercised on all eight
+affected imports. It completed \texttt{milinfract} with checked objective
+$2.633899589771636$ and certified ceiling $2.634069195913$ at the requested
+$10^{-4}$ relative gap. Its activity identifies \texttt{root\_gap}: the root
+certificate plus a checked original-space point closed the gap, rather than an
+improved branch cover. On \texttt{csched1}, the admitted floor
+$-30641.098$ closes the requested gap against the ordinary solver's
+incumbent $-30639.257844974$. The scheduling floors on \texttt{csched2} and
+\texttt{csched2a} are about $-167352$ and $-167026$ after the actual acceptance
+allowances. These differ from the exact-source convex floors by design.
+All eight public paths returned without a feature error, including the no-dual
+fallback on \texttt{super3t} and the no-incumbent path on \texttt{primary}.
+Local runs establish activation and certificate behavior, not comparative speed.
+
+\paragraph{Regression contract.}
 Exercise both accepted one-sided carrier directions and refusal of each opposite
 direction, nonpositive carrier objective coefficients, finite carrier observations,
 quotient versus product-equality debts, whole-term rejection of extra nonlinear
@@ -720,4 +850,7 @@ debt, wrong-sign multipliers, stationarity residuals, and interruption during a
 node proof. An incomplete cover must continue as unfinished even if the native
 auxiliary MILP reports optimal. Test propagation versus optional LP positivity
 separately. Run off-state identity, activity markers and the protocol's solver
-checks before any decision run. No solver implementation belongs to this revision.
+checks before any comparative run. The production-consumer regressions exercise
+these contracts; an algebra-only carrier script does not test integration. A
+new transformed SCIP problem clears cached certificates even when the switch
+is off, preventing publication from a previous problem.
