@@ -260,12 +260,15 @@ sub-sum node. Write the existing expression as $S=G(t)+R$, where $R$ is the reta
 linear combination of the other child expressions. Inclusion ranges $G(I)\subseteq
 [L_G,U_G]$ and $R(B)\subseteq[L_R,U_R]$ give the activity enclosure
 $S(B)\subseteq[L_G+L_R,U_G+U_R]$. Dependence between $G$ and $R$ only makes this
-interval loose, never invalid. The remaining-child activities and the row bounds are both accepted through SCIP's
-native propagation contract. The feature does not impose an additional primitive
-whitelist on $R$ while trusting the same native contract for the parent row.
-Unsupported syntax refuses certification of $G$, not use of an unrelated native child.
-An affine estimate using existing remainder auxiliary columns needs no interval
-evaluation of those remainder functions.
+interval loose, never invalid. Both ranges must enclose the stored expressions
+on the box enlarged for native variable-bound feasibility allowances. Native child
+activities need not enclose that enlarged box and are not used as a proof for $R$.
+The implementation evaluates remainder sums, products, powers, exp and log with its
+own outward arithmetic, using the same expanded variable intervals as $G$. Each
+walk has at most 256 occurrences and depth 64 and charges the shared work counter.
+Unsupported syntax or exhausted work returns the whole line; it cannot justify a
+tightening. Native row bounds still supply the parent premise. Native child bounds
+are used only to compare a proposal against existing propagation.
 
 For reverse propagation, suppose a linear child $az$, $a\ne0$, has been isolated and
 the native row machinery supplies the accepted enclosure $S\in T$. The handler
@@ -364,9 +367,11 @@ installed, and no original model row is replaced.
  empty defined domain permits deleting a domain cell without children. An arithmetic
  failure or cap is never such a proof. No sampled minimum, narrow-interval fixing or
  unchecked proposal can prune. Charge failed proposals, exact work and publication too.
- Detection registration is read-only metadata. Any solver-state mutation requires a
- completed certificate and counts as action; refusal before commitment changes no solver
- variables, rows or caches.
+ Activity registration can re-run native detection and change search. The handler
+ never requests activity maintenance for a carrier or child. A fallback activity is
+ read only when native handlers already maintain it, or it is a variable or value;
+ otherwise the callback publishes nothing. Bound changes require a completed
+ certificate and count as action.
 \end{enumerate}
 
 \subsection{Elementary enclosures used by the implementation}
@@ -423,8 +428,7 @@ when the configured infinity differs from its default. For native feasibility
 tolerance $f<1$, finite variable endpoints are expanded outwards by
 $f\max(1,|b|)/(1-f)$ before computing the carrier interval. Indeed
 $|x-b|\le f\max(1,|x|,|b|)$ implies that bound on $|x-b|$.
-A finite usable carrier interval is required at detection, before registering any
-activity usage, and again for each action. This avoids changing native handler
+A finite usable carrier interval is required at detection and again for each action. This avoids changing native handler
 selection for an unbounded carrier whose private range cannot publish anything.
 Bounds already established by native presolve can be used; an initially unusable
 carrier is refused. There is no literal-profile fast path and no SCIP radial route.
@@ -432,10 +436,11 @@ carrier is refused. There is no literal-profile fast path and no SCIP radial rou
 A parent can contain several groups on different carriers, linear output terms and
 unrelated native expressions. All same-carrier terms and their actual parent
 coefficients enter one private tape before its size check. No artificial sub-sum or
-auxiliary is inserted. All fallback children whose activities are read register
-activity usage, including mixed quadratic remainders and grouped terms whose private cover refuses.
-An uncertified group falls back to its native child intervals. Detection registers
-activity usage only and participates only in
+auxiliary is inserted. No carrier or child registers additional activity usage. Fallback children must
+already have native activity users, unless they are variables or values. Their
+proof intervals are independently evaluated on the enlarged box; an unavailable
+native fallback makes the callback decline publication. An uncertified group uses
+the same fallback rule. The handler participates only in
 \texttt{ACTIVITY}, without enforcing it. Default
 propagation and the default decomposition remain available after every refusal.
 \texttt{INTEVAL} and \texttt{REVERSEPROP} act during presolve and at later nodes.
@@ -500,11 +505,21 @@ and a 512-factor expansion limit. Shared graphs cannot expand without charging w
 SCIP stores only the used opcode and edge arrays; it has no cross-expression template
 scan or padding-byte comparison.
 
-SCIP has 2500000 deterministic work units for interval opcodes, callback child scans,
+SCIP initially permits 250000 deterministic work units. An actual published
+improvement unlocks a total of 2500000 units, without resetting spent work. This
+bounds never-acting model overhead. The units charge interval opcodes, callback child scans,
 group lookups and reverse-propagation bookkeeping. Of these, 50000 are reserved
 for publication bookkeeping after arithmetic refinement stops. Exact-carrier buckets
 and member lists avoid pairwise scans across unrelated groups. A fresh scalar cover has at most
-4096 opcode evaluations and 512 leaves. Contained boxes reuse the existing cover.
+4096 opcode evaluations and 512 leaves. A probe uses roughly 512 opcode
+units (rounded to complete tape evaluations); further refinement requires that
+its range already beat a finite, maintained native group interval. Native-covered
+groups retain the cheap completed cover. Each group retains its first enclosing
+certificate: contained boxes reuse it and boxes outside its scope refuse, instead
+of replacing it on sibling subtrees. A bootstrap certificate may be upgraded once
+after the larger budget is unlocked, on its original box; uninformative whole-line
+results are not cached as finished covers. After three callbacks without an improvement,
+a root permits only cached covers, with no new refinement.
 Each reverse call computes group ranges once and uses prefix/suffix sums for the
 remaining children. Both callbacks return immediately once the model allowance is
 exhausted, before scans, allocation or timer calls. Already published native bounds
@@ -513,24 +528,43 @@ admission or refinement. Publication must improve the native activity or reverse
 bound, so a native-covered case does not claim action from a whole-line input.
 
 Discopt has 100000 scalar opcode evaluations, 2048 per fresh cover, and at most 4096
-scalar lookup/carrier-construction calls per solve. Containing certificates are reused
-at nodes; no new cell work is spent on those boxes. Its radial route has an initial
-8000-atom pass. For a requested solve limit $T$ seconds, the total atom allowance is
+new scalar lookup/carrier-construction calls per solve. A known root range is
+still checked for containment after the lookup allowance ends. Its fixed-size
+carrier check and cached return do not create new patterns or spend opcodes.
+Containing certificates are reused at nodes; no new cell work is spent there. Its radial route initially permits
+8000 atoms and 32000 component visits. For $N$ atoms and solve-layer limit $T$ seconds,
+define the structural short allowance
 \[
- \min\{2000000,\;8000+2000\max(0,T-60)\}.
+ A_0(T,N)=\max\{8000,\min(160000,2047N,\max(8000,\lfloor160000T/60\rfloor))\}.
 \]
-Thus a 60-second solve has only 8000 atom evaluations in total. Longer requested limits
-permit additional work after native root processing, in passes of at most 32000 atoms.
-The cover, coefficients and completed parent cells persist between passes. The original
-caller's deadline remains an external stop, not the budget-sizing rule. Every return
-publishes only a complete cover; an interrupted child cannot replace its parent.
-The separate exact-arithmetic limits remain $10^6$ rational operations, 16384 bits per
-number and 4096 cover leaves. The work policy depends on the requested solve budget,
-never on an instance name, size, coefficient value or target answer. Native root processing precedes the long tier. Each subsequent pass publishes its
-completed cover; the tier stops when the native tree finishes, on convergence, on a pass without
-new certified leaves, or at its deterministic allowance, and
-normal search resumes. Short solves authorize no additional tier. Long-run benefit
-is checked separately from short-run overhead.
+Here $T$ is the limit supplied to the first capture; outer native preprocessing
+can reduce it from the caller's requested limit. The factor $2047=2\cdot1024-1$ is the evaluation count of a complete binary cover
+with 1024 leaves, multiplied by its atom count. The universal work ceiling limits
+larger sums. Total atom work is
+\[
+ A(T,N)=\min\{2000000,A_0(T,N)+2000\max(0,T-60)\}.
+\]
+Total component work is $\max(32000,4A(T,N))$. Preprocessing charges every affine-square
+component. Every coefficient evaluation reserves twice its total component count
+before starting; this covers the ordinary interval walk and the possible exact
+centre check. Thus an atom with thousands of components consumes proportionally more
+work and cannot repeat uncharged component walks. The 8000-atom/32000-component
+initial pass precedes native processing. Before retaining a literal model, it must
+fit a complete parent and both children: $3N\le8000$ and $7C\le32000$, where
+$C$ is the total number of affine-square components. The factor seven covers one
+preprocessing walk and two walks for each of three coefficient evaluations.
+If this minimum cannot fit, radial certification refuses before model retention. Later passes, of at most 32000 atoms and
+400000 component visits, run after native root processing. Small sums can complete
+a useful cover without giving every large sum the same leaf allowance. These rules
+are fixed by structure and requested time, not model names or data values.
+
+A completed parent remains until both children finish. Interrupted walks and
+arithmetic refusals cannot remove it. The original deadline remains an external
+stop; it is not the work-sizing rule. Exact arithmetic retains its limits of
+$10^6$ rational operations, 16384 bits per number, and 4096 cover leaves.
+Continuation stops when native search finishes, on convergence, on a pass without
+new certified leaves, or on exhaustion. The before/after short-profile comparison
+and the many-component regression are recorded with the local checks.
 
 \paragraph{Evidence and limits.}
 The implementation delivers bounds with original-row allowances,
@@ -538,8 +572,11 @@ callback scope and deterministic work budgets. On \texttt{kriging\_peaks-full500
 the SCIP single-node probe gives a root bound of $-50.52$, compared with $-1649.9$
 on baseline. With a 60-second solve limit, discopt on
 \texttt{kriging\_peaks-red200} retains an incumbent near $-3.8902$ and reaches
-bound $-180.81$, compared with $-707.40$ on the paired baseline solve. Its feature
-work takes about $2.6$ seconds in that probe. With a 600-second limit, the
+bound $-7.0057$. Its feature work takes about $39.4$ seconds in that probe;
+native root processing retains the incumbent before the additional cover passes.
+The smaller red030, red050 and red100 sums finish optimal in their local
+60-second checks. The validation record reports the cost/strength trade-off
+against the earlier short allowance and baseline. With a 600-second limit, the
 radial route solves red200 and red500 locally. These are activation and regression
 checks; local wall times are not controlled speed comparisons.
 
