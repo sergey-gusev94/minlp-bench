@@ -125,6 +125,18 @@ class FinalStatisticsTest(unittest.TestCase):
 
 
 class FeatureMarkerTest(unittest.TestCase):
+    def test_captured_composite_markers_match_the_harness(self):
+        # Complete lines captured from the SCIP and discopt activation probes.
+        for solver, line, seconds in (
+            ("scip", "[feature] name=composite applicable=1 acted=1 seconds=0.173685000", 0.173685),
+            ("discopt", "[feature] name=composite applicable=1 acted=1 seconds=2.615842336", 2.615842336),
+        ):
+            with self.subTest(solver=solver):
+                self.assertEqual(parse_features(line + "\n"), {
+                    "composite": {"applicable": 1, "acted": 1, "seconds": seconds},
+                })
+                self.assertEqual(parse_features(line + " visits=42\n"), {})
+
     def test_the_format_in_the_protocol_is_the_one_the_parser_reads(self):
         protocol = (Path(__file__).parent.parent / "PROTOCOL.md").read_text()
         documented = re.search(r"`(\[feature\][^`]*)`", protocol).group(1)
