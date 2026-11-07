@@ -43,6 +43,8 @@ Solver bugs found in the work are reported upstream:
 | Discopt | [#2090](https://github.com/jkitchin/discopt/issues/2090), [#2091](https://github.com/jkitchin/discopt/issues/2091) | upstream [#2094](https://github.com/jkitchin/discopt/pull/2094), in `baseline` |
 | Discopt | [#2097](https://github.com/jkitchin/discopt/issues/2097)–[#2100](https://github.com/jkitchin/discopt/issues/2100) | fixed upstream, after the baseline: wrong results on constructed rows, and a time-limit overrun on shared sums |
 | Discopt | [#2190](https://github.com/jkitchin/discopt/issues/2190) | not fixed: interval sine and cosine miss the true value after argument reduction; wrong optimum on a constructed model, none on the benchmark |
+| Discopt | [#2191](https://github.com/jkitchin/discopt/issues/2191), [#2192](https://github.com/jkitchin/discopt/issues/2192) | not fixed: the interval-Hessian convexity certificate treats exponents near an integer as exact, and drops a denominator Hessian below 1e-300; wrong optima on constructed models, neither fires on the benchmark |
+| Discopt | [#2198](https://github.com/jkitchin/discopt/issues/2198) | not fixed: the odd-power hull uses the secant as a facet when its tangency search misses a root near zero; wrong optimum on a constructed model, not reached on the benchmark |
 
 GitHub Actions are disabled in both solver repositories so that pushes do not run the upstream
 CI. The SCIP repository omits upstream history because an old upstream commit
