@@ -187,6 +187,22 @@ class FeatureMarkerTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(parse_features(line + "\n"), {})
 
+    def test_finite_image_solver_markers_and_separate_diagnostics(self):
+        # Captured from the SCIP and Discopt native solve hooks. Extra counters
+        # on the marker line silently suppress activity in the benchmark.
+        markers = {
+            "scip": "[feature] name=finite-log-images applicable=1 acted=1 seconds=0.023411\n",
+            "discopt": "[feature] name=finite-log-images applicable=1 acted=1 seconds=0.085322\n",
+        }
+        for solver, line in markers.items():
+            with self.subTest(solver=solver):
+                fields = parse_features(line)["finite-log-images"]
+                self.assertEqual((fields["applicable"], fields["acted"]), (1, 1))
+                self.assertGreaterEqual(fields["seconds"], 0)
+                self.assertEqual(parse_features(line.rstrip("\n") + " blocks=4\n"), {})
+                self.assertEqual(parse_features(line + "blocks=4 rows=89\n"),
+                                 {"finite-log-images": fields})
+
     def test_a_line_cut_off_by_a_kill_is_skipped(self):
         text = "[feature] name=gate applicable=1 acted=1 seconds=1.5\n[feature] name=gate applicable=1 acted=1 seconds=2"
         self.assertEqual(parse_features(text)["gate"]["seconds"], 1.5)
