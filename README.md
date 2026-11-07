@@ -36,7 +36,7 @@ Solver bugs found in the work are reported upstream:
 | SCIP | [#267](https://github.com/scipopt/scip/issues/267)–[#277](https://github.com/scipopt/scip/issues/277) | in `baseline` |
 | SCIP | [#266](https://github.com/scipopt/scip/issues/266) | not fixed: stack overflow in presolve on a huge exponent |
 | SCIP | [#278](https://github.com/scipopt/scip/issues/278) | in `baseline`: convex estimators built from points outside the variable bounds cut off feasible solutions; wrong optima on p_ball_10b_5p_4d_h and p_ball_30b_7p_2d_h at 600 s |
-| SCIP | [#279](https://github.com/scipopt/scip/issues/279) | not fixed: a dual bound published with `SCIPupdateLocalDualbound` during presolving is converted twice; no default plugin calls it in that stage, and features publish bounds in the solving stage |
+| SCIP | [#279](https://github.com/scipopt/scip/issues/279) | not fixed: a dual bound published with `SCIPupdateLocalDualbound` during presolving is converted twice; no default plugin calls it in that stage, and the nuclear extension publishes via variable-bound tightening rather than that call |
 | SCIP | [#280](https://github.com/scipopt/scip/issues/280) | not fixed upstream: probing aggregates a scaled reciprocal graph from near-fixed bounds and certifies a wrong optimum; the finite-image extension protects its added variables against aggregation |
 | SCIP | [#281](https://github.com/scipopt/scip/issues/281) | not fixed: the public partial-solution count is missing from shared-library exports; internal calls are unaffected |
 | SCIP | [#282](https://github.com/scipopt/scip/issues/282) | not fixed upstream: expression cache tags repeat after freeTransform; the finite-image extension preserves borrowed-expression identities while active |
@@ -47,6 +47,7 @@ Solver bugs found in the work are reported upstream:
 | Discopt | [#2097](https://github.com/jkitchin/discopt/issues/2097)–[#2100](https://github.com/jkitchin/discopt/issues/2100) | fixed upstream, after the baseline: wrong results on constructed rows, and a time-limit overrun on shared sums |
 | Discopt | [#2190](https://github.com/jkitchin/discopt/issues/2190) | not fixed: interval sine and cosine miss the true value after argument reduction; wrong optimum on a constructed model, none on the benchmark |
 | Discopt | [#2191](https://github.com/jkitchin/discopt/issues/2191), [#2192](https://github.com/jkitchin/discopt/issues/2192) | not fixed: the interval-Hessian convexity certificate treats exponents near an integer as exact, and drops a denominator Hessian below 1e-300; wrong optima on constructed models, neither fires on the benchmark |
+| Discopt | [#2198](https://github.com/jkitchin/discopt/issues/2198) | not fixed: the odd-power hull uses the secant as a facet when its tangency search misses a root near zero; wrong optimum on a constructed model, not reached on the benchmark |
 
 GitHub Actions are disabled in both solver repositories so that pushes do not run the upstream
 CI. The SCIP repository omits upstream history because an old upstream commit
