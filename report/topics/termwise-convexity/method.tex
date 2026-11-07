@@ -220,8 +220,12 @@ Negative external weights reverse curvature.
 Collect the affine arguments and weights exactly. Recognize both
 $\log(p/q)$ and $\log(pq^{-1})$, a scaled numerator proportional to the
 outer affine factor, separate affine additions, and multiple logs in the
-outer product. After distribution, match the individual products rather
-than require their former wrapper. Nearly proportional affine factors
+outer product. Discopt can match the retained outer wrapper. SCIP matches
+only products that survive in its stored tree. Its simplifier distributes
+an affine outer sum or a weighted sum of logs, so the separate resulting
+products may not have this curvature. Such cases are refused; regrouping
+these products is outside the SCIP implementation. The scaled single-variable
+outer factors used by the target remain recognized. Nearly proportional affine factors
 are not equal. Original positive log and nonzero denominator predicates
 remain checked; an undefined literal log at zero is not replaced by a
 continuous entropy extension. Negative entropy terms do not certify the
@@ -258,7 +262,10 @@ one addition or subtraction are admitted here. Scaled or flattened
 cancellation expressions supply no context bound. The implication is kept
 in a private proof context; source bounds and rows do not change.
 
-Expand each declared finite bound $b$ by the verifier's
+Use each finite bound current at classification, denoted $b$. Native root
+FBBT may already have written tightened bounds into the model before this pass.
+The proof context covers acceptance under those current bounds, not every
+point allowed by the original declarations before native tightening. Expand $b$ by the verifier's
 $10^{-6}+10^{-4}|b|$ plus an outward binary64 margin. The singleton row
 allowance includes $10^{-4}$ in variable space, the $10^{-12}$ floor,
 the $10^{-9}$ cancellation allowance, and evaluation error. Explicitly,
@@ -281,7 +288,8 @@ This avoids two LPs per affine log and the irrelevant whole-sum interval
 certificate. Seed neither unsupported nodes nor the whole objective.
 All ordinary rows and objective signs still pass through native composition.
 Once an exact block is admitted, numerical interval-AD upgrades of unsupported
-residuals are disabled for this classification pass. The new block cannot
+residuals are disabled for the entire classification pass, including unrelated
+rows that the baseline might otherwise prove with its interval certificate. The new block cannot
 promote a sum through an excluded baseline producer.
 
 \paragraph{Certificates.}
@@ -324,7 +332,8 @@ $e_i\ge\sup_{d\in D_i}|d-\widehat d_i|$. Round the
 constant downward. Infinite negative allowances refuse the plane; on a
 one-sided unbounded axis an outward choice of slope can make the allowance
 finite. Free unbounded axes require exact slopes or another analytic support.
-Validate the final cleaned row, since cleanup can change its coefficients.
+Validate the final cleaned preparation and the converted stored row, since
+cleanup and conversion can change coefficients or substitute nearly fixed variables.
 
 The needed value and gradient enclosures have a small audited producer for
 these rules: rational operations with outward rounding, plus logarithms
@@ -348,11 +357,16 @@ $(r,1)$. Taking a lower bound for $1+\log r$ preserves it since $p>0$.
 This gives a useful support even on unbounded positive $p,q$; exact affine
 pullback and final coefficient conversion must still pass the row check.
 Both new implementations evaluate values and derivatives with this separate
-producer. Discopt passes the resulting binary64 slopes and intercept unchanged
+producer. SCIP uses scaled integers internally for the fixed-point operations,
+computes its log-two enclosure once, and bounds the width of a narrow log
+interval using $\log h-\log l\le(h-l)/l$ instead of a second series. Discopt passes the resulting binary64 slopes and intercept unchanged
 to its LP row. SCIP checks the final row after cleanup in initial separation,
 enforcement and solution linearization: after normalizing its auxiliary
 coefficient, its affine plane must be no stronger than the verified plane
-anywhere on the recorded box. The row's direction must also match the proof.
+anywhere on the recorded box. After conversion to a \texttt{SCIP\_ROW},
+it repeats the comparison using the actual columns, constant and sides.
+This catches substitution of a loose variable whose distinct bounds are
+considered equal within SCIP's epsilon. The row's direction must also match the proof.
 Unsafe conversion or cleanup refuses that row.
 
 Discopt's native continuous convex-NLP route publishes $f(x)$, sometimes with
@@ -362,7 +376,10 @@ verified supporting-plane bound. The new proof establishes curvature and
 checks the final point's proof context; it does not strengthen that native
 KKT test. For a route using the new proofs, the feature now
 requires a separate verified bound described next; an unavailable bound
-withdraws the native bound and optimal status.
+withdraws the native bound and optimal status. If a newly enabled convex-NLP
+solve cannot close its verified gap, dispatch clears the convex shortcut and
+continues with spatial branch-and-bound rather than stopping at the local NLP.
+The returned timing includes the verified-bound pass.
 
 \paragraph{Tolerance-safe convex-NLP bound in Discopt.}
 When the signed objective is an affine combination of proved blocks and
@@ -372,8 +389,14 @@ retaining its absolute leaf magnitudes before cancellation. If its syntax
 has $n$ nodes, $\gamma_n=(n+4)2^{-50}/\{1-(n+4)2^{-50}\}$ bounds its
 binary64 evaluation error times that absolute leaf sum. The unit is larger
 than binary64 roundoff and covers the finite affine Jacobian and comparison
-operations as well. Unsupported evaluators, excessive coefficients and
-sentinel row sides refuse this bound.
+operations as well. This relative envelope alone does not cover underflow.
+Every nonzero stored scalar and cumulative scalar path weight must lie in
+$[2^{-100},2^{100}]$; other arithmetic refuses this bound. A subnormal
+or flush-to-zero error is at most $2^{-1022}$, and its later scalar
+amplification is at most $2^{200}$ under these checks. Add the conservative
+absolute allowance $n2^{-800}$ to each row as well. This covers these
+errors in the value and affine Jacobian; unsupported evaluators, excessive
+coefficients and sentinel row sides refuse this bound.
 
 Relax the affine row by the native distance allowance times an upper bound
 for its gradient norm, its absolute floor, cancellation allowance and this
@@ -405,7 +428,17 @@ The default-off switch is checked before importing or allocating feature
 data. Gate limits are 250\,000 expression visits, 128 nodes per
 candidate snapshot, two million charged work units, 4096 bits per retained
 exact coefficient, and 5\,s of gate work. Discopt also uses the remaining
-caller classification deadline; SCIP accumulates time across detection calls.
+caller classification deadline. All variable, row, expression and context
+validation traversals charge work, including skipped rows. Premise membership
+uses checked list positions instead of rescanning the entire row list.
+A cheap bounded scan for log nodes precedes coefficient collection.
+SCIP accumulates detection work per instance, including each heuristic
+sub-SCIP. Its producer and both validation stages share a separate
+10\,s and 20-million-unit budget per instance; marker seconds include that
+producer time. Initial separation also checks SCIP's stop condition.
+SCIP stores the contributing premise pointers and their positions, source
+bounds and tolerance parameters. Consumers check this context fingerprint
+without rescanning all original constraints or rebuilding its rational box.
 Arithmetic results are checked before retention; fixed-size determinant
 formulas can use larger temporary integers. These are work limits rather
 than a count of every machine operation. Each admitted rational block has two
@@ -436,22 +469,15 @@ aggregator is needed. Partial proofs add verified planes to existing lifted
 blocks; residuals keep their ordinary relaxation. Only a complete native
 curvature verdict enables the continuous convex-NLP route.
 
-A scratch integration probe loaded all three original binary NL files,
-acquired the widened singleton bound without modifying the model, seeded
-only exact log-block verdicts, and invoked native composition and the real
-dispatch classifier under one shared 15\,s budget. All three were known
-convex, with both rows proved, in about 0.6, 1.0 and 2.3\,s. The prepass
-used about 0.2, 0.7 and 1.5\,s; all runs made zero sign LP calls and no
-interval-certificate calls. These are reachability checks, not implemented
-solver speedups. The final feature activates on all three ARKI models and
-\texttt{chem}, taking the continuous convex-NLP route with zero spatial
-nodes. With the tolerance-safe bound pass, ARKI dual bounds are respectively
-about $-17.54532793596$, $-41.07495478341$ and $-72.58210927474$.
-They are below the outward upper brackets, as required, and slightly weaker
-than exact-model lower brackets because the bound includes accepted premise
-violations. \texttt{chem} reports a verified bound near $-47.71420$ and
-\texttt{feasible}, since this wider accepted set leaves a gap. These checks
-support no runtime claim.
+Native classification probes on all three motivating ARKI models seed only
+individual exact block verdicts and prove the complete objectives and rows
+without sign LPs or interval certificates within the real classification
+budget. These are reachability checks, not runtime gains. Local activation
+runs check all published ARKI bounds against the independent outward upper
+brackets. A verified bound may be weaker than the exact-model lower bracket
+because it includes accepted premise violations. The entropy target
+\texttt{chem} can retain a verified gap after the NLP; the new fallback then
+continues spatial search. No runtime claim follows from these checks.
 
 \paragraph{SCIP.}
 Use \texttt{nlhdlr/convex/termwise=TRUE}, default off. Add node-level
@@ -490,12 +516,11 @@ separation side, with no activity or unrelated enforcement claims.
 
 Scheduling remains the existing convex-handler detection and enforcement
 priority 50, with its ordinary initial supports and LP separation callbacks.
-Fork-build checks confirm activity on all three main ARKI models and
-\texttt{chem}. The 30\,s root checks publish ARKI dual bounds around
-$-17.73665$, $-41.46073$ and $-152.01274$; their respective convex-handler
-cut counts are 9189, 6188 and zero beyond initial rows. The largest case
-spends this short check in initialization. These are activation and bound
-checks, not timing comparisons with the saved baseline.
+Fork-build checks verify activity on all three main ARKI models and
+\texttt{chem}. The revised producer is checked at a 60\,s limit on each
+main target, including LP and separation activity on the largest case.
+These are activation and validity checks, not timing comparisons with the
+saved baseline.
 
 A SCIP 10 presolve probe read the actual in-memory binary64 expression
 coefficients through the public expression accessors. All 509, 1261 and 3186
@@ -510,14 +535,21 @@ $A$ is the conservative native-form set: a stored rational-log or entropy
 block passes the complete structural and domain proof, making the model
 eligible for the new classifier or verified producer. This includes an
 already recognized block that could use the new numerical producer.
-Failure alone is not membership. The eight names in both committed lists
-are \texttt{arki0011}--\texttt{arki0014}, \texttt{arki0019}--\texttt{arki0021}
-and \texttt{chem}. Every full-set OSiL file was screened for the required log
-syntax, then all 181 candidates were checked through each native importer.
-Neither native census had a parser or process failure. In SCIP's root
-checks the first four models have no new handler action; they remain in the
-conservative set and receive no claimed benefit. The class C decision also
-measures detection cost outside $A$.
+Failure alone is not membership. Discopt's eight names are \texttt{arki0011}--\texttt{arki0014},
+\texttt{arki0019}--\texttt{arki0021} and \texttt{chem}. SCIP's list contains
+only the last four. In \texttt{arki0011}--\texttt{arki0014}, presolve
+aggregates source variables and the handler cannot obtain the required
+direct original counterparts, so those original-form matches do not survive
+the SCIP gate. Every full-set OSiL file was screened for log syntax, then
+all 181 candidates were checked through each native importer. The class C
+comparison also measures detection cost outside the affected sets.
+
+The marker name in both metadata entries is \texttt{termwiseconvexity};
+a later queue call must use \texttt{--feature termwiseconvexity}.
+Discopt's \texttt{acted} flag reports that exact classifier seeds were
+published, not that a consumer added an LP row; scope refusals also emit
+zero-valued markers. SCIP marks accepted handler participation and reports
+the sum of detection and producer time.
 
 The three ARKI objectives have 4956 saturation terms in total, but just one
 normalized $(\gamma,A,B)$ parameter triple. Its two endpoint quadratics
