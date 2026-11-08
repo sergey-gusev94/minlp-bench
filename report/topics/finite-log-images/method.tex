@@ -106,8 +106,9 @@ distinct syntax. They do not compare names or approximately equal coefficients.
 
 The empty image and singleton image are separate cases. An empty image is not
 an infeasibility certificate unless the image construction and all exclusions
-were complete and certified. The implemented consumer refuses empty and singleton images. Constants and already
-affine tables need no redundant graph.
+were complete and certified. The implemented consumer refuses empty and singleton images. Image size means the
+number of distinct values: an encoded image lists one entry per choice, and choices with equal coefficients
+repeat a value. Constants and already affine tables need no redundant graph.
 
 \subsection{Rational coefficients without rounded substitutions}
 
@@ -173,7 +174,78 @@ other $z$ variables give
 $t-U(1-p_i)\le z_i\le t-L(1-p_i)$.
 The partition relaxation can be stronger when several bits share one $t$.
 This strength concerns the isolated product block; adding $t=g(\xi)$ or other
-coupling does not make the entire relaxation ideal. The smaller partition
+coupling does not make the entire relaxation ideal.
+
+That strength needs at least three distinct values when the factor enters the
+product directly ($f$ the identity). Write $\mathcal M(B)$ for the McCormick set of
+$(s,t,w)$ on a box $B$: the four McCormick inequalities for $w=st$ together with
+$(s,t)\in B$.
+
+\begin{theorem}\label{finite-log-images:two-values}
+Let $f$ be the identity and let the image entries $v_i$ take at most two distinct
+values $a\le b$. Fix the choices $p$ at a point of the source relaxation, so that
+$p\ge 0$, $\sum_i p_i=1$ and $s=\sum_i v_ip_i$. Then $(t,w)$
+extends to a solution $z$ of~\eqref{finite-log-images:partition} if and only if
+$(s,t,w)\in\mathcal M([a,b]\times[L,U])$.
+\end{theorem}
+\begin{proof}
+For $a=b$ the rows give $s=a$ and $w=at$, which is $\mathcal M([a,a]\times[L,U])$. Let
+$a<b$, and sum choices and products over each value: $P_a+P_b=1$,
+$aP_a+bP_b=s$, $Z_a+Z_b=t$ and $aZ_a+bZ_b=w$. The first two equations give
+$P_b=(s-a)/(b-a)$, and the last two give $Z_b=(w-at)/(b-a)$ and $Z_a=t-Z_b$. With
+these values, $Z_b\ge LP_b$, $Z_b\le UP_b$, $Z_a\ge LP_a$ and $Z_a\le UP_a$ are,
+in this order, $w\ge Ls+at-aL$, $w\le Us+at-aU$, $w\le Ls+bt-bL$ and
+$w\ge Us+bt-bU$: the four McCormick inequalities on $[a,b]\times[L,U]$. Summed
+partition rows imply these class bounds, and $p\ge0$ with summed partition rows
+gives $(s,t)\in[a,b]\times[L,U]$; this proves the forward direction. Conversely,
+take $z_i=(p_i/P_a)Z_a$ for $v_i=a$, or $z_i=0$ if $P_a=0$, in which case
+$Z_a=0$, and likewise for $b$. Then every row
+of~\eqref{finite-log-images:partition} holds.
+\end{proof}
+
+The aggregated choices are an affine function of $s$ alone, so the bits carry
+no information beyond $s$. With three distinct values $P$ is no longer fixed by
+$s$ and the partition can be stronger. The construction uses the choices the
+source point forces, so blocks that share choices complete independently, and
+outward widening only enlarges the accepted set. Hence, if the native relaxation
+already imposes the McCormick envelope of the same product on a box inside
+$[a,b]\times[L,U]$, the block changes no relaxation bound at any node: McCormick
+sets shrink with the box, and branching only shrinks native boxes. ``Inside''
+holds up to tolerance padding: the block's bands $[v-r,v+r]$ and the solver's
+propagated bounds can each exceed the hull by about one tolerance.
+
+The $t$ side holds when $[L,U]$ is outward interval arithmetic over finite
+bounds of the variables of $t$, because the solver has the same bounds or
+tighter ones. It can fail when a variable of $t$ has no finite bound: both
+consumers then take that variable's interval from its image hull, which the
+solver need not derive. The $s$ side holds for every single-bit encoding
+$s=c+d\beta$ once the solver has the bound $[\min(c,c+d),\max(c,c+d)]$. For a
+direct affine factor, interval arithmetic gives it. For a carrier $y=c+d\beta$,
+one-row propagation of the defining equality gives it, so the claim needs that
+propagation before the product is relaxed: SCIP propagates or aggregates the
+carrier in presolve, and Discopt tightens it in its root bound tightening before
+building the relaxation. For two or more bits the $s$ side can fail. For example,
+$s=480\beta_1+360\beta_2$ with $\beta_1+\beta_2=1$ has interval $[0,840]$ but image
+hull $[360,480]$. In every case the block adds no more than the bounds
+$s\in[a,b]$ and $t\in[L,U]$ would add.
+
+Both consumers leave every identity product with at most two distinct image values
+native. For a single-bit encoding whose other factor's interval comes from finite
+variable bounds, this follows from the theorem, given the carrier propagation
+just described. Otherwise, when $[L,U]$ uses the image hull of a variable without
+finite bounds or when $s$ has several bits, it is a cost rule, not a theorem: the
+possible gain is one missing bound on $t$ or $s$, while the block adds copied
+choices, a graph equality and more than $2m$ rows. In the benchmark, every refused
+single-bit carrier has an other factor with finite variable bounds; the direct
+single-bit products in \texttt{wager} whose other factor lacks them were native
+before this rule, through the direct single-bit check. On the one benchmark
+instance with several bits, \texttt{wager} in Discopt, the root bound is equal in
+both arms when run to completion. When one factor has two distinct image values
+and the other has three or more, the two-value orientation is refused, and the
+planner builds the partition on the other factor if that orientation is admissible.
+Nonlinear kernels over two values remain eligible,
+because the table puts $f(s)$ on its secant, which the native relaxation of
+$f(s)\,t$ need not do. The smaller partition
 construction, widened and normalized as specified below, is the implemented default; larger transport lifts require separate
 evidence.
 
@@ -588,7 +660,9 @@ SCIP admitted keeps an identical extension.
 Discopt scales unary outputs to at most one, so its bands have $R_h\le1$. Its
 only blocks above the limit are the quotient links in \texttt{wager}, where
 denominator values up to 7 meet the numerator output's coefficient 1. They are now
-left native, and the other blocks of \texttt{wager} remain.
+left native. The remaining product blocks of \texttt{wager} have two image values,
+or a single repeated value, and are also left native, so the feature does not act
+on \texttt{wager}.
 
 A possible later extension, untested, is to widen each graph pad to at least
 $4\epsilon\max(1,R_h)$ instead of refusing the block. Tolerance-sized moves would
@@ -645,8 +719,12 @@ Theorem~\ref{finite-log-images:numerical-lift}. It requires finite tolerance and
 bound certificates for every added row. Existing source rows and variables remain
 unchanged. A mixed exponential or squared difference is not a finite argument
 merely because some variables are coded. Pure affine subexpressions are skipped.
-A product with a direct affine single-bit factor gets no duplicate partition block;
-the solver's native binary-product handling remains responsible for it.
+A product whose factor enters directly and has at most two distinct image values,
+including a direct affine single-bit factor, gets no partition block in that
+orientation; the solver's native product handling remains responsible for it.
+Theorem~\ref{finite-log-images:two-values} shows that this forgoes nothing for a
+single-bit factor whose other factor has finite variable bounds; for several bits,
+or an other factor bounded only through its image, it is a cost rule.
 Structurally equal source expressions share an admitted output block at each
 common scale. SCIP interns planning keys with bounded hash and comparison walks
 before native common-subexpression merging, without changing source constraints.
@@ -799,8 +877,8 @@ than SCIP constants. Unsupported native semantics cause refusal.
 
 Both native gates leave complete quadratic models native. They leave
 nonnegative integer powers to the native
-polynomial handlers and require an explicit binary-choice encoding for an
-identity finite factor times another expression. Negative integer powers,
+polynomial handlers and require an explicit binary-choice encoding with at least
+three distinct values for an identity finite factor times another expression. Negative integer powers,
 square roots, logarithms, exponentials, root products and encoded quotients
 remain supported. For a unary occurrence, the visitor carries the required
 convexity through affine sums, signs and constant multiples. A minimization
@@ -865,22 +943,24 @@ the proposed additive consumer. Residual widening, copied selectors
 and retained graph enforcement must be measured before making a performance claim.
 
 \paragraph{Native consumer checks.}
-The SCIP census admits 14 of 1609 models; the amplification screen
-removes \texttt{cvxnonsep\_pcon20}, \texttt{cvxnonsep\_pcon30} and
-\texttt{cvxnonsep\_pcon40}, and leaves the stored extensions of the other 14
-unchanged. Five inputs are unsupported by
-the baseline NL reader as well; none belongs to $A$. Full 60-second solves,
-without a node limit, cover both arms of all admitted models and a 74-model control set, including the
-previously admitted clay and syn/rsyn cases. There are no errors
-or reference-wrong results. Within the current $A$, the disabled arm completes
-4 and the enabled arm 5. With the amplification screen, the three
-\texttt{cvxnonsep\_pcon} models decline and match switch-off in status, objective,
-bound and nodes. The four trial \texttt{syn} models decline and are correct, and
-\texttt{cvxnonsep\_pcon20} with seed 21 is correct. Four random seeds on each of
-the 14 admitted models give 56 enabled runs: 20 solved, 36 limited, none wrong. All 44
-\texttt{autocorr\_bern} models decline; previously completed
-controls and the fresh off-check retain native search identity. These are local
-correctness and activation checks, not timing-benefit evidence.
+The SCIP census admits 8 of 1609 models. The amplification screen leaves
+\texttt{cvxnonsep\_pcon20}, \texttt{cvxnonsep\_pcon30} and
+\texttt{cvxnonsep\_pcon40} native, and the two-value product rule leaves the six
+\texttt{sfacloc1} models native: each of their blocks is a carrier of one bit
+times a bounded factor. The stored extensions of the other 8 models are unchanged
+by both screens. Five inputs are unsupported by the baseline NL reader as well;
+none belongs to $A$. Four random seeds on both arms of the 8 admitted models give
+64 full 60-second solves without a node limit. Each arm solves 20 and reaches the
+limit in 12, with no errors, no reference-wrong results and no bound beyond the
+other arm's incumbent; every enabled run acts. The six \texttt{sfacloc1} models
+decline and match switch-off in status, objective, bound, nodes and LP iterations
+after 1000 nodes. Full 60-second solves of a 74-model control set, including the
+clay and syn/rsyn cases admitted by an earlier gate and the three
+\texttt{cvxnonsep\_pcon} models, have no errors or reference-wrong results, and
+all of these models decline. All 44 \texttt{autocorr\_bern} models decline. The
+off-check with the switch off reproduces the baseline's status, objective, bound,
+nodes and LP iterations. These are local correctness and activation checks, not
+timing-benefit evidence.
 
 Native regressions admit an exponential menu on one bit whose jump is below the
 output coefficient and refuse one with a jump of 1023. The cancelled square-root
@@ -898,9 +978,8 @@ lines from both consumers parse with the benchmark harness; a regression require
 extra counters to be printed on a separate line.
 
 Structural sharing does not guarantee a better processed root bound. Of
-12 comparable roots within SCIP's final $A$, 2 are weaker,
-6 stronger and 4 equal with the switch on; 2
-root comparisons are unavailable. Added graph links change native relaxation
+24 comparable processed roots within SCIP's $A$ over four seeds, 20 are stronger,
+3 equal and 1 weaker with the switch on; 8 root comparisons are unavailable. Added graph links change native relaxation
 construction and the cut loop. The fixed-relaxation hull statements therefore
 do not imply monotonicity of SCIP's processed root bound. The one-node
 \texttt{tls4} check retains $5.576046$, versus the baseline's $3.223313$, and
@@ -911,45 +990,61 @@ SCIP declines \texttt{tls12} under its work budget. Discopt admits the long-sum
 root structures in \texttt{tls6}, \texttt{tls7} and \texttt{tls12} within the
 original budgets.
 
-Outside SCIP's $A$, measured gate time is 8.460 seconds against
-53,702.73 baseline seconds, a local proxy of 0.0158\%.
+Outside SCIP's $A$, measured gate time is 10.979 seconds against
+54,063.47 baseline seconds, a local proxy of 0.0203\%.
 No measured instance exceeds $\max(0.1\text{ s},0.05t_{\rm base})$.
 The five unsupported readers have no gate measurement. Discopt admits
-19 models at the real solve hook after canonicalization and bound refresh.
-Its outside-$A$ gate time is 48.307 seconds against 66,070.14 baseline
-seconds, or 0.0731\%, with no per-instance excess. Thirty-nine inputs
+11 models at the real solve hook after canonicalization and bound refresh.
+Its outside-$A$ gate time is 51.314 seconds against 66,553.95 baseline
+seconds, or 0.0771\%, with no per-instance excess. Thirty-nine inputs
 have no gate measurement: 38 native dispatch routes bypass the hook, and one
 large preprocessing run reaches the external census cap before the hook. These
 ratios use saved baseline times as local proxies; the protocol uses candidate
 solve times. Discopt's missing coverage exceeds the allowance, so its cost remains
 unknown. The decision run must apply the 1.05 outside-set slowdown rule.
 
-All 39 Discopt feature regressions pass, including a quotient link that is
+All 50 Discopt feature regressions pass, including a quotient link that is
 admitted with denominator values $\{1,2\}$ and refused with $\{1,7\}$. In both
 consumers one work budget covers every refusal round, and regressions check that
 a rebuild cannot restart it. They cover both cancelled-scalar
 orientations through the native tape, canonicalization and real public hook;
 invalid shared-DAG radii; long sums; compiler sharing; charged evaluation; late
 whole-plan budget refusal; and path/cycle admission on carrier graphs of different
-sizes, with a smaller branching graph still admitted. The final census removes
-only \texttt{tls2} from the former Discopt set. A root-product-only path/cycle
+sizes, with a smaller branching graph still admitted. Regressions in both
+consumers refuse identity products over a carrier of one bit, over two bits of an
+exactly-one group, and over a repeated value under a packing row, and refuse a
+logarithm over one repeated value; three distinct values, and square roots,
+logarithms and exponentials over two values, still act. A product of a
+two-value factor and a four-value factor builds its partition on the four-value
+factor, and a quotient whose denominator entries repeat one value is refused while
+two distinct values act. The path/cycle screen
+leaves \texttt{tls2} native. The two-value rule leaves the six \texttt{sfacloc1}
+models and \texttt{super3t} native, each through carriers of one bit, and
+\texttt{wager} through two-bit choices and a repeated single value;
+\texttt{tls12} keeps 137 of its 144 blocks, losing seven carriers of one bit.
+As in SCIP, the fixed-relaxation statements do not imply a monotone processed
+root: dropping these seven blocks moves Discopt's \texttt{tls12} root from 8.7732
+to 8.7675, and the cause has not been isolated. A root-product-only path/cycle
 plan can improve the uniform LP but introduces extra graph and NLP work without
 a branching carrier menu; the structural cost screen leaves it native.
 
-Paired full 60-second Discopt solves cover every model of $A$ plus
-\texttt{tls2}. Every admitted enabled run acts. Within $A$, the disabled arm
-completes 3 and limits 16; the enabled arm completes
-2 and limits 17, with no errors or reference-wrong
-results. 10 enabled runs return no objective. The disabled controls
-include 1 missing bounds and 6 invalid bounds;
-ordinary result handling completes. In Discopt, \texttt{tls2} declines and matches switch off in status, objective
+Paired full 60-second Discopt solves cover every model of $A$. Every enabled
+run acts. Within $A$, the disabled arm completes 3 and limits 8; the enabled arm
+completes 2 and limits 9, with no errors, no reference-wrong results and no bound
+beyond the other arm's incumbent. The enabled roots of \texttt{tls4} through
+\texttt{tls7} and \texttt{tls12} are 5.365, 3.791, 4.482, 2.499 and 8.768, against
+disabled bounds of 3.0, 1.9, 2.1, 0.9 and 4.9 after 60 seconds.
+In deterministic node-limited solves, the six \texttt{sfacloc1} models,
+\texttt{super3t} and \texttt{wager} decline and match switch off in status,
+objective, bound and nodes; \texttt{super3t} reaches its time limit within the
+node limit, so its match is timing-dependent. Earlier paired solves showed that
+\texttt{tls2} declines and matches switch off in status, objective
 $5.3$, bound and 23 nodes. Saved \texttt{tls4} and
 \texttt{p\_ball\_20b\_5p\_2d\_h} incumbents pass source verification,
 auxiliary feasibility and augmented verification. Their absence in bounded
 search does not establish exclusion by the added rows.
 
-The complete enabled Discopt suite has 18,919 passed, 123 skipped, three expected
-failures and one unexpected pass. Six failures match the documented baseline
+The complete enabled Discopt suite has 18,932 passed, 123 skipped, three expected
+failures and one unexpected pass. Its six failures match the documented baseline
 list: three checkout-versus-wheel layout checks and three checks requiring
-unavailable \texttt{cyipopt}. One additional timing test fails its slow-window
-precondition and passes on isolated rerun. No persistent new failure remains.
+unavailable \texttt{cyipopt}.
