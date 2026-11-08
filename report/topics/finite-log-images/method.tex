@@ -210,21 +210,40 @@ source point forces, so blocks that share choices complete independently, and
 outward widening only enlarges the accepted set. Hence, if the native relaxation
 already imposes the McCormick envelope of the same product on a box inside
 $[a,b]\times[L,U]$, the block changes no relaxation bound at any node: McCormick
-sets shrink with the box, and branching only shrinks native boxes. The $t$ side
-holds whenever $[L,U]$ is outward interval arithmetic over bounds the solver
-also has. The $s$ side holds for every single-bit encoding $s=c+d\beta$, directly
-or through a carrier equality, because one-row propagation gives exactly
-$[\min(c,c+d),\max(c,c+d)]$. For two or more bits it can fail. For example,
+sets shrink with the box, and branching only shrinks native boxes. ``Inside''
+holds up to tolerance padding: the block's bands $[v-r,v+r]$ and the solver's
+propagated bounds can each exceed the hull by about one tolerance.
+
+The $t$ side holds when $[L,U]$ is outward interval arithmetic over finite
+bounds of the variables of $t$, because the solver has the same bounds or
+tighter ones. It can fail when a variable of $t$ has no finite bound: both
+consumers then take that variable's interval from its image hull, which the
+solver need not derive. The $s$ side holds for every single-bit encoding
+$s=c+d\beta$ once the solver has the bound $[\min(c,c+d),\max(c,c+d)]$. For a
+direct affine factor, interval arithmetic gives it. For a carrier $y=c+d\beta$,
+one-row propagation of the defining equality gives it, so the claim needs that
+propagation before the product is relaxed: SCIP propagates or aggregates the
+carrier in presolve, and Discopt tightens it in its root bound tightening before
+building the relaxation. For two or more bits the $s$ side can fail. For example,
 $s=480\beta_1+360\beta_2$ with $\beta_1+\beta_2=1$ has interval $[0,840]$ but image
-hull $[360,480]$. The block then adds what the bound $s\in[a,b]$ would add, and
-nothing more.
+hull $[360,480]$. In every case the block adds no more than the bounds
+$s\in[a,b]$ and $t\in[L,U]$ would add.
 
 Both consumers leave every identity product with at most two distinct image values
-native. For single-bit encodings this follows from the theorem. For several bits it
-is a cost rule, not a theorem: the possible gain is one argument bound, while the
-block adds copied choices, a graph equality and more than $2m$ rows. On the one benchmark
-instance with this shape, \texttt{wager} in Discopt, the root bound is equal in
-both arms when run to completion. Nonlinear kernels over two values remain eligible,
+native. For a single-bit encoding whose other factor's interval comes from finite
+variable bounds, this follows from the theorem, given the carrier propagation
+just described. Otherwise, when $[L,U]$ uses the image hull of a variable without
+finite bounds or when $s$ has several bits, it is a cost rule, not a theorem: the
+possible gain is one missing bound on $t$ or $s$, while the block adds copied
+choices, a graph equality and more than $2m$ rows. In the benchmark, every refused
+single-bit carrier has an other factor with finite variable bounds; the direct
+single-bit products in \texttt{wager} whose other factor lacks them were native
+before this rule, through the direct single-bit check. On the one benchmark
+instance with several bits, \texttt{wager} in Discopt, the root bound is equal in
+both arms when run to completion. When one factor has two distinct image values
+and the other has three or more, the two-value orientation is refused, and the
+planner builds the partition on the other factor if that orientation is admissible.
+Nonlinear kernels over two values remain eligible,
 because the table puts $f(s)$ on its secant, which the native relaxation of
 $f(s)\,t$ need not do. The smaller partition
 construction, widened and normalized as specified below, is the implemented default; larger transport lifts require separate
@@ -701,9 +720,11 @@ bound certificates for every added row. Existing source rows and variables remai
 unchanged. A mixed exponential or squared difference is not a finite argument
 merely because some variables are coded. Pure affine subexpressions are skipped.
 A product whose factor enters directly and has at most two distinct image values,
-including a direct affine single-bit factor, gets no partition block
-(Theorem~\ref{finite-log-images:two-values}); the solver's native product handling
-remains responsible for it.
+including a direct affine single-bit factor, gets no partition block in that
+orientation; the solver's native product handling remains responsible for it.
+Theorem~\ref{finite-log-images:two-values} shows that this forgoes nothing for a
+single-bit factor whose other factor has finite variable bounds; for several bits,
+or an other factor bounded only through its image, it is a cost rule.
 Structurally equal source expressions share an admitted output block at each
 common scale. SCIP interns planning keys with bounded hash and comparison walks
 before native common-subexpression merging, without changing source constraints.
@@ -982,7 +1003,7 @@ ratios use saved baseline times as local proxies; the protocol uses candidate
 solve times. Discopt's missing coverage exceeds the allowance, so its cost remains
 unknown. The decision run must apply the 1.05 outside-set slowdown rule.
 
-All 47 Discopt feature regressions pass, including a quotient link that is
+All 50 Discopt feature regressions pass, including a quotient link that is
 admitted with denominator values $\{1,2\}$ and refused with $\{1,7\}$. In both
 consumers one work budget covers every refusal round, and regressions check that
 a rebuild cannot restart it. They cover both cancelled-scalar
@@ -993,11 +1014,17 @@ sizes, with a smaller branching graph still admitted. Regressions in both
 consumers refuse identity products over a carrier of one bit, over two bits of an
 exactly-one group, and over a repeated value under a packing row, and refuse a
 logarithm over one repeated value; three distinct values, and square roots,
-logarithms and exponentials over two values, still act. The path/cycle screen
+logarithms and exponentials over two values, still act. A product of a
+two-value factor and a four-value factor builds its partition on the four-value
+factor, and a quotient whose denominator entries repeat one value is refused while
+two distinct values act. The path/cycle screen
 leaves \texttt{tls2} native. The two-value rule leaves the six \texttt{sfacloc1}
 models and \texttt{super3t} native, each through carriers of one bit, and
 \texttt{wager} through two-bit choices and a repeated single value;
-\texttt{tls12} keeps 137 of its 144 blocks, losing seven carriers of one bit. A root-product-only path/cycle
+\texttt{tls12} keeps 137 of its 144 blocks, losing seven carriers of one bit.
+As in SCIP, the fixed-relaxation statements do not imply a monotone processed
+root: dropping these seven blocks moves Discopt's \texttt{tls12} root from 8.7732
+to 8.7675, and the cause has not been isolated. A root-product-only path/cycle
 plan can improve the uniform LP but introduces extra graph and NLP work without
 a branching carrier menu; the structural cost screen leaves it native.
 
