@@ -27,7 +27,9 @@ from tools.metrics import (done, family_text, is_paired, latest_decisions, ratio
                            run_options, split_same_limit, time_at_least, value)
 
 SOLVERS = ("scip", "discopt")
-FEATURE_TO_TOPIC = {("scip", "boolean-lowreach"): "boolean-exact", ("scip", "shared-scalar-cubic-cuts"): "shared-scalar-graphs"}
+FEATURE_TO_TOPIC = {("scip", "boolean-lowreach"): "boolean-exact",
+                    ("scip", "shared-scalar-cubic-cuts"): "shared-scalar-graphs",
+                    ("discopt", "shared-scalar-cubic-cuts"): "shared-scalar-graphs"}
 SOLVER_NAMES = {"scip": "SCIP", "discopt": "Discopt"}
 AFFECTED_ROWS = 40
 CURRENT_OUTCOMES = ("on", "off", "not-merged", "fail-correctness")
