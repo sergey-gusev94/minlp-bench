@@ -6,9 +6,10 @@ An agent reads this and makes the decision (PROTOCOL.md, section 5).
     decide.py RUN_DIR... --class G|C|B [--affected FILE] [--noise FILE]
               [--reference RUN_DIR] [--solver-deterministic] [--json]
 
-Give the `full` run at 60 s and every later run of the feature: metrics are computed
-per time limit, and an A instance is judged at the longest limit it ran. Runs at one
-limit that share no instance are merged; a run that shares one with a larger run is a
+Give the `full` run at 60 s and every later run of the feature: an A instance is judged
+at the longest limit it ran. Metrics stay separate by limit except for the PDI ratio
+over all judged A instances. Runs at one limit that share no instance are merged;
+a run that shares one with a larger run is a
 repeat, reported apart and counted only for correctness. A defaults to the list stored in run.json. `--noise` is a report/noise/<solver>.json
 file, `--reference` the baseline's 600 s self-comparison, which the 60 s triage reports.
 Old runs may lack run.json fields: --solver and --time-limit fill them in.
@@ -89,6 +90,9 @@ def format_result(result, deterministic, runs):
               f"full ratio {number(cost['full_ratio'])}.",
               "Totals: {clear_gains} clear gains, {clear_losses} clear losses, {better} materially better, "
               "{worse} materially worse.".format(**result["totals"])]
+    pdi = result["pdi"]
+    lines.append(f"Primal-dual integral ratio on all of A: {ratio_text(pdi['ratio'])} on {pdi['instances']} instances "
+                 f"(band {pdi['band']:.3f}).")
     if result["step_instances"]:
         lines += ["", "Suggested steps:"]
         for step, names in result["step_instances"].items():

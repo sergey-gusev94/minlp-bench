@@ -5,8 +5,8 @@ tools/tables.py all compute through this module, which uses only the standard
 library. A row is one instances.csv row, as a dict of columns. Old files lack
 some columns; a missing column reads as None, which means unknown.
 
-Metrics are computed per time limit and never mixed. An instance of the affected
-set A is judged at the longest limit it ran.
+An instance of the affected set A is judged at the longest limit it ran. Metrics
+stay separate by limit except for the PDI ratio, which covers all judged A rows.
 """
 import csv
 import io
@@ -691,6 +691,12 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
         remaining -= {r["instance"] for r in judged[tl]}
     noise_by_limit = {tl: noise_at(noise, tl) for tl in paired}
     A = {tl: affected_metrics(judged[tl], tl, noise_by_limit[tl]) for tl in paired if judged[tl]}
+    pdi_pairs = pairs_of([r for rows in judged.values() for r in rows], "pdi")
+    # The mean shifted log ratio has variance sum(n_t * s_t**2) / N**2.
+    # Unknown s contributes zero, as in band(); apply the 1% floor once overall.
+    pdi_variance = sum(m["pdi_instances"] * (noise_by_limit[tl]["s"] or 0.0) ** 2 for tl, m in A.items())
+    pdi = {"ratio": sgm_ratio(pdi_pairs, 1.0), "instances": len(pdi_pairs),
+           "band": max(MIN_BAND, 2 * math.sqrt(pdi_variance) / len(pdi_pairs)) if pdi_pairs else MIN_BAND}
     outside = {tl: outside_metrics([r for r in paired[tl] if r["instance"] not in names], tl, noise_by_limit[tl],
                                    [r for r in paired[tl] if r["instance"] in names and acted(r) is False])
                for tl in paired}
@@ -759,7 +765,7 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
                        for tl in paired if tl <= 60}
         return {"recommended": recommended, "next_action": action, "close_call": close, "class": feature_class,
                 "safe": safe, "no_harm": no_harm, "benefit": benefit, "benefit_routes": list(met),
-                "hidden_harm": hidden_harm, "step_instances": steps, "repeats": repeats,
+                "hidden_harm": hidden_harm, "pdi": pdi, "step_instances": steps, "repeats": repeats,
                 "reasons": reasons, "notes": notes, "flags": flags,
                 "correctness": problems, "unpaired": unpaired, "cost": cost,
                 "totals": {"clear_gains": gains, "clear_losses": losses, "better": better, "worse": worse},
@@ -850,25 +856,23 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
 
     speed = any(m["sgm_finished"] is not None and m["sgm_finished"] <= 1 - m["band_finished"]
                 and m["seconds_saved"] >= saved_goal(tl) for tl, m in A.items())
-    pdi_known = [m["pdi_ratio"] for m in A.values() if m["pdi_ratio"] is not None]
-    if not pdi_known and better >= 3:
+    if pdi["ratio"] is None and better >= 3:
         notes.append("primal-dual integral unknown: the progress route uses the material counts only")
     expected = sum(math.ceil(noise_by_limit[tl]["r"] * m["unfinished"]) for tl, m in A.items())
     if better >= 3 and better <= expected:
         notes.append(f"the {better} materially better instances are within noise: self-comparisons give "
                      f"about {expected} material changes among this many unfinished instances")
     routes = {"clear gains": gains - losses >= 3 if feature_class == "B" else gains >= 1, "speed": speed,
-              "progress": better >= 3 and better > expected and all(p <= PDI_GOAL for p in pdi_known)}
+              "progress": better >= 3 and better > expected and within(pdi["ratio"], PDI_GOAL)}
     route_met = any(routes.values())
     hidden_harm = worse > max(better / 3, allowance)
     harmed = sorted(n for m in A.values() for n in m["worse"])
     if hidden_harm:
         reasons.append(f"{worse} materially worse unfinished instances against {better} better (noise allows {allowance})")
-    for tl, m in A.items():
-        if m["pdi_ratio"] is not None and m["pdi_ratio"] > 1 + m["pdi_band"]:
-            hidden_harm = True
-            harmed = sorted(set(harmed) | set(m["names"]))
-            reasons.append(f"primal-dual integral ratio on A at {tl:g} s is {m['pdi_ratio']:.3f}, above 1 + {m['pdi_band']:.3f}")
+    if not within(pdi["ratio"], 1 + pdi["band"]):
+        hidden_harm = True
+        harmed = sorted(set(harmed) | {n for m in A.values() for n in m["names"]})
+        reasons.append(f"primal-dual integral ratio on all of A is {pdi['ratio']:.3f}, above 1 + {pdi['band']:.3f}")
     benefit = route_met
     if route_met:
         notes.append("benefit routes met: " + ", ".join(k for k, v in routes.items() if v))
