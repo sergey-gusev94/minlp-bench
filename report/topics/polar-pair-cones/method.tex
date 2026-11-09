@@ -326,7 +326,8 @@ SCIP recognizes once per solving stage, including a new stage after a restart.
 Discopt caches box-independent recognition per native DAG for the current solve.
 Both use deterministic work limits, not a wall-clock admission deadline. SCIP
 caps two million visits and 32768 product records. Discopt caps the raw prefilter
-at 200000 nodes, canonicalization at two million expression visits, intern/child
+at 200000 variable, root and child references, duplicates included, and
+canonicalization at two million expression visits, intern/child
 entries and sum/product normalization steps, and recognition at two million
 counted operations and 32768 terms. Only discopt truncates cone specifications
 at 8192. A local distribution has at most eight terms. Refusing optional rows
@@ -522,7 +523,11 @@ The default-off switches are \texttt{DISCOPT\_POLAR\_SHARING=1},
 McCormick separation loop. All switches off means no polar scan or mutation.
 A bounded raw DAG prefilter precedes canonicalization with the deterministic
 work budget above; complete matching uses content-addressed nodes and exact
-rational coefficients. Its feature class is C.
+rational coefficients, whose operand sizes are checked before each operation and
+refuse above 16384 bits. Its feature class is C. The switches are read when the
+module is imported; with all of them off, \texttt{Model.solve} and
+\texttt{solve\_model} are the unmodified original functions, so the call stack
+is the one of the solver without the feature.
 
 Matched solves enter a scoped safe sine/cosine policy at public
 \texttt{Model.solve} entry, before its convex probes or preprocessing. Direct
@@ -534,11 +539,19 @@ inherit the same safe policy; a refused outer solve blocks nested activation
 on inherited bounds. Original rows and variables remain checked by their
 original evaluator. The frozen baseline is unchanged.
 
-The outer admission wrapper starts the owner's solve clock before the gate,
-for both admission and refusal. The requested time limit stays intact; ordinary
-prework accounting forwards the remaining budget to nested calls, without
-charging the gate twice. This accounting changes no operation-count admission
-decision; switch-off calls retain their ordinary clock.
+For an admitted solve, the outer admission wrapper starts the owner's solve
+clock before the gate. The requested time limit stays intact; ordinary prework
+accounting forwards the remaining budget to nested calls, without charging the
+gate twice. A refused solve runs the ordinary solver with its ordinary budget,
+exactly as with the switch off: recognition works on a private copy of the model
+with private caches, unsupported constraint kinds refuse before canonicalization,
+and an error inside the gate refuses. Models backed by bulk linear builder rows
+refuse before any copy; other copies are charged to a separate capped work
+allowance. Cold imports, the budgeted copy check and the isolated model copy are additive
+gate work outside a refused solve's
+ordinary budget, reported in the activity marker; ordinary preprocessing keeps
+its existing budget. This accounting changes no
+operation-count admission decision; switch-off calls retain their ordinary clock.
 
 Cache the box-independent product/group recognition per DAG in the solve
 state. Reuse the builder's flat variable list and construct monic and switched
