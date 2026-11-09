@@ -28,6 +28,8 @@ from tools.metrics import (done, family_text, is_paired, latest_decisions, ratio
 
 SOLVERS = ("scip", "discopt")
 FEATURE_TO_TOPIC = {("scip", "boolean-lowreach"): "boolean-exact",
+                    ("scip", "composite"): "composite-envelopes",
+                    ("discopt", "composite"): "composite-envelopes",
                     ("scip", "shared-scalar-cubic-cuts"): "shared-scalar-graphs",
                     ("discopt", "shared-scalar-cubic-cuts"): "shared-scalar-graphs"}
 SOLVER_NAMES = {"scip": "SCIP", "discopt": "Discopt"}
