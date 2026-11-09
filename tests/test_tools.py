@@ -143,6 +143,18 @@ class DecideCommandTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(label, result.stderr)
 
+    def test_the_integral_report_shows_both_all_of_a_and_per_limit_ratios(self):
+        with tempfile.TemporaryDirectory() as d:
+            short = self.write_run(d, "short", 60,
+                                   [row("a") | {"base_pdi": 9.0, "cand_pdi": 4.0},
+                                    row("b") | {"base_pdi": 9.0, "cand_pdi": 9.0}])
+            long = self.write_run(d, "long", 600, [row("b") | {"base_pdi": 99.0, "cand_pdi": 24.0}])
+            result = self.run_decide(short, long, "--class", "B")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Primal-dual integral ratio on all of A: 0.354 on 2 instances (band 0.010)", result.stdout)
+            self.assertIn("Primal-dual integral ratio: 0.500 on 1 instances", result.stdout)
+            self.assertIn("Primal-dual integral ratio: 0.250 on 1 instances", result.stdout)
+
     def test_the_named_feature_reaches_the_rule(self):
         with tempfile.TemporaryDirectory() as d:
             gain = row("a", 60.0, 20.0, "limit", "solved")
@@ -841,12 +853,15 @@ class TableDecisionTest(unittest.TestCase):
     def test_the_outcome_comes_from_all_limits_together(self):
         # At 60 s alone there is no benefit. At 600 s the instance speeds up clearly.
         self.ledger(self.row())
-        self.write_run("6", 60, [row("a", 60.0, 60.0, "limit", "limit"), row("b")])
-        self.write_run("7", 600, [row("a", 500.0, 300.0)])
-        (self.lists / "scip-x.txt").write_text("a\n")
+        self.write_run("6", 60, [r | {"base_pdi": 60.0, "cand_pdi": 60.0}
+                                  for r in [row("a", 60.0, 60.0, "limit", "limit"), row("b")]])
+        self.write_run("7", 600, [row("a", 500.0, 300.0) | {"base_pdi": 499.0, "cand_pdi": 249.0}])
+        (self.lists / "scip-x.txt").write_text("a\nb\n")
         text = self.results()
         self.assertIn("from all limits: on.", text)
         self.assertEqual(text.count("Recommended outcome"), 1)
+        self.assertIn("Primal-dual integral ratio on A & 1.000 & 0.500", text)
+        self.assertIn("Primal-dual integral ratio on all of A: 0.707 on 2 instances (band 0.010)", text)
 
     def test_runs_with_different_options_are_not_judged_together(self):
         self.ledger(self.row())
