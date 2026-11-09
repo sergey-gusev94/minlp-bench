@@ -219,6 +219,9 @@ def results_table(found, affected, solver, noise, feature_class):
         note += (f" A repeat run at {repeat['time_limit']:g} s on {repeat['instances']} instances is not part of these numbers: "
                  f"{len(repeat['clear_gains'])} clear gains, {len(repeat['clear_losses'])} clear losses, "
                  f"SGM ratio {ratio_text(repeat['sgm_finished'])}, {len(repeat['class_changes'])} instances with another class.")
+    pdi = combined["pdi"]
+    note += (f" Primal-dual integral ratio on all of A: {ratio_text(pdi['ratio'])} on {pdi['instances']} instances "
+             f"(band {pdi['band']:.3f}).")
     return (table(["Metric"] + [f"{tl:g} s" for tl in limits], rows, "l" + "r" * len(limits))
             + f"\n\\noindent Recommended outcome for class {tex(feature_class)}, from all limits: {tex(combined['recommended'])}.{note}\n")
 

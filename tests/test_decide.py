@@ -848,6 +848,8 @@ class ProgressTest(unittest.TestCase):
     def test_without_an_integral_the_material_counts_decide(self):
         result = self.decide(self.rows(3))
         self.assertEqual(result["recommended"], "on")
+        self.assertIsNone(result["pdi"]["ratio"])
+        self.assertEqual(result["pdi"]["instances"], 0)
         self.assertTrue(any("material counts only" in n for n in result["notes"]))
 
     def test_a_better_count_within_noise_gives_no_benefit(self):
@@ -953,6 +955,72 @@ class ClassPopulationTest(unittest.TestCase):
 
 
 class PerLimitTest(unittest.TestCase):
+    def test_partial_step_2_uses_one_integral_ratio_over_all_of_a(self):
+        def moved(i, time, ratio):
+            return row(f"b{i}", limit(80.0, time=time, pdi=time),
+                       limit(90.0, time=time, pdi=(time + 1) * ratio - 1, acted=1), ref=100.0)
+
+        idle = [row(f"idle{i}", limit(80.0, pdi=60.0), limit(80.0, pdi=60.0, acted=0), ref=100.0)
+                for i in range(10)]
+        at_60 = [moved(i, 60.0, 0.5) for i in range(3)] + idle
+        # Only the three improved models and one unchanged model run at 600 s.
+        at_600 = [moved(i, 600.0, 0.2) for i in range(3)] + [
+            row("idle0", limit(80.0, time=600.0, pdi=600.0),
+                limit(80.0, time=600.0, pdi=600.0, acted=0), ref=100.0)]
+        names = names_of(at_60)
+        self.assertEqual(run(at_60, names)["recommended"], "on")
+        result = recommend([(at_60, 60.0), (at_600, 600.0)], names, "G", None, True)
+        self.assertEqual(result["affected"]["60"]["pdi_ratio"], 1.0)
+        self.assertAlmostEqual(result["affected"]["600"]["pdi_ratio"], 0.2 ** (3 / 4))
+        self.assertAlmostEqual(result["pdi"]["ratio"], 0.2 ** (3 / 13))
+        self.assertEqual(result["pdi"]["instances"], 13)
+        self.assertEqual(result["benefit_routes"], ["progress"])
+        self.assertFalse(result["hidden_harm"])
+        self.assertEqual(result["recommended"], "on")
+
+    def test_per_limit_and_all_of_a_integral_rules_agree_when_ratios_agree(self):
+        for ratio, recommendation in ((0.9, "on"), (0.97, "not-merged"), (1.1, "not-merged")):
+            with self.subTest(ratio=ratio):
+                def moved(i, time):
+                    return row(f"b{i}", limit(80.0, time=time, pdi=time),
+                               limit(90.0, time=time, pdi=(time + 1) * ratio - 1), ref=100.0)
+                at_60 = [moved(i, 60.0) for i in range(3)]
+                at_600 = [moved(0, 600.0)]
+                result = recommend([(at_60, 60.0), (at_600, 600.0)], names_of(at_60), "G", None, True)
+                self.assertAlmostEqual(result["pdi"]["ratio"], ratio)
+                self.assertEqual(result["pdi"]["band"], 0.01)
+                self.assertEqual(result["recommended"], recommendation)
+                self.assertEqual(result["hidden_harm"], ratio > 1.01)
+
+    def test_hidden_harm_uses_the_combined_integral_and_noise_variance(self):
+        at_60 = [GAIN | {"base_pdi": 10.0, "cand_pdi": 10.0},
+                 row("solved", base={"pdi": 10.0}, cand={"pdi": 10.0}),
+                 row("unfinished", limit(80.0, pdi=60.0), limit(80.0, pdi=60.0), ref=100.0),
+                 row("unknown", base={"pdi": 10.0}),
+                 QUIET | {"base_pdi": 1.0, "cand_pdi": 1000.0}]
+        noises = noise(s=0.1)
+        noises["limits"].update(noise(s=0.2, at="600")["limits"])
+        for ratio, recommendation in ((1.13, "on"), (1.14, "off")):
+            with self.subTest(ratio=ratio):
+                at_600 = [row("long", limit(80.0, time=600.0, pdi=600.0),
+                              limit(80.0, time=600.0, pdi=601.0 * ratio ** 4 - 1), ref=100.0)]
+                result = recommend([(at_60, 60.0), (at_600, 600.0)],
+                                   ["gain", "solved", "unfinished", "unknown", "long"], "G", noises, True)
+                self.assertEqual(result["pdi"]["instances"], 4)  # excludes unknown pairs and outside A
+                self.assertAlmostEqual(result["pdi"]["ratio"], ratio)
+                self.assertAlmostEqual(result["pdi"]["band"], 2 * (3 * 0.1 ** 2 + 0.2 ** 2) ** 0.5 / 4)
+                self.assertGreater(result["affected"]["600"]["pdi_ratio"],
+                                   1 + result["affected"]["600"]["pdi_band"])
+                self.assertEqual(result["recommended"], recommendation)
+                self.assertEqual(result["hidden_harm"], recommendation == "off")
+
+    def test_unknown_integral_at_longest_limit_does_not_reuse_the_shorter_one(self):
+        at_60 = [row("a", base={"pdi": 10.0}, cand={"pdi": 100.0})]
+        at_600 = [row("a")]
+        result = recommend([(at_60, 60.0), (at_600, 600.0)], ["a"], "G", None, True)
+        self.assertIsNone(result["pdi"]["ratio"])
+        self.assertEqual(result["pdi"]["instances"], 0)
+
     def test_an_a_instance_is_judged_at_the_longest_limit_it_ran(self):
         at_60 = [row("a", limit(80.0, time=60.0), limit(80.0, time=60.0), ref=100.0), QUIET, row("b", cand={"time": 10.0})]
         at_600 = [row("a", {"time": 500.0, "obj": 100.0, "bound": 100.0}, {"time": 300.0, "obj": 100.0, "bound": 100.0}, ref=100.0)]
