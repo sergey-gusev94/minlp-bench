@@ -22,9 +22,19 @@ python3 tools/decide.py report/data/scip-x/<run60> report/data/scip-x/<run600> \
   --class G --noise report/noise/scip.json --reference report/data/scip-baseline/<self600>
 ```
 
-Metrics are computed per time limit and never mixed. Correctness and the outside-A
-metrics come from each run's own rows, and an instance of A is judged at the longest
-limit it ran. A comes from the list stored in `run.json` unless `--affected` is given. Runs at
+Correctness and the outside-A metrics come from each run's own rows, and an instance of A
+is judged at the longest limit it ran. Metrics stay separate by limit except for the
+primal-dual integral (PDI): its single SGM ratio covers all judged A instances with known
+PDI in both arms, using a shift of 1 at every limit. The progress and hidden-harm
+conditions use this ratio; per-limit ratios remain in the report for information.
+For hidden harm, the combined band is `max(0.01, 2*sqrt(sum(n_t*s_t^2))/N)`, where
+`n_t` is the number of known PDI pairs judged at limit `t`, `s_t` is that limit's noise
+standard deviation, and `N = sum(n_t)`. This combines log-ratio variances and reduces
+to the existing band at a single limit. As with a single-limit band, an unknown
+standard deviation contributes zero and the 0.01 floor still applies. If no PDI pair
+is known, PDI blocks neither progress nor hidden harm.
+
+A comes from the list stored in `run.json` unless `--affected` is given. Runs at
 one limit that share no instance are merged. A run that shares an instance with a larger one is
 a repeat: it is reported apart and counts only for correctness. The runs must have the same
 solver, commits, options, feature and affected set, or `decide.py` refuses them, so queue later
