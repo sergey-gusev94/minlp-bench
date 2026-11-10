@@ -142,9 +142,14 @@ that their pattern bound is redundant.
 
 \subsection{Complete pattern generation}
 
-Here and below, tests that remove assignments obey the numerical contract
-below. An exact-positive violation inside its allowance refuses the attempt.
-The following pruning arguments apply only with a certified strict margin.
+Generate the pool for the exact stored-data model: a positive exact residual
+excludes a pattern, and a positive exact lower residual bound excludes a
+subtree. No native acceptance allowance is subtracted during enumeration
+($\eta_{\rm enum}=0$, with exact arithmetic, not a native tolerance test).
+Independently track whether each exclusion also has the strict margin needed
+for partial-bound publication under the numerical contract below. An
+ambiguous margin disables only that publication; exact enumeration and the
+optimality search continue within their budgets.
 
 For a quadratic private inequality $g\le h$, fix variables to zero or one.
 Let $P$ be those fixed to one and $H$ the free variables. With each unordered
@@ -161,8 +166,10 @@ For every completion $A\subseteq H$,
 Indeed every selected linear increment is bounded below by $\ell(v)$;
 negative products between selected free variables are counted twice on the
 right and other negative terms only weaken it. A subtree can be excluded when
-the right side exceeds $h$ by more than the row's allowance. Otherwise branch,
-or refuse if a complete assignment has an ambiguous row test.
+the right side exceeds $h$ exactly. For partial publication the same excluded
+subtree must also have a certified residual lower bound greater than the
+publication allowance on at least one applicable row; otherwise disable
+publication. Branch if no exact exclusion is proved.
 
 If all $\ell(v)\ge0$, every actual free-variable increment is nonnegative.
 The feasible completions are down-closed. Adding free variables in increasing
@@ -188,9 +195,11 @@ Indeed the exact increment is $\sum_{v\in A}\widetilde a_v+
 the $k$ smallest conditioned coefficients; its quadratic part is at least
 minus the $\binom k2$ largest free--free negative magnitudes. Interactions
 with fixed-one variables occur only in $\widetilde a$, not in that second sum.
-If this exceeds $h$ with the required allowance at $k=K+1$, no feasible
+If this exceeds $h$ exactly at $k=K+1$, no exact-feasible
 extension has size greater than $K$: a larger one would contain a feasible
 $(K+1)$-subset. The count is at most $\sum_{j=0}^K\binom{|H|}{j}$.
+Using this exclusion in a partial-bound certificate additionally requires
+that its residual lower bound exceed the publication allowance.
 Without monotonicity charge $2^{|H|}$ instead, and sum over all branches of
 previously decided variables. A count upper bound above budget is not a proof
 that the actual pool is too large; a capped enumeration can still succeed.
@@ -232,7 +241,10 @@ each element individually does not imply that assumption.
 
 Use the master LP over the complete pool as the primary multiplier proposal:
 SCIP's LPI/SoPlex or Discopt's HiGHS, with one thread and the shared deadline
-and storage limits. A pool scan may price its columns without materializing
+and storage limits. Skip the LP proposal if the combined pool, matrix, solver
+copies and working storage would exceed the 256~MiB private-storage cap or
+cannot be bounded before allocation, even when the pool itself fits.
+A pool scan may price its columns without materializing
 the full LP matrix, but every certificate still scans the complete pool.
 Neither LP status nor dual feasibility reported in floating point is trusted;
 apply the share correction to any finite returned multipliers. Keep the
@@ -248,8 +260,9 @@ improvement, and stop on zero norm, the iteration cap or the deadline. A
 zero norm is not itself an integer optimality proof. Greedily taking disjoint
 columns in increasing reduced cost per element supplies trial incumbents;
 if it leaves uncovered elements it supplies nothing. Without an incumbent,
-use a bounded initial step schedule and publish only a certified bound unless
-a complete feasibility search succeeds. No reference optimum enters ascent.
+use a bounded initial step schedule. A bounded feasibility search can supply
+only a private incumbent for ascent and the target ladder; that point is
+never exported. No reference optimum enters ascent.
 All trial incumbents remain private cutoffs: neither a greedy cover nor an
 interrupted search exports a point to the ordinary solver.
 
@@ -326,8 +339,8 @@ below its target proves the global optimum by the filter. Failure at
 $U_{\rm inc}$ proves the incumbent optimal. Since $(5/4)^{13}>16$, there
 are at most fourteen rounds, all subject to one shared work budget. Compute
 targets as exact rationals. Without a known partition do not run this ladder.
-A budgeted feasibility search can supply one; exhaustion publishes no
-infeasibility claim.
+A budgeted feasibility search can supply a private incumbent for this ladder;
+its point is never exported, and exhaustion publishes no infeasibility claim.
 
 Here $\gamma$ is the rational gcd of the nonconstant coefficients of the
 substituted binary objective $F$, with the constant $\kappa$ removed,
@@ -357,9 +370,12 @@ adapter can use bounded arbitrary integers with the same 128-bit admission
 limit. Allowance calculations use outward-rounded intervals, rounded upward to a
 finite dyadic bound before row comparisons; they need not multiply rational
 tolerance denominators into the integer row scale. No rational reconstruction
-is needed. Underflow, nonfinite values and
-an uncertifiable evaluation order also refuse.
+is needed. Uncertified conversions and nonfinite coefficients refuse exact
+capture. An uncertifiable source evaluation error or acceptance allowance
+disables partial publication; a finish still requires exact and native checks
+of the winner.
 
+\paragraph{Separate publication certificate.}
 For each source row $g(x)\le h$ obtain a certified upper allowance $\tau_j$
 for its native acceptance rule and an outward evaluation error bound $\phi_j$.
 Evaluate both sides of equalities and ranged rows. For a polynomial with
@@ -374,16 +390,24 @@ moves each coordinate at most $\eta$. Degrees and magnitudes are taken before
 any cancellation or binary substitution. The extra factor two is a conservative
 margin, not permission to skip the actual solver's acceptance rule.
 
-Use three outcomes at an integral pattern: an exact residual at most zero
-passes; a residual greater than $A_j$ excludes it; every residual in
-$(0,A_j]$ refuses the \emph{whole attempt}, with no model changes. A subtree
-is excluded only when a certified lower residual bound exceeds $A_j$.
-Thus an excluded subtree cannot contain the rounding of any point accepted
-on the original rows: such a point's rounded residual is at most
-$\tau_j+\phi_j+\eta H_j$. Exact-zero rows still need the native final check
-on an actual incumbent. Triangle, one-hot and switch rows have integer
-residuals; requiring their corresponding $A_j<1$ proves their rounded
-combinatorial meaning too. Bounds use the same three outcomes.
+Use three outcomes for this certificate at an integral pattern: an exact
+residual at most zero passes; a residual greater than $A_j$ certifies its
+exclusion also for publication; a residual in $(0,A_j]$ is ambiguous and
+refuses \emph{partial-bound publication only}. Every excluded subtree must
+likewise have a residual lower bound greater than $A_j$ on an applicable row.
+If that cannot be proved, disable publication for the solve, retaining the
+exact pool and search. Another row may certify the same exclusion.
+
+To prove the publication contract, round a native accepted point $x$ to $p$.
+Its residual on any source row is at most $\tau_j+\phi_j+\eta H_j$.
+Thus no exclusion with the required strict margin can contain $p$.
+Triangle, one-hot and switch rows have integer residuals; requiring their
+corresponding $A_j<1$ proves their exact combinatorial meaning at $p$.
+Apply the same test to bounds and fixed binaries. The representation theorem
+then maps $p$ to a cover in the exact pool. This is the extra premise needed
+to publish its lower bound to native search. It is not needed to optimize
+over exact-feasible points. Exact-zero rows still need the native final check
+on the winning point.
 
 SCIP's usual linear check is relative. For a finite side $h$ and feasibility
 tolerance $\epsilon<1$, an accepted violation is at most
@@ -392,17 +416,23 @@ $v$ has magnitude at most $|h|+v$. Its nonlinear check is absolute, but the
 adapter must respect all enabled scaling options. Use $\eta$ from SCIP's
 integrality test and an evaluation error bound on the stored expression tree.
 Discopt's canonical verifier checks bounds, snaps integer coordinates, and
-checks the original rows and objective at that snapped point. On that route
-$\eta=0$ for the row tests. Its scale-aware row allowance is bounded using
+checks the original rows and objective at that snapped point. Its final
+winner check therefore has no integrality perturbation. This does not set
+the allowance for publication. Its scale-aware row allowance is bounded using
 $10^{-6}\max(1,|\mathrm{rhs}|,\max_i|J_i(x)x_i|)$ over the binary box;
 additional distance caps only tighten acceptance. A bound sent to the ordinary
 solver must protect \emph{every} incumbent-accepting and cutoff route. Use its
-integrality tolerance for $\eta$ unless all those routes are proved to snap
-before checking rows and the objective; a single snapped verifier does not
-justify zero. If a route's acceptance allowance cannot be certified, refuse
-partial bound publication for that solve. Complete-proof finishes still need
-the canonical source check. Do not substitute the notes' older tolerance
-formula for this code contract.
+integrality tolerance for $\eta=\eta_{\rm pub}$ unless all those routes are
+proved to snap before checking rows and the objective; a single snapped
+verifier does not justify zero. Discopt uses $\eta_{\rm pub}=10^{-5}$ under
+its current acceptance rules, including routes accepting before snapping.
+SCIP uses its active integrality tolerance (normally $10^{-6}$).
+Use these publication values in $H_j$, $\phi_j$, $\tau_j$ and $A_j$ over
+the acceptance box, and in the objective allowance below; they do not change
+the exact enumeration tests. If a route's acceptance allowance cannot be
+certified, refuse partial publication for that solve. Complete-proof finishes
+still need the canonical source check. Do not substitute the notes' older
+tolerance formula for this code contract.
 
 \paragraph{Exact bound arithmetic.}
 Scale costs by their own common denominator $D_f$, which includes the halving
@@ -424,7 +454,9 @@ pattern pool gives no $m_e$ certificate, even if all elements have appeared.
 
 \paragraph{Publishing a partial bound.}
 The exact theorem bounds the integral objective. Protect native accepted
-points separately. If their rounded binaries belong to the certified pool,
+points separately. Require the separate publication certificate above;
+an ambiguous exclusion forbids this action even after a completed exact proof.
+If their rounded binaries belong to the certified pool,
 the substituted binary polynomial obeys
 $F(x)\ge\kappa+L-\eta H_F$, with $H_F$ defined as above for that full
 polynomial, including all carrier scaling. Without a carrier this is the
@@ -478,11 +510,25 @@ also need outward error allowances; if they cannot be bounded, refuse publicatio
 \paragraph{Certifying optimality.}
 A completed exact search certifies the original model's optimum only if its
 winning complete point satisfies every original row and bound exactly, has
-the certified full objective, and passes the native original-model verifier.
+full objective equal to $\kappa$ plus the proved master optimum (with an
+attaining carrier lift when present), and passes the native original-model verifier.
 If any check fails, refuse the planned finish; a claim that a relaxed or
 rounded-data optimum is the original optimum is forbidden. A failed native
 check cannot be replaced by feasibility on the pattern master. Also check
 the current transformed model before any solver mutation.
+
+The finish does not require the separate publication certificate. Indeed,
+every exact-feasible original binary point maps to a cover by the representation
+theorem, and exact enumeration retains every such cover. The bound and complete
+search exclude every cover cheaper than the winner. Without a carrier its
+cost is the full original objective. With a carrier, exact feasibility gives
+$J=B+a t\ge B+aG=F$ since $a>0$; the checked winning lift attains equality.
+Thus every exact-feasible original point has objective at least the winner's,
+and the original-row and objective checks prove attainment. The native check
+establishes that the solver can accept that exact winner. No rounding of other
+accepted points, and hence no $\eta_{\rm pub}$ or $A_j$, enters this proof.
+An ambiguous residual can therefore disable the native-search bound while
+leaving the exact finish available.
 
 When these checks pass, fixing the recognized binaries to the winner is an
 optimum-preserving \emph{strong dual reduction}: all remaining feasible points
@@ -583,13 +629,20 @@ no wrapper, hot-frame locals or callback stack depth.
 
 A complete certified winner returns through the existing exact-solve result
 route, after the canonical verifier on the source model and exact objective
-agreement. Set the original objective, an outward certified bound, and optimal
-status only from the complete proof. On interruption, preserve only fully
+agreement. Set the original objective, an outward bound on the exact-model
+optimum, and optimal status only from the complete proof. That exact result
+does not require a bound valid for all near-integral accepted points; a bound
+sent into ordinary search does. On interruption, preserve only fully
 certified bounds: $\kappa+L$ or the strongest completed failed target
 $\kappa+U_t$, with the publication allowances. Discard all private incumbents.
 Carry bounds into the ordinary solve through its owning root-bound interface; if no safe
 bound interface exists for a source shape, decline partial publication there
-until that small integration is implemented. Charge hook time against both
+until that small integration is implemented. Preserve a published bound through
+binary aliases: map its objective units and carry it into the inner
+\texttt{solve\_model} call on the aliased model. Guarding recursive feature
+entry must not drop the bound. Test that the inner root-bound interface
+actually consumes it; otherwise decline that publication path.
+Charge hook time against both
 solve and incumbent-extension budgets; include load time in end-to-end timing.
 Do not enable a general cut-pool or decomposition option to carry this bound.
 
@@ -608,6 +661,10 @@ The merge-equivalence check disables earlier on-features as required by the
 protocol. Separately test the source hook and fixing order with binary aliases
 and Discopt's Boolean exact feature on, so the periodic \texttt{main}
 comparison can exercise the new capability rather than discard its certificates.
+Include the bound-only SCIP case in the order test: the added carrier row can
+make \texttt{binaryaliases} on \texttt{main} refuse recognition. Its existing
+dominance map remains valid because the protected row holds at every original
+exact-feasible point; this interaction concerns performance and must be measured.
 
 \section{Evidence needed before implementation is accepted}
 
@@ -617,7 +674,19 @@ original optima on twelve of the thirteen completed-pool models, including the
 largest P pools. The remaining model, \texttt{sonet23v4}, has a complete pool
 but no completed optimality check. This supports a ceiling of thirteen exact
 finishes per solver if the integrated work fits half the remaining solve time,
-capped at 30~s; it does not establish that timing. The certified optimum
+capped at 30~s; it does not establish that timing. This ceiling concerns exact
+finishes and does not rely on publication margins. At Discopt's
+$\eta_{\rm pub}=10^{-5}$, the earlier all-boundaries diagnostic fails on seven
+complete-pool models, including all five E models. Partial-bound prospects
+use row-by-row margins at that tolerance, separately from this finish ceiling.
+A stored-binary64 diagnostic over 253 capacity rows reproduces all thirteen
+pool counts: six models pass its exclusion margins and the same seven have
+ambiguous exclusions, even allowing another row to certify a P exclusion.
+This supports only six partial-bound candidates under that conservative
+allowance, subject to production acceptance, objective and transport checks;
+it proves neither seven unavoidable refusals with tighter allowances nor an
+integrated activation count. The memo records the per-row evidence.
+The certified optimum
 $-30\,820$ for \texttt{sonet25v6} improves the inspected MINLPLib reference
 primal value $-30\,660$, whose primal and dual values were still different.
 This is an independently checked witness and proof, not a claim of literature
@@ -637,7 +706,8 @@ P encodings; the conditioned $10y-9xy\le5$ count example, with both row sides;
 an incomplete pool and an interrupted failed-target search that exports a
 proved bound but no point; and original versus
 master objective agreement for both senses. Numerical tests include near-integral
-points accepted on source rows, ambiguous capacities that must refuse, repeated
+points accepted on source rows; ambiguous capacities that disable partial
+publication but still permit a checked exact finish; repeated
 stored columns, cancellation, infinite row sides, overflow, a carrier with
 a nonzero linear objective part, the $4t$ allowance counterexample, and mixed
 snapped/unsnapped Discopt accepting routes. Include bound-side exhaustive checks, rather
