@@ -1,0 +1,445 @@
+\section{What the method does and why it should help}
+
+A mixing balance implies that material in a nonempty tank has a quality between
+those of its sources. A delivery that requires a quality outside this interval
+cannot carry material. Generic product propagation loses this information when
+the tank's volume can be zero. The proposed presolver recognizes the balance,
+certifies the signs of its weights, follows source dependencies, and removes
+impossible delivery capacity before ordinary search.
+
+There are two distinct statements. In exact arithmetic an impossible delivery
+is zero. Under the solver's acceptance rules it can carry a small amount because
+balances, gates and integrality have slack. This implementation plan therefore
+publishes outward delivery bounds, rather than substituting zero into a
+continuous column. A separate, budgeted network certificate can prove that even
+all tolerated deliveries together cannot meet demand. Both actions preserve
+every point admitted by the certified original-model acceptance rules, and hence
+the original optimum, infimum and unboundedness. They do not change the objective
+or discard original constraints.
+
+This is a capability for weighted-average mixing networks with specification-gated
+nonnegative flows. Tank names, period counts, coefficient values and benchmark
+identifiers are not recognition rules. The weighted-average observation itself
+is elementary; the work is its extraction from rows and the numerical certificate.
+Empty-tank representative choices, mode persistence, unconditional quality-box
+changes and general product separation are outside this version.
+
+\section{Exact mathematics}
+
+\subsection{Records and nonnegative weights}
+
+A record consists of a quality $x$, two finite equality rows, and an algebraically
+checked decomposition
+\begin{equation}\label{mixfix:record}
+ R:\quad xS=\sum_k u_kG_k,\qquad
+ E:\quad S=\sum_kG_k,\qquad S=\sum_p s_pp,\quad s_p>0.
+\end{equation}
+The partners $p$ and every member of each affine weight $G_k$ have nonnegative
+lower bounds. A source $u_k$ is a constant or $a_ku$ for another variable $u$;
+$a_k$ may have either sign. A variable source does not occur in $E$. A member
+belongs to one source group, and a variable-source group has zero constant.
+A constant in $E$ must be assigned together with the corresponding constant
+mass in $R$; a nonzero unmatched mass constant refuses an exact record.
+Sources of quality zero, including members absent from $R$, must be retained.
+
+Each weight needs a certificate of nonnegativity. The first certificate is a
+nonnegative affine combination of nonnegative variables and a nonnegative
+constant. The second permits one group $G_0$ with negative members. Its constant
+is nonnegative; every other group has zero constant and nonnegative members.
+For every negative member $o$ of $G_0$ and positive member $f$ of another group,
+require gates $o\le U_o z_o$, $f\le U_f y_f$ and a packing row
+$z_o+y_f\le1$, with genuine binary literals and finite nonnegative $U$.
+An exact zero upper bound can replace a gate. Complemented binaries are literals
+only after their affine substitution has been checked. An ungated fixed inflow
+in another group does not meet this certificate.
+
+\begin{lemma}\label{mixfix:weights}
+Either certificate implies $G_k\ge0$. If $S>0$, then $x$ is in the convex hull
+of the sources with positive weight.
+\end{lemma}
+\begin{proof}
+For the second certificate, if a negative member is positive, its gate is on.
+Packing turns every positive member of every other group off. Those groups are
+zero, and $E$ gives $G_0=S\ge0$. If all negative members are zero, every group is
+nonnegative directly. The first certificate is immediate. Divide $R$ by $S>0$
+and use $E$ to obtain nonnegative weights summing to one.
+\end{proof}
+
+The constant restriction is essential. With a fixed receipt of one unit at
+quality $0.5$, $V'=V-O+1$ and $xV'=0.9(V-O)+0.5$ admit $V=0.5$, $O=1$,
+$V'=0.5$, $x=0.1$. Packing against no variable inflow says nothing about the
+negative carry weight. Such a record must refuse the exclusivity certificate.
+
+\subsection{Conditional hulls and delivery exclusion}
+
+For each record keep its own event $S>0$. Its vanishing set $Z$ starts with the
+partners of $S$. If a certified zero-constant group has all positive members in
+$Z$, all its negative members can be added: when $Z=0$ its weight is nonpositive,
+and nonnegativity forces every negative member to zero. Using only groups with
+the relevant quality as source is a conservative implementation of this closure.
+
+Initialize each conditional hull to the quality's declared interval. For a record,
+take the interval hull of its live sources and intersect with the previous
+interval. A constant source contributes its singleton. A source $au$ may use
+$aH_r(u)$ only when every positive member of its group belongs to $Z_r(u)$;
+otherwise it uses the declared box of $u$. Several source records may be
+intersected only when the group's positive weight implies every corresponding
+source event is positive. A group with zero constant and no positive member
+that can be nonzero is dead. This version needs no stronger deadness rule.
+
+\begin{proposition}\label{mixfix:hull}
+After any finite number of these steps, $S_r>0$ implies $x\in H_r(x)$.
+If a gated delivery $w\in Z_r(x)$ has $w\le Uz$ and a specification
+$ax+bz\le r$ with binary $z$, and
+\begin{equation}\label{mixfix:miss}
+ \min_{v\in H_r(x)}av>r-b,
+\end{equation}
+then $w=0$ at every exactly feasible point.
+\end{proposition}
+\begin{proof}
+Induct on hull steps. A positive variable-source weight has a positive member,
+so membership of all such members in a source vanishing set implies a positive
+source event. The induction hypothesis bounds its quality. Lemma~\ref{mixfix:weights}
+then bounds the new average. Every intersection uses implications of this same
+event, so remains valid. If $w>0$, its gate has $z=1$ and its vanishing-set
+membership gives $S_r>0$. The specification contradicts \eqref{mixfix:miss}.
+\end{proof}
+
+An empty conditional hull says that its event cannot be positive, not that the
+quality variable has an empty domain. Different quadratic rows of the same
+quality remain different records. For example, $xa=0.2f$, $a=f$ and
+$xb=0.8g$, $b=g$ admit $x=0.2$, $a=f=1$, $b=g=0$. Intersecting the two
+conditional hulls unconditionally would incorrectly remove this point.
+Records sharing the same $R$ have positively proportional $S$ and may be
+combined after that fact is checked. Cycles use decreasing finite iteration
+from declared boxes; an unanchored circulating mixture can have any quality.
+There is no upward iteration from an empty source set.
+
+\section{Numerical contract}
+
+\subsection{Original acceptance bands}
+
+Every premise is captured in its original stored representation. On an enclosing
+box $B$, obtain certified bounds
+\[
+ x_j\in[\ell_j-b_j,u_j+\bar b_j],\quad
+ |z-\widehat z|\le\delta_z<1/2,\quad\widehat z\in\{0,1\},
+\]
+and $|R|\le\epsilon_R$, $|E|\le\epsilon_E$, or
+$a^Tx-r\le\epsilon_r$ for an inequality. All subsequent allowances are for the
+normalized rows in \eqref{mixfix:record}; division by a row scale divides its
+allowance by the absolute scale. Read actual parameters and the eligible solve
+route's checkers. Unknown acceptance rules, unbounded required expressions,
+nonfinite arithmetic or an unproved binary rounding interval refuse.
+
+For SCIP, nonlinear feasibility is absolute; linear feasibility can include
+relative comparison and, on a zero side, a largest-term scale. The allowance
+must cover both, including comparison arithmetic and \texttt{numerics/epsilon}.
+For discopt, the original verifier bounds row violation by
+\texttt{ABS\_TOL} times the larger of one, the side magnitude and
+$\max_j|x_j\partial_jR|$. Its distance cap only tightens that test. Also cover
+any eligible route with an absolute row checker; an absolute allowance of
+$10^{-4}$ is included in the conservative prototype union. Declared-bound
+slack uses \texttt{ABS\_TOL}+\texttt{BOUND\_REL\_TOL}|\text{bound}|;
+integrality uses \texttt{INT\_TOL}. A route with looser bounds requires a larger
+adapter or refusal. Do not substitute \texttt{BOUND\_REL\_TOL} for the row's
+relative coefficient.
+
+Here is a finite way to certify the adapter. Evaluate an uncancelled expression
+majorant and its gradient majorant on $B$. For each arithmetic node maintain an
+absolute error enclosure. With $u=2^{-53}$, $\eta=2^{-1074}$, operand magnitude
+bounds $M_i$ and errors $F_i$, addition and multiplication permit
+\begin{align*}
+ F_+&=F_1+F_2+u(M_1+M_2+F_1+F_2)+\eta,\\
+ F_\times&=M_1F_2+M_2F_1+F_1F_2
+       +u(M_1+F_1)(M_2+F_2)+\eta.
+\end{align*}
+The triangle inequality and $|\operatorname{fl}(v)-v|\le u|v|+\eta$ prove
+these recurrences; subtraction uses the addition bound. The same construction
+covers supported derivative programs and comparison arithmetic. Overflow or
+an unsupported operation refuses. Add this evaluation error to the native
+acceptance allowance. If a proposed mixing decomposition differs from the
+stored polynomial, add the exact interval bound on that difference as well.
+For instance, stored $0.18$ need not equal stored $0.2$ times stored $0.9$.
+A tiny discrepancy is a paid residual, never an exact identity obtained by
+rounding coefficients to a preferred decimal.
+
+Duplicate entries in a SCIP linear row refuse unless their uncancelled native
+evaluation is certified. Affine rows stored as nonlinear expressions need their
+expression error paid too. Sides at the solver's infinity threshold are not
+finite equalities. No transformed-row tolerance is silently substituted for
+an original-row allowance.
+
+The protocol's three outcomes apply to every row-based exclusion: exact
+satisfaction is admissible; a violation strictly beyond the containing native
+allowance may exclude; a smaller positive violation refuses that attempted
+certificate. An interval or certificate whose strict sign cannot be established
+also refuses. No partial unverified certificate changes the model.
+
+\subsection{Weights and quantitative vanishing}
+
+Write $G=c+\sum_{P}g_ww-\sum_N h_oo$, with positive $g,h$.
+A bounds certificate gives $G\ge-\gamma$ with $\gamma=\sum_Pg_wb_w$.
+For the exceptional exclusivity group use
+\begin{align*}
+ \gamma_B&=\sum_Nh_o e_o+\sum_Pg_wb_w,\\
+ \gamma_A&=\epsilon_E+\sum_ps_pb_p+
+              \sum_{k\ne0}\sum_{w\in P_k}g_we_w,\qquad
+ \gamma_0=\max(\gamma_A,\gamma_B),\\
+ e_w&=U_w\delta_w+\epsilon_{\mathrm{gate}(w)}.
+\end{align*}
+For each packed pair first certify
+$\epsilon_{\mathrm{pack}}+\delta_z+\delta_y<1$; then their rounded bits cannot
+both be one. If all negative-member bits are zero, $\gamma_B$ bounds the
+negative weight. Otherwise a negative-member bit is one, every other-group
+bit is zero, and $E$ gives the bound $\gamma_A$. This proves $G\ge-\gamma_0$.
+An upper-bound-zero member uses its containing upper slack in place of $e_w$.
+Larger packing rows require their other literals' lower slacks; the first
+implementation can simply refuse them.
+
+Put $\widetilde S=S+\beta$, $\beta=\sum_ps_pb_p$, so
+$\widetilde S=\sum_ps_p(p+b_p)\ge0$.
+Quantitative vanishing witnesses have the form
+\begin{equation}\label{mixfix:domination}
+ w\le\kappa_w\widetilde S+\eta_w,\qquad\kappa_w,\eta_w\ge0.
+\end{equation}
+A partner $p$ starts with $(\kappa,\eta)=(1/s_p,0)$. From a zero-constant
+group with $G\ge-\gamma$, witnesses for all positive members give, for a
+negative member $o$,
+\[
+ \kappa_o=\frac{\sum_Pg_w\kappa_w}{h_o},\qquad
+ \eta_o=\frac{\gamma+\sum_Pg_w\eta_w+\sum_{v\in N\setminus\{o\}}h_vb_v}{h_o}.
+\]
+Rearrange $G\ge-\gamma$ and use $v\ge-b_v$ to prove the formula.
+It retains the leakage lost by a purely logical vanishing set.
+
+\subsection{Individual delivery bounds}
+
+For either sign $\sigma\in\{-1,1\}$ and threshold $h$, certify a mass deficit
+\begin{equation}\label{mixfix:deficit}
+ (h-\sigma x)_+\widetilde S\le D,\qquad D\ge0.
+\end{equation}
+Here $v_+=\max(v,0)$. Define containing box quantities
+$R_v=\max(0,h-\min_B\sigma v)$ and
+$Q_v=\max(0,\max_B\sigma v-h)$.
+For a source group, bound
+$(h-\sigma u_k)_+G_k^+\le T_k$ and $G_k^-\le\gamma_k$.
+Then a containing deficit for its record is
+\begin{equation}\label{mixfix:recurrence}
+ D=\epsilon_R+|h|\epsilon_E+R_x\beta+
+                  \sum_k(T_k+Q_{u_k}\gamma_k).
+\end{equation}
+\begin{proof}
+Subtract $hE$ from $\sigma R$ and split each signed weight into positive and
+negative parts. Positive parts contribute at most $T_k$, negative parts at
+most $Q_{u_k}\gamma_k$. Replacing $S$ by $\widetilde S$ costs $R_x\beta$.
+If $h-\sigma x\le0$, the left side of \eqref{mixfix:deficit} is zero and the
+right side is nonnegative. Otherwise the preceding calculation applies.
+\end{proof}
+
+A finite box gives an initial deficit. A constant source has
+$T_k=(h-\sigma u_k)_+\max_B G_k^+$. For a variable source $au$, use the
+upstream deficit with sign $\operatorname{sign}(\sigma a)$ and threshold
+$h/|a|$; the case $a=0$ is constant. If the group's positive members have
+witnesses relative to that source record, then
+\[
+ G_k^+\le K\widetilde S_u+H,\quad
+ K=\sum_Pg_w\kappa_w,\quad
+ H=\sum_Pg_w\eta_w+\sum_Nh_ob_o,
+\]
+so $T_k\le |a|KD_u+R_{au}H$.
+Iterate by taking the smaller of an already certified deficit and a new one.
+Every iterate has a finite proof from box bounds; cycles create no circular
+certificate. A work limit keeps an earlier certificate or refuses.
+
+Normalize the rejecting specification to $\sigma x\le t$ on the gate's
+near-one branch. For $ax+bz\le r$ its outward side is
+\[
+ t={r-b+|b|\delta_z+\epsilon_{\mathrm{spec}}\over |a|},
+ \qquad\sigma=\operatorname{sign}(a).
+\]
+Choose $h$ on the excluded side and require $g=h-t>0$.
+Equations~\eqref{mixfix:deficit} and \eqref{mixfix:domination} give
+$w\le\kappa_wD/g+\eta_w$ on that branch. On the near-zero branch the gate
+gives $w\le e_w$. Therefore publish only the containing cap
+\begin{equation}\label{mixfix:cap}
+ w\le\max(e_w,\kappa_wD/g+\eta_w).
+\end{equation}
+Round it upward, retain the original lower bound and all premise rows, and
+skip a cap that does not improve the current upper bound. If installation would
+conflict with an existing lower bound or would round or aggregate the column to
+zero, refuse that installation unless its acceptance contract is independently
+certified. Such a conflict alone is not the network infeasibility certificate.
+A continuous cap is not rounded down to zero. In particular $\epsilon$-sized stock with an
+out-of-hull quality can satisfy the original rows; it must survive.
+
+\subsection{A network certificate without repeated error counting}
+
+Applying \eqref{mixfix:recurrence} independently on every path can count the same
+upstream deficit many times. For a closed network there is a simpler aggregate
+certificate. It is used only to verify an infeasibility claim, not as a general
+separator.
+
+Choose records whose internal source edges have coefficient one, and a threshold
+$h$ such that every boundary source has $\sigma q\ge h$.
+Each node $i$ has quality $c_i$, stock $S_i$, and incoming affine edge weights
+$G_e$. An edge is one shared expression, with one source and one destination;
+its source quality is exactly the quality used in the destination balance.
+Every internal node must have the polynomial partition identity
+\begin{equation}\label{mixfix:partition}
+ \sum_{e\text{ leaving }i}G_e=S_i.
+\end{equation}
+The outgoing edges include unconsumed terminal stock and all delivery or disposal
+sinks. Reject a missing, duplicated or rescaled flow unless the identity and
+source mass identity are certified, with any remainder paid as an additional
+allowance. In a tank, the outgoing carry weight is $V-O$, the individual
+outflows sum to $O$, and their sum is $V$. This is a coefficient identity,
+not an assumption that tolerated balance rows hold exactly.
+
+Let $d_i=(h-\sigma c_i)_+$, $R_i=\max_Bd_i$, and
+$Q_i=\max_B(\sigma c_i-h)_+$. Let every edge have $G_e\ge-\gamma_e$.
+Define $\beta_i$ as before. A containing total error is
+\begin{align}\label{mixfix:networkerror}
+ \mathcal E={}&\sum_i(\epsilon_{R_i}+|h|\epsilon_{E_i}+R_i\beta_i)\notag\\
+       &+\sum_{e\text{ entering a node}}Q_{\mathrm{src}(e)}\gamma_e\notag\\
+       &+\sum_{e\text{ leaving an internal node}}R_{\mathrm{src}(e)}\gamma_e.
+\end{align}
+Boundary sources have $R=0$; their $Q\gamma$ terms are still paid.
+A sink's bound slack gives its $\gamma$. Multiple-component source qualities
+are not combined into this scalar certificate.
+
+\begin{theorem}\label{mixfix:network}
+Under these conditions, $\sum_{e\text{ sink}}d_{\mathrm{src}(e)}G_e^+
+\le\mathcal E$. For specified delivery sinks $W$ whose near-one specifications
+all give $\sigma c\le h-g$ with a common $g>0$,
+\begin{equation}\label{mixfix:aggregate}
+ \sum_{w\in W}w\le \mathcal E/g+\sum_{w\in W}e_w.
+\end{equation}
+\end{theorem}
+\begin{proof}
+The proof of \eqref{mixfix:recurrence}, without bounding its positive incoming
+terms individually, gives
+$d_i\widetilde S_i\le\sum_{e\text{ into }i}d_{\mathrm{src}(e)}G_e^+
+ +\epsilon_{R_i}+|h|\epsilon_{E_i}+R_i\beta_i
+ +\sum_{e\text{ into }i}Q_{\mathrm{src}(e)}\gamma_e$.
+The partition identity gives
+$\sum_{e\text{ leaving }i}G_e^+=S_i+\sum_eG_e^-
+\le\widetilde S_i+\sum_e\gamma_e$.
+Multiply this by $d_i\ge0$, bound its last term using $R_i$, and sum over nodes.
+Each internal edge appears once on either side and cancels. Boundary positive
+terms are zero. The remaining sink terms give the first assertion.
+For an on-branch specified sink, $d\ge g$. An off-branch sink has
+$w^+\le e_w$. Thus $gw^+\le dw^++ge_w$ for each delivery; sum and use
+$w\le w^+$ to prove \eqref{mixfix:aggregate}.
+\end{proof}
+
+A product's original linear inventory rows give a lower bound $L_W$ on this
+same sum of deliveries. Derive it with their row allowances and the final
+inventory's containing lower bound. Declare infeasibility only if
+$L_W>\mathcal E/g+\sum e_w$ by a certified strict margin. A smaller positive
+miss in an original row is a refusal, as required by the three-outcome rule.
+This test excludes every originally accepted point, rather than first making
+exact zero substitutions and trusting the solver's subsequent presolve.
+
+\section{Recognition and implementation plan}
+
+Run once before ordinary presolve changes the premises. Index two-variable
+specifications, gates and pair packing rows first. Only quality records in the
+backward dependency cone of a possibly rejecting specified delivery need exact
+capture. Inspect every term of each used expression; unknown occurrences in
+other rows need not refuse a valid primal consequence because those rows remain.
+No irrelevance or objective-lock hypothesis is needed. Network cutoffs additionally
+require the complete edge partition and source ownership checks above.
+
+The planned common work limits are $2^{20}$ expression references, $2^{18}$
+retained terms, $2^{20}$ charged exact arithmetic operations and 4096-bit rational
+operands. Charge pair enumeration, incidence joins, copies, source scans and
+closure work, not just successful matches. A cheap necessary screen precedes
+polynomial capture; reaching a limit refuses with no model change. These are
+initial engineering budgets. Both implementations are provisionally class G,
+subject to native activation and outside-set cost checks. A costly native detector must be
+reclassified C. No budget is selected from an instance name or a timing result
+on an individual target.
+
+\paragraph{SCIP.}
+The plugin is \texttt{mixfix}, in
+\texttt{src/scip/\allowbreak presol\_mixfix.cpp}. Its default-off switch is
+\texttt{presolving/\allowbreak mixfix/\allowbreak enabled=TRUE}. Capture original
+linear and nonlinear rows before upgrades, following the existing problem-stage
+capture mechanism in \texttt{scip\_solve.c}; install certified caps in the first
+FAST presolve round. Require a checked original-to-transformed mapping with
+unit scale and zero offset, or transform a bound with its error fully paid.
+Unknown mappings refuse. Use \texttt{SCIPtightenVarUb}, not \texttt{SCIPfixVar},
+for a positive cap. A network contradiction reports \texttt{SCIP\_CUTOFF} only
+after its complete original-space certificate passes. Skip sub-SCIPs and exact
+mode until a compatible adapter is provided. Do not claim nonlinear enforcement
+methods or enable a different separator or propagator through this switch.
+
+\paragraph{Discopt.}
+Implement \texttt{python/discopt/solvers/\allowbreak mix\_fix.py}, enabled only by
+\texttt{DISCOPT\_MIX\_FIX=1}, before relaxation construction in
+the solve dispatch in \texttt{solver.py}. Capture scalar original rows,
+including builder-resident linear rows, and their evaluator programs. Operate
+on a model clone only after certification; caller callbacks, decomposition
+objects or unsupported vector semantics refuse until their ownership is checked.
+A proved network contradiction returns the ordinary infeasible-result fields
+with proof label \texttt{mixfix}, independently of later FBBT or its time budget.
+The off path must retain the original function object and call-frame layout:
+select any wrapper at import time only when enabled. Do not add locals or
+wrappers to hot solve entry frames when disabled. Enable no general solver
+behavior. The marker is exactly
+{\small\texttt{[feature] name=mixfix applicable=<0|1> acted=<0|1> seconds=<float>}}.
+Additional certificate counters use separate lines.
+
+\paragraph{Affected set and expected headroom.}
+For each solver, $A$ consists of models whose budgeted structural recognizer finds
+a rejecting gated delivery and certifies a nontrivial cap or the network
+contradiction. It is determined before search, using the native tolerance
+adapter. The expected set has five models: \texttt{blend029}, \texttt{blend718},
+\texttt{gabriel02}, \texttt{gabriel05}, \texttt{gabriel07}. This is a prediction
+to validate on native input, not a name-based gate. Both solvers warrant
+implementation: the last two are unfinished without incumbents in the supplied
+600-second baselines, and the network certificate predicts two infeasibility
+completions per solver. Their benchmark classification can be unverified
+because no reference primal point exists; logs must therefore expose the
+certificate's premises, allowances, edge partition, aggregate cap and demand
+contradiction for independent checking.
+
+The other three models receive containing caps, not literal zero fixings.
+Their search may therefore differ from the exact-fixing prototype. The supplied
+SCIP 60-second baseline finishes only \texttt{blend029} on this set; at 600 seconds
+it also finishes \texttt{blend718}. Slowdowns on those finished models can veto
+default-on even with two gains. Local paired diagnostics on \texttt{blend029}
+come before queueing, and the final decision uses a side-by-side run and its
+current noise band. Never shrink $A$ to avoid this test.
+
+\paragraph{Required implementation checks.}
+Test zero and tiny stock, source signs and zeros, empty conditional hulls,
+cycles, distinct events sharing a quality, incomplete packing, fixed external
+receipts, duplicate columns and native coefficient reconstruction error. A
+near-tolerance accepted point with an out-of-hull quality and positive delivery
+must survive the cap. Exercise almost-integral gate literals, amplified gate
+coefficients, solver infinity sides, scaled rows, work refusal and an incomplete
+network partition. Exact and tolerated feasible controls must not report
+infeasibility. Replay both aggregate contradictions with exact or outward
+arithmetic and audit all original row allowances.
+
+Before a decision run, complete the protocol's switch-off and non-applicable
+identity checks, feature tests, discopt's switch-on full suite, and 60-second
+on/off solves over all of $A$. Check statuses, objectives, valid bounds, nodes
+and SCIP LP iterations, and independently verify any changed infeasible status.
+Measure gate cost on the full set, especially large mixing models that yield no
+action. These are phase-2 requirements; no solver implementation or timing
+benefit is claimed here.
+
+\paragraph{Stage 2.}
+Specification-block inequalities have a separate general mechanism: if
+$F>0$ implies $z=1$, $z=1$ implies $ac\le b$, and $m=cF$, then
+$am\le bF$. For example, $c\in[0,1]$, $F\le z$, and $c\le1-0.8z$ admit
+the fractional McCormick point $(z,F,c,m)=(0.5,0.5,0.6,0.5)$, which violates
+$m\le0.2F$. Thus the extension can strengthen a relaxation, but it requires
+product-auxiliary ownership, its own tolerance allowance, separation placement
+and a broader affected set. It is deferred. First test its root-bound effect
+on structurally admitted cases, including the two encodings
+\texttt{gabriel04} and \texttt{blend480}; static cost budgets are not measured
+gains. Mixing persistence and representative quality boxes remain deferred too.
