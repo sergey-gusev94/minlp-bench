@@ -1,0 +1,567 @@
+\section{What the method does and why it should help}
+
+This method supplies a certified global lower bound for a continuous network
+model whose voltage variables occur as two-terminal quadratic phasor forms.
+It recognizes rectangular or polar coordinates, forms a Shor semidefinite
+relaxation, and checks a dual certificate on small cliques. The certificate
+is valid for any proposed multipliers. A local nonlinear solve supplies the
+first proposal; neither its convergence flag nor its objective is a bound.
+Original constraints and incumbent checks remain in force.
+
+The initial implementation uses the solvers' existing nonlinear optimizers
+and numerical linear algebra. It does not add an SDP optimizer. A nearly
+exact Shor relaxation can then close Discopt's prescribed gap or improve
+SCIP's global bound. There is no guarantee that local multipliers yield a
+useful certificate, even at a globally optimal feasible point. In particular,
+indefinite dual curvature can make the certificate much weaker than the
+Shor optimum. A separate SDP optimizer is deferred until an available
+producer demonstrates enough additional bound improvement within budget.
+
+This is a new topic, \texttt{chordal-shor}. The existing
+\texttt{polar-pair-cones} topic adds shared expression carriers and local
+second-order cone supports to an LP. Here the output is an independently
+checked global objective bound, including for rectangular models, without
+those carriers or their switches. The methods can coexist. Their shared
+polar identities do not make their gates, certificates or consumers the same
+capability.
+
+\section{Model class and recognition}
+
+Use the internal minimization objective, including its constant. Partition
+variables into network coordinates $p$ and bus coordinates. Rectangular bus
+$k$ has $(e_k,f_k)$ and $u_k=e_k+\mathrm{i}f_k$. In the polar path,
+$u_k=v_k\exp(\mathrm{i}\theta_{\beta(k)})$.
+All data below are exact rational values of the stored binary64 numbers.
+Expansion, constant multiplication and collection are exact, with bounded
+rational size; tests never compare rounded coefficient sums.
+
+The retained model has separable convex quadratic objective
+$f(p)=c_0+\sum_j(a_jp_j^2+b_jp_j)$, $a_j\ge0$, and rows
+\begin{equation}
+ g_r(u,p)=q_r(p)+u^*H_ru\ \mathrel{\triangleleft_r}\ b_r.
+ \label{chordal-shor:rows}
+\end{equation}
+Each $H_r$ is Hermitian. The real-valued quadratic $q_r$ is separable.
+Rows with phasor terms are flow definitions, with exactly one network
+coordinate having a nonzero linear coefficient and no other network term,
+or single-bus norm rows. Each flow has one defining equality. Every
+nonzero off-diagonal block of a definition concerns one pair of buses.
+Other retained rows are affine network balances, singleton network bounds,
+or convex separable quadratic inequalities on the upper side only.
+Each flow occurs in at most one balance, apart from its definition,
+thermal inequalities and singleton bounds. The objective uses only network
+coordinates. At least one two-bus definition and one balance are required.
+All variables are continuous. Discrete switches and explicit product aliases
+requiring source-row substitution refuse.
+
+Every bus needs a finite upper norm bound. Write
+$0\le\ell_k\le |u_k|^2\le h_k<\infty$.
+The rectangular path identifies disjoint coordinate pairs from literal
+single-bus norm rows and requires coverage of every quadratic voltage
+coordinate. Linear voltage-only rows, including a reference coordinate,
+may be dropped. Extra phasor bounds may also be dropped. A missing lower
+norm side gives $\ell_k=0$.
+
+In the polar path every nonlinear voltage term must be exactly one of
+\begin{gather}
+ c v_k^2,\qquad c v_kv_l\cos\!\bigl(s(\theta_{\beta(k)}-
+ \theta_{\beta(l)})\bigr),\qquad
+ c v_kv_l\sin\!\bigl(s(\theta_{\beta(k)}-
+ \theta_{\beta(l)})\bigr),\\
+ s\in\{-1,1\},\qquad k\ne l.
+\end{gather}
+The magnitude--angle map must be determined consistently by the expressions.
+Magnitudes and angles are disjoint coordinates. Magnitudes occur linearly
+only in singleton rows; angles outside trig arguments occur only in
+angle-only affine rows, which are dropped. Both ends $L_k,U_k$ of every
+magnitude interval must be finite. Set
+\begin{equation}
+ h_k=\max(L_k^2,U_k^2),\qquad
+ \ell_k=\begin{cases}0&L_k\le0\le U_k,\\
+ \min(L_k^2,U_k^2)&\text{otherwise.}\end{cases}
+ \label{chordal-shor:polar-box}
+\end{equation}
+Negative magnitudes are permitted; an upper magnitude bound alone is
+insufficient.
+
+\begin{lemma}[Polar image]
+The substitution $e_k=v_k\cos\theta_{\beta(k)}$,
+$f_k=v_k\sin\theta_{\beta(k)}$ maps every feasible polar point to a
+feasible point of the retained rectangular image with the same objective.
+\end{lemma}
+\begin{proof}
+The identities $e_k^2+f_k^2=v_k^2$,
+$e_ke_l+f_kf_l=v_kv_l\cos(\theta_{\beta(k)}-\theta_{\beta(l)})$ and
+$f_ke_l-e_kf_l=v_kv_l\sin(\theta_{\beta(k)}-\theta_{\beta(l)})$
+hold for every real magnitude and angle. Cosine is even and sine is odd,
+which handles $s$. Equation~\eqref{chordal-shor:polar-box} is the exact
+range of a square on a finite interval. Dropping rows enlarges the image.
+\end{proof}
+
+For rectangular expressions, the real symmetric matrix $A_r$ must commute
+exactly with $J=\operatorname{diag}\bigl(\begin{smallmatrix}0&-1\\1&0\end{smallmatrix}\bigr)$,
+after a consistent choice of pair orientations. An off-diagonal block is
+$\bigl(\begin{smallmatrix}a&-b\\b&a\end{smallmatrix}\bigr)$ and a diagonal
+block is a scalar identity. Then $A_r$ is the real representation of $H_r$.
+Conflicting orientations, unpaired squares and near-equalities refuse.
+The polar identities construct this representation directly.
+
+Recognition first checks variable types, row kinds, objective degree and
+allowed operators, then literal pair/trig keys, before bounded expansion.
+A row's finite sides are identified with the solver's infinity predicate.
+A nominal equality with infinite sides is not an equality. Repeated stored
+linear columns refuse unless their actual evaluation is enclosed. Unsupported
+constraint handlers, array forms, ambiguous maps or changing model data
+refuse. Detection uses no model names, family labels, bus-count thresholds,
+or data values selected from the benchmark.
+
+\section{The certificate}
+
+Normalize an upper inequality to $g_r-b_r\le0$ with $\lambda_r\ge0$;
+an equality has a free multiplier. Split affine ranged rows into two sides.
+A lower nonlinear convex side refuses. Single-bus norm ranges may have both
+sides because their dependence on the lifted matrix is affine.
+Let $P_0$ be the product of network-coordinate intervals from supported
+bounds and singleton rows. Thermal rows are dualized, not retained in $P_0$.
+Put
+\begin{equation}
+ H(\lambda)=\sum_r\lambda_rH_r,\quad
+ F_\lambda(p)=f(p)+\sum_r\lambda_r(q_r(p)-b_r),\quad
+ \Phi(\lambda)=\inf_{p\in P_0}F_\lambda(p).
+ \label{chordal-shor:phi}
+\end{equation}
+Bounds and norm ranges used here must hold for the chosen feasibility
+convention; the numerical contract below distinguishes exact feasibility
+from the solver's accepted set.
+
+Let $C_c$ cover every bus and every entry in the pattern of $H(\lambda)$,
+including fill entries. Let $E_c$ restrict to $C_c$. A certificate consists of
+rational Hermitian matrices $S_c$ and real rational diagonal matrices $D_c$
+such that
+\begin{equation}
+ H(\lambda)=\sum_c E_c^*S_cE_c,\qquad S_c-D_c\succeq0.
+ \label{chordal-shor:split}
+\end{equation}
+For bus $k$ put $\delta_k=\sum_{c\ni k}(D_c)_{kk}$ and
+$\omega_k(d)=\min(d\ell_k,dh_k)$.
+
+\begin{theorem}[Checked lower bound]
+Under these conditions every exactly feasible point satisfies
+\begin{equation}
+ f(p)\ge B(\lambda,S,D):=\Phi(\lambda)+\sum_k\omega_k(\delta_k).
+ \label{chordal-shor:bound}
+\end{equation}
+No convergence, stationarity, chordality or dual attainment hypothesis is
+needed for this inequality.
+\end{theorem}
+\begin{proof}
+The multiplier sign rules give
+$f(p)\ge F_\lambda(p)+u^*H(\lambda)u\ge\Phi(\lambda)+u^*H(\lambda)u$.
+The exact split and positive semidefiniteness give
+$u^*H(\lambda)u\ge\sum_k\delta_k|u_k|^2$.
+Minimizing each last term on its norm interval proves the bound.
+\end{proof}
+
+\paragraph{Network minimization.}
+Write $F_\lambda=\gamma+\sum_j(\alpha_jp_j^2+\kappa_jp_j)$.
+Compute every coefficient exactly and refuse any $\alpha_j<0$.
+For $\alpha_j>0$, clip the exact rational vertex
+$-\kappa_j/(2\alpha_j)$ to the interval and evaluate there exactly.
+Infinite ends cause no difficulty. For $\alpha_j=0$, minimize the linear
+term at the appropriate finite end, or return $-\infty$ when that end is
+infinite. A constant term contributes zero even on an unbounded interval.
+Thus no value at an approximate minimizer is mistaken for a lower bound.
+
+If an unboxed flow $y$ has zero total curvature, use its free definition-row
+multiplier to cancel its linear term. If that row has coefficient $c\ne0$,
+set
+\begin{equation}
+ \lambda_{\rm def}=-\frac{b_y+
+       \sum_{r\ne\mathrm{def}}\lambda_r\operatorname{coef}_y(q_r)}{c}.
+ \label{chordal-shor:cancel}
+\end{equation}
+This includes the objective and linear terms of every dualized quadratic
+row. Recompute $\kappa_y$ and test exact zero. The definition contains no
+other network coordinate, so this adjustment affects only that linear term,
+the phasor matrix and the constant. A residual merely close to zero is
+never dropped. Positive-curvature flows retain their exact quadratic minimum;
+unconditional cancellation can severely weaken the bound.
+
+\paragraph{One installed numerical recipe.}
+The producer's finite multipliers are projected onto the required signs,
+then read as exact rationals. Perform~\eqref{chordal-shor:cancel} where
+needed and compute $\Phi$ exactly. Use a deterministic minimum-degree
+elimination order, with stable variable-index ties, to extend the bus graph
+chordally. Remove contained elimination cliques. Give each diagonal and
+unordered off-diagonal bus entry one home clique containing it.
+
+A numerical Cholesky or $LDL^*$ computation on
+$H(\lambda)+tI$, for a proposed rational $t\ge0$, supplies floating factor
+columns. A failed factorization may try a larger dyadic $t$ within its
+budget, or refuse. Zero factor entries outside the symbolic elimination
+pattern. Assign each column's support to one containing clique and let
+$Z_c$ be the exact sum of its column outer products. These are positive
+semidefinite by construction, even if the factorization was inaccurate.
+Set, in exact arithmetic,
+\begin{equation}
+ R=H(\lambda)+tI-\sum_cE_c^*Z_cE_c,\qquad
+ R=\sum_cE_c^*R_cE_c,
+ \label{chordal-shor:repair}
+\end{equation}
+putting every entry of $R$ in its home only. The symbolic pattern guarantees
+that each residual entry has a home. Overflow, a nonfinite factor, or a
+pattern mismatch refuses.
+
+For each clique and bus define the rational row sum
+\begin{equation}
+ g_{c,k}=\sum_{j\in C_c}\bigl(|\Re(R_c)_{kj}|+|\Im(R_c)_{kj}|\bigr).
+\end{equation}
+Put the $-t$ shift for each bus in its diagonal home only, and define
+\begin{equation}
+ (D_c)_{kk}=-g_{c,k}-t\,\mathbf1_{\{c=\operatorname{home}(k)\}},\quad
+ S_c=Z_c+R_c-t\operatorname{diag}
+             (\mathbf1_{\{c=\operatorname{home}(k)\}}).
+ \label{chordal-shor:installed}
+\end{equation}
+
+\begin{lemma}[Residual repair without overlap multiplicity]
+These $S_c,D_c$ satisfy~\eqref{chordal-shor:split}. In particular the
+installed value is
+\begin{equation}
+ B=\Phi-t\sum_kh_k-\sum_k h_k\sum_{c\ni k}g_{c,k}.
+ \label{chordal-shor:loss}
+\end{equation}
+Moreover $\sum_{c\ni k}g_{c,k}
+=\sum_j(|\Re R_{kj}|+|\Im R_{kj}|)$: residual entries are not charged
+once for every clique containing their support.
+\end{lemma}
+\begin{proof}
+The homes make the sum identity exact. For any Hermitian $R_c$ and vector
+$z$, its off-diagonal terms are bounded below using
+$2|z_k||z_j|\le |z_k|^2+|z_j|^2$ and
+$|(R_c)_{kj}|\le |\Re(R_c)_{kj}|+|\Im(R_c)_{kj}|$.
+The diagonal terms obey the same absolute bound. Hence
+$R_c+\operatorname{diag}(g_{c,k})\succeq0$, and
+$S_c-D_c=Z_c+R_c+\operatorname{diag}(g_{c,k})\succeq0$.
+All $\delta_k\le0$, so their norm minima use $h_k$. Disjoint home supports
+give the row-sum equality entry by entry.
+\end{proof}
+
+This same check accepts arbitrary proposed positive semidefinite factors,
+including factors supplied by a future SDP optimizer. It never trusts the
+optimizer's slack matrices to be exactly positive semidefinite. If such
+matrices are supplied, factor them and account for their exact residual too.
+There is no scalar spectral-residual shortcut in the installed procedure.
+
+Complex blocks are used only after the exact Hermitian/real-representation
+assertion. The real representation of $A+\mathrm{i}B$ is
+$\bigl(\begin{smallmatrix}A&-B\\B&A\end{smallmatrix}\bigr)$; applying it to
+vectors proves equality of quadratic forms and duplicates each eigenvalue.
+If a transformed model has lost that structure, the real symmetric check
+remains valid with two real coordinates per bus. Then use the maximum of
+the two coordinate row sums in each clique for its bus shift. Keep that sum
+of maxima; it need not equal the maximum of the two global row sums.
+
+\paragraph{Binary64 transfer.}
+No decimal-file certificate is installed. All checks above use the actual
+solver data. For comparison with another reading, let $\Delta H$ be the
+exact difference at the same multipliers. Hermitian symmetry and the
+quadratic-form estimate above prove
+$\|\Delta H\|_2\le\max_k\sum_j(|\Re\Delta H_{kj}|+
+|\Im\Delta H_{kj}|)=\eta$.
+Thus $H\succeq dI$ implies $H+\Delta H\succeq(d-\eta)I$ (Weyl's
+inequality). A complete bound transfer must also recompute $\Phi$, sides,
+norm intervals and cancellation; a matrix perturbation estimate alone is
+insufficient. Direct checking on binary64 data avoids this transfer entirely.
+
+\section{Why chordal cliques can be stronger than pairs}
+
+Define the lifted relaxation by replacing $u^*H_ru$ with
+$\langle H_r,W\rangle$, imposing
+$\ell_k\le W_{kk}\le h_k$, and requiring every clique block $W[C_c]$
+to be positive semidefinite, with common entries shared exactly.
+Keep $p\in P_0$ and all retained network rows. In particular the polar
+image includes the squared magnitude rows, even though they were not
+quadratic in the source coordinates. There are no voltage-linear retained
+rows, so an unbordered matrix suffices; a bordered Shor matrix has the same
+value by setting its first-moment coordinates to zero.
+
+\begin{proposition}[Completion and certificate strength]
+For maximal cliques of a chordal extension, this relaxation has the same
+value as the dense Shor relaxation of the retained image. Every checked
+bound is at most that value. If the convex lifted problem has finite optimum
+and a relative Slater point satisfying its equalities and strict nonlinear
+inequalities, the supremum of the abstract certificates
+\eqref{chordal-shor:split} equals that value. This does not assert that the
+local-NLP producer finds the supremum.
+\end{proposition}
+\begin{proof}
+Eliminate a simplicial vertex. Its known diagonal and neighbor submatrix
+belong to one positive semidefinite clique. A Gram realization of that
+clique can be aligned with a Gram realization of the remaining completed
+matrix on their common neighbors, by an isometry on their common span.
+Add orthogonal dimensions if needed and append the eliminated vector.
+Induction on a perfect elimination order completes the partial matrix.
+The converse follows by taking principal submatrices. Rows see only known
+entries, so completion preserves their values and the objective.
+
+For any feasible lifted matrix, positive semidefiniteness gives
+$\langle S_c-D_c,W[C_c]\rangle\ge0$; its diagonal intervals give
+\eqref{chordal-shor:bound} just as before.
+For the final statement, the lifted cone is the intersection of clique PSD
+cones and its dual is the sum of embedded clique PSD cones. This sum is
+closed: each summand's trace is nonnegative and bounded by the trace of the
+sum, so a convergent sum has bounded PSD summands and a convergent
+subsequence. The zero-border Lagrangian infimum over this cone is zero
+when $H(\lambda)$ lies in its dual, and $-\infty$ otherwise, by cone
+separation and scaling. Slater duality therefore gives optimal value
+\[\sup\{\Phi(\lambda):H(\lambda)=\sum E_c^*S_cE_c,\ S_c\succeq0\}.\]
+These are certificates with $D_c=0$. The preceding upper bound proves equality.
+\end{proof}
+
+A dense PSD matrix supported on a chordal graph also splits into clique PSD
+matrices: eliminate its first positive diagonal pivot and assign the
+corresponding rank-one outer product to that vertex's clique. Its Schur
+complement is PSD and has only chordal fill. A zero pivot of a PSD matrix
+has a zero row, so it contributes nothing. Induction proves the split,
+including singular matrices. Consequently a dense shift can be put on one
+home per bus without multiplying its charge by clique overlap.
+
+With only two-bus blocks, positive semidefiniteness reads
+$W_{kk},W_{ll}\ge0$, $|W_{kl}|^2\le W_{kk}W_{ll}$, the usual
+second-order cone relaxation. On a forest these blocks already complete;
+on a cyclic graph larger cliques can impose additional compatibility.
+Measure pair-only and chordal certificates separately before attributing
+an observed gain to the additional clique constraints.
+
+\section{Multiplier production and limits of its guarantees}
+
+One local solve of the stored model proposes row and bound multipliers.
+It uses the model's own domains, before FBBT, OBBT or branching restrictions.
+It may start from an ordinary incumbent or a structural flat start; the
+certificate does not need either point to be feasible. The point may enter
+the ordinary incumbent pipeline, which alone decides acceptance.
+A better incumbent can trigger one further attempt within the same total
+budget. There is no loop over fixed benchmark points or stored multipliers.
+
+\begin{proposition}[When local multipliers suffice]
+Suppose the retained rectangular model has a KKT point $(\bar u,\bar p)$ with
+$H(\lambda)\bar u=0$, $\bar p\in\arg\min_{P_0}F_\lambda$, and complementary
+multipliers. If $H(\lambda)\succeq0$, its shift-free certificate equals
+$f(\bar p)$. Conversely, if an attained Shor dual is tight at a feasible point,
+its multipliers satisfy these three conditions. If the corresponding KKT
+multipliers are unique, every KKT multiplier vector is that dual vector.
+\end{proposition}
+\begin{proof}
+Complementarity gives
+$f(\bar p)=F_\lambda(\bar p)+\bar u^*H(\lambda)\bar u=\Phi(\lambda)$.
+PSD supplies the split just proved. Conversely the weak-duality inequalities
+collapse at equality of primal and dual values. The nonnegative PSD
+quadratic term is zero, so its vector is in the matrix kernel; the network
+minimum and complementarity also hold. Uniqueness identifies any other
+KKT vector with this one.
+\end{proof}
+
+A reference constraint is not silently discarded from stationarity.
+For rectangular coordinates, $J^*A$ is skew-symmetric when $AJ=JA$, so
+$(Jx)^\mathsf TAx=0$. If stationarity holds off the reference coordinate,
+and the other coordinate at that bus is nonzero, this identity supplies the
+missing equation and makes the reference multiplier zero. An active bound
+$e_k\le\sqrt{h_k}$ implied by a norm row can be folded into that row:
+activity forces $f_k=0$ and the added norm multiplier is
+$\mu/(2\sqrt{h_k})$. The other signed coordinate bounds follow identically.
+Arbitrary tighter bounds cannot be folded by this argument.
+
+For the polar KKT transfer, require a bijective magnitude--angle map,
+$v_k^*>0$, and zero multipliers on every dropped angle row and bound except
+the reference. The map to rectangular coordinates has invertible derivative
+on each bus. Global rotation invariance makes the reference multiplier zero;
+the chain rule then transfers stationarity. The signed total magnitude
+multiplier $m_k$ maps to norm multiplier $m_k/(2v_k^*)$. Activity and
+complementarity transfer to the squared interval ends. Duplicate constraints
+stating the same end determine only their total multiplier, so uniqueness
+is understood up to that split. Angle-difference rows alone have zero total
+angle coefficient even with nonzero multipliers, but nonzero dropped
+multipliers still obstruct full transferred stationarity. These hypotheses
+concern usefulness only; a failed hypothesis cannot invalidate a checked
+certificate.
+
+\section{Numerical and solver contract}
+
+The exact-point theorem is a bound on the mathematical model, not a proof
+that a tolerance-feasible incumbent is an exactly feasible upper bound.
+Discopt may use this convention for its independent root bound, preserving
+its bound-inversion and incumbent-validation guards. A crossing is reported
+and certification is withdrawn by those guards; it is not evidence of an
+exactly optimal primal point. No reduced-cost fixing or domain tightening
+from an incumbent is included. Such an extension would require a proved
+upper bound at least as large as the true optimum, together with all native
+acceptance allowances.
+
+SCIP requires a certificate in its transformed objective and for its actual
+accepted premises. Read transformed active rows and the active tolerance
+settings. Never carry an original-row certificate through a rounded
+presolve substitution without rechecking the resulting identity and
+allowances. Zero-fixed reference coordinates can be embedded as zeros;
+other substitutions that break the admitted homogeneous form refuse.
+An objective epigraph contributes its own accepted-row allowance. A model
+whose active representation cannot be matched safely simply receives no
+certificate.
+
+\begin{proposition}[Acceptance allowance]
+Suppose every accepted point lies in certified expanded intervals
+$P_0^+$ and $[\ell_k^+,h_k^+]$, and its exact stored row residuals satisfy
+$|g_r-b_r|\le\epsilon_r$ for equalities and
+$g_r-b_r\le\epsilon_r$ for upper inequalities. Then an accepted-point
+lower bound is
+\begin{equation}
+ B_{\rm acc}=\inf_{p\in P_0^+}F_\lambda(p)
+ +\sum_k\min(\delta_k\ell_k^+,\delta_k h_k^+)
+ -\sum_r|\lambda_r|\epsilon_r.
+ \label{chordal-shor:acceptance}
+\end{equation}
+\end{proposition}
+\begin{proof}
+At an accepted point $\sum_r\lambda_r(g_r-b_r)
+\le\sum_r|\lambda_r|\epsilon_r$. Subtract this amount in the
+weak-duality proof and use the expanded intervals.
+\end{proof}
+
+Allowances must follow the checks of the premise handler, including LP-row
+feasibility tolerance when applicable. For an absolute row test with
+native activity error at most $\eta_r$, use
+$\epsilon_r=\mathrm{tol}_r+\eta_r$.
+For a relative test
+$|\widehat g-b|\le\tau\max(1,|b|,|\widehat g|)$, $\tau<1$, a valid
+allowance is
+$\epsilon_r=\tau\max(1,|b|)/(1-\tau)+\eta_r$.
+The same formula expands a scalar bound. These follow by
+$|\widehat g|\le |b|+|\widehat g-b|$; they are not interchangeable
+with an absolute feastol.
+
+For polynomial evaluation, propagate absolute roundoff on the actual stored
+tree over certified absolute-coordinate bounds. For each rounded sum or
+product include $u/(1-u)$ times an upper bound on its exact operation value,
+where $u=2^{-53}$, plus a gradual-underflow allowance; propagate child
+errors by the triangle and product rules. Overflow or an unavailable finite
+bound refuses. Norm rows first supply voltage-coordinate bounds; definitions
+then bound flows; singleton rows bound generators. A norm upper row with
+absolute tolerance $\tau$ and relative evaluation error bound $\gamma<1$
+gives $|u_k|^2\le(h_k+\tau)/(1-\gamma)$, with an additional underflow
+allowance as needed. All bootstrapping inequalities must be solved outward,
+not evaluated on an assumed unexpanded box. Refuse any circular bound that
+does not yield a finite proved enclosure.
+
+For polar native activities, argument rounding and trig evaluation errors
+also belong in $\eta_r$. An unaudited libm ulp claim is not a certificate.
+A universally valid coarse enclosure may use the exact trig range
+$[-1,1]$ and an independently established native output range; its error
+can be as large as two per trig term and may make a bound useless. A tighter
+adapter needs verified error bounds for the actual evaluator. Until that
+adapter exists, SCIP's polar path must use the coarse bound or refuse;
+exact-point Discopt certification does not require this accepted-point
+transfer. This restriction is a stated implementation risk.
+
+Any pointwise row screening has the protocol's three outcomes: an outward
+enclosure proving exact satisfaction may accept the row; an enclosure
+proving violation beyond the actual native tolerance may exclude the point;
+an uncertain or intermediate case refuses the whole attempt. The bound
+checker does not remove original rows or accept primal points itself.
+
+Return the largest finite binary64 number no greater than the exact
+rational bound, using an exact comparison and a downward adjustment.
+Recognition uses a private snapshot and cannot mutate native model caches.
+The bound and its model signature are private to the solve. Install a
+certificate only if it strengthens an existing valid bound or supplies a
+previously absent finite bound; activity records that installation. Any failed
+assumption, nonfinite proposal, exhausted work allowance, changed tolerance
+or deadline expiration installs nothing. A previously checked stronger
+bound remains available after a later failed attempt.
+
+\section{Implementation plan}
+
+Both solvers have unfinished affected models in their baselines, so both
+receive an implementation. This is class C initially: exact recognition and
+arithmetic have bounded work, but a cheap outside gate has not been measured.
+The structural affected set consists of full-set models satisfying the
+network grammar above, independently of whether an oracle succeeds or a
+runtime budget refuses. The initial census has 18 power-flow models, nine
+in each coding. Large members remain in this conservative set even if the
+work limits prevent action.
+
+The proposed common limits are two million visited references or exact
+arithmetic work units for recognition, 32768 terms per row, 16384-bit
+rational numerators and denominators, and two million additional certificate
+work units. Charge generated terms, copying and factor-residual products
+before allocating or computing them. Factor storage and cubic work have to
+fit this remaining allowance. A total producer/checker time grant is at
+most the smaller of 5 seconds and one tenth of the remaining solve budget;
+all work is single-threaded and charged once. These are general resource
+limits, not mathematical admission criteria. No useful certificate is
+assumed on models that hit them.
+
+\paragraph{Discopt.}
+Use \texttt{DISCOPT\_CHORDAL\_SHOR=1}, default off, with an isolated module
+under \texttt{discopt/\_relax/}. Obtain proposals through
+\texttt{solvers/nlp\_pounce.py} on the stored model; preserve the evaluator's
+actual row map and variable order. Recognition and state belong to a helper
+outside the hot solve entry frames. With the switch off, import-time
+selection returns the original unwrapped entry points and introduces no new
+locals in \texttt{Model.solve} or \texttt{solve\_model}.
+
+Use one checked-bound accessor for the tree seed and the independently
+rigorous exit candidates in \texttt{solver.py}. Convert into the tree's
+internal minimization space, including offset, sign, scaling and any
+epigraph map, with exact arithmetic and downward rounding. Refuse an
+uncertified objective map. \texttt{PyTreeManager.seed\_root\_bound} floors
+live bounds and supports a later seed. A tainted tree can discard its seed;
+the independent exit candidate must therefore survive separately and be
+merged with other valid bounds by maximum. Never replace a valid bound by
+an absent or invalid one, and never enable general cut-pool reuse.
+The feature does not require any polar-pair switch. In particular it does
+not inherit that feature's extra switch-on solve frames.
+
+\paragraph{SCIP.}
+Use a default-off root relaxator, proposed parameter
+\texttt{relaxing/\allowbreak chordalshor/\allowbreak enabled}. Its only mathematical output is a
+checked transformed-objective lower bound; it declares no nonlinear-handler
+enforcement methods and adds no LP row. Capture supported active nonlinear
+and linear rows after presolve, with explicit bus-coordinate provenance.
+Use SCIP's rational arithmetic API where GMP support is available; a build
+without the required exact arithmetic refuses. No new SDP library is needed.
+SCIP's NLP interfaces expose row and bound duals; these are proposals only,
+including when their NLP box has been tightened. Recheck signs and exact
+cancellation against the captured rows. A root relaxator callback returns
+its valid lower bound for ordinary SCIP consumption. Missing NLP support,
+missing multipliers or an unproved acceptance adapter refuses. Call it once
+at the root when NLP information is available, with at most one bounded
+retry on a new incumbent. Verify actual scheduling and bound uptake on
+local targets; a plugin that never runs is not an implementation.
+SCIP's zero gap limit makes progress the expected outcome; a nearly tight
+bound is not promised to finish a model.
+
+\paragraph{Checks required before a decision run.}
+Exercise exact coefficient collection, ambiguous maps, negative and missing
+magnitude ends, zero norms, zero and negative curvature, unbounded flows,
+ranged rows, repeated columns, infinity sentinels, singular factors,
+disjoint residual homes and factor-two conventions. Include nonzero
+objective offsets, maximization conversion, failed objective maps, tainted
+exit, invalid/absent native bounds and near-tolerance accepted points.
+Compare pair-only and chordal bounds, log proposal and check costs separately,
+and check bound source, taint, gap certification and the original incumbent.
+Test full 60-second on/off solves over the affected set, deterministic
+outside identity and the normal solver tests required by the protocol.
+Time Discopt switch-off against baseline on NLP-heavy controls including
+\texttt{prob09}, \texttt{st\_e04}, \texttt{ex9\_*} and
+\texttt{pooling\_haverly*}; switch-on refused controls need separate timing
+because frame layout can change callback cost. Parse activity markers with
+\texttt{bench.parse\_features}; the feature line ends immediately after
+\texttt{seconds}. No completion or timing benefit is established by Phase 1.
+
+\paragraph{Extensions.}
+Copper-plate loss floors follow by summing balances and certified
+nonnegative two-terminal loss forms, then minimizing generator cost over
+boxes and the resulting supply inequality. This removes network restrictions
+and cannot generally reach the Shor value. It is a useful comparison, but
+per-line cut installation, switched-line cones, node tightening, and a new
+SDP interior-point optimizer are outside the initial implementation.
