@@ -1,0 +1,495 @@
+\section{What the method does and why it should help}
+
+A variable-speed pump can have a cubic power curve and a quadratic head
+curve in flow and speed. Separate relaxations of their monomials lose the
+fact that supplying flow at positive head costs power. This method recovers
+a certified lower price per unit of flow from both curves and the head
+forced by network potentials. It adds a linear row on the existing power
+and flow columns. Every original constraint and objective remains checked.
+
+The capability applies to nonnegative-flow machines with homogeneous
+degree-three power and degree-two head curves, positive bounded speed,
+and a certified positive head requirement. Optional on/off decisions are
+covered. Neither model names nor particular curve coefficients establish
+applicability. The implemented mathematical specialization is an efficiency
+certificate for these affinity-law curves, rather than a claim to handle
+arbitrary compressor or fixed-speed power functions.
+
+The intended benefit is earlier dual progress. A global flow price need
+not close the remaining scheduling gap. A better bound alone also does
+not guarantee a smaller primal-dual integral: incumbent discovery and the
+time to the first certified relaxation still matter. This chapter specifies
+the method and implementation plan; it contains no measured feature result.
+
+\section{Mathematics}
+
+\subsection{Machine block and exact-point inequalities}
+Let $q$ denote flow, $\omega$ speed, $H$ machine head, $P$ priced power,
+and $\Delta$ a network potential difference. Require $P\ge0$, $q\ge0$,
+and $0<\omega_L\le\omega\le\omega_U<\infty$. In the on state require
+$q_L\le q\le q_U<\infty$, with $q_L\ge0$, and
+\begin{align}
+ cP&\ge p(q,\omega):=\sum_{j=0}^3 a_jq^j\omega^{3-j},\qquad c>0,
+                  \label{pump-floors:power}\\
+ H&\le h(q,\omega):=b_0\omega^2+b_1q\omega+b_2q^2,
+                  \label{pump-floors:head}\\
+ H&\ge\Delta,\qquad \Delta\ge d>0.
+                  \label{pump-floors:link}
+\end{align}
+An equality in the head row is allowed. The reverse head inequality is
+insufficient. The objective is linear in $P$ with a positive coefficient;
+other objective terms and other constraints are allowed.
+
+An optional binary $y$ supplies $q_Ly\le q\le q_Uy$. In that case the
+head link may be $H-\Delta\ge-M(1-y)$, $M\ge0$. An upper link is not
+needed. Each cubic monomial may carry this same $y$; it equals one in
+the on state. A different binary factor refuses the initial implementation.
+This conservative restriction avoids assuming that another pump is on.
+Without a binary, the on-state bounds and link hold unconditionally.
+
+The polynomial rows may be stored through acyclic definitions of products,
+nonnegative integer powers, scaled copies and aliases. These definitions
+are premises, not exact identities for tolerance-feasible points. Their
+errors are accounted for below. Repeated stored columns, unsupported
+operators, uncertain domains and infinite finite-side witnesses refuse.
+
+Put $s=q/\omega$, $a(s)=\sum_{j=0}^3 a_js^j$ and
+$b(s)=b_0+b_1s+b_2s^2$. Then
+\[
+ p=\omega^3a(s),\qquad h=\omega^2b(s),\qquad
+ qh=\omega^3s b(s).
+\]
+These identities follow by substituting $q=s\omega$ in each monomial.
+They concern $p/(cqh)$; $P/(qH)$ itself can be larger because power is
+an epigraph and the head row can be an inequality.
+
+For $s>0$ in $I=[q_L/\omega_U,q_U/\omega_L]$, define
+\[
+ \omega_-(s)=\max(\omega_L,q_L/s),\qquad
+ \omega_+(s)=\min(\omega_U,q_U/s).
+\]
+The reachable positive-flow ratio set is
+\[
+ S=\{s\in I:s>0,\ \omega_+(s)^2 b(s)\ge d\}.
+\]
+Indeed the box points with ratio $s$ have precisely the speeds between
+$\omega_-$ and $\omega_+$. A positive head is possible only when $b(s)>0$;
+then head increases with speed and its maximum is at $\omega_+$. The
+endpoints of $I$ ensure $\omega_-\le\omega_+$.
+
+\begin{theorem}\label{pump-floors:row}
+Suppose $k>0$ satisfies
+\[
+ a(s)-kc\,s b(s)\ge0\quad\hbox{for every }s\in S.
+ \label{pump-floors:certificate}
+\]
+Every exactly feasible mixed-integer point satisfies
+$P\ge kqH$, $P\ge kq\Delta$, and $P\ge kdq$.
+\end{theorem}
+\begin{proof}
+An on point with $q>0$ has $h\ge H\ge\Delta\ge d$, hence ratio in $S$.
+Multiplication of the certificate by $\omega^3/c>0$ gives
+$p/c\ge kqh\ge kqH\ge kq\Delta\ge kdq$. The power row completes the
+proof. If $q=0$, the claimed right sides are zero and $P\ge0$ suffices.
+In the off state the flow bounds force $q=0$, regardless of the head.
+\end{proof}
+
+\subsection{A bounded certificate with directed arithmetic}
+Floating point proposes $k$, but never establishes validity. With stored
+binary64 data treated as exact dyadic rationals, set
+\[
+ F_k(s)=a(s)-kc\,s b(s).
+\]
+This polynomial has degree at most three. The derivative numerator of
+$a(s)/(csb(s))$ has degree at most four: the degree-five terms in
+$a'(sb)-a(sb)'$ have equal coefficient $3a_3b_2$ and cancel. Endpoints
+and approximate roots can therefore propose a useful constant cheaply.
+Reduce the proposal and round it downward to a finite nonnegative dyadic
+number before certification. No accuracy claim depends on the root finder.
+
+Split $I\cap[0,\infty)$ at $q_U/\omega_U$. On its two pieces define
+\[
+ \phi_1(s)=\omega_U^2 b(s)-d,\qquad
+ \phi_2(s)=q_U^2 b(s)-ds^2.
+\]
+On each positive-flow piece, reachability is equivalent to its $\phi\ge0$.
+Process a dyadic interval partition, retaining the exact rational piece
+endpoints. Discharge an interval only by proving either $\phi<0$ throughout,
+or $F_k\ge0$ throughout. Otherwise bisect. Every child shares its endpoint
+with its neighbour; isolated roots and piece boundaries are never omitted.
+Exhaustion or uncertain signs refuse the candidate certificate. An empty
+reachable set does not by itself declare the model infeasible.
+
+A simple interval proof expands a polynomial about the interval midpoint:
+$f(m+t)=\sum_{j=0}^n f_jt^j$, $|t|\le r$. Its lower bound is
+\[
+ f_0-\sum_{j\text{ odd}}|f_j|r^j
+       +\sum_{j\ge2\text{ even}}\min(0,f_j)r^j.
+\]
+Each odd term is at least $-|f_j|r^j$; each even term is at least
+$\min(0,f_j)r^j$. This proves the formula. Apply it to $F_k$ and $-\phi$.
+Exact arithmetic or outward interval coefficients and operations give the
+same validity guarantee. Bernstein coefficient bounds can also discharge
+nonnegative polynomials touching zero. A hard subdivision limit is a safe
+refusal, even if a valid constant exists. At $q_L=0$, an unresolved zero
+endpoint can refuse; no positive-flow interval may be silently discarded.
+
+\begin{proposition}
+If all intervals are discharged, the proposed $k$ satisfies
+Theorem~\ref{pump-floors:row}.
+\end{proposition}
+\begin{proof}
+Every reachable ratio belongs to a partition interval. Its $\phi$ is
+nonnegative, so that interval cannot have been discharged by $\phi<0$.
+Its other discharge proves $F_k\ge0$. The endpoint $q=0$ is covered by
+the nonnegative power bound rather than division by $q$.
+\end{proof}
+
+This implication certificate avoids constructing algebraic reachable-set
+endpoints or maintaining a separate Sturm implementation. Identical curve,
+domain, head-bound and acceptance data may share a certificate. Tariff
+coefficients are part of the cache key, never assumed equal.
+
+\subsection{Network head witnesses}
+A head lower bound must have a proof from stored rows and domains. For
+example, a path of potential equalities, fixed or bounded terminal
+potentials, and nonnegative losses gives such a witness. A loss $r v$,
+$r\ge0$, is nonnegative if $v\ge0$ is a bound or $v=x^2$ is a checked
+definition. A signed square is usable only with its sign proved. Symmetric
+loss-column bounds do not prove a nonnegative loss.
+
+Orient each premise as $f_r(x)\ge0$, including bound premises and the
+mathematical square nonnegativity. Store nonnegative multipliers $\lambda_r$
+such that substitution and collection prove
+$\Delta-d=\sum_r\lambda_rf_r(x)$, or the same identity plus a certified
+nonnegative remainder. Bounded interval propagation along an acyclic
+definition path constructs this certificate: solving a row for one column
+and using the appropriate endpoints is exactly a nonnegative combination
+of that row side and endpoint bounds. Induction along the path proves the
+result. A cycle, missing finite bound or ambiguous direction refuses that
+path, rather than guessing a head bound.
+
+If accepted points satisfy $f_r(x)\ge-R_r$, the same identity proves
+\[
+ \Delta\ge d-E_\Delta,\qquad E_\Delta=\sum_r\lambda_rR_r.
+\]
+Repeated premises count with their total multipliers. Definitions used to
+establish a loss sign also contribute their errors. Stronger first-period
+or pump-specific bounds may be used only with their own certificates.
+
+\section{Numerical contract}
+
+\subsection{From the native checker to premise bands}
+Capture the original stored expression and coefficient order, its domains,
+and its native acceptance settings. For every used row or bound, certify
+an absolute band on its exact stored residual at any accepted point. Refuse
+if the band or the required evaluation bound is unavailable. Never infer
+an equality merely because two infinite sides compare equal; SCIP infinity
+is tested with its API, not with IEEE infinity alone.
+
+For SCIP's ordinary relative linear test, a finite side $s_0$ and
+feasibility parameter $\epsilon<1$ give, before evaluation roundoff,
+\[
+ T(s_0)=\frac{\epsilon\max(1,|s_0|)}{1-\epsilon}.
+\]
+A violation $v$ obeys
+$v\le\epsilon\max(1,|s_0|+v)\le\epsilon(\max(1,|s_0|)+v)$,
+which proves this bound. Use a certified upper bound on the floating
+comparison's effective $\epsilon$, and add the evaluation error. Default
+nonlinear checks use absolute residual tolerance, again plus evaluation
+and comparison error. The first implementation refuses SCIP's optional
+\texttt{checkrelmaxabs} mode instead of using the preceding formula there.
+
+Evaluation error is part of the certificate. For supported arithmetic
+graphs, propagate magnitude bounds $B$ and absolute error bounds $e$.
+At an addition use
+\[
+ e_+\le e_1+e_2+u(B_1+B_2+e_1+e_2)+\eta;
+\]
+at a multiplication use
+\[
+ e_\times\le B_1e_2+B_2e_1+e_1e_2
+                  +u(B_1+e_1)(B_2+e_2)+\eta,
+\]
+where $u=2^{-53}$ and $\eta=2^{-1074}$. These follow by the triangle
+inequality and the binary64 operation error bound. Evaluate all bounds
+outward, include side subtraction and the checker's comparison operations,
+and refuse overflow or unsupported power evaluation. Small integer powers
+must use a verified native evaluation bound, rather than assuming a library
+power call equals repeated multiplication. Repeated linear columns refuse
+before algebraic collection; nonlinear affine witnesses need their full
+evaluation graph, not just a simplified polynomial.
+
+Discopt needs a different adapter. Its final \texttt{verify\_point} checks
+declared variable bounds with absolute and relative terms, snaps integers,
+and checks rows using $10^{-6}$ times a scale involving
+$\max_j|J_{rj}x_j|$ and the row side. Other primal checks include absolute
+and sum-scaled Jacobian tests. A side-only relative band does not bound all
+these tests. Use the largest certified band over the acceptance paths being
+preserved, including any integer snapping movement. Bound the Jacobian
+scale on the accepted box by outward differentiation of the actual
+expression, not by a sampled gradient. Extra distance caps can only reject
+points and may be ignored in a conservative allowance. Unknown acceptance
+paths refuse publication. No discopt allowance from another solver is reused.
+
+An unbounded declared auxiliary needs a derived accepted bound before this
+test. Process acyclic definitions in dependency order. With its inputs
+already bounded, suppose the check for $w=m(u)$ implies
+$|w-m(u)|\le\alpha+\theta|w|$, with certified $\alpha\ge0$ and
+$0\le\theta<1$. Then
+$|w|\le(B_m+\alpha)/(1-\theta)$, where $B_m$ bounds $|m(u)|$.
+Substitute this finite bound back into the checker band. The inequality
+follows from $|w|\le|m(u)|+|w-m(u)|$. The Jacobian term for $w$ in
+a definition is linear in $|w|$, so this handles scale-dependent checks
+without assuming an infinite auxiliary has a finite original bound.
+Include evaluation error in $\alpha,\theta$; a cycle, nonlinear
+self-dependence, or $\theta\ge1$ refuses. The resulting bands then enter
+the composition recurrences below.
+
+\subsection{Composed columns and the emitted row}
+Let $\beta_P$ bound how far an accepted power value can lie below zero.
+Let $\delta_y<1/2$ bound binary distance to zero or one, including bounds
+above one when relevant. Widen speed bounds by their native acceptance
+bands. For the on-state flow box use the actual available bounds:
+\[
+ q^- =\max(0,q_L(1-\delta_y)-R_{q,L}),\qquad
+ q^+ =\min\{U_q+R_{U_q},\ q_U(1+\delta_y)+R_{q,U}\}.
+\]
+An unavailable upper bound is omitted from the minimum. Bounds inferred
+only from the on/off row must not be widened as though they were column
+bounds. Zero flow is handled separately; $q^-$ is a lower bound for positive
+on-state flow. Require $q^+<\infty$ and widened $\omega^->0$.
+
+For each composed column let $m_v(q,\omega)$ be its ideal value with its
+own gating binary set to one, and prove $|v-m_v|\le e_v$ on the widened
+box. Primitive $q,\omega$ have error zero, and the gate has error
+$\delta_y$. If $|m_u|\le B_u$, $|m_v|\le B_v$, the recurrences are
+\begin{align*}
+ e_{uv}&\le R_{uv}+B_ue_v+B_ve_u+e_ue_v,\\
+ e_{u^n}&\le R_{u^n}+n(B_u+e_u)^{n-1}e_u,\\
+ e_{\alpha u+\gamma}&\le R_{\rm alias}+|\alpha|e_u.
+\end{align*}
+The first is a product expansion; the second is the mean-value bound for
+an integer power on $[-B_u-e_u,B_u+e_u]$; the third is linear. Here every
+$R$ is the band for that stored definition in its actual normalization.
+Thus aliases and product definitions each pay their own error once per
+occurrence, including a shared gate appearing in several terms.
+
+Let $E_p$ and $E_h$ be the outer power/head row bands plus the sums of
+absolute coefficient times composed-column errors. Then accepted on points
+satisfy $cP\ge p-E_p$ and $h\ge H-E_h$. The lower big-$M$ link gives
+$H\ge\Delta-E_\ell$ with $E_\ell=M\delta_y+R_\ell$; an unconditional
+link uses its own band without the binary term. Put
+\[
+ E=E_\Delta+E_\ell+E_h,\qquad d^-=d-E>0.
+\]
+Certify $k$ on this widened box with head requirement $d^-$, using the
+same implication certificate as above. In particular an unwidened constant
+must not be combined with an allowance proved for a widened constant.
+
+\begin{theorem}\label{pump-floors:accepted}
+Define $q_{\rm off}=\max(0,q_U\delta_y+R_{q,U})$ and
+\[
+ A=\max\{\beta_P,\ kq^+E+E_p/c,
+                         \ kdq_{\rm off}+\beta_P\}.
+\]
+Every point accepted by the certified source checks satisfies
+$P-kdq\ge-A$. Without a binary, omit the off-state term.
+\end{theorem}
+\begin{proof}
+For an on point with $q>0$, the bands imply $h\ge d^->0$ and the point
+lies in the widened certification box. Thus
+$P\ge kqh-E_p/c\ge k(d-E)q-E_p/c\ge kdq-A$.
+An off point has $q\le q_{\rm off}$ and $P\ge-\beta_P$, proving the
+off term. For $q\le0$ the nonnegative coefficient $kd$ and $A\ge\beta_P$
+give $kdq-A\le-\beta_P\le P$. These cases exhaust accepted binaries.
+\end{proof}
+
+Store $K=\operatorname{down}(kd)\ge0$ and
+$\overline A=\operatorname{up}(A)$. The same row remains valid: for positive
+flow its right side weakens, and for nonpositive flow the last part of the
+proof applies. Divide the row by an exact power of two so its largest
+coefficient is near one, with an outward side and no underflow of nonzero
+coefficients. Use a nonmodifiable, global, initial, nonremovable linear
+constraint, with checking and enforcement disabled. Keep propagation only
+through the solver's certified linear-constraint machinery. No original
+row or objective is replaced. Validate the stored support, signs and sides;
+account for coefficient changes by their worst effect on certified accepted
+bounds, or refuse export. Exact-solving modes without a covered conversion
+contract refuse. Changed tolerances require removing and regenerating the
+rows before another solve; rows cannot outlive their acceptance certificate.
+
+The initial policy refuses allowances exceeding one percent of $kdq_U$
+in SCIP, or five percent in discopt. These dimensionless work-quality
+limits select useful rows, not data-dependent constants. A refused row
+changes nothing. Never turn an allowance conflict into an infeasibility claim.
+
+When testing a row at a point, use its stored normalization and the host
+feasibility threshold $\tau$. With a certified slack interval $[l,u]$,
+$l\ge0$ means satisfied; $u<-\tau$ permits exclusion by the host solver;
+otherwise the whole candidate attempt refuses. In particular a small
+negative exact residual is neither satisfaction nor an exclusion certificate.
+Static validity proofs do not require a violated LP point to install a row,
+and never use this test to accept an incumbent or bypass original checks.
+
+\section{Why network balances make the rows useful}
+For a station $s$ let $Q_{st}=\sum_{i\in s}q_{it}$. Suppose its stored
+rows imply $P_{it}\ge w_t\mu_s q_{it}-A_{it}$, where $\mu_s\ge0$ and
+$w_t\ge1$. Nonunit positive objective weights are absorbed into $\mu_s$
+and $A_{it}$. If the original linear rows give total-volume lower bounds
+$V_s$ and window bounds $V_s(W)$, the exact LP value is at least
+\[
+ \sum_s\mu_s\left[V_s+
+   \sum_{j=1}^J(w^{(j)}-w^{(j-1)})
+                 \sum_{W\text{ a run of }U_j}V_s(W)\right]
+       -\sum_{it} A_{it},
+\]
+where $1=w^{(0)}<\cdots<w^{(J)}$ are the distinct weights and
+$U_j=\{t:w_t\ge w^{(j)}\}$.
+\begin{proof}
+Sum the per-pump rows and use $q\ge0$. The identity
+$w_t=1+\sum_j(w^{(j)}-w^{(j-1)})[t\in U_j]$ splits weighted flow into
+total flow and flows on the disjoint runs. All multipliers are nonnegative,
+so each total or window lower bound may be substituted independently.
+Subtract every row allowance once.
+\end{proof}
+This is analysis, not an extra solver component. Existing balances make
+the LP find at least this bound automatically, provided they or equivalent
+aggregations remain. A floating LP objective also needs its own residual
+or dual-certificate allowance; the formula is not an unconditional claim
+about every intermediate reported solver bound.
+
+For a tank with area $S$, step length $\tau$, and level range $[L,U]$,
+summing balances gives
+$\sum_W q_{\rm in}=\sum_W q_{\rm out}+(S/\tau)(L_{\rm end}-L_{\rm start})$.
+Hence drawdown supplies at most $(S/\tau)(U-L)$ over any window. Filling
+capacity over the whole horizon is instead $(S/\tau)(U-L_{\rm initial})$.
+Confusing these directions would invalidate volume bounds. The proof
+follows directly from the displayed identity and endpoint bounds.
+
+\section{Scope, integration and verification plan}
+
+\paragraph{Gate and affected set.}
+Both solvers are planned, provisionally class G. An original-row screen
+looks for a possible homogeneous cubic in two continuous columns, then
+matches its positive priced power column, quadratic head on the same pair,
+own flow gate, lower head link and certified positive head path. It accepts
+only after the full numerical contract succeeds. Bounds, signs, aliases,
+finite sides and the polynomial implication are structural tests. Source
+formatting, dimensions, model names and successful baseline outcomes are
+not gates. The expected affected set in \texttt{sets/full.txt} is the nine
+\texttt{waterno2} models, with 711 possible pump-period rows. Native
+recognition and the full census must confirm this before declaring A.
+The initial recognizer requires both operating columns to occur in the
+power polynomial; zero individual coefficients are allowed. A polynomial
+depending on only one column refuses this recognizer, rather than guessing
+its missing operating coordinate from unrelated head rows.
+
+Use at most 100000 expression/reference visits, depth eight and 64 terms
+per composed row, 1024 candidate blocks, one million charged arithmetic
+operations, 4096-bit exact intermediates, and 4096 interval discharges per
+distinct certificate. Cache only identical complete certificate data within
+one solve. Stop at the enclosing solve deadline. Charge copies, coefficient
+scans and path operations, not just arithmetic producing output. Budget
+exhaustion refuses unfinished candidates and never changes a source row.
+These limits bound work, not elapsed time; full-set gate-cost measurements
+must substantiate class G, or the feature is class C.
+
+\paragraph{SCIP.}
+Place recognition, certification and export in a dedicated
+\texttt{pump\_floors} module. Prefer a problem-stage hook in
+\texttt{SCIPtransformProb} in \texttt{src/scip/scip\_solve.c}, before
+\texttt{SCIPprobMarkNConss} and transformation, to read untouched original
+rows and add the certified original-column relaxation rows once. The
+default-off switch is \texttt{constraints/nonlinear/pumpfloors=TRUE},
+registered with the existing nonlinear handler. With it off, the hook
+only reads the switch. No new separator, presolver or nonlinear-handler
+registration is required; existing plugin arrays and their priority ties
+remain unchanged. Sub-SCIPs refuse. Repeated solves, explicit transform
+calls, freeing a transform, and changing the tolerance settings need
+problem-scoped lifecycle tests to prevent stale certificates or duplicates.
+
+If integration instead requires a new plugin, merely giving it a unique
+priority is insufficient: changing the array length can permute old ties
+under SCIP's unstable sort. Such an implementation is acceptable only if
+it preserves the old sorted sequence of every existing plugin of that type
+for the same user priorities. Test the actual sorted name sequences against
+the baseline, as well as deterministic solves. Do not repair this by changing
+priorities of unrelated plugins.
+
+\paragraph{Discopt.}
+Place the helper in \texttt{python/discopt/\_relax/pump\_floors.py},
+behind \texttt{DISCOPT\_PUMP\_FLOORS=1}. The baseline native producer
+admits a direct build of \texttt{waterno2\_04}; it has 1351 fixed rows.
+The native path therefore cannot be omitted for lack of applicability.
+Its \texttt{build\_spatial\_kernel\_spec} takes fixed rows from
+\texttt{build\_uniform\_relaxation}. That builder must emit identical global
+rows for its probe and real boxes, using captured original domains and
+acceptance data rather than the builder's current box. The rows use original
+$P,q$ columns, and must remain unclaimed by any term's envelope-row map.
+The current \texttt{build\_milp\_relaxation} delegates to the uniform builder;
+one insertion there covers native, Python and incremental cold builds.
+Do not append independent copies at both entry points.
+
+Build certificates once per solve, attach immutable row data to the
+relaxation context, and preserve it through the existing node rebuild and
+incremental self-check. Leave hot solve-entry frames, imports and call
+stacks unchanged with the switch off. Enable no general cut pool, heuristic
+or solver option. A native fixed-row/root-bound test and the incremental
+row-for-row self-check are prerequisites for queueing discopt. A spec-only
+admission check does not yet demonstrate that the feature rows survive.
+
+\paragraph{Tests and measurement.}
+Tests must cover all four curve types and tariff coefficients from the
+stored data, an excessive constant rejected by the certificate, zero flow,
+zero on-state flow lower bound, positive and nonpositive head pieces,
+foreign gates, reversed links, zero speed, repeated columns, infinite sides,
+budget refusal and row scaling. Include an accepted near-tolerance point
+that violates the unweakened derived row but satisfies the exported one,
+and accepted points near each moving ratio endpoint. Test the native
+checker itself, not an assumed tolerance formula. Include a no-action
+on/off comparison and exact existing-plugin sequence comparison. Off-checks
+use deterministic node limits; SCIP also compares LP iterations.
+
+Before queueing, run full 60-second on/off solves over all of A, compare
+statuses, optima and proved bounds, and verify actual activation and marker
+parsing. Run discopt's full suite with the switch on and SCIP's feature
+tests. The 60-second full benchmark screens outside-A identity and cost.
+If progress warrants the protocol's longer investigation, use all nine A
+instances at 600 seconds, including the three solved by SCIP's baseline.
+The 600-second finished-by-both noise band for those three is about 0.0166
+with a ten-second time shift; a modest slowdown can rule out default-on
+despite dual progress. Use the protocol's seed-repeat step when requested
+by the measured result. The decision uses one primal-dual integral ratio
+over all judged A, including solved instances and their longest limits.
+No completion or speed benefit is assumed in advance.
+
+\paragraph{Extensions and relation to shared-scalar graphs.}
+The more general projected price is
+$\mu=\inf\{p(q,\omega)/(cq):q>0,\ (q,\omega)\text{ on and }h\ge d\}$.
+It gives $P\ge\mu q$ by multiplication by $q$, with the zero-flow case
+handled by $P\ge0$. The chosen certificate gives $\mu\ge kd$.
+A direct $\mu$ certificate needs more speed-bound pieces, including the
+break at $q_L/\omega_L$ and intersections with $h=d$. Pump-specific head
+minima and convex aggregate pipe-loss rows can strengthen the floor too.
+They are left out of the initial action: the present linear floor has the
+identified headroom, while those alternatives add certificate and acceptance
+cases. Fixed-speed and nonhomogeneous curves require their own certificates.
+
+Adding $P\ge kq\Delta$ without enforcement does not ensure branching on
+head or level. On the inspected network, one balance step can already span
+the global level interval. Accordingly no node-head-tightening or completion
+claim rests on that extension. Enforcing new bilinear relations would change
+branching and requires a separate assessment; it is outside this design.
+
+\texttt{shared-scalar-graphs} strengthens each common square/cube graph.
+The present row instead couples two fitted curves to a network head. Its
+SCIP cubic separator is available off by default, and its discopt version
+is not merged. The recorded water-network slowdowns, including a clear
+loss on \texttt{waterno2\_02}, are a reason to test small solved models
+carefully, not evidence that a two-column flow price will help or hurt them.
+Measure against the frozen baseline with that optional feature off. A joint
+activation would require its own interaction evidence. The hydraulic-power
+inequality is familiar physics; the capability here is certified recovery
+from fitted polynomial rows in a general MINLP solver. No claim of a new
+physical law or priority over pump-scheduling literature is needed.
