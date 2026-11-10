@@ -10,15 +10,18 @@ element describe the same part.
 The proposed capability recognizes these two structures, enumerates their
 feasible parts, and computes a certified set-partitioning lower bound. It can
 also prove optimality by complete search over parts whose reduced costs permit
-an improvement. Multiplier ascent and greedy construction guide that search;
-neither is an optimality certificate. The certificate consists of complete
+an improvement. A master LP supplies multiplier proposals, with ascent as a
+fallback; greedy covers guide the private search. None is an optimality
+certificate. The certificate consists of complete
 part generation, exact lower-bound arithmetic, complete exclusion of every
 cheaper partition, and an attaining point checked on the original model.
 
 Recognition uses only domains, incidence, coefficients and row sides. It never
 uses model names, reference objective values or stored solutions. Refusal and
-interruption leave the original solver available. Original rows and the full
-objective remain the authority for incumbents. This is a proposal for both
+interruption leave the original solver available. An unfinished attempt exports
+only certified bounds; a point is submitted only with a complete optimality
+proof. Original rows and the full objective remain the authority for incumbents.
+This is a proposal for both
 solvers; the mathematical algorithms are classical, and no solver speedup has
 yet been measured.
 
@@ -28,11 +31,16 @@ yet been measured.
 Orient the objective for minimization. All data below are exact rationals;
 in a solver these are the exact dyadic rationals represented by its stored
 binary64 coefficients, rather than guessed decimal data. Assume square-free
-polynomials of degree at most two. Unsupported expression operators, general
-integer variables, logical constraints, hidden builder rows and private
+polynomials of degree at most two. Here binary means an integral variable with
+admitted domain $\{0,1\}$, including a stored general-integer type with those
+bounds; endpoint fixings are allowed. Unsupported expression operators, larger
+integer domains, logical constraints, hidden builder rows and private
 continuous variables refuse. A free objective carrier with one certified
-binding epigraph row is the sole continuous-variable exception. Constants,
-linear objective terms, the objective sense and its offset are included.
+binding epigraph row is the sole continuous-variable exception: its coefficient
+in the oriented objective must be positive, and it occurs only in that row and
+the objective. Substitute the carrier's defining
+polynomial, including that coefficient, to obtain the binary objective $F$.
+Constants, linear objective terms, the objective sense and its offset are included.
 Bounds fixing a binary to an endpoint become unary private rows; other domain
 restrictions refuse unless represented and checked exactly.
 
@@ -86,6 +94,12 @@ then checks that certificate. Triangle labels distinguish the triangle and
 star cases when there are three nodes. An unexpected three-term row can cause
 a conservative refusal. Relabelling cannot change acceptance.
 
+The first recognizer admits native separation variables and the unit triangle
+rows displayed above, including a reversed side after exact sign reversal.
+Co-membership variables $x_{uv}=1-s_{uv}$ and nonunit-scaled triangle rows
+refuse in this version. The applicability claim for P concerns this encoding;
+it does not claim recognition invariant under complementation or row scaling.
+
 \paragraph{Block representation E.}
 All binaries belong to disjoint blocks $B_b$. Linking rows are equalities
 $\sum_{v\in R_i}x_v=1$ with unit coefficients. Each $R_i$ meets any block in
@@ -133,9 +147,11 @@ below. An exact-positive violation inside its allowance refuses the attempt.
 The following pruning arguments apply only with a certified strict margin.
 
 For a quadratic private inequality $g\le h$, fix variables to zero or one.
-Let $P$ be those fixed to one and $H$ the free variables. Write
+Let $P$ be those fixed to one and $H$ the free variables. With each unordered
+quadratic coefficient counted once, define the conditioned linear coefficients
 \[
- \ell(v)=a_v+\sum_{w\in P}q_{vw}
+ \widetilde a_v=a_v+\sum_{w\in P}q_{vw},\qquad
+ \ell(v)=\widetilde a_v
                    +\sum_{w\in H\setminus\{v\}}\min(0,q_{vw}).
 \]
 For every completion $A\subseteq H$,
@@ -159,19 +175,30 @@ In P, substitute $s_{uv}=1-z_v$ at each centre and certify pruning against
 \emph{all} centres required by a proposed cluster; centre-dependent capacities
 must not be replaced by one representative row.
 
-A useful optional count bound follows in a monotone branch. Sort free linear
-coefficients increasingly and the weights $\max(0,-q_{vw})$ decreasingly.
-For a size-$k$ extension,
+A useful optional count bound follows in a monotone branch. Sort the
+\emph{conditioned} coefficients $\widetilde a_v$, $v\in H$, increasingly,
+and the free--free weights $t_{vw}=\max(0,-q_{vw})$, $\{v,w\}\subseteq H$,
+decreasingly, including zero weights. For a size-$k$ extension $A\subseteq H$,
 \[
- g\ge g(P)+\sum_{j=1}^k a_{(j)}
+ g(P\cup A)\ge g(P)+\sum_{j=1}^k \widetilde a_{(j)}
                     -\sum_{j=1}^{\binom k2}t_{(j)}.
 \]
+Indeed the exact increment is $\sum_{v\in A}\widetilde a_v+
+\sum_{\{v,w\}\subseteq A}q_{vw}$. Its linear part is at least the sum of
+the $k$ smallest conditioned coefficients; its quadratic part is at least
+minus the $\binom k2$ largest free--free negative magnitudes. Interactions
+with fixed-one variables occur only in $\widetilde a$, not in that second sum.
 If this exceeds $h$ with the required allowance at $k=K+1$, no feasible
 extension has size greater than $K$: a larger one would contain a feasible
 $(K+1)$-subset. The count is at most $\sum_{j=0}^K\binom{|H|}{j}$.
 Without monotonicity charge $2^{|H|}$ instead, and sum over all branches of
 previously decided variables. A count upper bound above budget is not a proof
 that the actual pool is too large; a capped enumeration can still succeed.
+For example, conditioning $10y-9xy\le5$ on $x=1$ gives
+$\widetilde a_y=1$, so the bound at $k=1$ is 1, not 10, and retains $y=1$.
+The subtree bound and monotonicity test above already use these conditioned
+coefficients. Recompute them after every fixing, including a block switch;
+lower row sides use the same derivation after negating the polynomial.
 
 \subsection{A lower bound for arbitrary multipliers}
 
@@ -203,6 +230,15 @@ equality. The statement about the supremum assumes LP feasibility; covering
 each element individually does not imply that assumption.
 \end{proof}
 
+Use the master LP over the complete pool as the primary multiplier proposal:
+SCIP's LPI/SoPlex or Discopt's HiGHS, with one thread and the shared deadline
+and storage limits. A pool scan may price its columns without materializing
+the full LP matrix, but every certificate still scans the complete pool.
+Neither LP status nor dual feasibility reported in floating point is trusted;
+apply the share correction to any finite returned multipliers. Keep the
+strongest certified proposal, including the zero proposal. If the LP cannot
+supply useful multipliers within budget, use the following ascent fallback.
+
 The function with exact $m$ is concave. If $C_w$ attains $m_w$, a supergradient
 for maximization is $g_e=1-\sum_w[e\in C_w]/|C_w|$. This follows by selecting
 one active affine function from each minimum. Held--Wolfe--Crowder ascent can
@@ -214,6 +250,8 @@ columns in increasing reduced cost per element supplies trial incumbents;
 if it leaves uncovered elements it supplies nothing. Without an incumbent,
 use a bounded initial step schedule and publish only a certified bound unless
 a complete feasibility search succeeds. No reference optimum enters ascent.
+All trial incumbents remain private cutoffs: neither a greedy cover nor an
+interrupted search exports a point to the ordinary solver.
 
 \subsection{Relation to the initial linearization}
 
@@ -257,8 +295,10 @@ with $L+d(C)<U$. Filtering on this condition preserves every improving
 partition, rather than every feasible partition.
 
 Search these columns by selecting the lowest uncovered element $e$ and
-trying every column disjoint from the covered set whose smallest element is
-$e$. This is complete: the member of any completing partition covering $e$
+trying every column containing $e$ that is disjoint from the covered set.
+Equivalently these are the disjoint columns whose smallest element is $e$,
+since all smaller elements are already covered. This is complete: the member
+of any completing partition covering $e$
 cannot contain an earlier, already covered element. If $v$ is accumulated
 cost and $R$ the uncovered elements, every completion has cost at least
 $v+\sum_{e\in R}w_e$. After selecting $C$ its lower bound is
@@ -289,7 +329,8 @@ targets as exact rationals. Without a known partition do not run this ladder.
 A budgeted feasibility search can supply one; exhaustion publishes no
 infeasibility claim.
 
-Here $\gamma$ is the rational gcd of the nonconstant objective coefficients,
+Here $\gamma$ is the rational gcd of the nonconstant coefficients of the
+substituted binary objective $F$, with the constant $\kappa$ removed,
 so complete master values lie in $\gamma\mathbb Z$. If the objective is
 constant, handle it by feasibility search without a grid. Individual P column
 costs can have half that spacing. Round a bound on a \emph{complete} value
@@ -297,7 +338,9 @@ only after adding all its terms. In particular never substitute
 $\lceil L\rceil_\gamma+d(C)$ for $L+d(C)$ in filtering: rounding $L$ first
 can incorrectly remove an improving column. Grids may differ between the
 original objective and auxiliary search quantities; the reverse-map identity
-must establish the grid before it is used.
+must establish the grid before it is used. With a carrier $a t+B(x)$
+and row $G(x)-t\le0$, use the coefficients of $aG+B$, not the coefficient
+of $t$ alone.
 
 \subsection{Numerical contract and refusal}
 
@@ -352,32 +395,49 @@ Discopt's canonical verifier checks bounds, snaps integer coordinates, and
 checks the original rows and objective at that snapped point. On that route
 $\eta=0$ for the row tests. Its scale-aware row allowance is bounded using
 $10^{-6}\max(1,|\mathrm{rhs}|,\max_i|J_i(x)x_i|)$ over the binary box;
-additional distance caps only tighten acceptance. If a route skips snapping,
-use its actual integrality tolerance in $\eta$, or refuse that route. Do not
-substitute the notes' older tolerance formula for this code contract.
+additional distance caps only tighten acceptance. A bound sent to the ordinary
+solver must protect \emph{every} incumbent-accepting and cutoff route. Use its
+integrality tolerance for $\eta$ unless all those routes are proved to snap
+before checking rows and the objective; a single snapped verifier does not
+justify zero. If a route's acceptance allowance cannot be certified, refuse
+partial bound publication for that solve. Complete-proof finishes still need
+the canonical source check. Do not substitute the notes' older tolerance
+formula for this code contract.
 
 \paragraph{Exact bound arithmetic.}
 Scale costs by their own common denominator $D_f$, which includes the halving
-in P. Round proposed multipliers to multiples of $1/D_f$ and recompute every
-reduced cost on the complete pool. Set
+in P and any carrier objective coefficient. Set $Q=D_f2^{16}$ and round
+proposed multipliers to multiples of $1/Q$, rather than the coarser $1/D_f$.
+Recompute every reduced cost on the complete pool. Set
 \[
- \widehat m_e=\frac{1}{D_f2^{16}}
-     \min_{C\ni e}\left\lfloor\frac{2^{16}D_f r(C)}{|C|}\right\rfloor.
+ \widehat m_e=\frac{1}{Q}
+     \min_{C\ni e}\left\lfloor\frac{Q r(C)}{|C|}\right\rfloor.
 \]
 Floor division must round toward negative infinity, including negative reduced
-costs. The loss compared with exact $m$ is less than $N/(D_f2^{16})$.
-All bound, filter and search arithmetic then has one integer unit
-$1/(D_f2^{16})$. Check all conversions and operations; overflow abandons the
+costs. For these rounded multipliers, the loss compared with exact $m$ is less
+than $N/Q$. Multiplier rounding can weaken a proposal but cannot invalidate
+the independently corrected bound.
+All bound, filter and search arithmetic then has one integer unit $1/Q$.
+Check all conversions and operations; overflow abandons the
 attempt. Ascent or LP residuals never enter a certificate. An incomplete
 pattern pool gives no $m_e$ certificate, even if all elements have appeared.
 
 \paragraph{Publishing a partial bound.}
 The exact theorem bounds the integral objective. Protect native accepted
 points separately. If their rounded binaries belong to the certified pool,
-$F(x)\ge\kappa+L-\eta H_F$, with $H_F$ defined as above for the full objective.
-For an epigraph carrier also subtract its certified acceptance and evaluation
-allowance $E_{\rm epi}$; an equality carrier needs both sides. For a normalized unit carrier row $G(x)-t\le0$, one concrete adapter is
-as follows. Certify $|G(x)|\le M$ and source evaluation error at most
+the substituted binary polynomial obeys
+$F(x)\ge\kappa+L-\eta H_F$, with $H_F$ defined as above for that full
+polynomial, including all carrier scaling. Without a carrier this is the
+objective. With a carrier, write the actual oriented objective as
+$J(x,t)=B(x)+a t$, $a>0$, with the objective offset included in $B$, and its
+normalized epigraph row as $G(x)-t\le0$. Then $F(x)=B(x)+aG(x)$;
+$\kappa$ is the constant of this expanded polynomial. The positive coefficient
+$a$ is checked in objective units \emph{after} sense and scale conversion;
+normalizing the row's carrier coefficient does not make $a$ equal to one.
+An equality carrier needs both row sides certified.
+
+One concrete row-allowance adapter is as follows. Certify $|G(x)|\le M$ and
+source evaluation error at most
 $\alpha(M+|t|)+\beta$, with $0\le\alpha<1$, $\beta\ge0$, on the binary
 acceptance box, and a finite native row allowance $\tau$. Such a bound follows
 by forward error propagation on the captured finite sum/product program;
@@ -392,10 +452,19 @@ $(1-\alpha)v\le\tau+\beta+2\alpha M$. Thus every accepted point has
 $t\ge G-E_{\rm epi}$. This does not need a bound on the free carrier.
 A nonunit carrier must first have an exactly certified normalization and
 propagated row allowance; otherwise refuse partial publication through it.
-Hence the publishable objective row has right side no greater than
+Multiplying the accepted inequality by $a>0$ gives
+$J(x,t)\ge F(x)-aE_{\rm epi}$. Hence the publishable full-objective row
+$J(x,t)\ge b$ has right side no greater than
 \[
- \kappa+L-\eta H_F-E_{\rm epi}.
+ b=\kappa+L-\eta H_F-aE_{\rm epi}.
 \]
+Set $aE_{\rm epi}=0$ when no carrier is present. This bound covers nonunit
+objective coefficients as well as a nonunit coefficient in the source row;
+both conversions need exact certificates. For example, with $x=y=1$,
+$\delta=2^{-30}$, $G=1+\delta-\delta xy$, and $J=4t$, the exact optimum
+is 4. A native allowance $\epsilon=2^{-20}$ can accept $t=1-\epsilon/2$,
+whose objective is $4-2\epsilon$. Subtracting $E_{\rm epi}\simeq\epsilon$
+once fails to protect this point; subtracting $4E_{\rm epi}$ does protect it.
 For a failed target substitute $U_t$ for $L$. Round the right side down to
 binary64 after subtracting these allowances. Scale the row by an exact power
 of two so its largest coefficient is near one, make it nonmodifiable, and
@@ -403,6 +472,8 @@ weaken outward for conversion and its stored summation error as well.
 A source-exact bound and a bound valid for native accepted points are different
 objects and are recorded separately. The latter is the row sent to the solver.
 No pointwise equality between exact and tolerance-feasible sets is asserted.
+The final objective evaluation and any conversion to reported objective units
+also need outward error allowances; if they cannot be bounded, refuse publication.
 
 \paragraph{Certifying optimality.}
 A completed exact search certifies the original model's optimum only if its
@@ -427,14 +498,18 @@ small tolerance gap from being presented as an exact proof.
 \section{Proposed implementation and limits}
 
 \paragraph{Budgets and affected set.}
-Use a read-only structural screen before allocating a pool. Refuse after
+Use a read-only domain screen first: all variables must have binary integral
+domains, apart from at most one free objective carrier. Stored integer types
+with binary bounds qualify. Only models passing that $O(n_{\rm vars})$ screen
+reach expression traversal or pool allocation. Refuse after
 $200\,000$ expression references or generated polynomial terms; charge shared
 references as well as unique nodes. The enumeration has limits of two million
 columns, sixteen million memberships, ten million visited children, one hundred
 million coefficient updates, and 256~MiB of private storage. Search counts
 scanned child entries, capped at $2\cdot10^8$ across all rounds, rather than
-only nodes. Ascent has at most 1000 iterations and one quarter of the remaining
-solve time. All stages together, including recognition, verification and
+only nodes. The LP proposal and fallback ascent together use at most one quarter
+of the remaining solve time; ascent also has at most 1000 iterations.
+All stages together, including recognition, verification and
 refusal, have a budget of half the remaining solve time, capped at 30~s.
 Check deadlines in bounded inner batches and stop before starting a stage
 whose reserved certification work cannot fit. These are resource limits, not
@@ -466,14 +541,31 @@ its original constraint checks. Use that route and check the current model too.
 \texttt{SCIPaddCons} allows a protected objective-bound row in this stage.
 However, \texttt{SCIPfixVar} does \emph{not} allow \texttt{INITPRESOLVE}.
 Store a completed certificate and apply its fixings in the first high-priority
-fast \texttt{EXEC} callback, with strong dual reductions enabled. Preflight all
+fast \texttt{EXEC} callback, priority $210\,000\,000$, maxrounds 1, with strong
+dual reductions enabled. This precedes \texttt{binaryaliases}, which is on in
+\texttt{main} at priority $200\,000\,000$ and otherwise aggregates the E
+models before this plan could act. Preflight all
 rows, bounds, representability and mappings before the first fixing; changed
 state refuses the fixing plan. Keep the source rows and objective. If every
 variable, including a permitted carrier, is fixed to an exactly checked winner,
 ordinary presolve can finish without constructing product columns or a root LP.
 If only a bound was certified, ordinary presolve, linearization, separation and
 branch and bound continue on the remaining budget. Adding a bound and an
-incumbent alone does not establish a time to completion.
+incumbent alone does not establish a time to completion. Submit a winner through
+\texttt{SCIPtrySol} only after its complete proof, never on an unfinished attempt.
+
+Registering even a disabled plugin can change the order of existing
+equal-priority presolvers under SCIP's unstable priority sort. The new priority
+alone does not prevent that. Registration must retain the legacy order obtained
+without this plugin: insert the new presolver into that priority-sorted sequence
+and restore the same legacy priority order after any intervening name sort.
+Do not replace the old sort by a stable sort over registration order, or change
+existing default priorities; either can itself change legacy ties. A regression
+test must compare the entire existing presolver order against the unmodified
+solver with the new plugin off, on but refusing, and on and acting (deleting only
+the new name from the comparison). Also test an intervening name sort and a
+copied solver. If the registration path cannot preserve that order, it must be
+changed before accepting the plugin.
 
 \paragraph{Discopt.}
 Use default-off \texttt{DISCOPT\_PARTITION\_PATTERNS=1}. Put source extraction
@@ -481,7 +573,9 @@ and the return adapter in a cohesive solver module; put enumeration, sparse
 ascent and exact search in the core if the Python prototype cost requires it.
 The outermost hook belongs immediately before binary aliases in
 \texttt{solve\_model}, after option validation, on the source model before
-alias recursion or factorable reformulation. Reuse existing decomposition
+alias recursion or factorable reformulation. It therefore precedes
+\texttt{boolean-exact}, which is on in \texttt{main} and also acts on the five
+E models. Reuse existing decomposition
 incidence utilities only after certifying objective privacy. Guard recursive
 solves. Decline unsupported backend selections, callbacks, warm starts,
 explicit algorithms and builder-only constraints. With the switch off, add
@@ -491,8 +585,9 @@ A complete certified winner returns through the existing exact-solve result
 route, after the canonical verifier on the source model and exact objective
 agreement. Set the original objective, an outward certified bound, and optimal
 status only from the complete proof. On interruption, preserve only fully
-certified bounds and independently verified incumbents. Carry them into the
-ordinary solve through its owning root-bound/incumbent interface; if no safe
+certified bounds: $\kappa+L$ or the strongest completed failed target
+$\kappa+U_t$, with the publication allowances. Discard all private incumbents.
+Carry bounds into the ordinary solve through its owning root-bound interface; if no safe
 bound interface exists for a source shape, decline partial publication there
 until that small integration is implemented. Charge hook time against both
 solve and incumbent-extension budgets; include load time in end-to-end timing.
@@ -500,16 +595,34 @@ Do not enable a general cut-pool or decomposition option to carry this bound.
 
 Both implementations print the protocol marker on every enabled solve,
 including refusal, with \texttt{name=partitionpatterns}. Applicability records
-the structural gate, action records a committed bound, incumbent or certified
+the structural gate, action records a committed bound or certified
 reduction. The marker ends immediately after its seconds field. Other counters
-and whether the finish completed go on separate lines.
+go on a separate line with an explicit outcome: \texttt{proof-finish},
+\texttt{bound-L}, \texttt{bound-target}, or \texttt{refused}. The bound outcomes
+mean a bound was actually committed, and record its source-exact and
+accepted-point-safe values; refusal records a reason. An interrupted search
+that commits no bound is refused. There is no incumbent-only action.
+
+Decision runs compare against \texttt{baseline}; merges target \texttt{main}.
+The merge-equivalence check disables earlier on-features as required by the
+protocol. Separately test the source hook and fixing order with binary aliases
+and Discopt's Boolean exact feature on, so the periodic \texttt{main}
+comparison can exercise the new capability rather than discard its certificates.
 
 \section{Evidence needed before implementation is accepted}
 
 Independently checked source models provide real headroom in both solvers.
-Four small prototypes certify original optima after exact reduced-cost search;
-this is evidence for the mathematics, not for an integrated 60~s gain. Complete
-pool counts and rejection boundaries are inexpensive on thirteen models; one
+Four lead prototypes and the independent panel computations together certify
+original optima on twelve of the thirteen completed-pool models, including the
+largest P pools. The remaining model, \texttt{sonet23v4}, has a complete pool
+but no completed optimality check. This supports a ceiling of thirteen exact
+finishes per solver if the integrated work fits half the remaining solve time,
+capped at 30~s; it does not establish that timing. The certified optimum
+$-30\,820$ for \texttt{sonet25v6} improves the inspected MINLPLib reference
+primal value $-30\,660$, whose primal and dual values were still different.
+This is an independently checked witness and proof, not a claim of literature
+priority. Complete pool counts and rejection boundaries were measured on
+thirteen models; one
 model exceeds the proposed column cap. The memo records those measurements.
 No full integrated solve has yet tested initialization cost, the fixing
 callback, result handling or fallback bound transport.
@@ -518,11 +631,16 @@ Required tests include exhaustive comparison of both recognizers and enumerators
 with small arbitrary models; relabelling, all triangle orientations, additional
 rows and fixed binaries; switched zero patterns, singleton slack blocks and
 objective constants; negative costs and floor division; duplicate supports;
-an incomplete pool and an interrupted failed-target search; and original versus
+overlapping linking rows (a pattern must cover every row it hits); stored
+integer types with binary bounds; refusal of complemented and nonunit-scaled
+P encodings; the conditioned $10y-9xy\le5$ count example, with both row sides;
+an incomplete pool and an interrupted failed-target search that exports a
+proved bound but no point; and original versus
 master objective agreement for both senses. Numerical tests include near-integral
 points accepted on source rows, ambiguous capacities that must refuse, repeated
-stored columns, cancellation, infinite row sides, overflow, and a carrier with
-a nonzero linear objective part. Include bound-side exhaustive checks, rather
+stored columns, cancellation, infinite row sides, overflow, a carrier with
+a nonzero linear objective part, the $4t$ allowance counterexample, and mixed
+snapped/unsnapped Discopt accepting routes. Include bound-side exhaustive checks, rather
 than using an open reference optimum as the sole regression oracle.
 
 Before a decision run, measure full 60~s on/off solves on all of $A$ in each
@@ -539,8 +657,9 @@ current candidate measurements.
 Include general star capacities, signs and centre-dependent rows when their
 certified enumeration fits the same budgets, and the general block master when
 the switch reduction is unavailable. These need no instance-specific formula.
-Capacitated clique partitioning and representative assignment models outside
-the test family can use the same capability. The checked benchmark screen
+Capacitated clique partitioning in the admitted separation encoding and
+representative assignment models outside the test family can use the same
+capability. The checked benchmark screen
 found no second mathematical family, so wider empirical reach remains open.
 
 Defer free label blocks, private continuous or integer lifts, node-level
@@ -566,6 +685,8 @@ on the set partitioning formulation with additional cuts} (2008),
 The proposed contribution is their certified use after structural recognition
 inside these two solvers. GCG already automates block decomposition for MIP;
 SCIP's specialized pricing examples and research MINLP decomposition methods
-are not displaced by this claim. No first-in-literature claim or new benchmark
-optimum claim is made. Binary aliases and one-hot RLT address different local
-relations and products; neither supplies this complete cluster certificate.
+are not displaced by this claim. No literature priority is claimed for the
+method or the benchmark optima. Binary aliases and one-hot RLT address different
+local relations and products. Discopt's Boolean exact feature can also finish
+some of the same binary models by a different exact-search method; none of
+these supplies this complete cluster master certificate.
