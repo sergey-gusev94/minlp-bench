@@ -12,9 +12,9 @@ than a new weak-duality principle. The fixed-order search is established in
 Caprara and Lodi's convex integer quadratic algorithm} and the constrained
 dual approach of
 \href{https://arxiv.org/abs/1512.02369}{Buchheim, De Santis, Lucidi, Rinaldi and
-Trieu}. Node LP duals supply proposals; an optional bounded QP solve improves
-them. Neither proposal needs to be optimal. The capability added to the solvers
-is certified constrained enumeration with an original-model check and a
+Trieu}. Node LP duals supply proposals; every root call also computes a bounded
+QP proposal. Neither proposal needs to be optimal. The capability added to
+the solvers is certified constrained enumeration with an original-model check and a
 separate publication contract. Root and deferred calls use the same algorithm.
 No gain is attributed to deep-node handoffs in this version.
 
@@ -36,10 +36,15 @@ Alternatively its objective is a continuous carrier $z$ with the sole occurrence
 outside the objective $f(x)-z\le0$. A positive objective scaling and offset
 may be normalized exactly. A bounded or multiply used carrier refuses this
 initial adapter. Every other row is a polynomial of degree at most two in $x$;
-these rows need not be convex. Selected affine sides are written
+these rows need not be convex. Selected captured original affine sides are
+written
 $s_r(x)=a_r^{\mathsf T}x-d_r\ge0$. Ranged constraints supply two sides;
 equalities also supply both sides. Only finite sides are eligible.
 
+Before exact capture, inspect counts, types, carrier ownership, domains and
+expression opcodes under the visit cap, then run a binary64 interval pre-check
+of the proposed polynomial and pivots. Definite failures refuse immediately;
+uncertain supported cases may use the separately budgeted exact path.
 The recognizer captures stored binary64 coefficients as exact dyadic rationals,
 splitting a cross-monomial coefficient equally between the symmetric matrix
 entries. Exact positive pivots prove positive definiteness. It visits every
@@ -84,16 +89,37 @@ that their $\phi$ equals the QP optimum. This argument needs neither strict
 feasibility nor independence of active rows. Additional nonlinear rows are
 omitted from this QP and checked in the enumeration.
 
-LP row duals are proposals only. Read each participating side and its
-coefficients from the checked model constraint, mapping it exactly to source
-coordinates. Set weights on cuts, unchecked constraints, unsupported handlers
-and infinite sides to zero. Clip negative proposed side weights to zero.
-Reduced costs may propose weights on finite integer bounds, but never on the
-carrier or relaxation auxiliaries. Normalize carrier cancellation algebraically;
-there is no need to reconstruct a sum of nonlinear estimator-row duals.
-Zero multipliers are a valid fallback. A bounded active-set QP proposal can be
-compared with the LP proposal by certified lower dual endpoints. No QP stopping
-test, floating eigenvalue or LP objective is a certificate.
+Every side in $S$ is a captured \emph{original} row side, with its original
+coefficients, constant and finite side. Its acceptance allowance is derived
+only from that original row's native check. Live, presolved and LP rows are
+never premises: normalization, coefficient or side rounding, integral
+strengthening and dual reductions need not preserve all original accepted
+points.
+
+LP row duals propose weights through a recorded exact correspondence only.
+After an exact variable substitution into original coordinates, require
+identical variables and an exact positive scale $\alpha$ such that
+$s_r=\alpha s_{\rm LP}$, including the constant and side. A nonnegative LP
+weight $\lambda$ then proposes $\omega_r=\lambda/\alpha$. For a merged
+ranged row, its dual sign selects the original lower or upper side, and the
+same exact positive-scale test applies to that side. A scaled row with even
+one rounded coefficient or side fails the test. Cuts, unknown mappings and
+unmatched sides propose weight zero. Record the source-side identifier,
+substitution, orientation and scale; never substitute the live row into $S$.
+Reduced costs similarly propose nonnegative weights on the certified outer
+box $K$'s bounds, after an exact unit integer mapping and bound-side match;
+unknown correspondences propose zero. Neither current local bounds nor
+relaxation auxiliaries supply new premises.
+
+Clip negative proposals to zero and certify each resulting dual value from
+the captured objective and original sides. At every root call run a bounded
+QP proposal on these same affine sides, even if an LP proposal exists, and
+keep the proposal with the better certified $\bar\phi$. Hitting the QP work
+cap leaves its best nonnegative iterate, or zero weights; no QP optimality
+test is required. Floating eigenvalues, LP objectives and unchecked
+stationary equations are not certificates. Thus the claim about every
+accepted point depends only on original-row acceptance, never on the
+feasible set left by presolve.
 
 \subsection{Covering the solver's accepted points}
 
@@ -180,7 +206,8 @@ Theorem~\ref{dual-gap-budgets:identity} to $\bar S$ and use
 
 \subsection{A complete bounded lattice search}
 
-Choose a fixed coordinate order. Exact reverse elimination factors
+Choose a fixed coordinate order; this is also the prefix order. Eliminate
+coordinates in reverse order to obtain
 $Q=M^{\mathsf T}DM$, with $M$ unit lower triangular and $D_i>0$.
 For a prefix $x_1,\ldots,x_t$ define
 \begin{align*}
@@ -194,7 +221,10 @@ Thus $F_t>R$ safely excludes a prefix. At the next coordinate its cost is
 a convex univariate quadratic with positive leading coefficient $D_{t+1}$.
 Its real sublevel interval has certified endpoints, which are rounded
 outward before intersecting the integer box. Enumerate every integer in
-that interval. Endpoints can instead be obtained using rational comparisons
+that interval, nearest to the quadratic minimizer first, with a fixed
+coordinate-value tie rule. Generate this order lazily with two integer
+cursors; never allocate or sort the whole interval before testing the value
+cap. Endpoints can instead be obtained using rational comparisons
 and integer square roots. No approximate center or volume determines which
 integers are visited. Induction over prefix length proves coverage.
 
@@ -230,16 +260,20 @@ At a leaf first exclude it if its certified objective lower bound is at least
 $T+\Delta$. Otherwise evaluate all original nonobjective rows and domains.
 Exact satisfaction may be accepted. A violation exceeding the certified
 native allowance plus displacement and evaluation error may be excluded.
-Any remaining violation refuses the whole attempt, with no solution, fixing,
-bound or cutoff published from it. A definite exclusion by one row suffices;
-another row's ambiguity cannot make that excluded point feasible.
+A remaining violation inside the acceptance band makes that leaf possibly
+feasible: retain its objective for the bound, without accepting a solution.
+Decide its relevance after the round, using the final cutoff. A definite
+exclusion by one row suffices despite ambiguity in another row. This
+third outcome never excludes an assignment merely for a tolerance-band
+violation.
 Objective enclosures that do not decide a comparison are refined exactly;
 arithmetic exhaustion refuses. The carrier is completed outward from the
 exact source objective and checked on the original model.
 
 \begin{theorem}\label{dual-gap-budgets:publication}
 Suppose a search covering \eqref{dual-gap-budgets:region} finishes without
-refusal. Let $V$ be the smallest exact objective of its surviving leaves,
+refusal. Let $V$ be the smallest exact objective of all possibly feasible surviving
+leaves, including tolerance-band leaves,
 or $+\infty$ if there are none. Then
 \[
  L_T=\min(T,V-\Delta)
@@ -250,46 +284,63 @@ of value $V<T$ is therefore an exact global optimum.
 \end{theorem}
 \begin{proof}
 An accepted point of objective below $T$ has a rounded assignment in the
-searched region. That assignment cannot be definitely excluded, and no
-ambiguous assignment remains after a successful search. Its value is at
-least $V$, so its original objective is at least $V-\Delta$.
+searched region. That assignment cannot be definitely excluded; an ambiguous
+assignment is retained in the minimum as well. Its value is at least $V$, so its original objective is at least $V-\Delta$.
 Points of objective at least $T$ obey the bound directly. An exactly
 feasible integer point satisfies the same region with no displacement or
 epigraph loss, which gives the exact-model claim.
 \end{proof}
 
-Keep the original search cutoff fixed during a round for the simplest proof.
-An incumbent improvement may reduce it only after recomputing the containing
-budget outward; old allowances may be reused only on a contained region.
-Increasing the cutoff in a later round requires new allowances. Completed
-rounds are independent certificates. An interrupted round is not one.
-With a checked incumbent use its upper objective as $T$. Without one, start
-with $T=\bar\phi+g$, $g=\min_i D_i/4>0$, and double $g$ after each completed
-empty round. This half-lattice-step energy is a scale-derived proposal, not
-an instance constant. Recompute $Y$, $K$, the allowances and hence
-$\bar\phi$ consistently for each proposed cutoff; if that process cannot
-be certified, refuse. Stop after a completed round finds a leaf below $T$,
-or on the cumulative work limit. An a priori source box permits all these
-quantities to be fixed from the outset.
+The default schedule is
+\[
+ T_k=\min\{U,\bar\phi+g2^k\},\qquad g=\min_i D_i/4>0,
+\]
+with $U=+\infty$ if no incumbent has passed the original checks. An incumbent
+caps the cutoff; it does not replace the small-gap schedule. The step $g$
+is derived from curvature, not an instance constant. Recompute boxes and
+allowances for each larger cutoff; if $\bar\phi$ depends on that construction,
+certify the displayed relation consistently or refuse. An a priori source
+box permits it to be fixed from the outset. Stop when a completed round
+has relevant survivors or reaches $U$; never repeat an unchanged cutoff.
+Otherwise double the gap after a completed empty round.
+
+In-round shrinking and nearest-first value order are the default. A privately
+certified exactly feasible candidate supplies an outward upper objective
+$U'$; shrink to $\min(T,U')$, keeping the containing round's $Y$, $K$,
+$\eta$ and $\Delta$. These allowances cover the smaller region. Every prefix
+previously pruned under the larger budget remains prunable; every new prune
+uses the smaller budget. Consequently the final traversal covers the final
+region, and the theorem applies with the final $T$ and the containing
+$\Delta$. Keep tolerance-band leaves until their final objective relevance
+is known. Submission still waits for a completed certificate and native
+checks. An interrupted round publishes nothing from that round; earlier
+completed bounds remain valid. Save its traversal stack, cutoff, allowances,
+proposals and counters so that the one deferred call resumes it without
+replaying prefixes. A changed mapping refuses fixing; a changed acceptance
+contract invalidates the saved round.
 
 \paragraph{Optimality consumer.}
 Do not raise a bound to the incumbent merely because the search found an
 exact optimizer. Publish only the rounded-down $L_T$ for accepted points.
 In a gap-zero SCIP solve it can remain strictly below the incumbent.
 An additional consumer is permitted when all potentially improving accepted
-points round to a single surviving tuple $x^*$. Enumerate with cutoff at
-least the fully checked incumbent $U$ and retain every leaf with
-$f(x)<U+\Delta$, including ties. After the completed proof and successful
+points round to a single surviving tuple $x^*$. Complete coverage with final
+cutoff at least the fully checked current incumbent $U$ and retain every possibly feasible leaf with
+$f(x)\le U+\Delta$, including ties and tolerance-band leaves. For this
+consumer use a strict objective exclusion $f(x)>U+\Delta$, so boundary ties
+are retained. After the completed proof and successful
 submission, every improving accepted point has that tuple. Provided the
 live mapping is a fixed value or a one-to-one unit affine integer mapping,
 the solver may fix the integer variables to that tuple, leaving the
-carrier and all original checks in place. Require strong dual reductions,
+carrier and all original checks in place. Weak dual-reduction permission
+suffices: an exact optimizer is retained, and no strictly improving accepted
+assignment is removed. Require that permission,
 an exact live-model validation and native checks of the retained point.
 The new fixed-variable bounds must accept every coordinate within $\tau_j$
 of its retained integer; check this implication under the actual native
 bound comparison. Thus the fixing removes no improving accepted rounded
-assignment and retains an exact optimizer. Multiple retained tuples refuse
-this fixing, but not an independently completed bound certificate.
+assignment and retains an exact optimizer. Any distinct possibly feasible
+tuple in this objective band refuses this fixing, but not an independently completed bound certificate.
 
 \subsection{Presolve, restarts and binary squares}
 
@@ -319,7 +370,8 @@ refuse. No restoration is written into the solver's model.
 All proof quantities are exact rationals or outward enclosures of them.
 Exact $Q$, stationary equations, slacks and factorization are the reference.
 Floating linear algebra proposes multipliers or an order only. Directed
-binary64 intervals may filter rational calculations; an uncertain comparison
+binary64 interval pre-checks are mandatory before exact capture and at every
+search, endpoint and leaf test. An uncertain comparison
 falls back to exact arithmetic or refuses, never to a nearest-rounded prune.
 Use an outward square root and both outward additions for scan endpoints.
 Reject NaN, overflow, unsupported subnormal behavior and solver infinity
@@ -355,16 +407,57 @@ own certified envelope or must refuse this adapter. Native original-model
 checks remain mandatory for every candidate; they do not replace the
 three-outcome proof test.
 
-Initial limits are 64 integer coordinates, 256 rows, 65536 expression visits,
-4096-bit numerators and denominators, 128 MiB proof storage, and two million
-charged setup operations. The small call allows 50000 tested lattice values;
-one deferred call allows 200000 more. Charge failed endpoint tests, row
-work, exact fallback operations and candidate checks as well as surviving
-prefixes. A total allowance of 20 million charged arithmetic operations and
-the solve deadline also apply. These conservative initial limits are work
-policies, not time estimates. Exhaustion leaves the ordinary solve unchanged
-unless an earlier round already produced a complete independent certificate.
-No randomized-center count or volume estimate is a certified work bound.
+The limits are 64 integer coordinates, 256 original rows, 65536 expression
+visits, 4096-bit reduced rational numerators and denominators, and 128 MiB
+proof storage. Inspect counts, types, carrier ownership and opcodes before
+allocating rational polynomials. All visits, including unsupported and
+cancelled operands, count. Bound temporary products and sums before
+allocation (at most 8193 bits for one binary operation at the rational cap).
+Refuse an integer range that the interval implementation cannot enclose.
+
+Use separate budgets for binary64 work and exact work. Count every scalar
+arithmetic operation, comparison, conversion and endpoint operation on the
+interval path, including failed tests and QP proposal work. For an exact
+binary operation or comparison on operands of bit sizes $B_a,B_b$, charge
+\[
+ 64+(1+\lceil B_a/64\rceil+\lceil B_b/64\rceil)^2,
+\]
+where $B$ is the maximum of numerator and denominator bit lengths. Charge
+before execution, including normalization, division and comparisons; apply
+the analogous size charge to conversions and integer square roots. Split
+compound operations into these charged primitives. This overhead term also
+limits the number of cheap small-operand operations. All row work, exact
+fallbacks, setup, candidate reconstruction and validation consume budgets;
+no uncharged exact library solve or factorization is permitted.
+
+Setup allows four million binary64 operations and eight million exact-work
+units. The root search allows 50000 tested values, eight million binary64
+operations and two million exact-work units. The single deferred search
+allows 200000 further values, 32 million binary64 operations and eight
+million exact-work units. The first exhausted cap stops the call; unused
+work is not transferred between arithmetic budgets. Counters include endpoint
+failures as well as successful prefixes. Retain only complete independent
+certificates on exhaustion. All capture and refusal time counts as feature
+time, including work outside the affected set.
+
+Single-threaded Python diagnostic kernels on this host, under an 8 GiB
+address-space limit and a 180-second timeout, measured the dense portfolio
+factorization and exact KKT setup at about 0.07 seconds and 5.82 million
+exact-work units. Dense 64-coordinate ill-conditioned dyadic matrices were
+also tested, with 256 side rows and the expression-visit cap; high-bit cases
+refuse within the setup budget. Forced-uncertain comparisons with operands
+from 8 to 4096 bits exhaust the eight-million exact-work cap in under
+0.3 seconds in these measurements. The 32-million interval-work stress
+case takes about 1.2 seconds. These are worst observed diagnostic costs,
+not a hardware-independent time theorem or production solver timings.
+The expected budgeted cost is below about one second for capture plus a
+root call, and below about two seconds for a deferred call on this host.
+Use additional elapsed-time guards of one and two seconds respectively,
+checked at every exact operation and at most every 128 interval operations,
+on accumulated feature time, as well as the solve deadline. Phase 2 must measure the complete native
+paths, adversarial refusals and easy targets against these expectations;
+reduce caps if callbacks or proposal work exceed them. A cap is a work
+policy, and neither finishing within it nor finding a useful proof is promised.
 
 \section{Solver integration and measurement plan}
 
@@ -380,18 +473,28 @@ measure their combination if both survive their individual screens.
 Use \texttt{src/scip/event\_dualgap.cpp} with an append-only event handler
 \texttt{dualgap}, switch \texttt{constraints/dualgap/enabled=TRUE}, default
 off, and switch-guarded capture of original constraints in the event
-initialization callback before presolve. Read proposals at \texttt{LPSOLVED}. Run the small
-global-box call once at the first root LP completion and the deferred call
-once after 500 processed nodes, retaining call counters over restarts.
-The latter reuses source data, not the possibly linearized live Hessian.
-No general node-by-node consumer is enabled initially. Check for sub-SCIPs,
-probing, repropagation and unsupported exact mode before capture or action.
+initialization callback before presolve. Read proposals at \texttt{LPSOLVED}
+without changing domains there. Run the root call once after the root's
+\texttt{AFTERLPLOOP|AFTERNODE} heuristics and before branching. Use a small
+switch-guarded solver-owned hook immediately after that heuristic block in
+\texttt{solve.c}; an LP-completion event is too early and the next focused
+child is too late. Revalidate the mapping, submit completed candidates,
+apply the certified bound to the still-focused root, and perform a proved
+fixing at this safe point, then honor cutoff or repropagation before branching.
+Children then inherit the root bound. Skip the call if ordinary solving has
+already completed or the root was cut off.
 
-The LP event computes a private certificate only; defer solution submission,
-bound publication and fixing to the next \texttt{NODEFOCUSED} event, after
-revalidating the live mapping. This avoids changing domains inside the
-cut-and-price call stack. A solve already finished before that event needs
-no action from the pending certificate.
+One deferred call may resume an unfinished round after 4096 cumulative
+processed nodes, retaining counters across restarts. The old 500-node
+trigger would land just before easy copies finish in 485--715 nodes. This
+power-of-two delay is a general search-effort policy; it uses no model name
+or runtime. The b150 evidence needs resumption: its approximately 96000
+values do not fit the 50000-value root cap, and exact-work exhaustion can
+interrupt it earlier. The latter call reuses source data and the saved round,
+not the possibly linearized live Hessian. Compute at a safe
+\texttt{NODEFOCUSED} boundary, then revalidate before mutations. No repeated
+node enumeration is enabled. Check sub-SCIPs, probing, repropagation and
+unsupported exact mode before capture or action.
 
 The event-handler list is appended without a priority sort in
 \texttt{SCIPsetIncludeEventhdlr}; adding this handler must preserve the
@@ -416,21 +519,43 @@ certificate, call \texttt{SCIPupdateLocalDualbound} only in solving stage;
 it is a valid bound for the current node and every later focused node.
 Cache and reapply it on \texttt{NODEFOCUSED}, including after restart.
 Convert from the proof's normalized minimization objective to the original
-objective with the captured exact scale, sense and offset, rounding toward
-the weaker bound. The public API then owns the conversion to internal space.
-Do not assign it to queued leaf nodes with \texttt{SCIPupdateNodeDualbound}.
-Call \texttt{SCIPcutoffNode} on the focused node only when that bound reaches
-the solver's actual cutoff;
-otherwise use the separately proved single-tuple fixing or continue normally.
+objective with the captured exact scale, sense and offset. The API's internal
+conversion is nearest-rounded:
+\[
+ I(v)=\sigma(v-o_{\rm orig})/s_{\rm trans}-o_{\rm trans}.
+\]
+Certify an enclosure of this actual binary64 expression and weaken the
+external argument until the upper endpoint for its computed internal value
+is no greater than the exact internal lower bound. Reverse the external weakening direction for
+maximization. Merely rounding the external bound down once is insufficient
+with a large offset. Refuse unknown scales, overflow or an uncertifiable
+conversion. Never update queued leaf nodes with
+\texttt{SCIPupdateNodeDualbound}. \texttt{SCIPupdateLocalDualbound} updates
+the focused node and already cuts it off when the internal bound reaches
+SCIP's cutoff comparison (epsilon $10^{-9}$ by default). Use that API
+behavior rather than a separate exact cutoff test. For a deferred certificate,
+queued nodes keep their previous bounds until focused; the reported global
+dual bound can therefore lag the cached global certificate. Record both.
+A root publication before branching has no such queue delay.
 
 \paragraph{Discopt.}
 Use \texttt{python/discopt/\_relax/\allowbreak dual\_gap\_budgets.py}, switch
 \texttt{DISCOPT\_DUAL\_GAP\_\allowbreak BUDGETS=1}, default off. Try the small root
 certificate before route dispatch, so \texttt{lp\_nlp\_bb} does not bypass
-it. Obtain QP proposals directly if no suitable LP duals exist. A completed
-root search may return an original-model result only with an outward primal
-and dual pair satisfying the requested gap. Otherwise carry its bound in a
-solve-scoped context through \texttt{solver.py} and
+it. Always compute a bounded QP proposal, whether or not suitable LP duals
+exist. A completed root search distinguishes two bounds: $L_T$ covers tolerance-accepted points;
+$\min(T,V)$ covers the exact stored model. With an exactly feasible minimum
+leaf of value $V<T$, the latter proves the exact optimum even if other
+possibly feasible leaves were retained. Return that original-model primal
+and exact-model dual pair, rounded outward, when it meets the requested gap;
+label its bound provenance explicitly as exact-model. This is a terminal
+result, not a bound used to cut subsequent tolerance-accepted search. It
+covers the below-two objectives for which the carrier's absolute $10^{-4}$
+allowance keeps $V-\Delta$ from closing the requested gap. If an ambiguous
+leaf has smaller value, exact optimality is unproved and this return is
+forbidden. A carrier completion that fails the outward primal-gap test also
+continues ordinary solving. Whenever ordinary solving continues, carry only
+the accepted-point bound $L_T$ in a solve-scoped context through \texttt{solver.py} and
 \texttt{solvers/oa.py}'s certified-bound promotion and final-result paths;
 retain absent incumbents and bound-validity provenance. The spatial route
 can consume the same certificate; no HiGHS internal node callback is needed.
@@ -461,6 +586,11 @@ tolerance, near-integral points, a row violated only inside its acceptance
 band, and a binary-square rewrite after restart. Test a bound below the
 incumbent without false optimality, retained certificates after timeout and
 restart, and failed original/current candidate checks without a cutoff.
+Test exact LP/source matching against normalization rounding, merged ranged
+rows and dual presolve; a mismatch must give zero proposed weight. Test large
+objective offsets through the actual internal conversion. Include a completed
+exact-model discopt result below objective two, and forbid promotion of that
+bound into a continuing tolerance-accepted search.
 For the fixing consumer, test a second tuple inside the objective allowance
 and native bound acceptance around the retained tuple.
 
@@ -470,5 +600,20 @@ statuses. Run deterministic off-checks and refusal identity tests, SCIP's
 feature tests, discopt's full enabled suite against its saved baseline failures,
 and verify activity parsing with \texttt{bench.parse\_features}. Emit
 \texttt{[feature] name=dual-gap-budgets applicable=... acted=... seconds=...}
-with no trailing counters; report search counters separately. The benchmark
-comparison uses the protocol's full set, settings and queued dispatcher.
+with no trailing counters. Separately report completed certificates, published
+bounds, incumbent improvements and their discovery/submission nodes, fixing
+attempts and applications, retained tuples, tolerance-band leaves, and all
+three work counters. Attribute gains using fixing and incumbent counters;
+record when an earlier incumbent changes the ordinary search before a fixing.
+An exact bound or fixing gain must not be inferred from an incumbent change.
+The benchmark comparison uses the protocol's full set, settings and queued dispatcher.
+
+The 30 portfolio rows are six effective optimization problems repeated five
+times: their return rows are inactive throughout the relevant search regions.
+SCIP times vary by up to 50 times across copies in the 60-second data (and
+more in the 600-second data). Treat the six groups as the evidence units,
+report their copies, and do not claim 30 independent confirmations. The
+certified QP bound already improves b150's observed root bound from about
+88.0703 to about 88.0821 before acceptance allowances; a completed empty
+small-gap round can expose that gain without a fixing. A zero-gap completion
+still needs the fixing or an independently justified terminal result.
