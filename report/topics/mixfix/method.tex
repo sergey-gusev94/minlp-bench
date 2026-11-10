@@ -15,7 +15,9 @@ continuous column. A separate, budgeted network certificate can prove that even
 all tolerated deliveries together cannot meet demand. Both actions preserve
 every point admitted by the certified original-model acceptance rules, and hence
 the original optimum, infimum and unboundedness. They do not change the objective
-or discard original constraints.
+or discard original constraints. The contract is acceptance in the original
+model. A point accepted only in transformed space may be removed only when it
+violates the certified original-model acceptance envelope.
 
 This is a capability for weighted-average mixing networks with specification-gated
 nonnegative flows. Tank names, period counts, coefficient values and benchmark
@@ -49,6 +51,12 @@ is nonnegative; every other group has zero constant and nonnegative members.
 For every negative member $o$ of $G_0$ and positive member $f$ of another group,
 require gates $o\le U_o z_o$, $f\le U_f y_f$ and a packing row
 $z_o+y_f\le1$, with genuine binary literals and finite nonnegative $U$.
+Choose one gate literal for each member before checking packing, and retain
+that witness with the certificate. Every packed pair and every leakage bound
+for that member must use this same literal and normalized gate row. A simple
+implementation chooses the first gate in stored order, checks every required
+pair, and refuses the record if those choices fail; it need not search other
+assignments. Never minimize leakage over unrelated gates.
 An exact zero upper bound can replace a gate. Complemented binaries are literals
 only after their affine substitution has been checked. An ungated fixed inflow
 in another group does not meet this certificate.
@@ -110,8 +118,9 @@ quality variable has an empty domain. Different quadratic rows of the same
 quality remain different records. For example, $xa=0.2f$, $a=f$ and
 $xb=0.8g$, $b=g$ admit $x=0.2$, $a=f=1$, $b=g=0$. Intersecting the two
 conditional hulls unconditionally would incorrectly remove this point.
-Records sharing the same $R$ have positively proportional $S$ and may be
-combined after that fact is checked. Cycles use decreasing finite iteration
+Records sharing the same $R$ and the same pivot quality variable have
+positively proportional $S$ and may be combined after that fact is checked.
+Cycles use decreasing finite iteration
 from declared boxes; an unanchored circulating mixture can have any quality.
 There is no upward iteration from an empty source set.
 
@@ -132,18 +141,85 @@ allowance by the absolute scale. Read actual parameters and the eligible solve
 route's checkers. Unknown acceptance rules, unbounded required expressions,
 nonfinite arithmetic or an unproved binary rounding interval refuse.
 
-For SCIP, nonlinear feasibility is absolute; linear feasibility can include
-relative comparison and, on a zero side, a largest-term scale. The allowance
-must cover both, including comparison arithmetic and \texttt{numerics/epsilon}.
+For SCIP, the original bound check in \texttt{sol.c} uses
+\texttt{SCIPsetIsFeasLT/GT}, with relative difference denominator
+$\max(1,|v|,|B_0|)$ for a value $v$ and finite endpoint $B_0$.
+Ignoring evaluation error for one line, an accepted endpoint violation $d$ obeys
+\[
+ d\le\tau\max(1,|B_0|,|B_0\pm d|)
+ \le\tau\bigl(\max(1,|B_0|)+d\bigr),\qquad
+ s_{\rm SCIP}(B_0)={\tau\max(1,|B_0|)\over1-\tau},
+\]
+where $\tau=\texttt{numerics/feastol}<1$.
+Thus use $b_j=s_{\rm SCIP}(\ell_j)$ and
+$\bar b_j=s_{\rm SCIP}(u_j)$, each rounded outward. To include comparison
+arithmetic, replace $\tau$ by a certified effective tolerance
+$\tau+\rho_{\rm cmp}<1$ and pay endpoint arithmetic error too; unsupported
+or nonfinite comparisons refuse. Absolute $\tau$ is not an enclosing slack
+when an endpoint has magnitude greater than one.
+SCIP integrality is an absolute nearest-integer test with tolerance $\tau$,
+with its arithmetic error paid. Binary bounds identify the rounded integer
+as zero or one. Without evaluation error,
+$\delta_z=\tau/(1-\tau)$ conservatively covers both checks; require
+$\delta_z<1/2$. Complemented literals need the substitution error paid too.
+Nonlinear row feasibility is absolute. Linear row feasibility can include
+relative comparison and, on a zero side, a largest-term scale. The row allowance
+covers the selected parameters, comparison arithmetic and
+\texttt{numerics/epsilon}.
+
 For discopt, the original verifier bounds row violation by
 \texttt{ABS\_TOL} times the larger of one, the side magnitude and
-$\max_j|x_j\partial_jR|$. Its distance cap only tightens that test. Also cover
-any eligible route with an absolute row checker; an absolute allowance of
-$10^{-4}$ is included in the conservative prototype union. Declared-bound
-slack uses \texttt{ABS\_TOL}+\texttt{BOUND\_REL\_TOL}|\text{bound}|;
-integrality uses \texttt{INT\_TOL}. A route with looser bounds requires a larger
-adapter or refusal. Do not substitute \texttt{BOUND\_REL\_TOL} for the row's
-relative coefficient.
+$\max_j|x_j\partial_jR|$. Its distance cap only tightens that test.
+The declared-bound check is additive:
+\[
+ s_{\rm discopt}(B_0)=\texttt{ABS\_TOL}
+       +\texttt{BOUND\_REL\_TOL}|B_0|,
+ \qquad |z-\widehat z|\le\texttt{INT\_TOL}.
+\]
+The baseline values are $10^{-6}$, $10^{-4}$ and $10^{-5}$ respectively.
+The conservative prototype union uses $10^{-4}+10^{-4}|B_0|$ for endpoints
+and includes an absolute $10^{-4}$ row band, as well as the scale-keyed band.
+Do not substitute \texttt{BOUND\_REL\_TOL} for the row's relative coefficient.
+The verifier snaps integers before checking rows and checks bounds both before
+and after snapping. For this route apply the proof to the claimed integral
+realization; continuous delivery coordinates do not change. Routes checking raw
+near-integral points use that raw point throughout, including its gate leakage.
+Never mix row checks at a snapped point with bounds or products at a raw point.
+All endpoint, integrality and row bands include outward arithmetic allowances.
+
+The discopt adapter must cover incumbent use during search, including cutoff
+seeds, as well as final publication. Its route inventory is as follows.
+\begin{itemize}
+\item The native nonconvex kernel's seed, incumbent guard and recovery paths
+use \texttt{\_native\_kernel\_verify\_point}, calling
+\texttt{verify\_point} on the model and, when lifted, its pre-reform source.
+The declared-verifier envelope covers these only with a checked source map.
+\item Python spatial B\&B and NLP-BB accept warm starts, integral relaxation
+and node-NLP points, and heuristic points (pump, dives, neighbourhood search
+and debugger injection). Their row gate
+\texttt{\_check\_constraint\_feasibility} has absolute tolerance $10^{-4}$;
+\texttt{\_point\_within\_variable\_box} has absolute slack $10^{-6}$ and
+\texttt{\_is\_integer\_feasible\_solution} uses $10^{-5}$.
+The union encloses these tests. Final nonlinear exit tests are tighter
+($10^{-6}$ plus $10^{-9}$ times term scale); the union covers them too.
+Every promotion, including batch and heuristic-specific gates, must be traced
+to these bounds and original rows; a path using only lifted rows without a
+certified original residual map refuses before any mixfix action.
+\item OA and LP/NLP convex-MINLP routing, their fallback merges, pure
+LP/MILP/MIQP and convex-kernel matrix routes have separate arbiters.
+The first implementation refuses these routes unless their full
+incumbent-promotion checks are certified by an additional adapter. A purely
+affine model already fails the mixing screen. The final
+\texttt{Model.solve} certificate backstop calls \texttt{verify\_point}, but
+that alone does not cover earlier search cutoffs or uncertified incumbents.
+\item Direct external backends, GP/AMP, decomposition, user callbacks,
+non-algebraic logic and heuristic-only routes refuse. Unknown dispatches,
+unchecked injection, missing-row exception paths or user-loosened tolerances
+outside the envelope also refuse. They do not silently inherit the union.
+\end{itemize}
+This inventory specifies coverage or refusal, not a claim that all dispatches
+share one acceptance rule. Phase 2 must pin every admitted promotion site and
+its original-row map to the baseline code, with route tests before activation.
 
 Here is a finite way to certify the adapter. Evaluate an uncancelled expression
 majorant and its gradient majorant on $B$. For each arithmetic node maintain an
@@ -188,7 +264,9 @@ For the exceptional exclusivity group use
  \gamma_0=\max(\gamma_A,\gamma_B),\\
  e_w&=U_w\delta_w+\epsilon_{\mathrm{gate}(w)}.
 \end{align*}
-For each packed pair first certify
+Here $e_w$ uses the chosen gate witness, with its residual divided by the
+absolute coefficient used to normalize that gate. A gate with another literal
+is irrelevant to this off-branch bound. For each retained packed pair first certify
 $\epsilon_{\mathrm{pack}}+\delta_z+\delta_y<1$; then their rounded bits cannot
 both be one. If all negative-member bits are zero, $\gamma_B$ bounds the
 negative weight. Otherwise a negative-member bit is one, every other-group
@@ -266,10 +344,17 @@ gives $w\le e_w$. Therefore publish only the containing cap
  w\le\max(e_w,\kappa_wD/g+\eta_w).
 \end{equation}
 Round it upward, retain the original lower bound and all premise rows, and
-skip a cap that does not improve the current upper bound. If installation would
-conflict with an existing lower bound or would round or aggregate the column to
-zero, refuse that installation unless its acceptance contract is independently
-certified. Such a conflict alone is not the network infeasibility certificate.
+skip a cap that does not improve the current upper bound. Before SCIP installation
+require \texttt{!SCIPisEQ(lb,cap)} and \texttt{!SCIPisFeasLT(cap,lb)}
+in the target coordinates: the trivial presolver uses the former equality test
+(absolute \texttt{numerics/epsilon}, normally $10^{-9}$) to fix continuous
+columns. For discopt require \texttt{cap > lb} and that the scalar column's
+\texttt{Variable.is\_fixed} test (elementwise exact bound equality) remains
+false after installation and lowering. Check any downstream fixing or
+aggregation rule on the admitted route too; if it would erase this positive
+interval without an independently certified acceptance contract, refuse.
+If the lower-bound check fails, refuse that installation. Such a conflict alone
+is not the network infeasibility certificate.
 A continuous cap is not rounded down to zero. In particular $\epsilon$-sized stock with an
 out-of-hull quality can satisfy the original rows; it must survive.
 
@@ -281,7 +366,10 @@ certificate. It is used only to verify an infeasibility claim, not as a general
 separator.
 
 Choose records whose internal source edges have coefficient one, and a threshold
-$h$ such that every boundary source has $\sigma q\ge h$.
+$h$ such that every boundary source has $\sigma q\ge h$ exactly over the
+containing box, including endpoint slack for a variable source outside the
+network. A positive miss of any size refuses this certificate; no $10^{-15}$
+comparison slack is allowed when assigning boundary deficit zero.
 Each node $i$ has quality $c_i$, stock $S_i$, and incoming affine edge weights
 $G_e$. An edge is one shared expression, with one source and one destination;
 its source quality is exactly the quality used in the destination balance.
@@ -335,7 +423,13 @@ $w\le w^+$ to prove \eqref{mixfix:aggregate}.
 
 A product's original linear inventory rows give a lower bound $L_W$ on this
 same sum of deliveries. Derive it with their row allowances and the final
-inventory's containing lower bound. Declare infeasibility only if
+inventory's containing lower bound. A product inflow from a boundary source or
+a tank outside the selected network is not in $W$. Subtract its certified upper
+bound before forming $L_W$. A boundary inflow with the same rejecting scalar
+specification has its own gate forced to the near-zero branch by the strict
+quality gap, so its chosen gate gives that upper bound. For any other external
+inflow use a valid box or separately proved upper bound, or refuse the demand
+certificate. Declare infeasibility only if
 $L_W>\mathcal E/g+\sum e_w$ by a certified strict margin. A smaller positive
 miss in an original row is a refusal, as required by the three-outcome rule.
 This test excludes every originally accepted point, rather than first making
@@ -343,7 +437,8 @@ exact zero substitutions and trusting the solver's subsequent presolve.
 
 \section{Recognition and implementation plan}
 
-Run once before ordinary presolve changes the premises. Index two-variable
+Run once using the retained original premises, independently of earlier
+presolve changes to their transformed counterparts. Index two-variable
 specifications, gates and pair packing rows first. Only quality records in the
 backward dependency cone of a possibly rejecting specified delivery need exact
 capture. Inspect every term of each used expression; unknown occurrences in
@@ -365,11 +460,20 @@ on an individual target.
 The plugin is \texttt{mixfix}, in
 \texttt{src/scip/\allowbreak presol\_mixfix.cpp}. Its default-off switch is
 \texttt{presolving/\allowbreak mixfix/\allowbreak enabled=TRUE}. Capture original
-linear and nonlinear rows before upgrades, following the existing problem-stage
-capture mechanism in \texttt{scip\_solve.c}; install certified caps in the first
-FAST presolve round. Require a checked original-to-transformed mapping with
+linear and nonlinear constraints in the first presolver call using
+\texttt{SCIPgetOrigConss} and original variables. These originals remain
+available after transformation. Use \texttt{SCIPgetTransformedVar} for the
+map and install certified caps in the first FAST presolve round. No SCIP core
+capture hook is added: the problem-stage hook on the fork's main branch is
+absent at the baseline from which this feature branches. Require a checked
+original-to-transformed mapping with
 unit scale and zero offset, or transform a bound with its error fully paid.
-Unknown mappings refuse. Use \texttt{SCIPtightenVarUb}, not \texttt{SCIPfixVar},
+Unknown mappings refuse. Keep the default relative order of all existing
+presolvers unchanged, including ties: registering a disabled plugin can change
+SCIP's unstable priority sort. Test the ordered existing-plugin list with and
+without mixfix registration, and deterministic switch-off solves on
+non-applicable models, including tied-priority cases. Use
+\texttt{SCIPtightenVarUb}, not \texttt{SCIPfixVar},
 for a positive cap. A network contradiction reports \texttt{SCIP\_CUTOFF} only
 after its complete original-space certificate passes. Skip sub-SCIPs and exact
 mode until a compatible adapter is provided. Do not claim nonlinear enforcement
@@ -400,17 +504,25 @@ adapter. The expected set has five models: \texttt{blend029}, \texttt{blend718},
 to validate on native input, not a name-based gate. Both solvers warrant
 implementation: the last two are unfinished without incumbents in the supplied
 600-second baselines, and the network certificate predicts two infeasibility
-completions per solver. Their benchmark classification can be unverified
-because no reference primal point exists; logs must therefore expose the
+completions per solver. A panel diagnostic with bundled SCIP also suggests a
+third SCIP completion on \texttt{blend718}: the base reached its 60-second
+limit, whereas containing caps gave optimality at the root in about 0.1 seconds.
+This OSIL diagnostic is indicative, not a fork/NL measurement. The two
+infeasibility targets can have unverified benchmark classifications because
+no reference primal point exists; logs must therefore expose the
 certificate's premises, allowances, edge partition, aggregate cap and demand
 contradiction for independent checking.
 
 The other three models receive containing caps, not literal zero fixings.
 Their search may therefore differ from the exact-fixing prototype. The supplied
 SCIP 60-second baseline finishes only \texttt{blend029} on this set; at 600 seconds
-it also finishes \texttt{blend718}. Slowdowns on those finished models can veto
-default-on even with two gains. Local paired diagnostics on \texttt{blend029}
-come before queueing, and the final decision uses a side-by-side run and its
+it also finishes \texttt{blend718}. In the same bundled-SCIP diagnostic,
+\texttt{blend029} improved from 1,241
+to 257 nodes (about 2.6 seconds to one second), making it a likely speedup.
+Slowdowns on finished models can still veto default-on. Measure
+\texttt{blend718} early in both solvers, and repeat paired
+\texttt{blend029} diagnostics before queueing. The final decision uses a
+side-by-side run and its
 current noise band. Never shrink $A$ to avoid this test.
 
 \paragraph{Required implementation checks.}
@@ -420,7 +532,18 @@ receipts, duplicate columns and native coefficient reconstruction error. A
 near-tolerance accepted point with an out-of-hull quality and positive delivery
 must survive the cap. Exercise almost-integral gate literals, amplified gate
 coefficients, solver infinity sides, scaled rows, work refusal and an incomplete
-network partition. Exact and tolerated feasible controls must not report
+network partition. Include the multiple-gate control with $U=20000$ on the
+packed literals and unrelated unit gates: an originally accepted delivery of
+$0.006$ must survive. Reordering first-choice gates may refuse rather than
+substitute an unrelated smaller leak. A matched record with stock and receipt
+$2.0000015$, upper bounds $2$, quality $0.8$ and zero delivery must be enclosed
+and retained. Check positive and negative endpoints above unit magnitude.
+Boundary sources just below $h$ must refuse a zero-deficit boundary claim.
+For discopt install a cap near $10^{-4}$ on a zero-lower-bound continuous
+column, then check that it remains unfixed and present in the relevant rows
+through lowering and root presolve; also check a tiny positive feasible delivery.
+Exercise the native equal-bound refusal tests and unchanged SCIP presolver
+order. Exact and tolerated feasible controls must not report
 infeasibility. Replay both aggregate contradictions with exact or outward
 arithmetic and audit all original row allowances.
 
@@ -437,9 +560,10 @@ Specification-block inequalities have a separate general mechanism: if
 $F>0$ implies $z=1$, $z=1$ implies $ac\le b$, and $m=cF$, then
 $am\le bF$. For example, $c\in[0,1]$, $F\le z$, and $c\le1-0.8z$ admit
 the fractional McCormick point $(z,F,c,m)=(0.5,0.5,0.6,0.5)$, which violates
-$m\le0.2F$. Thus the extension can strengthen a relaxation, but it requires
-product-auxiliary ownership, its own tolerance allowance, separation placement
-and a broader affected set. It is deferred. First test its root-bound effect
-on structurally admitted cases, including the two encodings
-\texttt{gabriel04} and \texttt{blend480}; static cost budgets are not measured
-gains. Mixing persistence and representative quality boxes remain deferred too.
+$m\le0.2F$. Thus the extension can strengthen a relaxation. It belongs to a separate
+later topic, with its own tolerance allowance, auxiliary-product mapping,
+placement and broader affected set. A panel diagnostic on bundled SCIP closed
+approximately 6--54\% of the root gap on seven models. Those exact-cut OSIL
+results motivate a separate native study; they are not evidence for including
+the mechanism under mixfix. Mixing persistence and representative quality
+boxes remain deferred too.
