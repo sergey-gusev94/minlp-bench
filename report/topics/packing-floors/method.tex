@@ -10,8 +10,9 @@ constraints. Names of models and families play no part in the gate.
 The proposed first implementation combines consecutive windows, the exact
 three-point window, pair chains over subsets for unequal margins, and Oler's
 bound for dispersion. It computes a root bound and keeps all original rows and
-incumbent checks. Coordinate propagation, cutoff shape bands and hole branching
-are deferred. All published bounds use allowances for the actual solver's
+incumbent checks. Explicit coordinate propagation, cutoff shape bands and hole
+branching are deferred; ordinary solver propagation from the carrier bound
+remains active. All published bounds use allowances for the actual solver's
 acceptance rules. An exact-model bound that is tighter than a bound on accepted
 points is mathematical information only; publishing it as a node bound would
 still prune accepted points.
@@ -78,7 +79,7 @@ Number centers in first-coordinate order, and put
 $u=|y_1-y_2|$, $v=|y_2-y_3|$, $w=|y_1-y_3|$.
 For these second coordinates the minimum span is
 $\max\{\phi(u)+\phi(v),\phi(w)\}$: successive first-coordinate gaps must
-exceed the first two terms, and the endpoint gap must exceed the third.
+be at least the first two terms, and the endpoint gap must be at least the third.
 Conversely first coordinates $0$, $\phi(u)$,
 $\max\{\phi(u)+\phi(v),\phi(w)\}$ satisfy all three distance rows.
 
@@ -251,7 +252,9 @@ The other endpoint need not be certified feasible for this lower-bound
 calculation. Discard a whole height cell only when $R_x(y_k)>X_1$ or
 $R_y(X_1)>y_k$ is certified. Never discard one just because bisection
 failed to find a feasible endpoint. If every cell is certified impossible,
-the enlarged premises are infeasible. Otherwise an unevaluated cell keeps
+the enlarged premises are infeasible, but this version refuses the attempt
+and publishes neither a bound nor infeasibility. The same refusal applies to
+an empty side domain. Otherwise an unevaluated cell keeps
 at least its elementary bound $X_0y_{k-1}$.
 
 Refine cells with the smallest lower bounds, keeping a full cover at every
@@ -319,15 +322,31 @@ or integration work.
 \section{Recognition, numerical contract and work limits}
 \subsection{Structural gate}
 
-Read original stored rows before simplification discards fixed coordinates.
-Accept unit squared differences, either directly represented or by a small
-exact expansion, with four unit square coefficients and two cross
-coefficients $-2$, in the lower-separation direction. Also accept a common
-unit epigraph carrier, and a negative square root of the same expression
-with a common signed linear carrier. Reject extra terms, arbitrary row
-scales and unsupported expression operations. Coefficients mean the exact
-values of the solver's binary floating-point inputs, not exact decimal
-spellings of those inputs.
+Read the solver's original constraints immediately after its own NL reader,
+before presolve discards fixed coordinates. Normalize each supported stored
+expression exactly into a polynomial of degree at most two: expand sums,
+products (including products of identical difference subtrees), integer powers
+zero through two, unary negation and constants. Collect coefficients and move
+constant terms between body and side. Each coefficient operation, including
+collection and side conversion, must be exact in binary64, checked by an exact
+arithmetic test; otherwise refuse that row. Intermediate expansions are charged
+to the same work and monomial caps as final ones. Coefficients mean the exact
+binary inputs, not their decimal spellings. An unsupported row need not reject
+an independent supported block.
+
+Recognize four unit square coefficients and two cross coefficients $-2$ in
+the lower-separation direction, with either a stored constant separation or a
+common signed unit linear carrier. A distance row may instead have a single
+negative square root, represented by \texttt{sqrt} or power $1/2$, of that
+quadratic, plus the signed carrier. This root is top-level after affine sums,
+negations and constant folding: do not square a general nonlinear row or admit
+products involving the root. Its sign and finite side must imply the required
+lower distance. Reject extra surviving terms and nonunit row scales.
+Thus $(v_0-v_2)(v_0-v_2)$, fully expanded quadratics with nested constant
+products and negations, and $t-\sqrt{(v_0-v_2)^2+(v_1-v_3)^2}$ are covered.
+The exact expansion is for recognition only. Compute evaluator error on the
+stored, unexpanded graph and its actual summation order, including constants
+that the reader placed in the body.
 
 For each compatible group of rows, the graph of cross pairs must split
 into two disjoint complete components of equal size $n\ge3$. Every row
@@ -339,16 +358,22 @@ This constructs points rather than guessing a pairing from variable names
 or row operand order. It uses connected components and incidence tables,
 not a search for maximum cliques. A missing edge causes that block to refuse.
 
-Container upper rows have exactly two distinct stored columns with unit
-coefficients: $x_i-X\le-r_i$ and $y_i-Y\le-r_i$.
-Use finite lower coordinate bounds to take
-$a=\min_i(\operatorname{lb}(x_i)-r_i)$, and similarly $b$.
+Container upper premises normalize to $x_i-X\le-r_i$ and
+$y_i-Y\le-r_i$, with exactly two distinct unit columns. In discopt these are
+affine nonlinear-DAG rows; use their certified affine evaluator allowances,
+not a linear-row tolerance assumed from OSiL. Every retained first coordinate
+must use the same side $X$, and every retained second coordinate the same
+side $Y$; $X=Y$ is allowed. Refuse an ambiguous side assignment. The first
+version requires equal margins on the two axes for each retained object.
+Drop an object with missing containment, unequal axis margins or no finite
+coordinate lower bound, then recheck at least three objects and complete
+pair incidence on the retained subset. A subset keeps every used premise.
+Use $a=\min_i(\operatorname{lb}(x_i)-r_i)$ and similarly $b$.
 Variable bounds provide fixed boxes for dispersion. Check the product,
 objective link, signs and finite sides explicitly. Sides recognized as
 infinite by the solver are not equalities. Repeated stored linear columns
-refuse, even if an algebraic collection would cancel them. Affine expressions
-stored in nonlinear constraints are usable only with a certified native
-rounding allowance; otherwise they refuse.
+refuse, even if collection would cancel them. Affine nonlinear expressions
+require a certified evaluator allowance; otherwise refuse the premise.
 
 The affected set consists of models with a block satisfying this grammar
 and a supported area or dispersion action within the recognition budget.
@@ -364,6 +389,24 @@ error of the actual stored evaluator relative to the exact expression.
 Set $\epsilon_r=\tau_r+\eta_r$, rounded upward. Include coefficient
 normalization error if any operation was needed to recover a unit row.
 The gate refuses when a finite certified allowance is unavailable.
+
+SCIP's envelope covers transformed-space constraint checks during solving
+(including linear rows upgraded to varbound constraints, simplified nonlinear
+expressions, and reconstruction through fixed or aggregated variables), and
+the final original-space check with \texttt{numerics/checkfeastolfac}.
+The final check alone is not a guarantee about incumbents used earlier for
+cutoffs. For each used premise, trace its transformed representation and prove
+that the allowance on the reconstructed original residual dominates every
+accepting path; otherwise refuse publication. For preserved unit containment
+rows, the same relative comparison applies after a varbound upgrade; unchanged
+distance rows keep the absolute nonlinear test. Exact elimination of $z=A-c$
+adds no link residual, so retaining its original allowance is conservative.
+Evaluation and reconstruction error are added separately. A rescaled or more
+complicated presolved row requires its own residual conversion, not an
+assumption that the original tolerance still applies. Use at least
+$\max(1,\texttt{checkfeastolfac})$ times the configured feasibility tolerance
+for the original-check path. Nondefault acceptance options require a supported
+adapter or refusal.
 
 An absolute nonlinear feasibility test contributes its actual tolerance.
 For a linear comparison of the form
@@ -383,7 +426,12 @@ Its Python constraint checker also has an absolute $10^{-4}$ path.
 These facts must be audited again at the implementation baseline and
 at the actual entry path. They cannot be replaced by SCIP's $10^{-6}$
 constant. On finite boxes, interval evaluation of derivatives bounds
-$|J_jx_j|$. Small distance caps in the verifier only tighten acceptance,
+$|J_jx_j|$. For a squared-distance row, bound $|J_jx_j|$ using
+$2|x_i-x_j|\,|x_j|$ (and the other coordinates) on enlarged boxes.
+On c71 these scales can be about $100$, giving pair allowances near $10^{-4}$,
+not $10^{-6}$. Apply the same derivative-scale calculation to affine
+containment DAGs and both defining links. Small distance caps in the verifier
+only tighten acceptance,
 so ignoring them is conservative.
 
 Evaluation error includes additions, products, square roots and the
@@ -434,7 +482,11 @@ no approximate branch decision is a proof. Its middle expression in
 Lemma~\ref{packing-floors:three} avoids subtracting nearly equal crossing
 coordinates. For $g_t$, compute the quotient upward, the square upward,
 the difference downward, clamp at zero, and take the root downward.
-An uncertain sign, overflow or unsupported precision ends that component.
+Compute the squared separation directly as the downward-rounded
+$\max(0,s_{ij}-\epsilon_{ij})$, or $\max(0,t-\epsilon_s)$;
+do not obtain it by squaring an approximate square root. Subtract the
+upward-rounded strip square from this lower endpoint. An uncertain sign,
+overflow or unsupported precision ends that component.
 
 Minima over orders or paths require a lower bound for every alternative.
 Maxima over valid certificates may omit components. These different rules
@@ -458,9 +510,10 @@ The first implementation has a total of two million numeric DP transitions
 or window evaluations per root attempt, at most 16 exact class sequences,
 and bounded tables charged before allocation. These are work limits, not
 claims about elapsed time. A partial height cover retains elementary bounds
-on all unevaluated cells. Publication requires a certified improvement over
-the inherited bound; an otherwise completed but weak certificate changes
-nothing. Class G is proposed because detection is bounded and all numeric
+on all unevaluated cells. Publication requires a certified tightening of the
+existing carrier bound. For an objective action also refuse a floor dominated
+by the inherited objective bound after checked conversion. An otherwise
+completed but weak certificate changes nothing. Class G is proposed because detection is bounded and all numeric
 work follows a successful structural match. Detection time and refusal cost
 still require measurement on the full set.
 
@@ -471,25 +524,39 @@ Implement in both solvers: the baseline has substantial unfinished headroom
 in this structure. SCIP uses a dedicated event handler with switch
 \texttt{constraints/packingfloors/enabled}, default false. Capture original
 premises before presolve and publish once when the root is focused in the
-solving stage. The original objective's certified bound is converted through
-the final objective sense, scale and offsets with outward arithmetic, and
-passed as an internal minimization lower bound to
-\texttt{SCIPupdateLocalLowerbound}. This avoids the stage-dependent meaning
-of \texttt{SCIPupdateLocalDualbound} during presolve. Reconvert after a restart.
-For dispersion, a tolerance-safe original carrier bound can instead be
-mapped to its active transformed variable with a checked affine mapping;
-refuse a mapping not supported by the implementation.
+solving stage. For both area and dispersion, deliver through a global bound
+on the existing objective or separation carrier. Map the original carrier to
+an active transformed variable through a checked affine identity $v=\lambda w+
+\mu$, $\lambda\ne0$, enclose its arithmetic and reconstruction error, and round
+the bound outward with the appropriate sign before calling the global variable
+bound API. Fixed carriers need a separate consistency check; unsupported or
+multi-variable aggregations refuse this action. Objective comparisons also
+include the complete original objective, final sense, scale and offsets.
+Recheck the map and acceptance envelope after a restart. No presolve-stage dual-bound API is used.
+
+This route matches the carrier-bound prototype and discopt's plan. It lets the
+bound enter the LP and ordinary propagation through $A=XY$, as well as improve
+the dual bound. A node-only bound below the incumbent would prune nothing and
+would not enter that propagation. The carrier route can also alter incumbents
+and search; no speedup follows from its strength alone.
 
 No separator or propagator is registered in this version. Thus adding the
 feature does not insert another element into SCIP's unstable priority sorts
 for those plugin types. A test will still compare the ordered existing
 separator and propagator lists, both priorities for propagators included,
-with the switch off and on. Off mode must not subscribe to events, parse
+with the switch off and on, as required by the plugin-order regression
+in PR~\#168, even though the new plugin is an event handler. Off mode must
+not subscribe to events, parse
 expressions, add constraints or change parameters. Marker lines must match
 the harness format exactly. Node and LP-iteration identity on refused models
 is required. A stronger node bound can change estimate-based plunging and
 node selection even if it never cuts a node; the progress case therefore
-comes with a real search-perturbation risk.
+comes with a real search-perturbation risk. The \texttt{estimate} node selector
+uses $(\textit{curlower}-\textit{lower})/(\textit{cutoff}-\textit{lower})$ to stop
+plunging, and inherited floors can tie best-bound comparisons. A root
+improvement test cannot foresee that the base search will later beat the floor;
+in that case the action may only perturb the search. The decision run must
+still apply the protocol's loss rules.
 
 \paragraph{Discopt.}
 Use \texttt{DISCOPT\_PACKING\_FLOORS=1}, default off, with a cohesive module
@@ -512,21 +579,87 @@ fixed coordinates, extra terms and nonunit scales, repeated linear columns,
 unsupported or infinite sides, negative enlarged side domains, and work-limit
 interruption inside a minimum. Compare pair tables with exhaustive small
 orders. Test a widened-premise accepted point that violates an unweakened
-floor. Test objective sign, scale, constants, aggregation, fixing and restart
+floor, also after presolve and transformed-space checking. On c41-like data,
+the published floor must be at most $4-\pi$ minus the derived allowance,
+using an enclosing value of $\pi$; a nearest-rounded nominal prototype is not
+sufficient. Test objective sign, scale, constants, aggregation, fixing and restart
 mapping; a missing bound must not crash publication. Verify no new plugin
 ordering, nodes or LP iterations when no certificate is submitted. Check
 all affected models at the full 60~s limit in both switch settings, comparing
 statuses, optima, proved bounds and incumbent acceptance. In particular
 finished congruent, mixed-size strip and point-dispersion cases must expose
-search perturbations. Full benchmark and solver checks follow the protocol.
+search perturbations. Before queueing, deterministic node and LP-iteration
+comparisons must include c61, c62, c63, c72, diffcircles5a/5b/6/7/8 and
+pointpack04/06/08, using the recognized full model names. Diffcircles8's
+historical 49.9~s completion is close to the 55~s clear-loss boundary.
+Full benchmark and solver checks follow the protocol.
 
-The model-file census finds 33 intended targets: 26 container models, six
-squared-distance dispersion models and one distance model. Their exact native
-recognition and tolerance adapters remain Phase 2 checks. The stored SCIP
-60~s reference finishes 18 and leaves 15; its 600~s reference finishes 23
-and leaves ten, including one tolerance-small gap. Discopt's 600~s reference
+The reader-specific census and forecast are recorded below. The stored SCIP
+60~s reference finishes 18 targets and leaves 15; its 600~s reference finishes
+23 and leaves ten, including one tolerance-small gap. Discopt's 600~s reference
 finishes seven and leaves 26. These establish a reason to implement in both
-solvers, not a prediction of completions. Cheap root experiments show that
-carrier bounds reach the root relaxation on two real models. Exact-model
-floors near the best known values do not by themselves establish closure
-with mandatory acceptance allowances or faster search.
+solvers. The one-node PySCIPOpt experiments changed original variable bounds
+before presolve; they show that carrier bounds reach the root relaxation,
+not that the proposed root-focus mapping has already been implemented. On
+c71 the incumbent also changed from about 1.966 to 1.50221. The pointpack12
+experiment changed its root bound from 0.936 to 0.183. Neither measures speed.
+
+\section{Panel response}
+
+The revised gate expands the actual stored NL expressions, while the numerical
+contract encloses their unexpanded evaluation and every accepting path.
+The reader-specific check of the 33 targets from the full OSiL census uses
+SCIP's original constraints after \texttt{readProblem} and discopt's
+\texttt{from\_nl}. Both recover 26 container blocks, six squared-distance
+blocks and one distance block. This verifies the intended native forms; it is
+not a production affected-set declaration. Reader versions, budgets and
+limitations are recorded in the Phase~1 memo. Native production recognition,
+transformed acceptance adapters and directed arithmetic remain implementation
+obligations.
+
+Root-focus carrier prototypes on the twelve finished-reference risk models,
+with a fixed 1,000-node budget, changed LP iterations in every comparison.
+Pointpack04 finished in five nodes without the bound and seven with it;
+diffcircles8 found a worse incumbent at the same node budget. Its baseline
+probe reproduced exactly. These are concrete search risks, with no timing
+or completion claim; full production comparisons remain required.
+
+Tolerance-adjusted exploratory estimates for c7a, c71, c52 and c63 are,
+respectively, about 2.662779, 1.502187, 1.537090 and 1.287589 for SCIP, and
+2.660626, 1.500098, 1.535649 and 1.285749 for discopt. These are sensitivity
+estimates, not published certificates or strength measured within the work cap.
+None supports root-floor closure against the recorded incumbents. SCIP uses
+zero relative and absolute gap limits; the continuous carriers have no
+integral-objective shortcut. Discopt's remaining gaps are about eight to
+fourteen times its relative stopping window. Correctness tolerances in the
+benchmark are not solver stopping rules.
+
+The expected benefit is dual-bound progress. The progress route requires at
+least three materially improved unfinished instances and a PDI SGM ratio at
+most 0.95 over all of A, together with the other safety and harm checks in
+\texttt{decide.py}. There is one PDI ratio across judged A instances at their
+longest measured limits, as specified by PR~\#158, not separate benefit tests
+on selected unsolved models. No PDI improvement has been measured here.
+Replacing only the historical final bounds by coarse allowance-adjusted
+static estimates still gives 12 material-progress rows at SCIP 60~s, seven
+at SCIP 600~s and 23 at discopt 600~s. These are conditional headroom counts,
+not candidate measurements; the full work cap and native adapters can weaken
+them. Mixed-size containers and dispersion make the progress route plausible,
+but no passing decision is established.
+
+C7a and c71 could still finish through stronger subsequent search bounds or
+better incumbents; both finish in SCIP's historical 600~s reference. C52 and
+c63 already finish quickly in SCIP and are possible discopt completion targets
+only if subsequent search closes the allowance gap. C6a, c6b and diffcircles10
+also finish in the longer SCIP reference; their completion cannot be credited
+to these static floors. On c6a, c6b, c8a at 600~s, and diffcircles9, the base's
+final bound already exceeds the prototype floor. Pointpack10's squared-distance
+cap $2/9$ improves these solver references but is weaker than MINLPLib's
+published dual bound near 0.2162; it is not a new best bound.
+
+Per-axis margins, translated variable corners, linear side or perimeter
+objectives, and generalized grid windows
+$\max_{km\le t}k\,q(d,e/m)$ are valid directions for later work. This version
+keeps equal axis margins and the stated actions. No certified formula for
+four-to-six-center windows is claimed, and missing separation edges are not
+filled heuristically because the pairing gate needs complete components.
