@@ -517,11 +517,11 @@ completed but weak certificate changes nothing. Class G is proposed because dete
 work follows a successful structural match. Detection time and refusal cost
 still require measurement on the full set.
 
-\section{Plan for each solver and validation}
+\section{Solver integration and validation}
 
 \paragraph{SCIP.}
-Implement in both solvers: the baseline has substantial unfinished headroom
-in this structure. SCIP uses a dedicated event handler with switch
+Both solvers implement the method: their baselines have substantial unfinished
+headroom in this structure. SCIP uses a dedicated event handler with switch
 \texttt{constraints/packingfloors/enabled}, default false. Capture original
 premises before presolve and publish once when the root is focused in the
 solving stage. For both area and dispersion, deliver through a global bound
@@ -534,7 +534,7 @@ multi-variable aggregations refuse this action. Objective comparisons also
 include the complete original objective, final sense, scale and offsets.
 Recheck the map and acceptance envelope after a restart. No presolve-stage dual-bound API is used.
 
-This route matches the carrier-bound prototype and discopt's plan. It lets the
+This route matches the carrier-bound prototype and discopt's integration. It lets the
 bound enter the LP and ordinary propagation through $A=XY$, as well as improve
 the dual bound. A node-only bound below the incumbent would prune nothing and
 would not enter that propagation. The carrier route can also alter incumbents
@@ -542,14 +542,13 @@ and search; no speedup follows from its strength alone.
 
 No separator or propagator is registered in this version. Thus adding the
 feature does not insert another element into SCIP's unstable priority sorts
-for those plugin types. A test will still compare the ordered existing
-separator and propagator lists, both priorities for propagators included,
-with the switch off and on, as required by the plugin-order regression
-in PR~\#168, even though the new plugin is an event handler. Off mode must
-not subscribe to events, parse
-expressions, add constraints or change parameters. Marker lines must match
-the harness format exactly. Node and LP-iteration identity on refused models
-is required. A stronger node bound can change estimate-based plunging and
+for those plugin types. The event-handler count changes from 36 to 37;
+the separator count stays at 26 and the propagator count at ten. The ordered
+separator list and both propagator priority orders are unchanged with the
+switch off and on. Off mode does not subscribe to events, parse
+expressions, add constraints or change parameters. Marker lines use
+the harness format. Node and LP-iteration identity on refused models
+remains a validation requirement. A stronger dual bound can change estimate-based plunging and
 node selection even if it never cuts a node; the progress case therefore
 comes with a real search-perturbation risk. The \texttt{estimate} node selector
 uses $(\textit{curlower}-\textit{lower})/(\textit{cutoff}-\textit{lower})$ to stop
@@ -559,18 +558,20 @@ in that case the action may only perturb the search. The decision run must
 still apply the protocol's loss rules.
 
 \paragraph{Discopt.}
-Use \texttt{DISCOPT\_PACKING\_FLOORS=1}, default off, with a cohesive module
-under \texttt{python/discopt/\_relax/}. When enabled, recognize the original
-model and tighten the objective carrier or separation carrier on a clone
-before relaxation construction. Keep original rows and the source-model
+Discopt uses \texttt{DISCOPT\_PACKING\_FLOORS=1}, default off, with a module
+under \texttt{python/discopt/\_relax/}. When enabled, it recognizes the original
+model and tightens the objective carrier or separation carrier on a clone
+before relaxation construction. It keeps original rows and the source-model
 incumbent check. Existing native-kernel production forwards variable bounds
 through \texttt{global\_lo/global\_hi}; the Python relaxation path likewise
-sees the carrier bound. Test both routes rather than changing only the final
-reported bound. At import time off mode must retain the original solve
-function unwrapped, with no new locals in its hot entry frame. The feature
-must not enable a cut-pool option or another solver behavior. Missing or
+sees the carrier bound. Pointpack04 activates and solves correctly through
+both routes. Off mode retains the original solve function at import time,
+with no wrapper or new locals in its hot entry frame. Refused calls forward
+the original arguments and budget; acted calls charge preprocessing to the
+requested solve time. The feature enables no cut-pool option or other solver
+behavior. Missing or
 invalid dual bounds remain missing unless this certificate is explicitly
-installed as a bound source. The same class G gate is planned in both solvers.
+installed as a bound source. Both solvers declare class G.
 
 \paragraph{Required evidence before a decision run.}
 Tests cover the three-point breakpoints, $d=0$, degenerate and square boxes,
@@ -594,28 +595,69 @@ pointpack04/06/08, using the recognized full model names. Diffcircles8's
 historical 49.9~s completion is close to the 55~s clear-loss boundary.
 Full benchmark and solver checks follow the protocol.
 
-The reader-specific census and forecast are recorded below. The stored SCIP
+The production census and historical forecast are recorded below. The stored SCIP
 60~s reference finishes 18 targets and leaves 15; its 600~s reference finishes
 23 and leaves ten, including one tolerance-small gap. Discopt's 600~s reference
 finishes seven and leaves 26. These establish a reason to implement in both
 solvers. The one-node PySCIPOpt experiments changed original variable bounds
 before presolve; they show that carrier bounds reach the root relaxation,
-not that the proposed root-focus mapping has already been implemented. On
+not production root-focus measurements. On
 c71 the incumbent also changed from about 1.966 to 1.50221. The pointpack12
 experiment changed its root bound from 0.936 to 0.183. Neither measures speed.
 
-\section{Panel response}
+\subsection{Production acceptance conversion and scheduling}
 
-The revised gate expands the actual stored NL expressions, while the numerical
-contract encloses their unexpanded evaluation and every accepting path.
-The reader-specific check of the 33 targets from the full OSiL census uses
-SCIP's original constraints after \texttt{readProblem} and discopt's
-\texttt{from\_nl}. Both recover 26 container blocks, six squared-distance
-blocks and one distance block. This verifies the intended native forms; it is
-not a production affected-set declaration. Reader versions, budgets and
-limitations are recorded in the Phase~1 memo. Native production recognition,
-transformed acceptance adapters and directed arithmetic remain implementation
-obligations.
+The SCIP adapter bounds each step of an affine variable reconstruction before
+cancellation. It compares the original polynomial after affine substitution
+with the actual transformed row. Interval coefficients enclose the difference
+between the two stored polynomials, including constant and side conversions;
+for norm rows, $|\sqrt u-\sqrt v|\le\sqrt{|u-v|}$ bounds the corresponding
+root difference. Adding this residual conversion, both evaluators' roundoff
+bounds and the transformed row's native allowance gives an allowance for the
+original premise. The adapter also covers a unit sign reversal on a varbound
+upgrade. For a deleted row, interval evaluation of the substituted original
+row over the reconstructed domain bounds its residual without assuming that
+an absent constraint is checked. Take the larger envelope over this path and
+the original check. The implementation conservatively uses a relative residual
+envelope even for nonlinear checks with an absolute row tolerance. This can
+weaken a floor beyond the tight native allowance. Unbounded or unsupported
+conversions refuse.
+
+The coordinate domains contain both original bounds with acceptance slack and
+the hulls of the transformed bounds after reconstruction. Bounds in discopt
+also include the Python checker's absolute $10^{-4}$ allowance. For an
+initially unbounded dispersion carrier, first derive a finite positive-carrier
+cap from the box diagonal: a single unit affine carrier path has evaluator
+error at most $E_0+\alpha|t|$, with $\alpha$ bounded from its operation count.
+The row's Jacobian allowance is at most $\epsilon_0+f|t|$. Thus
+$t\le(D+\epsilon_0+E_0)/(1-f-\alpha)$, provided the denominator is positive.
+This cap is used only to bound subsequent allowances; negative separation
+values already satisfy the published positive cap.
+
+The area implementation retains every height cell, including cells not fully
+evaluated when the work cap is reached. Each such cell keeps its elementary
+bound or its parent's certificate. At most 128 cells are retained, and inverse
+search uses at most 12 bisections per cell. Square and dispersion searches use
+at most 48 bisections. Complete pair tables are considered only when they fit
+the remaining budget and the bounded table allocation. Original constraints
+and objective checks remain in both solver routes. Detection and certificate
+times in SCIP use separate marker lines whose times add in the harness.
+Discopt reports their sum in one marker line; outside the affected set this
+measures detection alone.
+
+\section{Evidence and expected effect}
+
+The gate expands the actual stored NL expressions, while the numerical
+contract encloses their unexpanded evaluation and supported accepting paths.
+Each production recognizer scanned all 1,609 models in \texttt{sets/full.txt}:
+SCIP uses original constraints after \texttt{readProblem}, and discopt uses
+\texttt{from\_nl}. Each affected set contains 33 models: 26 container blocks,
+six squared-distance blocks and one distance block. These lists come from
+the full production scans, rather than a scan restricted to the 33 discovery
+names. Unsupported row types and array expressions refuse; an independent
+supported scalar block can still match. Weak certificates and numeric
+publication refusals remain in the affected sets. Reader prototypes and
+historical estimates below provide context, not production timing claims.
 
 Root-focus carrier prototypes on the twelve finished-reference risk models,
 with a fixed 1,000-node budget, changed LP iterations in every comparison.
