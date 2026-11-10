@@ -1,0 +1,456 @@
+\section{What the method does and why it should help}
+
+A quadratic row over binary variables can be a sum of squares of integer
+aggregates in disguise. Exposing those aggregates permits an exact linear
+reformulation: replace each square by its piecewise linear interpolation at
+the integers. The new variables are continuous; the original selections are
+the only integer variables. A small joint hull also uses the integrality of a
+selection that occurs with coefficient two in its own aggregate.
+
+The proposed capability is certified integer-factor lifting. A complete
+two-generation pedigree is one source of its certificate. Other sources are
+weighted incidence Gram matrices, squared integer loads, and sums of squares
+of signed integer measurements, with a diagonal correction allowed over
+binaries. Positive semidefiniteness alone supplies no small integer factor.
+The first recognizer searches for the two-generation structure, including
+an explicitly supplied factor of that structure. It does not recognize a model by its name,
+objective, cardinality, dimension, or recorded answer.
+
+The intended SCIP action replaces nonlinear relaxation machinery with initial
+linear rows while retaining a checker for the original row throughout search.
+Discopt uses the resulting MILP when the whole model becomes linear. A final
+solution check alone is insufficient: an unchecked intermediate incumbent can
+set an incorrect objective cutoff. Both implementations must satisfy the
+contracts below before replacement is enabled. No solver implementation or
+benchmark decision is part of this phase.
+
+\section{Mathematics}
+\subsection{The certificate and the exact reformulation}
+
+Let $x\in\{0,1\}^n$ and let $q(x)=x^{\mathsf T}Ax+\ell^{\mathsf T}x+c$,
+where $A$ is symmetric. All coefficients mean the exact rational values of the
+stored numbers. A certificate consists of $\rho>0$, an integer matrix $E$,
+nonnegative rational weights $w_k$, and a rational vector $d$ satisfying
+\begin{equation}\label{pedigree-lifting:certificate}
+ \rho A=E^{\mathsf T}\operatorname{diag}(w)E+\operatorname{diag}(d).
+\end{equation}
+Check every entry, including the zeros, with exact arithmetic. An approximate
+factorization is a proposal, never a certificate. With $u_k=E_kx$,
+$a=d+\rho\ell$ and $c'=\rho c$, the certified binary identity is
+\begin{equation}\label{pedigree-lifting:identity}
+ \rho q(x)=\sum_k w_ku_k^2+a^{\mathsf T}x+c'.
+\end{equation}
+Signed entries of $E$ and signed $a$ are allowed. A zero weight is discarded.
+The identity can hold even when $A$ is indefinite. Fixed variables are
+substituted exactly for this algebra; their tolerance effects are accounted
+for separately below.
+
+For integer $L<U$, define
+\[
+ \psi_{L,U}(u)=\max_{t=L,\ldots,U-1}
+       \{(2t+1)u-t(t+1)\}.
+\]
+
+\begin{lemma}\label{pedigree-lifting:chords}
+On $[L,U]$, the epigraph of $\psi_{L,U}$ is the convex hull of the
+epigraphs of $m^2$ at integers $L\le m\le U$. It equals $m^2$ at every
+such integer. On $[t,t+1]$ its excess over $u^2$ is
+$(u-t)(t+1-u)\in[0,1/4]$.
+\end{lemma}
+\begin{proof}
+The line indexed by $t$ has deficit $(m-t)(m-t-1)\ge0$ at every
+integer $m$, and is tight at $t,t+1$. On their interval it dominates the
+other listed lines. Each point on that segment is a convex combination of
+its endpoints; adding a vertical ray gives the epigraph hull. Subtraction
+of $u^2$ gives the stated excess.
+\end{proof}
+
+\begin{theorem}\label{pedigree-lifting:exact}
+Choose finite integer bounds $L_k\le E_kx\le U_k$ valid on the binary box.
+Replace an upper row $q(x)\le b$ by $u=Ex$,
+\begin{align*}
+ s_k&\ge (2t+1)u_k-t(t+1) &&(t=L_k,\ldots,U_k-1),\\
+ \sum_k w_ks_k+a^{\mathsf T}x+c'&\le\rho b.
+\end{align*}
+For $L_k=U_k$ use $s_k\ge L_k^2$. The projection onto binary $x$ is
+exactly the original row. Keeping the same objective and other constraints
+therefore preserves every feasible selection and the optimum exactly.
+\end{theorem}
+\begin{proof}
+Given a feasible selection, set $u=Ex$ and $s_k=u_k^2$.
+Conversely each $u_k$ is an integer in its stated interval, so a tight
+chord gives $s_k\ge u_k^2$. Nonnegative weights and
+\eqref{pedigree-lifting:identity} imply $q(x)\le b$.
+\end{proof}
+
+Box bounds need no premise row: take $L_k=\sum_i\min(0,E_{ki})$ and
+$U_k=\sum_i\max(0,E_{ki})$. A tighter range derived from a cardinality,
+packing or linking row is a separate deduction and requires that row's
+acceptance allowance. The first implementation uses box ranges only.
+The epigraph replacement needs a nonnegative coefficient on an upper row;
+it does not replace a quadratic equality or a lower side. A finite lower
+side, if present, remains enforced by the original constraint.
+
+This is an exact formulation, not the convex hull of the full feasible set.
+Shared selections and the budget couple the aggregates. For example,
+$u_1+u_2=4$, $0\le u_i\le4$ and
+$\psi(u_1)+\psi(u_2)\le12$ permit $(10/3,2/3)$, whereas every feasible
+integer pair has $u_1\le3$. No integrality claim for the coupled LP follows.
+
+\subsection{A complete two-generation certificate}
+
+Let $F$ label founders and $C$ label children. Each child has two distinct
+founder parents; a founder has no parents. Some founders or children may be
+fixed at zero. A founder can itself be selectable. Unrelated founders have
+relationship block $I$. Define $P_{cf}=1/2$ for a parent of $c$, zero
+otherwise. Here $P^2=0$, $T=I+P$ and
+$D=\operatorname{diag}(1_F,\tfrac12 1_C)$. Direct multiplication gives
+$A=TDT^{\mathsf T}$: a parent--child entry is $1/2$; two different
+children have entry one quarter of their number of common parents; and
+every diagonal is one. This derivation uses no statistical interpretation.
+
+Write $S$ for the selectable individuals. For each founder set
+\[
+ N_f=\sum_{c\in C(f)\cap S}x_c,\qquad
+ u_f=2x_f+N_f,\qquad x_f=0\quad(f\notin S).
+\]
+Let $E$ have coefficient two in a selectable founder's own column and
+coefficient one in the two parent rows of a selectable child. Then the
+certificate needed by the solver is only
+\begin{equation}\label{pedigree-lifting:pedcert}
+ 4A_{SS}=E^{\mathsf T}E+2\operatorname{diag}(1_{C\cap S}).
+\end{equation}
+It implies, for real $x$ with fixed coordinates zero,
+$4x^{\mathsf T}Ax=\sum_fu_f^2+2\sum_cx_c^2$. On binaries,
+\begin{equation}\label{pedigree-lifting:pedrow}
+ 4x^{\mathsf T}Ax=\sum_fu_f^2+2\sum_cx_c.
+\end{equation}
+The last identity follows from the certificate even if its proposed labels
+have no pedigree interpretation. Parent recovery establishes neither validity
+nor uniqueness of a certificate; the entrywise test establishes validity.
+
+\paragraph{Parent proposal.}
+For a normalized full matrix, let $H(i)=\{j\ne i:A_{ij}=1/2\}$.
+Test pairs $p,q\in H(i)$ with $A_{pq}=0$, requiring
+$2A_{ij}=A_{pj}+A_{qj}$ for every $j\ne i$.
+In a complete two-generation pedigree this finds exactly the parents of
+each child and no pair for a founder. Indeed, a founder's neighbors in
+$H$ are its children and every two share that founder, so their mutual
+entry is positive. A child's neighbors are its parents and full siblings.
+Every full sibling is related to both parents and every other full sibling.
+Thus the only unrelated pair in $H$ is the true parent pair. Its row
+identity follows from the entries just derived. This proves completeness
+for this proposer on that class, including unused fixed individuals.
+It makes no completeness claim for deeper or incomplete pedigrees.
+
+The matrix may be multiplied by any positive stored scale $\lambda$:
+normalize with exact rational division and certify
+$4A_{SS}/\lambda$ instead. A common positive diagonal proposes $\lambda$;
+division must not round data onto the required grid. A coancestry matrix
+$A/2$ and exactly scaled load Gram matrices therefore qualify. Rounded
+relationship data can fail even when biologically derived from a pedigree.
+Explicit integer squared forms can supply $E$ without parent recovery.
+
+\subsection{The joint founder hull}
+
+Partition contributing founders into $F_0$ (selectable without selectable
+children), $F_c$ (selectable with children) and $F_z$ (fixed at zero with
+children). Let $n_f=|C(f)\cap S|$. Terms in $F_0$ are exactly $4x_f$.
+For $F_z$ use $s_f\ge\psi_{0,n_f}(N_f)$.
+
+\begin{proposition}\label{pedigree-lifting:joint}
+For $n\ge1$, the epigraph hull of $(2x+N)^2$ over
+$x\in\{0,1\}$, $N\in\{0,\ldots,n\}$ is the box
+$0\le x\le1$, $0\le N\le n$ together with
+\begin{align*}
+ s&\ge4x+N,\\
+ s&\ge(4t+2)x+(2t+1)N-t(t+1) &&(t=1,\ldots,n),\\
+ s&\ge(4n+4)x+(2n+3)N-n(n+3).
+\end{align*}
+For $n=1$ the middle row is redundant. For $n=0$ use $s\ge4x$.
+\end{proposition}
+\begin{proof}
+A lower facet contains a consecutive pair of points on at least one of
+the lines $x=0,1$: three affinely independent tight points must occupy
+both lines, and strict convexity excludes a nonconsecutive tight pair.
+For a pair $(t,t+1)$ on $x=0$, the slope in $N$ is $2t+1$ and the
+intercept is $-t(t+1)$. The largest valid intercept on $x=1$ is
+$\min_{0\le j\le n}((j+2)^2-(2t+1)j)$. For $t=0$ its minimizer is
+$j=0$, giving the first row. For $1\le t\le n-1$ a minimizer is
+$j=t-1$, giving the middle row indexed by $t$.
+A pair $(r,r+1)$ on $x=1$ has slope $2r+5$. On $x=0$ its best
+intercept is $\min_{0\le j\le n}(j^2-(2r+5)j)$.
+For $r\le n-2$ take $j=r+2$, giving middle index $r+2$;
+for $r=n-1$ take $j=n$, giving the last row.
+These are all lower facets. For $n=1$ the middle row is the average
+of the first and last; for $n=0$ the hull is the segment between
+values zero and four, plus its vertical ray.
+\end{proof}
+
+Consequently the exact lifted budget is
+\begin{equation}\label{pedigree-lifting:budget}
+ H(x):=\sum_{f\in F_c\cup F_z}h_f(x_f,N_f)
+       +4\sum_{f\in F_0}x_f+2\sum_{c\in C\cap S}x_c\le B,
+ \qquad B=2\lfloor2b\rfloor,
+\end{equation}
+where $h_f$ is the maximum of the listed affine functions. The epigraph
+variables express $H$ linearly. Here $b$ is in normalized relationship
+units. Every column of $E$ sums to two and $u^2\equiv u\pmod2$;
+therefore \eqref{pedigree-lifting:pedrow} is an even integer and the
+floor is exact. Do not add a floating fudge before taking this floor.
+For a general rational certificate use a proved lattice spacing or keep
+the unrounded side; the even-integer rule does not apply automatically.
+
+\subsection{Numerical contract}
+
+\paragraph{Original acceptance and the derived budget.}
+The following deliberately conservative bounds avoid depending on SCIP's
+later product reformulations. Keep an evaluator for the captured original
+row. Let $y$ be any point it accepts, $r$ its binary rounding, with
+fixed-zero coordinates of $r$ zero. Obtain actual bounds
+$|y_i-r_i|\le e_i$ from integrality and bound checks, including fixed
+continuous coordinates. Let $\tau$ bound its allowed row violation and
+$\beta$ bound floating evaluation error, in normalized units.
+For a row originally evaluated as $y^{\mathsf T}Ay$, define
+\[
+ R=4\left(2\sum_i e_i\sum_{j\in S}|A_{ij}|
+                  +\sum_{ij}|A_{ij}|e_ie_j+\tau+\beta\right).
+\]
+Require $R<B+2-4b$ with a strict, outward-certified comparison.
+Expansion errors or a binary diagonal originally written linearly need
+their own bound in $R$; otherwise that presentation refuses.
+Define
+\[
+ \Delta=4\sum_{F_0}e_f+2\sum_{C\cap S}e_c+
+ \sum_{f\in F_c\cup F_z}
+ \max_{(\alpha,\gamma,\nu)\in\mathcal F_f}
+ \left(|\alpha|e_f+|\gamma|\sum_{c\in C(f)\cap S}e_c\right),
+\]
+where each facet is $\alpha x_f+\gamma N_f-\nu$, and the absent
+$e_f$ is zero for $F_z$. Use the budget $B+\Delta$, with outward
+rounding, and require $\Delta<2$.
+Obtain $\beta$ by forward rounding-error bounds on the captured evaluator
+over the enlarged variable box, including subnormal error where relevant.
+An overflow, an unsupported operation or an unbounded error interval
+refuses. Coefficient extraction and normalized row evaluation have separate
+error bounds; algebraic cancellation does not certify a floating evaluator.
+
+\begin{proposition}\label{pedigree-lifting:tolerance}
+Every accepted original point has an extension satisfying the lifted
+rows exactly with side $B+\Delta$. On exactly binary selections those
+rows still describe exactly the original feasible set.
+\end{proposition}
+\begin{proof}
+Expand $q(r)-q(y)$ with $y=r+(y-r)$ and use $|r_j|\le1$ on $S$,
+zero elsewhere. The triangle inequality gives $4q(r)\le4b+R<B+2$.
+Since $4q(r)$ is even, $4q(r)\le B$.
+A maximum of affine functions changes by no more than the largest
+absolute weighted coefficient change. Thus $H(y_S)\le H(r_S)+\Delta
+=4q(r)+\Delta$. Set $N_f$ to the exact sum of $y_c$ and $s_f$ to
+the facet maximum. Conversely, at binary $x$ the minimum epigraph sum
+is $4q(x)$; an even integer at most $B+\Delta<B+2$ is at most $B$.
+\end{proof}
+
+This proof uses no cardinality or chain row. It therefore needs no
+allowance for those premises. It does cover nonzero tolerance deviations
+of fixed ancestors, which a certificate on $S$ alone would miss.
+Keep $N_f$ and $s_f$ continuous. Do not declare them implied integral.
+Their bounds must permit this extension: for example enlarge the box
+range of $N_f$ by $\sum_{c\in C(f)}e_c$, and bound $s_f$ from the
+facet maximum over the enlarged box. No inference from an unchecked
+link may shrink that range.
+
+For SCIP's relative row check with parameter $f<1$, a finite inequality
+$v\le h$ has absolute acceptance slack at most
+$f\max(1,|h|)/(1-f)$, plus an evaluation-error allowance. Indeed, if
+$v>h$, then $|v|\le|h|+(v-h)$ in the relative test; rearrange.
+Use both sides for an equality. Infinite sides supply no equality
+premise. Read each handler's actual rule; never assume every slack is
+$f$. In particular, original nonlinear checks and generated linear
+checks need different adapters.
+
+\paragraph{Stored rows and backend incumbents.}
+Scale each new row by an exact power of two so its largest coefficient
+is near one. Coefficients and sides must remain exactly representable,
+or their stored errors must be weakened outward using finite auxiliary
+bounds. Include evaluation error, dropped tiny coefficients, and the
+scaled row's acceptance slack. Do not create modifiable rows.
+Repeated entries in a premise row or an uncertified affine evaluator
+are refusal conditions, rather than an assumption of exact summation.
+
+Write $\sigma_f$ for the maximum of the facet's absolute acceptance
+slack plus $|\gamma|$ times the linking equality's slack, including
+export and evaluation errors; write $\sigma_b$ for the budget slack.
+An accepted encoded point $\hat x$ within $e$ of $r$ satisfies
+\[
+ 4q(r)\le B+2\Delta+\sum_f\sigma_f+\sigma_b.
+\]
+To see this, choose a facet tight at each rounded founder state, move
+it from $r$ to $\hat x$ at cost at most $\Delta$, then use its
+accepted facet, link and budget inequalities. Thus the guard
+\begin{equation}\label{pedigree-lifting:backendguard}
+ 2\Delta+\sum_f\sigma_f+\sigma_b<2
+\end{equation}
+proves that every such incumbent rounds to an exactly feasible quadratic
+selection. For a complete MILP hand-off, other rows must have the same
+rounding guarantee or remain checked at each incumbent. A cardinality
+row with side $K\in\mathbb Z$ needs $\sum_i e_i+\tau_K<1$;
+a chain row needs $e_i+e_j+\tau_{ij}<1$. Other linear rows require
+their own tests and can cause refusal.
+
+The guard concerns the rows actually used for acceptance, including
+postsolve, scaling and presolve changes. A proof for the rows as created
+is insufficient. If an adapter cannot supply those bounds it cannot use
+an unmonitored MILP backend for a replacement solve.
+
+\paragraph{Incumbents, cutoffs and bounds.}
+SCIP retains the original evaluator as a checked constraint during search,
+not only in its diagnostic final check. Evaluate the unrounded point and
+the unchanged objective before accepting any incumbent or cutoff. The
+linear budget has the allowance just proved, so it excludes no point this
+checker accepts. When an integral-within-tolerance LP point fails the
+checker, reactivate the ordinary original nonlinear constraint and its
+enforcement for the remaining solve. A check-only constraint with no
+enforcement response must not leave such a point unresolved.
+
+Discopt's hand-off must either validate every backend incumbent before
+its cutoff, or establish \eqref{pedigree-lifting:backendguard} for all
+backend incumbents and account for rounding in its returned certificate.
+For the latter route, round the returned selections, restore fixed
+coordinates, check all original rows, and recompute the objective.
+For objective $m^{\mathsf T}x+c$ its rounding change is at most
+$E_m=\sum_i|m_i|e_i$. Treat a backend optimal status as a bound interval,
+enlarged downward by $E_m$ and its own absolute optimality allowance;
+do not copy its raw incumbent objective or optimal flag into the parent.
+This also covers an internal cutoff set by an objective underestimated
+by at most $E_m$: any exact feasible solution discarded for that reason
+is no better than that cutoff minus the allowance. Publish optimality
+only when the recomputed original incumbent and conservative bound meet
+the parent's stopping rule. Unknown bounds remain unknown. If the
+rounding or certificate adapter fails, retain the original solve.
+
+All exact row decisions use three outcomes: exact satisfaction can be
+accepted, violation beyond native tolerance can exclude, and an
+intermediate or unresolved interval refuses the attempt without mutation.
+Near-grid sides such as $b=75-10^{-11}$ must fail the parity guard when
+native acceptance can cross the next grid point. These checks protect
+numerical behavior in addition to exact binary equivalence.
+
+For example, take two childless selectable founders, $q=x_1^2+x_2^2\le1$
+and $x_1+x_2=1$. The near-binary point $(1+e,-e)$ has
+$q=1+2e+2e^2$ but its lifted linear value is exactly four. Its rounding
+is feasible, while its unrounded original row can fail an absolute
+tolerance $e$. For objective $-x_1+x_2$ it also understates the rounded
+objective by $2e$. This is a regression case for both the original checker
+and the objective-cutoff allowance, not evidence that rounding alone is safe.
+
+\section{Recognition, solver plans and measurement}
+
+\paragraph{Budget and affected set.}
+Class G is the target, conditional on measured cheap refusal. Capture
+original expressions before binary-square simplification and fixed-variable
+deletion. The first implementation accepts a finite upper quadratic row
+with a common positive diagonal and explicit binary variables (including
+integer type with bounds zero and one), plus exactly fixed-zero variables.
+This first proposer requires a pure quadratic upper row, with no affine
+part, after exact fixed-zero substitution. Other presentations remain
+covered by the general theorem, rather than by this proposer. Skip purely
+diagonal candidate blocks: their binary row is already linear. Restore no weak implied
+integrality. Normalize its common scale exactly, test quarter-integrality
+as coefficients arrive, propose parents, and check
+\eqref{pedigree-lifting:pedcert} entrywise. Retain original data for
+the checker. Require the tolerance guards before changing the model.
+
+Limit capture to 1000000 expression visits, 100000 quadratic terms,
+20000000 pair/certificate work units, 256-bit exact integers and 6000
+emitted rows, with bounded storage and deadline checks between work
+chunks. Count generated cross entries, not only input terms. These are
+resource ceilings; exceeding one refuses without partial changes.
+Do not allocate a dense inverse or scan all models for parent pairs.
+No binary-share threshold is needed: fixed ancestors can dominate a valid
+instance. Gate timing on outside instances decides whether class G holds.
+
+Structurally, $A$ is the set of models with an admitted row and complete
+certificate, representable within these budgets and satisfying the
+numerical guards. For discopt's MILP route all remaining functions must
+be linear and its rounding adapter must admit their rows. The expected
+benchmark size is eight per solver. The two rounded, incomplete-pedigree
+models fail the exact grid test. This count is a headroom estimate until
+the solver-side census is complete.
+
+\paragraph{SCIP.}
+Use a FAST presolver, ahead of the exhaustive binary-product reformulation
+in \texttt{cons\_nonlinear.c}; capture original expressions during
+\texttt{INITPRE}. Put the certificate and linear-row construction in
+\texttt{presol\_pedigreelift}, with a small constraint handler owning the
+captured original checks, locks, solution mapping, copying, restart state
+and fallback enforcement. Simply disabling separation flags on an ordinary
+nonlinear constraint does not prevent its product reformulation.
+The planned switch is \texttt{presolving/pedigreelift/enabled=TRUE},
+default off, with feature marker name \texttt{pedigreelift}.
+No custom branching or Lagrangian fixing is planned. All hull and linking
+rows enter the initial LP. If retaining the original checker cannot be
+made reliable, the replacement is withheld rather than justified by a
+rounded final solution alone.
+
+\paragraph{Discopt.}
+Use \texttt{DISCOPT\_PEDIGREE\_LIFTING=1}, default off, with marker
+name \texttt{pedigree-lifting}. Place capture, certification and row
+construction in a dedicated transformation next to
+\texttt{\_relax/binary\_multilinear\_reform.py}, before its flat
+Fortet expansion. Its current 6000-row limit already accommodates the
+two independently built example MILPs. The existing squared-form encoder
+is not sufficient as called today: positive squared constraint terms are
+expanded, while its special secant path concerns objective pressure.
+Build the linear rows directly and use the existing pure-MILP route.
+Preserve original evaluator provenance and use a result adapter for
+the guards, rounding, objective and conservative bound above. Read the
+switch at import time; when off, keep the original callable and hot solve
+frames unchanged. Add no general cut-pool behavior.
+
+\paragraph{Comparison with root-only convex shadow rows.}
+Use one topic and shared capture. Locally compare baseline, the guarded
+lift, and a root-only shadow arm retaining ordinary original enforcement.
+For $A\succeq0$, at any root point $z$ the affine row
+$2z^{\mathsf T}Ax-z^{\mathsf T}Az\le b$ is valid because its deficit
+from $x^{\mathsf T}Ax$ is $(x-z)^{\mathsf T}A(x-z)\ge0$.
+A certified diagonal shift $M\succeq0$ gives the same proof for a convex
+binary-equivalent shadow. Account separately for its vanishing binary
+terms and original-row acceptance allowance. Generate root tangents with
+the same work allowance, no node NLPs, and verify that rows reach the
+current LP. No dominance over all shifted shadows or SCIP's final
+post-cut root is asserted. The lattice hull dominates the continuous
+square in its own certified coordinates; different factorizations and
+clique substitutions can be incomparable.
+
+Report preprocessing time, first and final root bounds, root LP time,
+nodes, time to a fixed valid dual bound, and final proved bound for every
+arm. Compare the same eight targets, and separately consider shadow-only
+rows outside the lifting gate, including rounded matrices only if their
+PSD and numerical certificates pass. The decision candidate is the
+guarded lift; a shadow variant earns a separate run only if the local
+comparison shows an additional benefit.
+
+\paragraph{Extensions and required checks.}
+The general certificate covers deeper rational factorizations, but no
+deep-pedigree recognizer, approximate factor, latent-parent inference,
+alternate-factor search, parent--subset product cuts, or budget-coupled
+cut family is proposed now. They add cost without resolving a demonstrated
+weakness of the small MILP. Parent--subset cuts can strengthen points
+that the joint count hull misses; omitting them makes no product-relaxation
+dominance claim. Integer chords and sparse pedigree factorizations are
+established tools; the capability here is certified recovery and safe
+use of the hidden integer aggregates in a general solver.
+
+Phase 2 must test signed and degenerate generic certificates, scaled and
+permuted two-generation matrices, selectable founders without children,
+full and half siblings, perturbed coefficients, missing parents, budget
+and bit-limit refusal, negative or infinite row sides, and exact floor
+boundaries. Include near-tolerance points with nonzero fixed ancestors,
+both signs of objective rounding error, row scaling and presolve changes,
+an invalid early incumbent, and a later valid incumbent. Check copying,
+restarts and fallback activation. Exhaustive small binary models must
+compare original and lifted optima. Run full 60-second on/off solves over
+the whole affected set before declaring ready, and the required off-check,
+outside identity checks, marker parsing and solver test suites. Root-only
+prototypes cannot establish these integration properties.
