@@ -27,8 +27,7 @@ when the whole model becomes a MILP: round and check its final solution,
 recompute the objective, weaken the returned bound as proved below, and
 fall back to the original solve on failure. Within one branch-and-bound
 solve this final check suffices; checking every intermediate incumbent is
-an optional efficiency choice. No solver implementation or benchmark
-decision is part of this phase.
+an optional efficiency choice.
 
 \section{Mathematics}
 \subsection{The certificate and the exact reformulation}
@@ -220,8 +219,11 @@ the unrounded side; the even-integer rule does not apply automatically.
 \subsection{Numerical contract}
 
 \paragraph{Original acceptance and the derived budget.}
-The following deliberately conservative bounds avoid depending on SCIP's
-later product reformulations. Keep the captured original evaluator for
+The following bounds certify the captured original evaluator. They do not
+charge deviations of SCIP's later AND product resultants from the products
+of rounded selections. Add-only validity rests on
+Theorem~\ref{pedigree-lifting:exact}; the original nonlinear constraint
+and native incumbent checks remain in place. Keep the captured evaluator for
 the acceptance certificate and, for a replacement, the final check. Let $y$ be any near-integral point
 accepted by the original model, $r$ its binary rounding, with
 fixed-zero coordinates of $r$ zero. Obtain actual bounds
@@ -341,9 +343,11 @@ HiGHS incumbent. The final check below replaces that requirement.
 
 \paragraph{Incumbents, cutoffs and a final-check certificate.}
 SCIP addition leaves native original-row enforcement, incumbent checks,
-objective evaluation and cutoffs intact. Proposition~\ref{pedigree-lifting:tolerance}
-proves that the added rows exclude no originally accepted near-integral
-selection. No new result adapter is needed for this design.
+objective evaluation and cutoffs intact. Theorem~\ref{pedigree-lifting:exact}
+protects the exact optimum. Proposition~\ref{pedigree-lifting:tolerance}
+protects near-integral points accepted by the captured original evaluator;
+its $R$ does not cover rounding errors of transformed product variables.
+No new result adapter is needed for addition.
 
 For a replacement, normalize maximization to minimization and map the
 resulting objective and bound back afterwards. Let $z(x)=m^{\mathsf T}x+c$
@@ -368,7 +372,11 @@ usually much smaller and should be used at return.
 Suppose every exact feasible original selection has a feasible extension
 in the exported MILP, the backend's ordinary bounds and non-cutoff
 pruning are valid at its existing numerical standard, and its final
-incumbent is the best value used for cutoffs. Let $D$ be its reported
+incumbent is the best value used for cutoffs. Any presolve, objective-offset
+or postsolve difference between internal cutoffs and the reported objective
+must be included in $g$ or $E_m$. The adapter confirms that the reported
+solution's objective agrees with the best reported primal bound; otherwise
+it refuses. Let $D$ be its reported
 lower bound and $g$ an outward absolute bound on its cutoff and gap
 allowances over this solve. If $r$ passes the final check, a lower bound
 for the original optimum, at the same backend standard, is
@@ -380,7 +388,10 @@ for the original optimum, at the same backend standard, is
 Let $C$ denote an incumbent objective used to set a cutoff, before
 backend cutoff rounding. Then $C\ge\hat z$, because best incumbent
 values never increase; the effective pruning threshold is at least $C-g$.
-A feasible selection discarded by a cutoff has value at least $C-g$, hence at
+This includes every incumbent-dependent reduction: reduced-cost fixing,
+objective propagation, conflicts learned from cutoffs and LP solves stopped
+at an objective limit. A feasible selection discarded by any such reduction
+has value at least $C-g$, hence at
 least $\hat z-g\ge z(r)-E_m-g$. All other unexplored or resolved
 selections are bounded by $D$ under the backend's ordinary bound
 contract. Taking the minimum covers both sets. Original feasible
@@ -406,7 +417,10 @@ and memory budget. Never publish infeasibility from a failed check.
 Account for the attempted solve in the parent's total time limit.
 HiGHS needs no reject-incumbent callback and no observation of all
 internal acceptance slacks. For an optional SCIP replacement the same
-final-check proof is available. A live original checker can avoid a
+final-check proof is available, with fallback controlled by the application
+driver after freeing the failed solve and rerunning the original model with
+the remaining budget. A presolver cannot trigger that fallback inside
+\texttt{SCIPsolve}. A live original checker can avoid a
 wasted attempt, but is only a speed choice; its locks, mapping,
 copying and enforcement response would require separate validation.
 
@@ -474,8 +488,8 @@ on all eight in both OSiL and the benchmark's \texttt{.nl} files, with
 zero certificate residual. The two sim models fail the exact grid;
 the smaller also has 26 distinct diagonal values, so fails the common
 diagonal gate independently. They have no complete two-generation
-certificate from this proposer. Native solver capture and tolerance
-adapters still require an activation census.
+certificate from this proposer. The affected lists additionally apply the solver-specific capture, export
+and result-adapter guards described below.
 
 \paragraph{SCIP.}
 Use \texttt{presol\_pedigreelift}, a FAST presolver, to capture during
@@ -520,6 +534,32 @@ certified outward row export remain mandatory; the backend slack guard
 is optional. No live HiGHS incumbent-rejection hook is required. Read the
 switch at import time; when off, keep the original callable and hot solve
 frames unchanged. Add no general cut-pool behavior.
+
+
+The implemented discopt adapter makes one cold HiGHS solve, with no
+presolve, restarts, imported incumbent or external objective cutoff.
+A continuous objective column equals the unchanged linear objective;
+its equality and all other exported coefficients are exactly representable.
+This keeps objective-integrality rounding disabled and all objective values
+in one space. The adapter is restricted to the inspected HiGHS version.
+Both backend gap allowances are zero. The continuous cutoff allowance is
+feasibility tolerance plus an outward uniform bound of sixteen ulps over
+the objective box. It covers all incumbent-dependent reductions using that
+cutoff. The final error allowance uses the actual difference between the
+exact rounded objective and the backend value, plus readback error.
+The returned interval is judged against the caller's gap tolerances.
+
+Discopt's final verifier snaps selection integers before evaluating original
+rows. Its integrality window therefore does not perturb those evaluations;
+fixed continuous zeros retain their absolute bound allowance. The adapter
+uses a conservative uniform $e=10^{-6}$ and bounds the original row slack
+by $10^{-6}\max(1,|b_{\rm raw}|,\max_j |J_j y_j|)$, with an outward
+box bound on each Jacobian entry. Capture counts operations and absolute
+terms before cancellation, including the constant shifted into the side.
+Remaining affine rows require integer coefficients and sides, no repeated
+columns, a finite evaluation range and a certified rounding margin below one.
+Unsupported model state, other nonlinear rows, nonrepresentable equalities,
+tiny exported coefficients and unverified backend versions refuse.
 
 \paragraph{Comparison with root-only convex shadow rows.}
 Use one topic and shared capture. Locally compare the unmodified baseline,
