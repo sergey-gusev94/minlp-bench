@@ -185,8 +185,9 @@ right derivative.
 Only input-model binary fixings are retained. SCIP uses bounds captured at
 RELAXINIT, before presolve; discopt uses the declared model's bounds before
 family dispatch. Pricing ignores all later host-tightened bounds, including
-cutoff-dependent fixings. Captured variables that become multi-aggregated cause
-refusal; fixed or singly aggregated variables require a checked completion map.
+cutoff-dependent fixings. A multi-aggregated or otherwise inexact mapping refuses witness submission
+and increments a refusal counter. It does not invalidate the independent
+original-model bound. No transformed bound or row is used to construct it.
 Thus the priced domains still contain every original feasible solution:
  forbidden items are removed; required
 items form a set $F$ added to the constant and to the aggregate offset.
@@ -411,16 +412,16 @@ Objective conversion to SCIP's internal scale and offset is itself enclosed
 downward, including cancellation with offsets; stepping down an arbitrary
 number of ulps of the final result is insufficient.
 
-\section{Plan for each solver}
+\section{Implementation for each solver}
 
 Both implementations are justified by baseline timeouts and slow completed
-instances. The proposed switches, default off, are
+instances. The switches, default off, are
 \texttt{relaxing/facilitylagrangian/enabled=TRUE} in SCIP and
 \texttt{DISCOPT\_FACILITY\_LAGRANGIAN=1} in discopt. The feature is class G:
 a bounded structural gate, followed by work only on matching blocks. Its affected
 set is the structural matches above, independently of whether the bounded master
-finds a certificate. The expected census is eight models, four data sets, with
-native recognition still to be checked in both solvers.
+finds a certificate. The affected census is eight native models, four data sets, in both solvers.
+Matching and action are recorded independently of whether a witness closes the gap.
 
 The initial budgets are 100000 objective nodes/references, 1000000 row entries
 for recognition, 4096-bit exact arithmetic, 100000 retained master columns,
@@ -429,7 +430,10 @@ lesser of 10 seconds and 20\% of the remaining solve budget is a safety net only
 log whether convergence, iterations, columns, pricing visits, arithmetic, the
 safety cap or the host deadline stopped the attempt;
 all stages charge the host deadline, including certification and checking.
-An incomplete price cannot replace a previous verified one. Budgets limit
+An incomplete price cannot replace a previous verified one. Preserve the exact
+finite binary64 price vector that produced the published certificate, including
+the zero vector when only its initial certificate survives. Reserve final
+certificate work before a proposal safety cap; log master time separately. Budgets limit
 work, not the mathematical class. Gate cost outside the affected set must be
 measured, and class G is reconsidered if recognition proves costly.
 
@@ -444,9 +448,17 @@ solves the restricted master with incremental columns and one thread.
 Use frequency zero and positive priority 2, ahead of the existing Benders
 relaxator at priority 1. The first root execution is before its LP, so a costly native root relaxation
 cannot prevent bound publication. Publish a certified objective lower bound,
-not a lower bound on the nonlinear carrier alone. Reapply the cached global
-certificate after restarts without rerunning column generation. Candidate
-solutions use \texttt{SCIPcreateOrigSol} and pass native original/current
+not a lower bound on the nonlinear carrier alone. SCIP presolve preserves the optimal value. Therefore a bound proved on the
+captured original model remains valid for the transformed problem, even when
+continuous auxiliaries become multi-aggregated. Publish it only as a global
+root dual bound, never as a local node bound. Reapply that cached global
+certificate at the root after restarts without rerunning column generation.
+Use \texttt{SCIPtransformObj} for the original-to-transformed objective map;
+enclose its scale/offset arithmetic outward, including the original offset.
+An objective-offset/scale regression checks this conversion after presolve. Candidate
+solutions are refused and counted when any required variable map is
+multi-aggregated or otherwise not an exact original-variable mapping. Otherwise
+they use \texttt{SCIPcreateOrigSol} and pass native original/current
 checks before \texttt{SCIPtrySol}, and are submitted only when the proved gap
 meets the absolute finish tolerance above. Unsupported objective maps, exact-solve
 mode and sub-SCIPs refuse in this first implementation.
@@ -463,8 +475,9 @@ type needs registration changes. The feature claims no nonlinear enforcement
 methods and prints the same activity marker specified below.
 
 \paragraph{Discopt.}
-Put recognition, pricing, master proposals and certification in a dedicated
-module under \texttt{python/discopt/\_relax/}. The recognizer reads the Python
+Recognition, pricing, master proposals and certification live in
+\texttt{python/discopt/\_relax/facility\_lagrangian.py}.
+The first integration serves automatic dispatch through \texttt{Model.solve}. The recognizer reads the Python
 model's declared expression DAG before \texttt{\_canonicalize\_like\_terms}
 and before family dispatch. Extract the stored binary64 coefficients directly;
 do not re-associate sums or multiply coefficients into rounded intermediate
