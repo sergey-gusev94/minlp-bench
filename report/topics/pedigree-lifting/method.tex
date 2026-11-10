@@ -7,22 +7,28 @@ the integers. The new variables are continuous; the original selections are
 the only integer variables. A small joint hull also uses the integrality of a
 selection that occurs with coefficient two in its own aggregate.
 
-The proposed capability is certified integer-factor lifting. A complete
-two-generation pedigree is one source of its certificate. Other sources are
-weighted incidence Gram matrices, squared integer loads, and sums of squares
-of signed integer measurements, with a diagonal correction allowed over
-binaries. Positive semidefiniteness alone supplies no small integer factor.
-The first recognizer searches for the two-generation structure, including
-an explicitly supplied factor of that structure. It does not recognize a model by its name,
-objective, cardinality, dimension, or recorded answer.
+The proposed capability is integer-square lifting of complete two-generation
+pedigree relationship rows. Its underlying mathematics is more general:
+a hidden integer sum of squares, with nonnegative weights and a diagonal
+correction over binaries. Weighted incidence Gram matrices, squared loads
+and signed integer measurements can have such certificates, but this feature
+has no recognizer or corpus claim for those other structures. Positive
+semidefiniteness alone supplies no small integer factor. The gate recognizes
+the complete two-generation pattern, including an explicitly supplied factor
+of that pattern, independently of model names, objectives, cardinalities,
+dimensions and recorded answers.
 
-The intended SCIP action replaces nonlinear relaxation machinery with initial
-linear rows while retaining a checker for the original row throughout search.
-Discopt uses the resulting MILP when the whole model becomes linear. A final
-solution check alone is insufficient: an unchecked intermediate incumbent can
-set an incorrect objective cutoff. Both implementations must satisfy the
-contracts below before replacement is enabled. No solver implementation or
-benchmark decision is part of this phase.
+The reference SCIP design keeps the original quadratic constraint and adds
+certified lifted rows to the initial LP. Native enforcement checks incumbents;
+no custom checker or mid-solve fallback is needed. Replacement is an
+experimental comparison arm, adopted only if it clearly improves the proved
+bound or time to a fixed bound over addition. Discopt uses a replacement
+when the whole model becomes a MILP: round and check its final solution,
+recompute the objective, weaken the returned bound as proved below, and
+fall back to the original solve on failure. Within one branch-and-bound
+solve this final check suffices; checking every intermediate incumbent is
+an optional efficiency choice. No solver implementation or benchmark
+decision is part of this phase.
 
 \section{Mathematics}
 \subsection{The certificate and the exact reformulation}
@@ -103,7 +109,8 @@ Let $F$ label founders and $C$ label children. Each child has two distinct
 founder parents; a founder has no parents. Some founders or children may be
 fixed at zero. A founder can itself be selectable. Unrelated founders have
 relationship block $I$. Define $P_{cf}=1/2$ for a parent of $c$, zero
-otherwise. Here $P^2=0$, $T=I+P$ and
+otherwise, embedded in the full individual-by-individual square matrix
+with all other blocks zero. Here $P^2=0$, $T=I+P$ and
 $D=\operatorname{diag}(1_F,\tfrac12 1_C)$. Direct multiplication gives
 $A=TDT^{\mathsf T}$: a parent--child entry is $1/2$; two different
 children have entry one quarter of their number of common parents; and
@@ -151,7 +158,7 @@ $A/2$ and exactly scaled load Gram matrices therefore qualify. Rounded
 relationship data can fail even when biologically derived from a pedigree.
 Explicit integer squared forms can supply $E$ without parent recovery.
 
-\subsection{The joint founder hull}
+\subsection{The hull in founder and child-count coordinates}
 
 Partition contributing founders into $F_0$ (selectable without selectable
 children), $F_c$ (selectable with children) and $F_z$ (fixed at zero with
@@ -187,6 +194,13 @@ of the first and last; for $n=0$ the hull is the segment between
 values zero and four, plus its vertical ray.
 \end{proof}
 
+This hull concerns only the aggregated coordinates $(x_f,N_f)$, not the
+individual child coordinates. For example, with two children fixed to
+$(1,0)$ and $x_f=1/2$, the aggregated hull has value four. In the original
+coordinates each child stays fixed in every convex combination, giving
+$\tfrac12(1^2+3^2)=5$. Parent--subset rows could close this difference;
+the small measured LP gaps do not justify their cost here.
+
 Consequently the exact lifted budget is
 \begin{equation}\label{pedigree-lifting:budget}
  H(x):=\sum_{f\in F_c\cup F_z}h_f(x_f,N_f)
@@ -195,8 +209,10 @@ Consequently the exact lifted budget is
 \end{equation}
 where $h_f$ is the maximum of the listed affine functions. The epigraph
 variables express $H$ linearly. Here $b$ is in normalized relationship
-units. Every column of $E$ sums to two and $u^2\equiv u\pmod2$;
-therefore \eqref{pedigree-lifting:pedrow} is an even integer and the
+units. Separately check that every column of $E$ has an even sum
+(the constructed pattern gives exactly two), including the rows of
+fixed-zero founders. Together with $u^2\equiv u\pmod2$ this proves
+that \eqref{pedigree-lifting:pedrow} is an even integer and the
 floor is exact. Do not add a floating fudge before taking this floor.
 For a general rational certificate use a proved lattice spacing or keep
 the unrounded side; the even-integer rule does not apply automatically.
@@ -205,8 +221,9 @@ the unrounded side; the even-integer rule does not apply automatically.
 
 \paragraph{Original acceptance and the derived budget.}
 The following deliberately conservative bounds avoid depending on SCIP's
-later product reformulations. Keep an evaluator for the captured original
-row. Let $y$ be any point it accepts, $r$ its binary rounding, with
+later product reformulations. Keep the captured original evaluator for
+the acceptance certificate and, for a replacement, the final check. Let $y$ be any near-integral point
+accepted by the original model, $r$ its binary rounding, with
 fixed-zero coordinates of $r$ zero. Obtain actual bounds
 $|y_i-r_i|\le e_i$ from integrality and bound checks, including fixed
 continuous coordinates. Let $\tau$ bound its allowed row violation and
@@ -254,11 +271,17 @@ is $4q(x)$; an even integer at most $B+\Delta<B+2$ is at most $B$.
 This proof uses no cardinality or chain row. It therefore needs no
 allowance for those premises. It does cover nonzero tolerance deviations
 of fixed ancestors, which a certificate on $S$ alone would miss.
-Keep $N_f$ and $s_f$ continuous. Do not declare them implied integral.
-Their bounds must permit this extension: for example enlarge the box
-range of $N_f$ by $\sum_{c\in C(f)}e_c$, and bound $s_f$ from the
-facet maximum over the enlarged box. No inference from an unchecked
-link may shrink that range.
+Keep auxiliaries continuous. Their bounds must permit this extension:
+enlarge the box range of $N_f$ by $\sum_{c\in C(f)}e_c$, and bound
+$s_f$ from the facet maximum over the enlarged box. Exact substitution
+of $N_f=\sum_c x_c$ is harmless: $\Delta$ already charges the
+original coordinates' deviations. The reference construction performs
+that substitution before handing the facets to presolve, avoiding an
+explicit $N_f$ column whose inferred integrality or rounded bounds might
+otherwise exclude the extension. An implementation retaining $N_f$ must
+certify those effects or prevent such tightening. Count the resulting
+nonzeros against the construction budget. Do not infer a tighter range
+from an unchecked premise.
 
 For SCIP's relative row check with parameter $f<1$, a finite inequality
 $v\le h$ has absolute acceptance slack at most
@@ -267,7 +290,23 @@ $v>h$, then $|v|\le|h|+(v-h)$ in the relative test; rearrange.
 Use both sides for an equality. Infinite sides supply no equality
 premise. Read each handler's actual rule; never assume every slack is
 $f$. In particular, original nonlinear checks and generated linear
-checks need different adapters.
+checks need different adapters. In the baseline SCIP source,
+\texttt{computeViolation} evaluates the nonlinear expression and
+\texttt{consCheckNonlinear} compares its absolute violation with
+\texttt{SCIPfeastol}. The parameter
+\texttt{constraints/nonlinear/violscale} (default \texttt{n}) scales
+violation scores, not this feasibility decision. The original-problem
+check \texttt{SCIPcheckSolOrig} calls the original handlers, so the
+captured nonlinear row also uses absolute feastol there. Thus for an
+unscaled captured row take $\tau=f/\lambda$ in normalized units,
+plus the separately bounded evaluator error. The adapter must use the
+larger slack of every acceptance and final-check path actually relied on;
+it must not infer that slack from the scoring parameter. If another path
+uses relative scaling, use at least
+$f\max(1,|b_{\rm raw}|)/((1-f)\lambda)$, about $2.1\cdot10^{-4}$
+on the unscaled second ex485 model at $f=10^{-6}$, or refuse an
+uncertified rule. Test all \texttt{violscale} settings against the native
+and final checks.
 
 \paragraph{Stored rows and backend incumbents.}
 Scale each new row by an exact power of two so its largest coefficient
@@ -285,49 +324,91 @@ An accepted encoded point $\hat x$ within $e$ of $r$ satisfies
 \[
  4q(r)\le B+2\Delta+\sum_f\sigma_f+\sigma_b.
 \]
-To see this, choose a facet tight at each rounded founder state, move
-it from $r$ to $\hat x$ at cost at most $\Delta$, then use its
-accepted facet, link and budget inequalities. Thus the guard
+Choose a facet tight at each rounded founder state, move it from $r$ to
+$\hat x$ at cost at most $\Delta$, then use the accepted facet, link
+and budget inequalities. The sufficient guard
 \begin{equation}\label{pedigree-lifting:backendguard}
  2\Delta+\sum_f\sigma_f+\sigma_b<2
 \end{equation}
-proves that every such incumbent rounds to an exactly feasible quadratic
-selection. For a complete MILP hand-off, other rows must have the same
-rounding guarantee or remain checked at each incumbent. A cardinality
-row with side $K\in\mathbb Z$ needs $\sum_i e_i+\tau_K<1$;
-a chain row needs $e_i+e_j+\tau_{ij}<1$. Other linear rows require
-their own tests and can cause refusal.
+therefore guarantees an exactly feasible quadratic rounding whenever
+these certified slacks apply to the checked point. Cardinality
+and chain rows have analogous sufficient rounding guards
+$\sum_i e_i+\tau_K<1$ and $e_i+e_j+\tau_{ij}<1$. These guards prove
+statements only for the rows and acceptance paths whose slacks are
+certified, including scaling, presolve and postsolve. They are optional
+predictors of fallback, not a requirement to observe every internal
+HiGHS incumbent. The final check below replaces that requirement.
 
-The guard concerns the rows actually used for acceptance, including
-postsolve, scaling and presolve changes. A proof for the rows as created
-is insufficient. If an adapter cannot supply those bounds it cannot use
-an unmonitored MILP backend for a replacement solve.
+\paragraph{Incumbents, cutoffs and a final-check certificate.}
+SCIP addition leaves native original-row enforcement, incumbent checks,
+objective evaluation and cutoffs intact. Proposition~\ref{pedigree-lifting:tolerance}
+proves that the added rows exclude no originally accepted near-integral
+selection. No new result adapter is needed for this design.
 
-\paragraph{Incumbents, cutoffs and bounds.}
-SCIP retains the original evaluator as a checked constraint during search,
-not only in its diagnostic final check. Evaluate the unrounded point and
-the unchanged objective before accepting any incumbent or cutoff. The
-linear budget has the allowance just proved, so it excludes no point this
-checker accepts. When an integral-within-tolerance LP point fails the
-checker, reactivate the ordinary original nonlinear constraint and its
-enforcement for the remaining solve. A check-only constraint with no
-enforcement response must not leave such a point unresolved.
+For a replacement, normalize maximization to minimization and map the
+resulting objective and bound back afterwards. Let $z(x)=m^{\mathsf T}x+c$
+be the unchanged objective. Use one fresh branch-and-bound solve, without
+an externally imposed objective cutoff or certificates inherited from an
+earlier attempt. Its final best incumbent is $\hat x$ with backend value
+$\hat z$. Round the original selections to $r$, restore fixed coordinates,
+and check every original bound and row in exact stored-coefficient
+arithmetic with the three outcomes below. Only exact satisfaction passes.
+Recompute $z(r)$ and obtain an outward bound
+\[
+ |\hat z-z(r)|\le E_m,\qquad
+ E_m=\sum_i |m_i|\,|\hat x_i-r_i|+\beta_m,
+\]
+where $\beta_m$ includes objective evaluation, export and normalization
+errors. The uniform alternative replaces each actual deviation by its
+certified $e_i$. On these eight models, $e_i=10^{-6}$ gives about
+$0.10$--$0.39$ objective units before $\beta_m$; actual deviations are
+usually much smaller and should be used at return.
 
-Discopt's hand-off must either validate every backend incumbent before
-its cutoff, or establish \eqref{pedigree-lifting:backendguard} for all
-backend incumbents and account for rounding in its returned certificate.
-For the latter route, round the returned selections, restore fixed
-coordinates, check all original rows, and recompute the objective.
-For objective $m^{\mathsf T}x+c$ its rounding change is at most
-$E_m=\sum_i|m_i|e_i$. Treat a backend optimal status as a bound interval,
-enlarged downward by $E_m$ and its own absolute optimality allowance;
-do not copy its raw incumbent objective or optimal flag into the parent.
-This also covers an internal cutoff set by an objective underestimated
-by at most $E_m$: any exact feasible solution discarded for that reason
-is no better than that cutoff minus the allowance. Publish optimality
-only when the recomputed original incumbent and conservative bound meet
-the parent's stopping rule. Unknown bounds remain unknown. If the
-rounding or certificate adapter fails, retain the original solve.
+\begin{proposition}\label{pedigree-lifting:finalcheck}
+Suppose every exact feasible original selection has a feasible extension
+in the exported MILP, the backend's ordinary bounds and non-cutoff
+pruning are valid at its existing numerical standard, and its final
+incumbent is the best value used for cutoffs. Let $D$ be its reported
+lower bound and $g$ an outward absolute bound on its cutoff and gap
+allowances over this solve. If $r$ passes the final check, a lower bound
+for the original optimum, at the same backend standard, is
+\begin{equation}\label{pedigree-lifting:returnedbound}
+ L=\min\{D,\ z(r)-E_m-g\}.
+\end{equation}
+\end{proposition}
+\begin{proof}
+Let $C$ denote an incumbent objective used to set a cutoff, before
+backend cutoff rounding. Then $C\ge\hat z$, because best incumbent
+values never increase; the effective pruning threshold is at least $C-g$.
+A feasible selection discarded by a cutoff has value at least $C-g$, hence at
+least $\hat z-g\ge z(r)-E_m-g$. All other unexplored or resolved
+selections are bounded by $D$ under the backend's ordinary bound
+contract. Taking the minimum covers both sets. Original feasible
+selections cannot disappear through the reformulation, by the feasible
+extension assumption. Finally $r$ supplies a valid upper bound $z(r)$.
+\end{proof}
+
+Thus an invalid intermediate incumbent can waste this attempt but cannot
+invalidate the returned interval after its final incumbent passes.
+Derive $g$ from all enabled absolute/relative gap stopping rules,
+objective-integrality rounding and cutoff comparisons, in original
+objective units; a final reported relative gap alone is insufficient.
+This adds a rounding/cutoff allowance to the existing MILP bound standard;
+it is not an exact rational branch-and-bound certificate.
+
+Discopt's HiGHS adapter must apply this final round-and-check, return
+$[L,z(r)]$, and reconsider the parent's stopping rule. A backend optimal
+flag alone never establishes completion in the parent. A failed,
+intermediate or uncertain original check, missing final incumbent,
+unknown/invalid bound or uncertified allowance discards the attempt
+and falls back to the unchanged original solve with the remaining time
+and memory budget. Never publish infeasibility from a failed check.
+Account for the attempted solve in the parent's total time limit.
+HiGHS needs no reject-incumbent callback and no observation of all
+internal acceptance slacks. For an optional SCIP replacement the same
+final-check proof is available. A live original checker can avoid a
+wasted attempt, but is only a speed choice; its locks, mapping,
+copying and enforcement response would require separate validation.
 
 All exact row decisions use three outcomes: exact satisfaction can be
 accepted, violation beyond native tolerance can exclude, and an
@@ -336,13 +417,17 @@ Near-grid sides such as $b=75-10^{-11}$ must fail the parity guard when
 native acceptance can cross the next grid point. These checks protect
 numerical behavior in addition to exact binary equivalence.
 
-For example, take two childless selectable founders, $q=x_1^2+x_2^2\le1$
-and $x_1+x_2=1$. The near-binary point $(1+e,-e)$ has
-$q=1+2e+2e^2$ but its lifted linear value is exactly four. Its rounding
-is feasible, while its unrounded original row can fail an absolute
-tolerance $e$. For objective $-x_1+x_2$ it also understates the rounded
-objective by $2e$. This is a regression case for both the original checker
-and the objective-cutoff allowance, not evidence that rounding alone is safe.
+For example, take two selectable founders and their selectable child,
+with diagonal entries one, parent--child entries $1/2$, and unrelated
+founders. Set $b=1$ and $x_1+x_2+x_3=1$. The near-binary point
+$(1+e,-e,0)$ has $q=1+2e+2e^2$, while its lifted value is $4+4e$,
+within the allowance side $4+28e$ for uniform deviations $e$. Its
+rounding $(1,0,0)$ is feasible. For objective $-x_1+x_2$ the unrounded
+value understates the rounded value by $2e$. This nontrivial certificate
+passes the structural gate. It tests native SCIP enforcement and, for a
+replacement, the final check and objective-cutoff allowance. A checked
+rounding and the weakened bound are safe even when the unrounded point
+fails the original absolute tolerance $e$.
 
 \section{Recognition, solver plans and measurement}
 
@@ -353,20 +438,30 @@ deletion. The first implementation accepts a finite upper quadratic row
 with a common positive diagonal and explicit binary variables (including
 integer type with bounds zero and one), plus exactly fixed-zero variables.
 This first proposer requires a pure quadratic upper row, with no affine
-part, after exact fixed-zero substitution. Other presentations remain
-covered by the general theorem, rather than by this proposer. Skip purely
+part, after exact fixed-zero substitution. Explicit zero coefficients,
+including the \texttt{J0} entries in the benchmark's \texttt{.nl} files,
+are absent algebraically and must not cause refusal. Other presentations
+remain covered by the general theorem, rather than by this proposer. Skip purely
 diagonal candidate blocks: their binary row is already linear. Restore no weak implied
 integrality. Normalize its common scale exactly, test quarter-integrality
 as coefficients arrive, propose parents, and check
 \eqref{pedigree-lifting:pedcert} entrywise. Retain original data for
-the checker. Require the tolerance guards before changing the model.
+acceptance proof and replacement final check. Explicitly verify the
+column-parity condition as well as \eqref{pedigree-lifting:pedcert}.
+Require the original-acceptance/parity and row-export guards before
+changing the model; the optional backend guard is distinct.
 
 Limit capture to 1000000 expression visits, 100000 quadratic terms,
 20000000 pair/certificate work units, 256-bit exact integers and 6000
-emitted rows, with bounded storage and deadline checks between work
-chunks. Count generated cross entries, not only input terms. These are
+emitted rows and 1000000 emitted nonzeros, with bounded storage and
+deadline checks between work chunks. Count generated cross entries, not only input terms. These are
 resource ceilings; exceeding one refuses without partial changes.
-Do not allocate a dense inverse or scan all models for parent pairs.
+Walk expression DAGs iteratively: discopt's \texttt{from\_nl} makes
+left-associated sums thousands of nodes deep. Do not allocate a dense
+inverse or scan all models for parent pairs. The term budget counts
+all captured quadratic monomials, including fixed-zero ancestors;
+product work counts used for comparisons mean distinct off-diagonal
+products of selectable binary variables.
 No binary-share threshold is needed: fixed ancestors can dominate a valid
 instance. Gate timing on outside instances decides whether class G holds.
 
@@ -374,24 +469,40 @@ Structurally, $A$ is the set of models with an admitted row and complete
 certificate, representable within these budgets and satisfying the
 numerical guards. For discopt's MILP route all remaining functions must
 be linear and its rounding adapter must admit their rows. The expected
-benchmark size is eight per solver. The two rounded, incomplete-pedigree
-models fail the exact grid test. This count is a headroom estimate until
-the solver-side census is complete.
+benchmark size is eight per solver. Independent panel decoders agree
+on all eight in both OSiL and the benchmark's \texttt{.nl} files, with
+zero certificate residual. The two sim models fail the exact grid;
+the smaller also has 26 distinct diagonal values, so fails the common
+diagonal gate independently. They have no complete two-generation
+certificate from this proposer. Native solver capture and tolerance
+adapters still require an activation census.
 
 \paragraph{SCIP.}
-Use a FAST presolver, ahead of the exhaustive binary-product reformulation
-in \texttt{cons\_nonlinear.c}; capture original expressions during
-\texttt{INITPRE}. Put the certificate and linear-row construction in
-\texttt{presol\_pedigreelift}, with a small constraint handler owning the
-captured original checks, locks, solution mapping, copying, restart state
-and fallback enforcement. Simply disabling separation flags on an ordinary
-nonlinear constraint does not prevent its product reformulation.
-The planned switch is \texttt{presolving/pedigreelift/enabled=TRUE},
-default off, with feature marker name \texttt{pedigreelift}.
-No custom branching or Lagrangian fixing is planned. All hull and linking
-rows enter the initial LP. If retaining the original checker cannot be
-made reliable, the replacement is withheld rather than justified by a
-rounded final solution alone.
+Use \texttt{presol\_pedigreelift}, a FAST presolver, to capture during
+\texttt{INITPRE} and add all lifted rows initially with side $B+\Delta$.
+Capture precedes the nonlinear handler's binary-square simplification
+and binary-product reformulation. Keep the original quadratic constraint
+unchanged, including its normal product presolve, enforcement and checks.
+The switch is \texttt{presolving/pedigreelift/enabled=TRUE}, default off,
+with marker \texttt{pedigreelift}. The reference design needs no custom
+constraint handler, solution mapping or mid-solve fallback.
+
+Plugin registration can reorder existing equal-priority plugins even
+when the new feature is off. Preserve the default relative order of all
+existing presolvers when registering this presolver, including tied
+priorities; do the same for any optional plugin type. Test the ordered
+existing-plugin lists against the baseline before and after registration
+and at execution sorting, with the feature off, on outside its gate,
+and on but refusing. Also require node/LP-iteration identity on these
+paths; merely assigning a new priority does not prove inertness.
+
+Use capture data only once per problem. On restarts and sub-SCIP copies,
+simplified squares or AND substitutions can make the pure-quadratic gate
+refuse; that is intended. Addition needs no new rows in an already
+augmented copy. Any optional replacement must retain the original final
+checker data through copies/restarts and must not act twice on a problem
+it has replaced. Do not enable replacement before those cases and its
+final-check fallback are tested.
 
 \paragraph{Discopt.}
 Use \texttt{DISCOPT\_PEDIGREE\_LIFTING=1}, default off, with marker
@@ -403,14 +514,21 @@ two independently built example MILPs. The existing squared-form encoder
 is not sufficient as called today: positive squared constraint terms are
 expanded, while its special secant path concerns objective pressure.
 Build the linear rows directly and use the existing pure-MILP route.
-Preserve original evaluator provenance and use a result adapter for
-the guards, rounding, objective and conservative bound above. Read the
+Preserve original evaluator provenance and use the final-check result
+adapter and fallback above. The original-acceptance/parity guard and
+certified outward row export remain mandatory; the backend slack guard
+is optional. No live HiGHS incumbent-rejection hook is required. Read the
 switch at import time; when off, keep the original callable and hot solve
 frames unchanged. Add no general cut-pool behavior.
 
 \paragraph{Comparison with root-only convex shadow rows.}
-Use one topic and shared capture. Locally compare baseline, the guarded
-lift, and a root-only shadow arm retaining ordinary original enforcement.
+Use one topic and shared capture. Locally compare the unmodified baseline,
+add-only with side $B+\Delta$, a replacement with the same side and
+final-check adapter, and a root-only shadow retaining ordinary original
+enforcement. Use the baseline SCIP build and the benchmark's
+\texttt{.nl} files, with matched detection and construction budgets.
+For discopt also consider adding the same rows to its existing relaxation,
+but retain the guarded pure-MILP replacement as its reference route.
 For $A\succeq0$, at any root point $z$ the affine row
 $2z^{\mathsf T}Ax-z^{\mathsf T}Az\le b$ is valid because its deficit
 from $x^{\mathsf T}Ax$ is $(x-z)^{\mathsf T}A(x-z)\ge0$.
@@ -427,9 +545,18 @@ Report preprocessing time, first and final root bounds, root LP time,
 nodes, time to a fixed valid dual bound, and final proved bound for every
 arm. Compare the same eight targets, and separately consider shadow-only
 rows outside the lifting gate, including rounded matrices only if their
-PSD and numerical certificates pass. The decision candidate is the
-guarded lift; a shadow variant earns a separate run only if the local
-comparison shows an additional benefit.
+PSD and numerical certificates pass. The reference SCIP candidate is
+add-only. Adopt replacement only where it clearly beats add-only on a
+valid bound or time to a fixed bound, including validation/fallback time.
+If root product expansion is the demonstrated cost, consider a hybrid
+gated on the number of distinct binary products or certified construction
+work, independent of model names and answers. No threshold is selected
+from eight instance timings. Safety follows branchwise: addition retains
+native enforcement and the tolerance extension proof; replacement uses
+exact feasible extensions and Proposition~\ref{pedigree-lifting:finalcheck},
+with the original solve on failure. A work gate chooses only between
+these safe actions. Test both sides of any eventual threshold.
+A shadow variant earns a separate run only for an additional local benefit.
 
 \paragraph{Extensions and required checks.}
 The general certificate covers deeper rational factorizations, but no
@@ -448,8 +575,12 @@ full and half siblings, perturbed coefficients, missing parents, budget
 and bit-limit refusal, negative or infinite row sides, and exact floor
 boundaries. Include near-tolerance points with nonzero fixed ancestors,
 both signs of objective rounding error, row scaling and presolve changes,
-an invalid early incumbent, and a later valid incumbent. Check copying,
-restarts and fallback activation. Exhaustive small binary models must
+an invalid early incumbent followed by a valid final incumbent, and an
+invalid final incumbent requiring fallback. Test absolute/relative cutoff
+allowances, maximization normalization, unknown bounds and time-budget
+accounting. Check copying, restarts, duplicate prevention, auxiliary
+aggregation and plugin order; replacement additionally needs final-check
+provenance and fallback tests. Exhaustive small binary models must
 compare original and lifted optima. Run full 60-second on/off solves over
 the whole affected set before declaring ready, and the required off-check,
 outside identity checks, marker parsing and solver test suites. Root-only
