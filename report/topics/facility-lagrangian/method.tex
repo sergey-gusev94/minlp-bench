@@ -150,7 +150,9 @@ above uses only zero-variance items and $b_{jrk}=0$.
 Duplicate endpoints are merged. A closed facility contributes $G_j(0)$;
 its private service variables have any feasible bounds-only completion.
 
-The first implementation refuses a service-time block with an interior item
+The cap premise ensures endpoint witness admissibility, not validity of the
+lower bound: dropping a binding cap only enlarges the private interval. The
+first implementation nevertheless refuses a service-time block with an interior item
 lower-bound kink or a binding item cap below $b$. Such blocks require
 additional candidates $\underline a_k-t_{jk}$ and $\overline a_k-t_{jk}$:
 partitioning at those points gives the same concavity proof. This is a valid
@@ -180,7 +182,13 @@ The separate zero-aggregate argument covers $\sqrt u$ at zero without a finite
 right derivative.
 \end{proof}
 
-Stored binary fixings are retained: forbidden items are removed; required
+Only input-model binary fixings are retained. SCIP uses bounds captured at
+RELAXINIT, before presolve; discopt uses the declared model's bounds before
+family dispatch. Pricing ignores all later host-tightened bounds, including
+cutoff-dependent fixings. Captured variables that become multi-aggregated cause
+refusal; fixed or singly aggregated variables require a checked completion map.
+Thus the priced domains still contain every original feasible solution:
+ forbidden items are removed; required
 items form a set $F$ added to the constant and to the aggregate offset.
 Apply the lemma to $G(b(F)+u)$ on the remaining items. A forced item absent
 from an option makes that option unavailable. Supplier fixings and opening
@@ -263,9 +271,11 @@ one-hot rows, so the completed cost equals the lower bound.
 \end{proof}
 
 An integral restricted-master solution need not be optimal. It is accepted
-only by this same independent sandwich test. If a dropped capacity binds,
+only when the independent sandwich gives $U-D$ within the finish tolerance.
+Only then may it be submitted to the host. A nonclosing witness is discarded;
+there is no incumbent-only heuristic effect. If a dropped capacity binds,
 the original point check can fail even when the master is integral; then only
-the valid lower bound survives. The method makes no assertion that every
+the valid lower bound survives, and the host may find its own incumbent. The method makes no assertion that every
 accepted host incumbent lies above the exact-model bound: feasibility
 tolerances can admit a slightly lower objective.
 
@@ -383,14 +393,17 @@ handling intact.
 
 For an accepted certificate, termination may use the host's documented
 objective comparison tolerance, explicitly reporting the proved $U-D$.
-For SCIP the planned additional finish uses its relative numerical epsilon
-($10^{-9}$ by default) on the original objective scale, and requires both
-the witness sandwich and native objective agreement within that tolerance.
-This is approximate optimality at that tolerance, not a claim that gap zero
-was proved symbolically. It can return cutoff only after those tests; the
-reported SCIP dual may then equal the accepted primal, while the independently
-proved $D$ is retained in statistics. Without this finish, SCIP's absolute
-node-bound comparison can leave a root open a few rounding units below its
+For SCIP require the certified gap, after enclosed conversion to transformed
+objective units, to be at most its absolute \texttt{numerics/epsilon}
+($10^{-9}$ by default). Account explicitly for the certified rounding error of
+the bound, witness and native objective carrier; native agreement must be
+explained by those enclosures, not a relative tolerance. After the original and
+current checks accept the point, the node bound may be returned at its native
+incumbent value. This uses SCIP's absolute finish tolerance and is no looser
+than its ordinary cutoff comparison. It is approximate optimality within the
+reported certified gap, not symbolic equality. Retain the independently proved
+$D$ in statistics and report $U-D$ for every claimed gain. Without this finish,
+SCIP's absolute comparison can leave a root open a few rounding units below its
 incumbent when the requested gap limit is zero. Discopt uses the caller's
 absolute/relative gap contract after the same checks, and retains $D$ as the
 bound. No extra finish is attempted with only an unchecked native incumbent.
@@ -411,8 +424,10 @@ native recognition still to be checked in both solvers.
 
 The initial budgets are 100000 objective nodes/references, 1000000 row entries
 for recognition, 4096-bit exact arithmetic, 100000 retained master columns,
-1000 master iterations and 20000000 pricing-item visits. Root proposal work is
-also limited to the lesser of 10 seconds and 20\% of the remaining solve budget;
+1000 master iterations and 20000000 pricing-item visits. Deterministic work caps govern normal completion. A wall-clock cap of the
+lesser of 10 seconds and 20\% of the remaining solve budget is a safety net only;
+log whether convergence, iterations, columns, pricing visits, arithmetic, the
+safety cap or the host deadline stopped the attempt;
 all stages charge the host deadline, including certification and checking.
 An incomplete price cannot replace a previous verified one. Budgets limit
 work, not the mathematical class. Gate cost outside the affected set must be
@@ -432,7 +447,8 @@ cannot prevent bound publication. Publish a certified objective lower bound,
 not a lower bound on the nonlinear carrier alone. Reapply the cached global
 certificate after restarts without rerunning column generation. Candidate
 solutions use \texttt{SCIPcreateOrigSol} and pass native original/current
-checks before \texttt{SCIPtrySol}. Unsupported objective maps, exact-solve
+checks before \texttt{SCIPtrySol}, and are submitted only when the proved gap
+meets the absolute finish tolerance above. Unsupported objective maps, exact-solve
 mode and sub-SCIPs refuse in this first implementation.
 
 Adding a plugin can reorder existing plugins tied in priority, even
@@ -448,7 +464,12 @@ methods and prints the same activity marker specified below.
 
 \paragraph{Discopt.}
 Put recognition, pricing, master proposals and certification in a dedicated
-module under \texttt{python/discopt/\_relax/}. Run before family dispatch so a
+module under \texttt{python/discopt/\_relax/}. The recognizer reads the Python
+model's declared expression DAG before \texttt{\_canonicalize\_like\_terms}
+and before family dispatch. Extract the stored binary64 coefficients directly;
+do not re-associate sums or multiply coefficients into rounded intermediate
+products. Nested sums and negations require exact rational accumulation, and
+repeated columns are refused. Run before family dispatch so a
 checked certificate can return an optimal \texttt{SolveResult} without a tree.
 Use the existing HiGHS interface with one thread for the separate master.
 A nonclosing certificate has a solve-scoped bound with validity and root
@@ -470,16 +491,19 @@ with proof values and other counters on separate lines. Parsing is checked
 with the benchmark's feature parser.
 
 \paragraph{Measurement and tests.}
-Measure both against current main with its enabled features retained, especially
-discopt's composite envelopes. A separate baseline comparison can describe
-historical headroom, but cannot establish the incremental benefit. Build feature
-branches from the protocol baseline, then use the protocol's main-adaptation
-path for this comparison; record exact base and candidate options before any
-queue entry. No decision run or solver implementation is part of Phase 1.
+Feature branches and the decision run use the frozen \texttt{baseline} tag.
+Composite envelopes is enabled in discopt main; record that distinction rather
+than treating main and baseline as equivalent. Any later interaction comparison
+with main retains its enabled features in both arms and is reported separately.
+At 600 seconds SCIP's medium product model already finishes in the baseline;
+SCIP's evidence at that horizon must come from speed and the primal--dual
+integral, not a medium-instance completion gain. The two largest bound changes
+alone do not meet the three-instance progress threshold.
 
 Required tests include exhaustive small-block pricing and full-master comparisons;
 zero weights/shifts, negative costs, empty blocks, forced items, supplier/opening
-fixings, equal and extreme ratios; endpoint clamps, tied lead times and cap
+fixings, equal and extreme ratios; a host cutoff-fixed assignment before the
+relaxator runs (the proof must still price the captured input bounds); endpoint clamps, tied lead times and cap
 equality/one-ulp failures; extra occurrences, duplicate columns and false infinite
 equalities; real auxiliary/flow/aggregate caps; and three-outcome witness checks.
 Check objective offsets, the carrier, rejected rounded completions, fractional
@@ -507,14 +531,17 @@ The underlying model and its attribution can be checked in
 and the
 \href{https://www.minlplib.org/supplychainp1_022020.html}{MINLPLib instance record}.
 
-After endpoint reduction, conic and disaggregated polymatroid formulations are
-also possible. A full pattern master already gives the convex hull of each
+For fixed lead times, the binary concave square-root epigraph has polyhedral
+extended polymatroid (Lov\'asz-extension) inequalities with sort separation,
+not a convex conic epigraph formulation. Continuous service time requires
+endpoint-choice variables and lifting for such inequalities. A full pattern master already gives the convex hull of each
 priced block in incidence/cost space. Replacing the oracle by another block-local
 convex relaxation cannot improve that hull, although host cuts coupling blocks
 can exceed the root Lagrangian bound. No dominance claim is made for every
 native root relaxation or for bounds after dropping genuinely binding capacities.
-Node hull cuts, two concave aggregates, capacity-aware pricing, conditioned
-fixings and exhaustive near-optimal pattern searches are separate extensions.
+Lagrangian reduced-cost fixing against an incumbent is the next extension;
+it needs a separate tolerance contract. Node hull cuts, two concave aggregates,
+capacity-aware pricing and exhaustive near-optimal pattern searches are separate extensions.
 They are not needed for the initial certificate route. Existing project pattern
 oracles use the same master/certificate concepts; reuse a sound landed engine
 if one exists at implementation time, without adding a speculative shared layer.
