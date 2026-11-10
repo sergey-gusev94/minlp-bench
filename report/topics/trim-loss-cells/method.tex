@@ -75,8 +75,10 @@ Recover a candidate nonnegative integer count $v=v_0+\sum_k t_kb_k$, with
 integer $v_0,t_k$, from its affine uses; require
 distinct integer count levels, a unique reverse encoding, and that every
 ordinary affine use factors through this count. Thus its selector coefficients
-must be a common multiple of $t_k$, including zero coefficients. The defining
-row and the bounds on $X$ are exceptions and remain restrictions. $X$ may be
+must equal $\lambda t_k$ for one common $\lambda$ within that use, including
+zero coefficients; account for the constant term $\lambda v_0$ when rewriting
+the use in $v$. The defining row and the bounds on $X$ are exceptions and
+remain restrictions. $X$ may be
 integer or continuous: its defining equality and acceptance envelope, rather
 than its declared type, justify reconstruction. Groups cannot be shared
 between counts. Fixed selectors and every declared bound and type remain
@@ -441,8 +443,12 @@ exact decimal lattice from displayed costs. SCIP's objective integrality and
 cutoff are unchanged from the baseline; the feature neither declares them nor
 rounds its own bound up to a lattice.
 
-No strong-dual fixing fallback is included. If objective integrality or the
-cutoff comparison fails, continue with the safe bound and any checked witness.
+No strong-dual fixing fallback is included. If the native cutoff comparison
+fails, continue with the safe bound and any checked witness. Even without
+objective integrality, SCIP's absolute epsilon comparison can close the root
+when $\ell_t\ge u_t-10^{-9}$ at its default epsilon; an allowance
+$(\delta_f+e_{\rm pub})/s$ within that epsilon can therefore still close
+an aligned pair natively.
 Fixing coordinates to one optimum would also remove worse feasible points and
 other tied optima; it cannot claim to remove only accepted points with
 objectives in $[z-\delta_f,z)$. Even an optimum-preserving argument about exact
@@ -451,10 +457,20 @@ The safe-bound route handles nonintegral objectives without that extra contract.
 
 \paragraph{Acceptance space.}
 For SCIP the certificate must cover the checks actually enforced on transformed
-rows. Run before reductions, verify a one-to-one variable and constraint map,
+rows. Capture before reductions, verify a one-to-one variable and constraint map,
 and account for any normalization already performed by transformation. Refuse
-aggregation or an unproved change of acceptance space. Preserve original rows;
-do not assume later presolve retains the same tolerance region.
+aggregation before capture or an unproved change of acceptance space. Later
+presolve aggregations are admissible only with a certified root revalidation.
+For the level encodings this must cover continuous squares substituted exactly
+by their defining equalities, other affine substitutions and fixed selectors,
+and binaries multi-aggregated over integer variables with integer coefficients
+and an integer constant. Propagate $\eta$ through every substitution, including
+evaluation error, and prove that each eliminated variable's bounds, integrality
+and relevant source-row restrictions are implied by the retained checks and
+map. In particular an eliminated binary needs its reconstructed bounds in
+$[0,1]$; integer affine coefficients alone do not prove binarity. Preserve
+original rows unless their certified substitutions preserve the required
+envelope; do not assume later presolve retains the same tolerance region.
 \texttt{SCIPtrySol}'s original-solution check and an early one-to-one map do
 not establish the envelope for later transformed-solution adoption. At root
 publication certify all later acceptance/lift routes, or retain an effective
@@ -471,37 +487,77 @@ The proposed initial limits are 20\,000 variables and rows, 200\,000 source
 entries or expression nodes inspected, 200\,000 domain evaluations, 200\,000
 patterns, 512 MiB of additional storage, and 2048-bit exact rationals. Refuse a
 scalar enclosing range longer than 10\,000 after cheap primal propagation.
-The whole attempt allows $10^9$ scalar work units. Charge each inspected
-entry, scalar arithmetic operation and comparison, including failed tests;
-vector loops charge every coordinate, sorting charges every compared entry,
-and grid checks, pattern prefixes, column construction, heap operations and
-verification all count. Rational operations have the separate 2048-bit cap.
-The implementation must pin these charges in tests; there is no uncharged
-$O(I+J)$ loop.
-The broad scalar cap protects against runaway work, while the time share below
-is the primary cost limit on ordinary bounded-word arithmetic. A prototype
-visit is not one scalar unit: roughly $I+J$ work per visit puts the 12-item
-searches in the hundreds of millions, within this cap rather than $10^8$.
+The whole attempt allows $10^{10}$ charged scalar work units. One unit is one
+source-level scalar arithmetic operation or comparison, one logical entry
+read or write, or one loop-control test or increment. Charge each operation
+separately, including failed tests and short-circuit branches actually taken;
+a vector coordinate is not one unit. For example, the support loop's
+$w_i\rho_i$ accumulation, ceiling quotient, count accumulation and weighted
+support accumulation cost eight arithmetic operations per coordinate, before
+entry access and loop control. The residual update costs three arithmetic or
+comparison operations before those other charges. Exact rational operations
+and integer square roots count as scalar operations with the separate 2048-bit
+size cap; internal multiprecision instructions are not separate units.
+
+Library collection traversals charge every scalar entry visited or copied.
+Sorting and heap comparisons charge every compared scalar field and logical
+copy. A fixed conservative tariff may overcharge a library operation: the
+prototype charges two full column read/write copies per C++ sort comparison,
+and uses a quadratic comparison bound for Python's setup sorts. Grid checks,
+pattern prefixes, column construction, recognition and verification all count.
+Counter maintenance, allocation, I/O and language-runtime pointer bookkeeping
+are excluded from the scalar count but remain inside the time and memory
+limits. Pin the charges and conservative tariffs in executable tests; no
+$O(I+J)$ data pass is free.
+
+Fresh instrumentation of the complete prototype gives the following cumulative
+counts, including original-source decoding and pattern enumeration, floors,
+cell ordering, all cheaper refutations and column construction/sorting:
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Source & At first witness & End of verified attempt\\
+\midrule
+\texttt{tln12} & 4\,400\,798\,927 & 4\,400\,828\,219\\
+\texttt{tls12} & 5\,801\,027\,023 & 5\,801\,437\,896\\
+\bottomrule
+\end{tabular}
+\end{center}
+The end includes the reverse lift and exact check of every original OSiL row,
+bound and objective, and return of the certificate. The full search ends at
+that first feasible cell: all cheaper cells are refuted, and more expensive
+cells need no decision. These are charged source-operation counts, not visits
+or hardware instructions. The cap leaves about 72\% above the larger complete
+attempt, rather than stopping both witnesses as $10^9$ does. Native acceptance
+certification and publication remain additional implementation work; their
+charges must fit the same cap and a reserved verification allowance.
 
 Also limit feature time to the smaller of 5 seconds and 10\% of the solve's
 remaining allowance, including recognition, verification and publication.
 Check cancellation regularly and reserve verification work in advance. These
 are protective limits, not promised timings; the native kernel's counters
 will differ from the prototype's visit counts.
-The compiled prototype's roughly 1--2 second inner searches support an
-expectation of reaching both 12-item witnesses; the charged native kernel,
-recognition and verification must still demonstrate this within the time share.
+The broad scalar cap is a runaway guard, independent of this unchanged time
+share. The charged compiled search portions took about 0.92 and 1.16 seconds
+locally for \texttt{tln12} and \texttt{tls12}. The complete instrumented
+Python/C++ attempts took about 1.65 and 11.88 seconds respectively; Python
+decoding is not evidence that a complete native attempt fits five seconds.
+The compiled observations support an expectation of reaching both witnesses,
+conditional on the fully charged native recognition, certification, verification
+and publication fitting the time share. Neither resource limit overrides the other.
 If \texttt{tls12} stops without a witness, its completed floor certificate
 still gives $93.8-\delta_f$ to displayed precision before publication errors.
 SCIP has no incumbent in its reference runs, so this is bound progress only
 unless the ordinary solve later finds a suitable point. A floor alone never
 claims completion.
 
-Recognition, numerical certification and complete pattern enumeration are a
+Exhausting either the scalar cap or the time share stops the attempt. Recognition,
+numerical certification and complete pattern enumeration are a
 transaction. Their interruption publishes nothing. Once they complete, a
 certified capacity floor is available. Interruption of a cell leaves that cell
 undecided and may publish its safe frontier bound. If interrupted before heap
 initialization completes, use only the already fully certified floor.
+An interrupted witness check supplies no incumbent or completion.
 Cancellation, arithmetic refusal, a failed witness check, an unsupported current
 model, or refutation of every candidate cell publishes nothing. An ordinary
 budget exit after a certified frontier is available is distinct from a
@@ -555,7 +611,11 @@ current Discopt baseline, and a later full-run base arm also leaves eight
 affected instances unfinished at 60 seconds. Both solvers have sufficient headroom to
 justify implementation, subject to the numerical publication gate.
 The native closure condition makes all six SCIP timeouts completion candidates,
-subject to acceptance certification and the search budget. No additional
+subject to acceptance certification and the search budget. The four \texttt{tls}
+candidates additionally require certification of the post-presolve substitution
+and multi-aggregation routes above; the two \texttt{tln} candidates do not
+depend on those level-encoding routes. Unknown routes refuse publication,
+rather than refusing every aggregation. No additional
 finishing reduction is needed when the integral-objective cutoff test passes.
 
 \paragraph{Relationship to existing topics.}
@@ -655,8 +715,10 @@ then call \texttt{SCIPupdateNodeLowerbound} on the focus root with the safely
 converted internal bound. A root-only relaxator is a suitable callback; it
 submits no LP row. Skip publication if the solve ended during presolve, and
 invalidate pending certificates on an unsupported restart or map change.
-Do not call a node-bound API during presolve. Refuse earlier aggregation,
+Do not call a node-bound API during presolve. Refuse aggregation before capture,
 unmapped variables, or an objective change without a certified error envelope.
+Certify later square substitutions, affine aggregations, fixed selectors and
+integer-affine binary multi-aggregations at root revalidation as specified above.
 The callback must run on every accepted target even if ordinary presolve makes
 no reductions; scheduling is part of the activation test. Original capture
 alone never licenses publication after later transformed-solution adoption.
