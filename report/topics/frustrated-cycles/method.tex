@@ -1,0 +1,672 @@
+\section{What the method does and why it should help}
+
+A quadratic objective on variables in $[0,1]$ can prefer incompatible relations
+between its variables. Each product contributes a nonnegative penalty for
+violating its preferred relation. A cycle with an odd number of preferences for
+unequal endpoints cannot satisfy all preferences. Packing these cycles gives a
+lower bound without solving an LP. Their inequalities also strengthen an LP
+that represents products by separate columns.
+
+The proposed capability has one objective normalization and certificate checker,
+with two searches: triangles and four-cycles for constrained quadratics, and
+arbitrary cycles for sparse quadratics without side constraints. It keeps the
+original objective and constraints. It introduces no product columns, changes
+no existing separator parameter, and does not change variable types. The bound
+remains useful when presolve has factorized products or the root LP does not
+finish. Cuts require a verified map to existing product columns.
+
+This is a solver implementation of classical cut-polytope inequalities and
+fractional packing, not new polyhedral theory. The mathematical sources are
+Barahona and Mahjoub, \emph{On the cut polytope} (1986),
+\url{https://www.lamsade.dauphine.fr/~mahjoub/Papers/BM86.pdf}, and
+Garg and K\"onemann, \emph{Faster and simpler algorithms for multicommodity
+flow and other fractional packing problems},
+\url{https://www.math.uwaterloo.ca/~jochen/docs/mcf-jv.pdf}.
+Buchheim, Wiegele and Zheng's quadratic linear ordering work already applies
+cycle cuts to crossing models. The intended contribution is bounded detection,
+certified bound delivery, and separation in SCIP and Discopt's own columns.
+
+\section{Mathematics}
+\subsection{The objective that is bounded}
+
+Write the original objective in minimization form as $\phi=s\,\mathrm{obj}$,
+where $s=1$ for minimization and $s=-1$ for maximization. Accept either a
+quadratic objective with linear side rows, or a linear objective
+$c_z z+\ell(x)+d$ and one quadratic row
+\[
+ l\le az+g(x)\le u,\qquad a c_z\ne0.
+\]
+The carrier $z$ occurs in no other row and not in $g$. Put $b=sc_z$ and
+$m=b/a$. Use the finite side $t=l$ when $m>0$, and $t=u$ when $m<0$.
+Refuse if that side is infinite. Then define
+\[
+ f(x)=m(t-g(x))+s(\ell(x)+d).
+ \label{frustrated-cycles:objective}
+\]
+Indeed $\phi-f=m(az+g-t)\ge0$. This proves all four sign cases, includes
+objective scaling and offsets, and works for equality or ranged carrier rows.
+In objective form take $f=\phi$.
+
+Expand from the original stored expression, merge identical monomials exactly
+or by enclosing arithmetic, and remove only certified zero coefficients.
+Substitute declared fixed values. Fold $x_i^2=x_i$ only for declared integral
+variables whose remaining domain is $\{0,1\}$. Integer variables bounded by
+zero and one count as binary. A square of a continuous variable refuses.
+The resulting polynomial has the form
+\[
+ f=\kappa+\sum_i L_i x_i+\sum_{ij\in E}Q_{ij}x_ix_j.
+\]
+Each variable incident to $E$ has bounds in $[0,1]$. For the initial gate its
+unfixed bounds must be exactly $[0,1]$. A variable occurring only linearly
+contributes its finite box minimum $\nu_i=\min(L_i l_i,L_i u_i)$ instead.
+Refuse an unbounded minimum. A zero coefficient contributes zero even at an
+infinite bound. Let $P$ be the product variables and let
+$\bar\kappa=\kappa+\sum_{i\notin P}\nu_i$.
+
+\subsection{Atoms and cycle rows}
+
+Use an anchor $x_0=0$. In lifted coordinates put
+\[
+ t_{ij}=x_i+x_j-2y_{ij},\quad t_{0i}=x_i,\qquad
+ \sigma_{ij}=-Q_{ij}/2,\quad
+ \sigma_{0i}=L_i+\tfrac12\sum_{j:ij\in E}Q_{ij}.
+\]
+Discard zero-weight anchor edges. Define
+$c_e=|\sigma_e|$, $\tau_e=[\sigma_e<0]$, and
+$v_e=t_e$ if $\tau_e=0$, $v_e=1-t_e$ otherwise. Collecting the coefficients
+of each $x_i$ and $y_{ij}$ proves the affine identity
+\begin{equation}
+ f(x,y)=K+\sum_e c_e v_e+
+       \sum_{i\notin P}(L_i x_i-\nu_i),\qquad
+ K=\bar\kappa+\sum_{\sigma_e<0}\sigma_e.
+ \label{frustrated-cycles:atoms}
+\end{equation}
+It holds on the entire lifted space, not just at feasible products.
+For exact products on the box,
+$t_{ij}=x_i(1-x_j)+x_j(1-x_i)$ and
+$1-t_{ij}=x_ix_j+(1-x_i)(1-x_j)$ are nonnegative.
+For McCormick columns,
+\[
+ |x_i-x_j|\le t_{ij}\le\min(x_i+x_j,2-x_i-x_j)\le1.
+\]
+Thus all atoms are nonnegative in either setting, and $K$ is a bound.
+
+\begin{proposition}\label{frustrated-cycles:cycles}
+For a simple cycle $C$ and any odd subset $F\subseteq C$,
+\begin{equation}
+ A_{C,F}(t):=\sum_{e\in F}(1-t_e)+\sum_{e\in C\setminus F}t_e\ge1.
+ \label{frustrated-cycles:row}
+\end{equation}
+The inequality holds at exact products for all variables in $[0,1]$,
+including continuous variables and in the presence of arbitrary side rows.
+If $\sum_{e\in C}\tau_e$ is odd, it becomes $\sum_{e\in C}v_e\ge1$.
+\end{proposition}
+\begin{proof}
+At a binary point $t_e$ records unequal endpoints, including anchor edges.
+An even number of changes occurs around a closed cycle. The integer left
+side could be zero only if its changes were precisely the odd set $F$.
+For a box point independently round each coordinate $x_i$ to a Bernoulli
+variable $X_i$ of mean $x_i$. Then
+$\mathbb E X_iX_j=x_ix_j$ for distinct coordinates. The lifted point
+$(x,(x_ix_j))$ is the expectation of binary lifted points, and an affine
+inequality valid at each of those points holds at its expectation. Restricting
+the box by side rows does not change this inequality.
+\end{proof}
+
+The expectation argument permits continuous endpoints in cuts and packing.
+It does \emph{not} permit changing them to binary in a constrained model.
+Such a reduction would need a separate optimum-preservation argument and is
+outside this feature. No continuous square is covered by the argument.
+
+A cycle row divided by two has coefficients in $\{0,1,-1\}$ and an integer
+side in uncomplemented $(x,y)$ columns. Each product contributes $\pm2$ before
+division; each vertex receives two contributions $\pm1$; and the right side
+is $1-|F|$, which is even. Resolving complemented operands preserves
+integrality: $y=(1-x_i)x_j$ gives
+$t_{ij}=x_i-x_j+2y$, and $y=(1-x_i)(1-x_j)$ gives
+$t_{ij}=2-x_i-x_j-2y$. Integer affine substitutions for fixed or aggregated
+columns preserve integer coefficients, although they can increase their size.
+
+\begin{proposition}\label{frustrated-cycles:chords}
+Splitting a cycle along a chord expresses its row as the sum of two odd-mask
+rows on the two smaller cycles. Every anchor-containing row is consequently
+implied by McCormick rows. A violated triangle or four-cycle row of violation
+$\Delta>0$ implies either a chordless four-cycle row of violation at least
+$\Delta$, or a triangle row of violation at least $\Delta/2$.
+\end{proposition}
+\begin{proof}
+Partition the edges of $F$ between the two chord paths. Choose the chord's
+membership on the first smaller cycle to make its mask odd; use the opposite
+membership on the second. Its mask is odd too. In the sum of their left
+sides the chord contributes $t_*+(1-t_*)=1$. Subtracting this constant
+from their two right sides gives the original row. The violations add, so
+one is at least half their sum. In a four-cycle either chord splits it into
+triangles. For an anchor cycle, all anchor-to-vertex chords exist as variable
+columns. Splitting repeatedly leaves anchor triangles. Substitution in their
+four odd masks gives exactly $y\ge0$, $y\ge x_i+x_j-1$,
+$y\le x_i$, and $y\le x_j$.
+\end{proof}
+
+The chord test uses the graph of verified columns, including zero-objective
+products if present. A missing product column cannot serve as a chord.
+The half-violation statement is about absolute violation before filtering.
+With an acceptance threshold $\eta$, a four-cycle violation between $\eta$
+and $2\eta$ need not yield an accepted triangle. Efficacy also depends on
+the row norm; no equal-threshold completeness is claimed.
+
+\subsection{The bound and the LP hypothesis}
+
+Call a cycle frustrated when its $\tau$ parity is odd. For a nonnegative
+weight $\theta_C$ on each such cycle, suppose
+\begin{equation}
+ \lambda_e:=\sum_{C\ni e}\theta_C\le c_e\quad\hbox{for every atom }e.
+ \label{frustrated-cycles:capacity}
+\end{equation}
+\begin{theorem}\label{frustrated-cycles:bound}
+Every feasible original point satisfies $\phi\ge f\ge B:=K+\sum_C\theta_C$.
+The same lower bound holds for an LP if it has all of the following: the
+objective or carrier relation in the linear lifted form defining $f$;
+the bounds used for the linear-only minima; nonnegative atoms for
+\emph{every} weighted atom, including ones unused by the packing; and the
+support cycle rows.
+\end{theorem}
+\begin{proof}
+The cycle rows and capacity inequalities give
+\[
+ \sum_C\theta_C\le\sum_C\theta_C\sum_{e\in C}v_e
+ =\sum_e\lambda_ev_e\le\sum_e c_ev_e.
+\]
+Use \eqref{frustrated-cycles:atoms} and $\phi\ge f$. All these steps hold
+at an LP point under precisely the listed hypotheses.
+\end{proof}
+
+A partial product map does not prove an LP bound of $B$. Factorized or
+unmapped terms can contribute less than their share of $K$ in that LP.
+The independent bound remains valid. A map is full only after resolving
+fixed and supported affine substitutions for every remaining weighted term.
+A vanished AND constraint without a proved substitution is not a product
+witness. Cuts using that witness are refused.
+
+More generally, a nonnegative integer edge multiset with even degree at each
+vertex and odd $\tau$ sum is a valid packing column, counted with multiplicity.
+Its edges decompose into closed walks; one has odd parity. Repeatedly splitting
+that walk at repeated vertices leaves a frustrated simple cycle. Nonnegative
+atoms show that its row implies the multiset row. This proves both the
+multiset certificate and the equivalence of optimal packing over cycles and
+closed walks.
+
+Let $P^*$ be the optimal cycle-packing value. Its dual minimizes
+$\sum_e c_e w_e$ over $w\ge0$ with $\sum_{e\in C}w_e\ge1$ for each
+frustrated cycle; feasibility and finite capacities give strong LP duality.
+Thus at an LP optimum with nonnegative atoms and every covering sum at least
+$1-\epsilon$, the value is at least $K+(1-\epsilon)P^*$.
+Without nonnegativity, the lifted objective relation, and optimality of the
+LP point, this is not a statement about its LP bound. A capped separator
+need not reach that value.
+
+\subsection{The half-point predictor and ordering triangles}
+
+Set each product variable to $1/2$, each linear-only variable to its minimizing
+bound, and every remaining side-row variable to its box projection of $1/2$.
+Set $y_{ij}=1/2$ for $\sigma_{ij}\ge0$ and $y_{ij}=0$ otherwise.
+If all side rows hold exactly and the carrier value obtained by making its
+chosen side tight is within its bounds, this is a point of the termwise
+McCormick relaxation with value
+\[
+ H=K+\tfrac12\sum_{0i}c_{0i}.
+\]
+Indeed each product atom is zero, each anchor atom is $1/2$, and all
+linear-only residuals vanish. Both values of $y$ satisfy McCormick at the
+half point. The carrier side is tight and the other side holds when $l\le u$.
+Therefore that relaxation has value at most $H$. The support rows raise it
+to at least $B$ under Theorem~\ref{frustrated-cycles:bound}. This predicts
+usefulness; it says nothing about improvement over SCIP's other cuts.
+
+The carrier check comes \emph{after} coefficient normalization and sign
+construction, since its value depends on the preferred product values.
+A floating half-point pass may reject or request exact checking; it cannot
+certify admission. An uncertain exact or interval row test refuses.
+
+The ordering triangle row is already a cycle row. For three variables $a,b,c$
+and their products put
+\[
+ D=c+y_{ab}-y_{ac}-y_{bc},\quad
+ \beta_1=a+c-2y_{ac},\quad
+ \beta_2=1-a-b+2y_{ab},\quad
+ \beta_3=b+c-2y_{bc}.
+\]
+Substitution proves $\sum\beta_i=1+2D$, and $D\ge0$ is the odd-mask
+triangle row $t_{ab}\le t_{ac}+t_{bc}$, divided by two.
+McCormick gives $\beta_i\ge0$. For nonnegative coefficients $C_i$, imposing
+$D\ge0$ proves $\sum C_i\beta_i\ge\min_i C_i$.
+Summing over triples proves the independent-triple floor when product costs
+belong to disjoint triples, or have explicitly been split without reuse.
+The generic triangle search supplies these rows without testing order-row
+patterns or deriving equalities from tolerance-accepted premise rows.
+Product elimination and the opposite half $D\le0$ are not included.
+
+\subsection{Searching for short cycles}
+
+For a given cycle, minimize $A_{C,F}$ by first choosing $F$ where $t_e>1/2$.
+If its cardinality is even, change the edge with smallest $|1-2t_e|$.
+This proves linear-time mask selection, since any further changes have
+nonnegative extra cost. Two distinct odd masks have Hamming distance at
+least two; their open unit $\ell_1$ balls cannot intersect. Hence at most
+one mask is violated for a point in $[0,1]^C$.
+
+Let $W=\sum_i\deg(i)^2$. Enumerate triangles by intersecting neighbour
+lists. To find four-cycles, scan each two-edge path $u,q,v$ with $v>u$.
+For each opposite pair $(u,v)$ keep the two best distinct middle vertices
+for each parity of the two-edge mask. Its costs are
+\[
+ h^0(q)=\min(t_{uq}+t_{qv},2-t_{uq}-t_{qv}),\qquad
+ h^1(q)=\min(1-t_{uq}+t_{qv},1+t_{uq}-t_{qv}).
+\]
+The smallest sum $h^0(q)+h^1(q')$ with $q\ne q'$ finds the best odd mask
+through that opposite pair. Two minima per parity suffice: a conflicting
+best middle vertex can exclude only one choice. There are $W$ path visits
+and linear auxiliary storage with touched-slot resets. Skip chorded rows
+using Proposition~\ref{frustrated-cycles:chords}.
+
+For packing, first subtract the minimum residual capacity on each frustrated
+triangle. Then group the two-edge paths by their $\tau$ parity and match
+opposite groups at each opposite pair. Subtract the minimum of the four
+residuals, advancing a path whenever one of its edges becomes exhausted.
+Each positive step exhausts an edge permanently. There are at most as many
+support cycles as atoms. This streaming algorithm uses $O(W)$ work.
+An optional second greedy search explicitly lists up to 250000 frustrated
+short cycles and orders them by length, then total edge incidence in that
+list, then edge identifiers. Compare its certified value with streaming;
+do not add the two packings. Larger lists use streaming only.
+
+\subsection{Long cycles: two different shortest-path oracles}
+
+For packing lengths $d_e\ge0$, create two copies $(i,p)$ of every vertex.
+An edge $ij$ connects $(i,p)$ to $(j,p\mathbin\oplus\tau_{ij})$ with length
+$d_{ij}$. A path from $(i,0)$ to $(i,1)$ projects to a frustrated closed
+walk of the same length: its second coordinate counts the parity. Dijkstra
+from all starts therefore finds a shortest frustrated cycle, after splitting
+repeated base vertices. A binary-heap call takes
+$O((|E|+|V|)\log |V|)$ on a connected component.
+
+The separation oracle instead gives \emph{each} product edge two traversal
+choices: preserve parity at cost $\bar t_e$, or flip parity at cost
+$1-\bar t_e$, where $\bar t$ is the LP value clipped to $[0,1]$.
+A path to the opposite copy describes an odd mask and its row's left side.
+Splitting repeated vertices keeps an odd part of no greater length. A
+there-and-back part with odd parity has cost exactly one, so a walk of
+length below one contains a violated simple cycle. Conversely each violated
+cycle gives such a path. An uncapped all-start scan consequently separates
+all cycle rows at the clipped point. Anchor traversals are unnecessary for
+new cuts once McCormick is present, by the chord proposition.
+
+Clipping is a search device only. Recompute violation of the assembled row
+at the original LP point before accepting it. A complete clean scan requires
+an optimal LP point, no work, row or length interruption, the walk-length
+threshold $1-\epsilon_0$ with fixed $\epsilon_0=10^{-6}$ independently of
+efficacy, and a separate check of all required nonnegative atoms. Clipping
+can otherwise hide a negative atom. The implementation does not use a
+clean scan as an exact certificate or round a floating LP value to a lattice.
+
+\subsection{A fractional long-cycle packing}
+
+The following exact-arithmetic algorithm specifies the search; its floating
+implementation remains a proposal checked independently. Use capacities $c_e>0$,
+$m=|E|$, $c_{\max}=\max c_e$, $\rho=c_{\max}/\min c_e$, and $0<\varepsilon<1$.
+Put
+\[
+ \delta=(1+\varepsilon)((1+\varepsilon)m\rho)^{-1/\varepsilon},
+ \qquad d_e=\delta c_{\max}/c_e.
+\]
+Start a phase threshold at $\delta$. At each start vertex, while a shortest
+frustrated walk has length below $\min(1,(1+\varepsilon)\alpha)$, extract a
+frustrated cycle $C$, increase its weight by $\gamma=\min_{e\in C}c_e$, and
+multiply its edge lengths by $1+\varepsilon\gamma/c_e$. Increase $\alpha$
+by $1+\varepsilon$ after a complete pass. Stop at $\alpha\ge1$ or a budget.
+If $F=\sum_C\theta_C$ and $q=\max_e\lambda_e/c_e>0$, the output is
+$\theta/q$. For an empty support use the empty packing, without division.
+Every prefix is valid after this scaling, so retain the best checked prefix.
+
+\begin{proposition}
+If the graph has a frustrated cycle and the exact algorithm finishes, its
+packing value exceeds
+$\frac{(1-\varepsilon)\log(1+\varepsilon)}{\varepsilon(1+\varepsilon)}P^*$.
+No approximation factor is claimed for an interrupted or floating search.
+\end{proposition}
+\begin{proof}
+Let $a(d)$ be the shortest frustrated-cycle length and $D(d)=\sum c_ed_e$.
+The covering dual proves $D(d)\ge P^*a(d)$. At a phase start $a(d)\ge\alpha$:
+initially every edge has length at least $\delta$, and a completed phase
+establishes the next threshold, since all lengths only increase.
+Each routed cycle thus has length below $(1+\varepsilon)a(d)$.
+A step increases $D$ by $\varepsilon\gamma d(C)$, at most
+$\varepsilon(1+\varepsilon)\gamma D/P^*$. Initially
+$D_0=m\delta c_{\max}$, and $P^*\ge\min c_e$ by packing one cycle.
+At termination $a(d)\ge1$, so
+\[
+ F/P^*\ge\frac{\log(1/(m\rho\delta))}{\varepsilon(1+\varepsilon)}.
+\]
+An edge is increased only while its length is below one and by a factor
+at most $1+\varepsilon$. The concavity inequality
+$\log(1+\varepsilon x)\ge x\log(1+\varepsilon)$ for $0\le x\le1$
+gives $q<\log((1+\varepsilon)/\delta)/\log(1+\varepsilon)$.
+Dividing and inserting $\delta$ proves the factor. Cycle extraction only
+shortens a routed walk and preserves the inequalities used above.
+\end{proof}
+
+\subsection{Exact lattice rounding}
+
+After taking the linear-only minima, let the remaining quadratic have constant
+$k$ and all nonconstant coefficients in $g\mathbb Z$, $g>0$.
+Its minimum over the full $[0,1]$ box is attained at a corner: holding other
+coordinates fixed, move one coordinate to its better endpoint, and repeat.
+Thus that minimum lies in $k+g\mathbb Z$. A bound $B$ proved over the full
+box can therefore be replaced by
+\[
+ B_{\rm lat}=k+g\left\lceil(B-k)/g\right\rceil.
+\]
+This remains a bound at \emph{every} box point, even with side constraints;
+it does not assert that a fractional point's value lies on the lattice.
+The gcd uses stored binary64 coefficients as exact dyadic rationals, never
+the decimal grid of the input text. The initial implementation applies this
+only after a certified power-of-two scaling makes the coefficients exact
+integers of magnitude below $2^{53}$. Otherwise it skips the rounding.
+Apply acceptance allowances below \emph{after} this mathematical rounding.
+
+\section{Numerical contract}
+
+\paragraph{Coefficient and capacity certificates.}
+Capture the original expression before presolve rewrites it. Enclose every
+coefficient operation, including carrier division, objective offsets, fixed
+substitution, square folding and duplicate merging. SCIP uses outward interval
+operations, not the optional \texttt{SCIP\_\allowbreak RATIONAL} API: without Boost its
+rational implementation is a dummy. Discopt can use exact fractions of stored
+floats. Bound expression visits, expansion work and integer bit lengths; a
+nonfinite result, unsupported operation, overflow or allocation failure refuses.
+
+For a signed coefficient enclosure $[a,b]$, a safe atom minorant is:
+if $a\ge0$, keep weight $a$ on $t$;
+if $b\le0$, add $a$ to the constant and keep weight $-b$ on $1-t$;
+otherwise add $a$ to the constant and drop the atom.
+For the second case the error is
+$(\sigma-b)t+b-a\ge\sigma-a\ge0$ for $t\le1$.
+The other cases follow from $0\le t\le1$. For a linear-only coefficient
+use the outward infimum over its coefficient interval and variable box;
+refuse a negative infinite infimum. This also covers tiny field residues
+that are zero in decimal arithmetic but nonzero in stored doubles.
+
+The search supplies a list of cycles or even-degree odd-parity multisets
+with nonnegative finite dyadic weights. Independently check incidence,
+parity, multiplicities and ownership of every edge. Sum loads upward,
+weights downward, and set
+\[
+ q_+=\max\bigl(1,\max_e (\lambda_e/c_e)_{\uparrow}\bigr),\qquad
+ B_-=K_-+(F_-/q_+)_{\downarrow}.
+\]
+Skip edges of zero load and forbid positive load on zero capacity. This is a
+feasible scaled packing by construction. An empty support gives $K_-$.
+Maintain separate certificates for alternative searches. Floating shortest
+paths and multiplicative updates affect strength only. Require normal finite
+initial lengths, or skip that search. No convergence rate or floating error
+estimate is used as authority for the bound.
+
+\paragraph{Accepted original points.}
+An exact bound from a carrier row must pay for that row's native acceptance
+allowance and floating evaluation. Small integral coefficients alone do not
+remove this requirement. Keep the original row and objective checked.
+For each supported acceptance path obtain enclosing coordinate distances
+$\eta_i$ from an accepted point to the exact box (or rounded binary coordinate
+for a folded square). Evaluate the original polynomial on that expanded box.
+For a degree-two monomial on product variables its movement under projection
+is at most $\eta_i+\eta_j+\eta_i\eta_j$ times its coefficient magnitude;
+for a square use $2\eta_i+\eta_i^2$. Linear-only terms pay their coefficient
+times their bound allowance. Sum upward to obtain $D$.
+
+Let the accepted carrier residual, including expression evaluation error,
+be bounded by $A+R|az|$. These constants must come from the actual solver
+acceptance rule. Absolute tolerance is $R=0$; a scale-dependent test can use
+$|Jx|\le |az|+G$ with $G$ enclosed over the expanded box.
+If $M\ge|s(\ell(x)+d)|$, then
+$|az|\le|a/b|(|\phi|+M)$. Hence the bound $B_0$ just proved implies
+\[
+ \phi+R|\phi|\ge B_0-D-|m|A-RM.
+\]
+Enclose objective evaluation error too, increasing the constant and, if
+needed, the coefficient of $|\phi|$. In general write this as
+$\phi+\beta|\phi|\ge B_0-\alpha$, with $\alpha\ge0$ and $0\le\beta<1$.
+The acceptance-safe bound is
+\[
+ B_{\rm acc}=\begin{cases}
+ (B_0-\alpha)/(1+\beta),&B_0-\alpha\ge0,\\
+ (B_0-\alpha)/(1-\beta),&B_0-\alpha<0.
+ \end{cases}
+\]
+The function $r+\beta|r|$ is strictly increasing, proving this inversion.
+All operations round outward. If any native acceptance path has no proved
+finite allowance, publication refuses. This handles a free carrier without
+assuming an unavailable finite bound on it.
+
+SCIP's nonlinear feasibility check uses absolute row violation, separately
+from its violation scaling for ranking; its expression evaluation still
+needs an error enclosure. Discopt's present verifier combines a scale based
+on the gradient and right side with a distance cap, and uses separate bound
+and integrality allowances. Read those rules at implementation time, including
+backend acceptance paths. The older notes' single row tolerance is insufficient.
+Repeated entries in premise rows or cancellation-prone expression evaluation
+must be enclosed as stored, or refused.
+
+A point test used to accept or exclude a model point has three outcomes:
+exact satisfaction may be accepted, violation exceeding the native allowance
+may be excluded, and the intermediate band refuses the attempt. Half-point
+checks only decide whether to act; they never exclude a feasible solution.
+They require certified exact satisfaction for the predictor's theorem.
+
+\paragraph{Cuts and publication.}
+Use nonmodifiable relaxation rows and exact power-of-two scaling to keep their
+largest coefficient near one. Original constraints remain enforced. Rows on
+relaxation-only auxiliaries require no premise allowance. If a mapped column
+instead relies on tolerance-accepted product or affine defining rows, bound
+its deviation from the named exact product and weaken the cut outward by the
+sum of absolute row coefficients times those deviations. Include coordinate
+projection error as above. Refuse an unsupported map rather than installing
+an exact-premise row. Test an accepted point near each premise tolerance.
+
+The stored certificate is in original minimization objective space. For
+SCIP, convert $B_{\rm acc}$ to original objective sense, then enclose the
+\texttt{SCIPtransformObj} calculation from the current objective sense,
+scale and offsets. Publish a lower endpoint in transformed minimization space.
+Do not trust its round-to-nearest return alone. Subtract a further
+$10^{-12}\max(1,|v|)$ safety margin from that endpoint and round downward.
+In presolve, also enclose the reverse external conversion used when SCIP
+stores the bound, and lower the input until the stored value remains outward.
+This matters with offset cancellation; a fixed margin alone is not a proof.
+Reconvert and republish at every restarted root. Discopt converts its internal
+minimization bound outward and composes it with other valid bounds, including
+on exits without an incumbent or a valid tree bound. Do not cap an invalid
+certificate at an incumbent and treat that as validation.
+
+\section{Gate, budgets and solver plans}
+
+The initial affected set is defined by structure, independently of names:
+the objective forms above, a budgeted quadratic normalization, exact unit
+boxes on unfixed product variables, the certified half-point test, and either
+a frustrated triangle/four-cycle or a sparse unconstrained frustrated graph.
+The unconstrained branch has no side rows and maximum product-graph degree
+at most eight. A linear-time parity coloring rejects balanced components.
+Side constraints disqualify only the long-cycle search, not the short-cycle
+bound or rows. The short search admits at most $5\cdot10^7$ wedge visits.
+The normalized polynomial has at most 200000 terms; count intermediate
+expansion work too, capped at two million term operations and one million
+expression visits. These are resource guards, not mathematical assumptions.
+
+Use a cheap form, degree and domain walk first. Next do a floating side-row
+half-point refusal pass. Only survivors pay for certified normalization,
+atom signs, exact half-point and carrier-bound confirmation. Finally search
+and certify. Publish only an improvement over $H$ of at least
+$0.005\max(1,|H|)$; on a sparse graph a long-cycle certificate may establish
+that improvement when short cycles do not. A failed search changes nothing.
+Class C is the conservative initial declaration in both solvers: a work cap
+does not by itself show that exact normalization is cheap on refused models.
+Gate costs over \texttt{full} must justify any later class G declaration.
+
+\paragraph{SCIP.}
+Implement shared capture/certification data with one separator
+\texttt{frustratedcycles}; switch
+\texttt{separating/\allowbreak frustratedcycles/\allowbreak enabled}, default false. The separator initialization callback captures the original model before
+binary-product reformulation. A shared event handler publishes the short
+packing on the first presolve-round event, or at the first focused root if
+there was no presolve round. It needs no new presolver or propagator in the
+priority-sorted plugin lists. For the
+sparse branch, compute the long packing once at the root before its first
+LP loop, under $10^8$ arc scans, $\varepsilon=0.2$, and one million recorded
+edge incidences. Use the first root-focus event for this computation and republish the stored
+value at every subsequent root focus after a restart. Retain and publish a
+checked prefix before entering further root work. Never wait for \texttt{AFTERLPLOOP} to publish it. Do not tighten
+the carrier: that could block SCIP's existing dual aggregation and integral
+objective detection. No lattice-pruning gain from that existing mechanism
+is credited to this feature.
+
+Build the product map from live two-operand AND constraints and supported
+fixed or integer affine substitutions; use nonlinear-handler auxiliaries for
+box products only if their identity and relaxation contract can be verified.
+Missing atoms reduce the available cut graph. Do not change Glover
+factorization or create replacement products. Rebuild mapping after restarts.
+
+Register the separator last in the default separator inclusion block, after
+\texttt{rapidlearning}, with unique priority $-10001$ and delay enabled.
+A source-list simulation using SCIP's actual pointer sort preserves the
+projection onto all existing separators on both current main and baseline.
+It preserves each version's own mixing/impliedbounds order; those orders
+already differ between the versions. A Phase 2 executable test must compare
+the complete sorted list with main after removing only this plugin, including
+the equal-priority $-50$ pair, with the switch both off and on. Repeat against
+baseline and after any plugin-list merge. Unique priority alone is insufficient.
+
+For the short branch, the first delayed root call compares its certificate
+against the then-current LP bound; this is a runtime comparison, not a
+prediction from stored baseline root bounds. Add small full-map supports
+(at most 1000 rows and one quarter of current LP rows) to the root LP;
+otherwise offer only verified, violated support rows to the pool. Separate
+triangles and chordless four-cycles at the root, at most 500 rows per round
+and 2000 additional rows in total. The sparse branch uses the long oracle
+at the root and at depths divisible by five: at most 32 edges per emitted
+cycle, $2|V|$ rows per root round, $2\cdot10^8$ root arc scans in total,
+and $2\cdot10^6$ scans and 100 rows per eligible node. Unsupported or
+inefficacious rows are skipped; any cap destroys completeness, not validity.
+
+\paragraph{Discopt.}
+Use one module under \texttt{python/\allowbreak discopt/\allowbreak \_\allowbreak relax/\allowbreak } with switch
+\texttt{DISCOPT\_\allowbreak FRUSTRATED\_\allowbreak CYCLES=1}, default off. Compute and retain the
+independent bound before \texttt{binary\_\allowbreak multilinear\_\allowbreak reform}'s route decision
+and before expensive relaxation construction. Store it in model-associated
+solve state and feed \texttt{independent\_\allowbreak bounds\_\allowbreak internal} at every
+\texttt{\_\allowbreak finalize\_\allowbreak reported\_\allowbreak bound} exit and any earlier timeout exit.
+Preserve original solve entry frames when off: no wrapper, decorator or extra
+hot-frame locals. An import-time disabled hook returns the original callable.
+Do not enable general cut-pool reuse or change unrelated solver defaults.
+
+Add short support/triangle rows using Fortet columns on the MILP route and
+\texttt{uniform\_\allowbreak relax}'s verified \texttt{bilinear\_\allowbreak map} on the fallback
+route. Keep fallback rows among the box-independent relaxation rows retained
+at spatial nodes. Missing columns skip individual rows. Existing row caps
+remain in force. On the sparse all-binary MILP route run a root HiGHS LP cut
+loop before handing the MILP to HiGHS, since that route has no cut callback.
+Use at most 100 rounds, the same length/row limits, and ten percent of the
+remaining solve budget. A compiled sparse shortest-path kernel is the planned
+implementation for long separation and packing; Python proposes and checks
+certificates. Its packing cap is $5\cdot10^7$ arc scans, with the same support
+storage cap. Publish the first checked prefix before the root cut loop, and
+retain the best later prefix. On fallback models, including box-variable
+quadratics, the independent bound is available even when no cycle LP runs.
+No new box-to-binary, symmetry fixing, carrier substitution or product-column
+integrality reduction is bundled into this feature.
+
+\paragraph{Required Phase 2 checks and measurement.}
+Pin down the certificate and row contracts with frustrated and balanced cycles,
+mixed signs and capacities, zero coefficients, fixed/complemented/aggregated
+columns, continuous endpoints, nonbinary squares, carrier sign/scaling/offsets,
+infinite sides, cancellation, empty and interrupted packings, failed native
+allowances, nonoptimal LP points, and restarts. Check accepted near-tolerance
+points and deliberate certificate corruption. Exhaustively compare small
+quadratic boxes with their binary corners and exact packing bounds.
+
+On real completion/speed targets verify the transformed full map and the LP
+bound immediately after support insertion. Run 60-second on/off solves on the
+whole affected set before declaring the feature ready; compare original
+optima and statuses. Run the protocol's off-check and the Discopt suite with
+the switch on. Verify marker parsing: a published bound counts as
+\texttt{acted=1} even when the separator later adds nothing; extra counters
+belong on separate lines. Emit an aggregate feature marker whose seconds include capture, events,
+packing and separation; separator timing alone omits the event work. Log
+root LP bound, independent bound, publication
+time, row counts, map coverage, objective-integrality flag, nodes and final
+bound. Use separate local bound-only and cuts-only arms.
+
+SCIP's generic zerohalf separator can derive these rows. Adding one half of
+the appropriate two McCormick rows per cycle edge gives an integral left
+side and a half-integral side; rounding gives the halved cycle row. If the
+sum of those rows' slacks is $S$, violation is $(1-S)/2$. Default zero slack
+filtering and minimum violation limit this particular derivation; other tight
+aggregations can still produce the same row. The local control uses
+\texttt{maxslackroot=0.8} with default \texttt{minviol=0.1}, and tenfold
+candidate, row and round budgets. Do not use one: an integral ranged row
+with equal side parities can hit the assertion justified by slack below one.
+If lowering \texttt{minviol}, use a slack limit strictly below one with room
+for twice feasibility tolerance. Also check the root \texttt{cgmip} control.
+These controls explain whether a dedicated oracle adds beyond existing
+heuristic or general CG separation; they are not feature settings.
+
+\section{Headroom and limits of the evidence}
+
+The independent Phase 1 census reads the model files and the prescribed
+baseline CSVs. Its detailed names, status splits, exact short-packing
+certificates and bounded LP experiments are retained in the Phase 1 memo.
+The scope is crossing minimization, single-row layout, sparse max-cut and
+spin-glass objectives; it is not the entire pool of binary quadratics.
+The predictor deliberately refuses assignment and partitioning rows that
+already exclude the half point. The initial acting-set estimate is about
+78 models in each solver, subject to native capture and the certified margin.
+
+A separate exact checker verified a dual certificate for the cycle LP of
+\texttt{sporttournament24}: its mathematical upper bound is
+
+\[ U=\frac{81372996014571346711}{288230376151711744}\simeq282.319293. \]
+The check reconstructs every cycle row, checks its odd mask and connected
+cycle incidence, and minimizes the residual dual expression over the unit
+box in exact rationals. Its full-box validity permits rounding to the stored
+coefficient lattice, giving the mathematical upper bound $282$, before the
+native acceptance allowance. This requires no claim that the floating LP is
+optimal or that separation is complete. The prototype used 1941 cycle rows
+and 80 separation rounds. After 20 rounds its numerical bound was about
+$310.586$: a small round cap cannot be assumed to deliver the stronger value.
+The experiment establishes headroom, not a completion or a running-time gain.
+
+The independently checked short packing gives mathematical bounds $139$,
+$269$, $688$ and $310$ on \texttt{edgecross10-040},
+\texttt{10-050}, \texttt{10-070} and \texttt{14-058}, respectively.
+The continuous-endpoint extension gives $449$ on \texttt{edgecross10-060}
+and $63$ on \texttt{edgecross14-039}, which the binary-only search misses.
+Original-model acceptance margins still apply at publication.
+
+The completion and speed case on \texttt{edgecross} concerns existing product
+columns, with a separate independent-bound case on larger factorized models.
+On \texttt{sporttournament}, short-cycle packing is insufficient; long-cycle
+rows are the completion mechanism. SCIP's bound-only movement there is not
+assumed to meet the progress route's primal-dual-integral requirement.
+Completions and speed must be measured. Local LP or packing experiments make
+no timing claim and do not establish the promised number of completions.
+SCIP time-limit rows already below relative gap $10^{-4}$ are listed apart
+from genuine unfinished headroom in the memo.
+
+Ordering triangles are included once, as generic cycle rows. Layout packing
+also overlaps pivot-star and spectral proposals. The level DP
+\texttt{x1-g4-1}, SDP proposal \texttt{r2-g4-1}, complement symmetry
+\texttt{r1-g2-2}, and \texttt{x3-g4-2} target overlapping instances;
+strip decompositions also compete on Chimera. Later measurements must show
+incremental benefit with any earlier merged methods, not add the forecasts.
+Existing Boolean and reflection features are not evidence that the open
+sports-tournament models are already handled. New exact eliminations,
+global flip fixing, selective creation of missing products and LP-free node
+packing are deferred: each changes the comparison beyond this bound-and-cut
+capability. Dense or large-pathwidth graphs remain useful tests of the cycle
+method's generality even if a level DP wins on tournament graphs.
