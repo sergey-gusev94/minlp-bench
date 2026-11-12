@@ -4,9 +4,11 @@ This method supplies a certified global lower bound for a continuous network
 model whose voltage variables occur as two-terminal quadratic phasor forms.
 It recognizes rectangular or polar coordinates, forms a Shor semidefinite
 relaxation, and checks a dual certificate on small cliques. The certificate
-is valid for any proposed multipliers. A local nonlinear solve supplies the
-first proposal; neither its convergence flag nor its objective is a bound.
-Original constraints and incumbent checks remain in force.
+is valid for any proposed multipliers. A local nonlinear solve supplies a
+proposal; neither its convergence flag nor its objective is a bound.
+Original constraints and incumbent checks remain in force. With the objective
+dropped, the same checker can also certify infeasibility, subject to the
+accepted-point contract below.
 
 Discopt uses an optional chordal SDP interior-point producer, with the existing
 local nonlinear optimizer as fallback. SCIP keeps the local producer.
@@ -56,8 +58,9 @@ in several phasor rows after flows merge, and can also carry objective cost.
 Affine balances can be arbitrary, deleted, or ranged after presolve.
 Substitution into a convex thermal row may introduce linear and constant
 terms; these are retained. Recognition need not invert these substitutions.
-Only cancellation of an unbounded zero-curvature coordinate requires an
-equality in which that coordinate is the sole nonconstant network term.
+Generic flow cancellation for an unbounded zero-curvature coordinate requires
+an equality in which that coordinate is the sole nonconstant network term;
+the objective epigraph has a separate sign-checked rule below.
 Multiple suitable equalities are allowed; use one deterministically.
 Discrete switches and unsupported product aliases refuse. There is no
 requirement that each flow occur in exactly one definition or balance.
@@ -96,8 +99,14 @@ Negative magnitudes are permitted; an upper magnitude bound alone is
 insufficient.
 
 A fixed reference angle remains the constant angle of its bus. In particular,
-fixing it to zero gives single-angle terms such as $v_kv_l\cos\theta_k$;
-these reconstruct the same two-bus image using the fixed bus's provenance.
+fixing it to zero gives single-angle terms such as $v_kv_l\cos\theta_k$.
+Capture magnitude--angle incidence from the original expression DAG before
+presolve, retain those native variable identities, then read the transformed
+fixed-variable list and its exact stored value. This finds the reference bus
+even when its angle occurs in no surviving row. The surviving single-angle
+terms must agree with that map and fixed value; ambiguous or unavailable
+provenance refuses rather than assigning a reference by variable name.
+These terms reconstruct the same two-bus image.
 No rounded trigonometric coefficient is introduced. A fixed magnitude can
 be reconstructed with $\ell_k=h_k=\bar v_k^2$ and its original bus identity,
 or refuses if that identity is unavailable. Nonzero fixed phases require a
@@ -187,6 +196,34 @@ $u^*H(\lambda)u\ge\sum_k\delta_k|u_k|^2$.
 Minimizing each last term on its norm interval proves the bound.
 \end{proof}
 
+\begin{corollary}[Objective-free infeasibility certificate]
+Set $f\equiv0$, keep the same row-sign rules, and compute a checked
+$\underline\Phi_0\le\inf_{p\in P_0}\sum_r\lambda_r(q_r(p)-b_r)$.
+If the exact split above gives
+\[
+ C_0=\underline\Phi_0+\sum_k\omega_k(\delta_k)>0,
+\]
+then the retained Shor relaxation and the original exactly interpreted model
+are infeasible. No dual-ray status, Slater condition or attainment is needed.
+\end{corollary}
+\begin{proof}
+At a feasible point the signed weighted row residuals sum to at most zero,
+whereas the same network minimization and PSD split bound that sum below by
+$C_0$. Thus $0\ge C_0>0$ is impossible. The argument also applies to lifted
+PSD clique matrices, using their trace pairing. Every original feasible
+point maps to such a lifted point, so infeasibility transfers back.
+\end{proof}
+
+This is an additional outcome of the same certificate, not an infinite
+objective-bound sentinel. A numerical infeasibility ray or any failed IPM
+iterate is only a proposal; project signs, repair exact cancellation and
+check factors and residuals in the same way. A positive exact-point value
+alone does not permit either solver to report infeasibility under tolerances.
+Only objective-independent model rows and globally valid domains are eligible:
+exclude incumbent cutoffs, objective limits, branch restrictions and
+unjustified presolve or FBBT tightenings. Every captured transformation must
+preserve the feasibility set needed by the acceptance contract.
+
 \paragraph{Network minimization.}
 Write $F_\lambda=\gamma+\sum_j(\alpha_jp_j^2+\kappa_jp_j)$.
 Compute every coefficient exactly and refuse any $\alpha_j<0$.
@@ -213,6 +250,20 @@ other network coordinate, so this adjustment affects only that linear term,
 the phasor matrix and the constant. A residual merely close to zero is
 never dropped. Positive-curvature flows retain their exact quadratic minimum;
 unconditional cancellation can severely weaken the bound.
+
+A supported objective epigraph is a separate cancellation case. Suppose $t$
+has an infinite upper end, occurs only in $f=c_t t+f_0(p)$ and the upper row
+$\varphi(p)-a t\le b$, with $a>0$, $c_t\ge0$ and convex separable
+$\varphi$. Set that row's multiplier to $c_t/a$ exactly, which has the required
+nonnegative sign and cancels $t$. This row can contain other network terms;
+recompute every network coefficient and the entire infimum after changing it.
+For SCIP's unit epigraph this sets $\lambda_{\rm objcons}=1$, avoiding an
+unbounded infimum from a proposal slightly above one. Any other occurrence
+of $t$, an inadmissible sign, or negative final curvature refuses this case;
+it is not cancellation by a free equality. A failure to find a finite
+infimum remains refusal. In the objective-free feasibility check, remove
+this unconstrained epigraph and its objective variable, or assign its row
+zero multiplier; objective cutoffs must never become feasibility premises.
 
 \paragraph{One installed numerical recipe.}
 The producer's finite multipliers are projected onto the required signs,
@@ -459,7 +510,7 @@ Polar model & Pair value & Shor value & Checked chordal bound\\
 0009 & 5296.666084 & 5296.686203 & 5296.686196\\
 0014 & 8075.808585 & 8082.581895 & 8082.493878\\
 0030 & 573.586402 & 576.893361 & 576.893353\\
-0039 & 41861.459562 & 41867.779699 & 41867.779699\\
+0039 & 41861.459562 & 41867.77969884 & 41867.77969860\\
 0118 & 129341.132506 & 129647.049617 & 129645.769066\\
 \bottomrule
 \end{tabular}
@@ -470,12 +521,49 @@ producer gives only 23475.55, so its failure does not rule out the relaxation.
 Clarabel's 0039 optimization takes about 0.07 seconds, with about 1.65 seconds
 for the whole offline diagnostic. The 0118 optimization takes about 0.25
 seconds, but the diagnostic takes about 6 seconds, above the production grant;
-it is a conditional target pending a direct sparse encoding. The 0057 and
-0300 attempts fail numerically even with tighter tolerances, equilibration,
-refinement and power-of-two row/objective scaling. No completion is forecast
-for them. Rectangular twins remain unmeasured producer targets. These are
+it is a conditional target pending a direct sparse encoding.
+Objective minimization failed on 0057 and 0300, but objective-free checks
+now prove both codings' retained relaxations infeasible; see the infeasibility
+measurements below. Their solver outcome requires an accepted-point margin
+and a native proposal within budget. Rectangular twins of the feasible
+small targets remain unmeasured producer targets. These are
 bound-strength and feasibility diagnostics, not measured native completions
 or speedups.
+
+\paragraph{Measured objective-free certificates.}
+Fresh feasibility-SDP proposals checked on stored binary64 source data give
+positive $C_0$ in both coordinate forms:
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+Model & Checked $C_0$ & $C_0/\sum_r|\lambda_r|$ & Whole diagnostic (s)\\
+\midrule
+0057p & $1.55313\times10^9$ & $0.0008981$ & 3.15\\
+0057r & $102689$ & $0.0008929$ & 3.16\\
+0300p & $2.01817\times10^7$ & $0.0046082$ & 20.39\\
+0300r & $6.02330\times10^8$ & $0.0045942$ & 20.19\\
+\bottomrule
+\end{tabular}
+\end{center}
+The displayed values are rounded; the strict positive tests use exact
+rationals and downward enclosures. Rays have arbitrary positive scale, so
+the raw values need not match another producer's. These certificates prove
+exact-model infeasibility, not merely failed objective minimization.
+The normalized column is uniform-row sensitivity only; it omits native
+row-scale, box, norm and evaluation allowances and is not a tolerance
+certificate. All four proposals ended with a numerical-error status, which
+the checker does not use. Optimizer times are about 0.13--0.15 seconds on
+0057 and 1.79--1.84 seconds on 0300, but the whole 0300 diagnostics exceed
+the five-second grant. No native infeasible status or completion is measured.
+
+Both 0057 codings and both 0300 codings are now infeasibility targets for
+both solvers, conditional on an accepted-point margin, safe native capture
+and a proposal/check within budget. Discopt has optional conic-ray evidence;
+SCIP must obtain useful proposals from its local NLP and keeps that producer.
+SCIP's 600-second baseline already reports 0057r infeasible, without a known
+reference for verification; a repeated infeasible result there is not a new
+completion. The 60-second baseline still reaches its limit on that model.
+There is no infeasibility evidence here for 2383 or 2736; they remain in A.
 
 \section{Numerical and solver contract}
 
@@ -528,6 +616,67 @@ At an accepted point $\sum_r\lambda_r(g_r-b_r)
 \le\sum_r|\lambda_r|\epsilon_r$. Subtract this amount in the
 weak-duality proof and use the expanded intervals.
 \end{proof}
+
+\paragraph{Infeasibility under acceptance tolerances.}
+For the objective-free certificate use the expanded boxes and norms in the
+same calculation, and write its pre-allowance value as $C_0^+$. Report
+infeasibility only after the exact strict test
+\begin{equation}
+ C_{\rm acc}:=C_0^+-\sum_r|\lambda_r|\epsilon_r>0.
+ \label{chordal-shor:farkas-acceptance}
+\end{equation}
+Indeed an accepted point would have weighted residual sum at most
+$\sum_r|\lambda_r|\epsilon_r$ and at least $C_0^+$, a contradiction.
+Expanding only the row allowances while keeping exact norm or network boxes
+is insufficient. An interval touching zero, an exhausted budget or any
+unproved allowance refuses this outcome. Multiplying a ray by a positive
+constant scales both the margin and its tolerance charge; large raw ray
+values alone do not establish safety.
+
+For SCIP the covered set is all finite original-model points that its active
+handlers and bound predicates would accept, carried through a checked
+feasibility-preserving transformed map. Use the active absolute/relative,
+LP, comparison and expression-error allowances described below, including
+polar trig error and fixed-variable reconstruction. A root certificate
+valid only below an objective cutoff cannot justify global infeasibility.
+
+Discopt's exact-point lower-bound convention does not suffice for an
+infeasible status. Here the covered set must contain all finite points that
+any active original-row/bound acceptance route can accept, including supplied
+starts and incumbent/exit validation, with the native row map and declared
+bounds. The spatial exit test uses an absolute $10^{-6}$ row threshold plus
+$10^{-9}\sum_j|\widehat J_{rj}|\,|x_j|$ term forgiveness; search acceptance
+can use absolute $10^{-4}$. The original-model verifier instead permits
+$10^{-6}\max(1,|b_r|,\max_j|\widehat J_{rj}|\,|x_j|)$ before a distance cap.
+Its declared-bound tolerance is $10^{-6}+10^{-4}|b_j|$, whereas the spatial
+box test uses absolute $10^{-6}$. These are different predicates. These displayed defaults describe the
+supported spatial/original-validation routes; other routes require their
+own allowance or refuse this outcome.
+Read their actual settings and conservatively enclose the union of the
+routes in use; distance caps can only shrink this covered set.
+For example, an upper enclosure $S_r$ of the sum of native Jacobian term
+magnitudes over the expanded domain gives a conservative row threshold
+\[
+ T_r=\max\{10^{-4},\ 10^{-6}+10^{-9}S_r,\
+ 10^{-6}\max(1,|b_r|,S_r)\}.
+\]
+Add activity and predicate-arithmetic errors to $T_r$, expand declared bounds
+using the largest active bound allowance, and propagate singleton magnitude
+rows into squared norm intervals. This describes an outer set of accepted
+points, not a new acceptance rule. Changed settings use their actual maxima;
+an unsupported route or an unavailable finite enclosure refuses infeasibility.
+Native trig/Jacobian evaluation errors need their own supported adapter here,
+even though Discopt's exact-point lower bound needs no libm premise.
+Do not infer that either solver's accepted-point test passes from a uniform
+$10^{-6}$ or $10^{-4}$ residual sensitivity calculation alone.
+
+Before publication, check for an existing incumbent or a supplied/previously
+validated feasible witness in the same original-model signature. Refuse
+infeasibility if one exists; retain the witness and log the conflicting
+certificate for diagnosis. Recheck this guard immediately before returning,
+including after any producer call. A failed local solve is not evidence
+that no witness exists. These guards supplement, rather than replace, the
+complete allowance proof.
 
 Allowances must follow the checks of the premise handler, including LP-row
 feasibility tolerance when applicable. For an absolute row test with
@@ -592,8 +741,10 @@ $\mathrm{DBL\_MAX}$ after exact comparison. A negative subnormal rounded to
 negative zero needs a downward step.
 Recognition uses a private snapshot and cannot mutate native model caches.
 The bound and its model signature are private to the solve. Install a
-certificate only if it strengthens an existing valid bound or supplies a
-previously absent finite bound; activity records that installation. Any failed
+finite-bound certificate only if it strengthens an existing valid bound or
+supplies a previously absent finite bound. The additional infeasibility
+outcome requires~\eqref{chordal-shor:farkas-acceptance} and the witness guard;
+activity records either a bound installation or that outcome. Any failed
 assumption, nonfinite proposal, exhausted work allowance, changed tolerance
 or deadline expiration installs nothing. A previously checked stronger
 bound remains available after a later failed attempt.
@@ -637,8 +788,17 @@ Construct its standard conic form directly with SciPy sparse matrices,
 quadratic cost and clique PSD cones with overlap equalities; CVXPY is only
 an offline diagnostic dependency. Scale rows and objectives with recorded
 maps and undo those maps on dual proposals. Use one thread and the common
-deadline. Missing Clarabel or an unusable proposal falls back to the existing
-local NLP within the same remaining grant. An interrupted producer never
+deadline. When installed, the IPM runs first. On a suspected infeasible
+relaxation it can propose an objective-free feasibility ray, including a
+finite iterate from a failed solve. The direct conic representation can
+reuse its objective-independent constraint matrix, sides and cones with
+zero objective data; no second recognizer or checker is added. Any extra
+feasibility solve shares the same grant; reserve checker and fallback time
+before starting it.
+Missing Clarabel or an unusable proposal falls back to the existing local
+NLP within the same remaining grant. Check its available row multipliers
+for both a finite objective bound and an objective-free contradiction;
+neither local infeasibility nor IPM status alone authorizes infeasibility. An interrupted producer never
 bypasses exact checking. The benchmark's plain-wheel install does not select
 extras: plan an explicit pinned optional-package install, retaining every
 other pin and no off-path import. A build-recipe change requires the protocol's
@@ -660,7 +820,8 @@ Use one checked-bound accessor for the tree seed and the independently
 rigorous exit candidates in \texttt{solver.py}. Convert into the tree's
 internal minimization space, including offset, sign, scaling and any
 epigraph map, with exact arithmetic and downward rounding. Refuse an
-uncertified objective map. \texttt{PyTreeManager.\allowbreak seed\_\allowbreak root\_\allowbreak bound} floors
+uncertified objective map. The \texttt{seed\_root\_bound} method of
+\texttt{PyTreeManager} floors
 live bounds and supports a later seed. This is an explicit exception to
 Discopt's documented same-engine seed policy, with the composite-envelopes
 root certificate as precedent. The exact checker proves a bound over the
@@ -674,10 +835,22 @@ an absent or invalid one, and never enable general cut-pool reuse.
 The feature does not require any polar-pair switch. In particular it does
 not inherit that feature's extra switch-on solve frames.
 
+For a complete accepted-point infeasibility certificate, return a
+\texttt{SolveResult} with status \texttt{infeasible} through an
+import-selected helper
+before ordinary search. Use the existing presolve-infeasibility provenance
+route, naming the chordal Shor certificate, with no primal point, objective,
+bound or gap. Under Discopt's result contract, \texttt{gap\_certified=true}
+then means proved infeasibility, not an optimality gap. Keep the proof's
+model/tolerance signature and exact margin in solve-private diagnostics.
+A positive exact-point certificate without the allowance proof returns no
+infeasible status; ordinary search continues.
+
 \paragraph{SCIP.}
 Use a default-off root relaxator, proposed parameter
 \texttt{relaxing/\allowbreak chordalshor/\allowbreak enabled}. Its only mathematical output is a
-checked transformed-objective lower bound; it declares no nonlinear-handler
+checked transformed-objective lower bound or an accepted-point infeasibility
+certificate; it declares no nonlinear-handler
 enforcement methods and adds no LP row. Capture supported active nonlinear
 and linear rows after presolve, with explicit bus-coordinate provenance.
 Use header-only Boost.Multiprecision \texttt{cpp\_int} and
@@ -688,6 +861,11 @@ and refuse if unavailable, without enabling SCIP's general exact solver.
 An exactness test must decode binary64 values by bits and establish, among
 other identities, that exact stored $0.1+0.2-0.3=2^{-55}\ne0$.
 No conic optimizer dependency is added to SCIP.
+
+SCIP keeps its native local NLP producer. Try its available multipliers with
+$f=0$ as well as with the objective; unusable or unavailable multipliers
+refuse, including at a locally infeasible NLP. This does not promise that a
+local NLP will reproduce the diagnostic conic ray.
 SCIP's NLP interfaces expose row and bound duals; these are proposals only,
 including when their NLP box has been tightened. Recheck signs and exact
 cancellation against the captured rows. A root relaxator callback returns
@@ -705,6 +883,15 @@ local targets; a plugin that never runs is not an implementation.
 SCIP's zero gap limit makes progress the expected outcome; a nearly tight
 bound is not promised to finish a model.
 
+For the infeasibility outcome return \texttt{SCIP\_CUTOFF} from the root
+relaxator after the strict accepted-point check and witness guard. SCIP's
+relaxator contract and before-LP execution switch explicitly support this
+result. Let ordinary root cutoff processing produce the infeasible solver
+status with no incumbent; do not manufacture a huge finite bound or use an
+objective conversion to signal infeasibility. Verify that a root cutoff is
+consumed and reported by a full local solve. Existing incumbents, objective
+cutoffs or a certificate on only a restricted domain prevent this outcome.
+
 \paragraph{Checks required before a decision run.}
 Exercise exact coefficient collection, ambiguous maps, negative and missing
 magnitude ends, zero norms, zero and negative curvature, unbounded flows,
@@ -718,6 +905,15 @@ slack, and a near-tolerance incumbent below a seeded exact bound by more
 than inversion slack. That exit must have \texttt{gap\_certified=false} and
 must not claim certified optimality even when the tree capped its bound.
 Also test crossings after an incumbent update and on every early exit.
+For infeasibility, include an infeasible network with a positive checked
+objective-free margin, an exactly feasible boundary network, an exactly
+infeasible network with a tolerance-accepted point, a margin at zero, and
+scaled rows. Only the first may return infeasible after allowances. An
+existing or newly found feasible witness must veto the status. Test both
+coordinate forms, changed tolerances, a ray from a failed IPM, no ray,
+cutoff-dependent premises, the epigraph multiplier slightly above one,
+and missing fixed-reference provenance. No failed producer status alone
+may produce infeasibility.
 Compare pair-only and chordal bounds, log proposal and check costs separately,
 and check bound source, taint, gap certification and the original incumbent.
 Test full 60-second on/off solves over the affected set, deterministic
