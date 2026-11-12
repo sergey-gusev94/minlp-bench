@@ -273,14 +273,14 @@ is $4q(x)$; an even integer at most $B+\Delta<B+2$ is at most $B$.
 This proof uses no cardinality or chain row. It therefore needs no
 allowance for those premises. It does cover nonzero tolerance deviations
 of fixed ancestors, which a certificate on $S$ alone would miss.
-Keep auxiliaries continuous. Their bounds must permit this extension:
+For this generic tolerance extension, keep auxiliaries continuous. Their
+bounds must permit this extension:
 enlarge the box range of $N_f$ by $\sum_{c\in C(f)}e_c$, and bound
 $s_f$ from the facet maximum over the enlarged box. Exact substitution
 of $N_f=\sum_c x_c$ is harmless: $\Delta$ already charges the
-original coordinates' deviations. The reference construction performs
-that substitution before handing the facets to presolve, avoiding an
-explicit $N_f$ column whose inferred integrality or rounded bounds might
-otherwise exclude the extension. An implementation retaining $N_f$ must
+original coordinates' deviations. Direct substitution avoids an explicit
+$N_f$ column. The separately justified SCIP add-only adapter below instead uses a continuous half-count with enlarged bounds and
+protected exact defining rows. An implementation retaining $N_f$ must
 certify those effects or prevent such tightening. Count the resulting
 nonzeros against the construction budget. Do not infer a tighter range
 from an unchecked premise.
@@ -495,13 +495,60 @@ and result-adapter guards described below.
 
 \paragraph{SCIP.}
 Use \texttt{presol\_pedigreelift}, a FAST presolver, to capture during
-\texttt{INITPRE} and add all lifted rows initially with side $B+\Delta$.
+\texttt{INITPRE} and add the count-column construction described below
+with budget side $B+\Delta$.
 Capture precedes the nonlinear handler's binary-square simplification
 and binary-product reformulation. Keep the original quadratic constraint
 unchanged, including its normal product presolve, enforcement and checks.
 The switch is \texttt{presolving/pedigreelift/enabled=TRUE}, default off,
 with marker \texttt{pedigreelift}. The reference design needs no custom
 constraint handler, solution mapping or mid-solve fallback.
+
+Only checked, enforced, global, nonmodifiable nonlinear constraints with
+finite upper sides are eligible. Order coordinates by SCIP's variable
+index, and give each generated row and auxiliary a distinct indexed name.
+
+For founders with at least two selectable children, use a continuous
+half-count $T_f=N_f/2$ with the exact definition
+$2T_f=\sum_c x_c$, and retain the complete facet set, substituting
+$N_f=2T_f$ in each facet. Protect $T_f$ against aggregation and
+multi-aggregation so its dense child sum cannot be substituted back
+into every facet. Its bounds are the outward-rounded interval
+$[-k e/2,k(1+e)/2]$, where $e$ is the certified coordinate deviation
+bound. Founders with one child still use direct substitution.
+This gives $O(k)$ nonzeros per founder, including two opposite defining
+inequalities and all constant-size facets, instead of $O(k^2)$.
+It changes no probing setting.
+
+The column stays continuous. The defining row does not imply its
+integrality: selecting just one child gives $T_f=1/2$. In particular,
+integer-row side rounding is inapplicable to this definition. The
+aggregation protections prevent the count's dense substitution; the
+half-count definition also avoids introducing an all-integer equality
+through which original binary children could be eliminated. Ordinary valid bound propagation can still
+use other original rows; no stronger integrality or bound premise is
+assumed by the construction.
+
+For an accepted original point $y$, choose
+$T_f=\tfrac12\sum_c y_c$. Its enlarged bounds contain this value,
+and the defining equality holds exactly. The facet values are precisely
+the substituted values in the tolerance proof above; $\Delta$ is
+unchanged. At binary original selections the complete envelope equals
+the original square. Thus the exact projection and tolerance-extension
+arguments both survive this compression in the initial construction.
+This is not a guarantee that every tolerated noninteger coordinate
+vector survives later native bound or integrality propagation from
+other original rows, or AND-resultant rounding. Add-only optimum safety
+rests on the exact feasible extension theorem, and the original nonlinear
+constraint remains enforced.
+
+For each retained facet $a$, let $\ell_a$ and $u_a$ be its minimum and
+maximum over the enlarged coordinate box. Set the epigraph lower bound
+to $\max_a\ell_a$ and upper bound to $\max_a u_a$, rounded outward.
+Indeed, $\max_a a(y)\ge\ell_a$ for every $a$, and every $a(y)\le
+\max_a u_a$. In particular the zero-index facet gives a lower bound
+within $e(4+k)$ of zero. This avoids the very negative lower bound
+obtained by taking the minimum of the facet minima.
 
 Plugin registration can reorder existing equal-priority plugins even
 when the new feature is off. Preserve the default relative order of all
@@ -534,8 +581,14 @@ Preserve original evaluator provenance and use the final-check result
 adapter and fallback above. The original-acceptance/parity guard and
 certified outward row export remain mandatory; the backend slack guard
 is optional. No live HiGHS incumbent-rejection hook is required. Read the
-switch at import time; when off, keep the original callable and hot solve
-frames unchanged. Add no general cut-pool behavior.
+switch at import time. The enabled route runs as a returning pre-step in
+an existing timing layer: it returns either a checked result or refusal
+and remaining time before the ordinary solve starts. It never wraps a
+solve entry point. Reuse existing locals, preserving ordinary frame
+capacities and callback stacks with either switch setting. Add no general
+cut-pool behavior. Capture accepts only scalar indexed expressions and
+zero-dimensional constants; objective, row bodies and right-hand sides
+must be scalar.
 
 
 The implemented discopt adapter makes one cold HiGHS solve, with no
@@ -550,6 +603,13 @@ the objective box. It covers all incumbent-dependent reductions using that
 cutoff. The final error allowance uses the actual difference between the
 exact rounded objective and the backend value, plus readback error.
 The returned interval is judged against the caller's gap tolerances.
+If the cutoff charge leaves a gap near a zero optimum, return a feasible
+point with unresolved termination, even if the uncharged backend tree
+was exhausted. Preserve actual time, iteration, solution and interrupt
+stop reasons. Apply a backend node limit only when the caller explicitly
+requests it; the ordinary solver's default node count is not transferable.
+A bound-only failed attempt still falls back without transferring a bound
+or incumbent; publishing such a result is outside this adapter's scope.
 
 Discopt's final verifier snaps selection integers before evaluating original
 rows. Its integrality window therefore does not perturb those evaluations;
