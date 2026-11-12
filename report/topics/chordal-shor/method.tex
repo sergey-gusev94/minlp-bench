@@ -100,12 +100,14 @@ insufficient.
 
 A fixed reference angle remains the constant angle of its bus. In particular,
 fixing it to zero gives single-angle terms such as $v_kv_l\cos\theta_k$.
-Capture magnitude--angle incidence from the original expression DAG before
-presolve, retain those native variable identities, then read the transformed
-fixed-variable list and its exact stored value. This finds the reference bus
-even when its angle occurs in no surviving row. The surviving single-angle
-terms must agree with that map and fixed value; ambiguous or unavailable
-provenance refuses rather than assigning a reference by variable name.
+SCIP captures magnitude--angle incidence from the original expression DAG and
+keeps those native variable identities before presolve. Its certificate uses
+that original system, where the reference angle is found from a singleton
+bound or equality, rather than reconstructing a bus from a transformed variable
+name. Reader-folded single-angle terms require the original incidence and
+exact fixed value; unavailable or ambiguous provenance refuses. A transformed
+implementation may instead retain the original incidence and check its
+fixed-variable map. The single-angle terms must agree with that map and value.
 These terms reconstruct the same two-bus image.
 No rounded trigonometric coefficient is introduced. A fixed magnitude can
 be reconstructed with $\ell_k=h_k=\bar v_k^2$ and its original bus identity,
@@ -264,6 +266,26 @@ it is not cancellation by a free equality. A failure to find a finite
 infimum remains refusal. In the objective-free feasibility check, remove
 this unconstrained epigraph and its objective variable, or assign its row
 zero multiplier; objective cutoffs must never become feasibility premises.
+
+SCIP also needs a finite enclosure for the epigraph row's acceptance
+allowance. Its implementation localizes the finite-bound check to an
+objective sublevel. Suppose the objective is $c_t t+c_0$, $c_t>0$, and $t$
+occurs in only the epigraph row. First enclose every physical coordinate
+using original bounds and rows. If $|\varphi(p)|\le M$ there and the native
+row allowance is at most $r|t|+s$ with $r<a$, every accepted point satisfies
+$t\ge-(M+|b|+s)/(a-r)$. Choose any finite $T$ and check on this lower
+interval with $t\le T$, obtaining $B_T$. Every point outside the sublevel
+has objective at least $c_tT+c_0$, so
+\[
+ B_{\rm global}=\min\{B_T,c_tT+c_0\}
+\]
+is valid on the complete accepted set. No guessed upper bound on $t$ is a
+global feasibility premise. On this finite sublevel an arbitrary
+sign-projected epigraph multiplier is valid; exact cancellation remains
+available when needed for an otherwise unbounded infimum. For the
+objective-free check the epigraph multiplier is zero, all remaining rows
+are independent of $t$, and its artificial upper end has no effect on the
+infimum. Additional occurrences of $t$ or an objective cutoff refuse.
 
 \paragraph{One installed numerical recipe.}
 The producer's finite multipliers are projected onto the required signs,
@@ -516,19 +538,20 @@ Polar model & Pair value & Shor value & Checked chordal bound\\
 \end{tabular}
 \end{center}
 The pair values are below Discopt's stopping thresholds on 0014, 0030,
-0039 and 0118; the checked chordal values exceed them. On 0039 the local
+0039 and 0118; the checked chordal values exceed them. On 0039 the offline local
 producer gives only 23475.55, so its failure does not rule out the relaxation.
 Clarabel's 0039 optimization takes about 0.07 seconds, with about 1.65 seconds
 for the whole offline diagnostic. The 0118 optimization takes about 0.25
-seconds, but the diagnostic takes about 6 seconds, above the production grant;
-it is a conditional target pending a direct sparse encoding.
+seconds, but the diagnostic takes about 6 seconds, above the production grant.
+The native direct sparse encoding also hits its checking work limit, as
+reported below.
 Objective minimization failed on 0057 and 0300, but objective-free checks
 now prove both codings' retained relaxations infeasible; see the infeasibility
 measurements below. Their solver outcome requires an accepted-point margin
-and a native proposal within budget. Rectangular twins of the feasible
-small targets remain unmeasured producer targets. These are
-bound-strength and feasibility diagnostics, not measured native completions
-or speedups.
+and a native proposal within budget. These offline checks did not measure
+the rectangular twins of the feasible small targets; their native outcomes
+are reported below. These are bound-strength and feasibility diagnostics,
+not measured native completions or speedups.
 
 \paragraph{Measured objective-free certificates.}
 Fresh feasibility-SDP proposals checked on stored binary64 source data give
@@ -551,15 +574,19 @@ the raw values need not match another producer's. These certificates prove
 exact-model infeasibility, not merely failed objective minimization.
 The normalized column is uniform-row sensitivity only; it omits native
 row-scale, box, norm and evaluation allowances and is not a tolerance
-certificate. All four proposals ended with a numerical-error status, which
+certificate. All four offline proposals ended with a numerical-error status, which
 the checker does not use. Optimizer times are about 0.13--0.15 seconds on
 0057 and 1.79--1.84 seconds on 0300, but the whole 0300 diagnostics exceed
-the five-second grant. No native infeasible status or completion is measured.
+the five-second grant. These offline measurements alone establish no native
+infeasible status or completion.
 
 Both 0057 codings and both 0300 codings are now infeasibility targets for
 both solvers, conditional on an accepted-point margin, safe native capture
-and a proposal/check within budget. Discopt has optional conic-ray evidence;
-SCIP must obtain useful proposals from its local NLP and keeps that producer.
+and a proposal/check within budget. Discopt has optional conic-ray evidence.
+Before implementation, SCIP's chance on all four was unmeasured and could
+have been nil with its local NLP producer. Native measurements below
+resolve that uncertainty for 0057p only; the other three remain producer
+failures under the tested budget.
 SCIP's 600-second baseline already reports 0057r infeasible, without a known
 reference for verification; a repeated infeasible result there is not a new
 completion. The 60-second baseline still reaches its limit on that model.
@@ -633,9 +660,12 @@ unproved allowance refuses this outcome. Multiplying a ray by a positive
 constant scales both the margin and its tolerance charge; large raw ray
 values alone do not establish safety.
 
-For SCIP the covered set is all finite original-model points that its active
-handlers and bound predicates would accept, carried through a checked
-feasibility-preserving transformed map. Use the active absolute/relative,
+For SCIP the infeasibility certificate is captured from original constraints
+and original bounds, before presolve. Its covered set is all finite
+original-model points that the active handlers and bound predicates would
+accept. Presolved tightenings, aggregations and objective-dependent bounds
+are not premises of this certificate. The checked original-domain
+contradiction is returned at the transformed root; it needs no presolve map. Use the active absolute/relative,
 LP, comparison and expression-error allowances described below, including
 polar trig error and fixed-variable reconstruction. A root certificate
 valid only below an objective cutoff cannot justify global infeasibility.
@@ -712,14 +742,21 @@ glibc sine and cosine on the identified build platform have error at most
 four times that platform's published \texttt{libm-test-ulps} figure, in
 round-to-nearest binary64 mode. This is a numerical premise, not a proved
 global libm error bound: the published figures record tested errors.
-For x86-64 glibc 2.39, scalar \texttt{sin} and \texttt{cos} list one ulp each,
-so the premise is four ulps. The source table and its meaning are documented
+The supported runtime versions are x86-64 glibc 2.34 and 2.39. Both
+release tables list one ulp for scalar double \texttt{sin} and \texttt{cos},
+so the premise is four ulps in either case. The source table and its meaning are documented
 by glibc.\footnote{\url{https://sourceware.org/glibc/manual/2.39/html_node/Errors-in-Math-Functions.html};
+\url{https://github.com/bminor/glibc/blob/release/2.34/master/sysdeps/x86_64/fpu/libm-test-ulps};
 \url{https://github.com/bminor/glibc/blob/release/2.39/master/sysdeps/x86_64/fpu/libm-test-ulps}.} A conservative absolute allowance on $[-1,1]$
 is $4\cdot2^{-52}$ per call; propagate argument error separately using the
 Lipschitz constant one, then product and sum errors as above.
-Record the actual linked libm, version, scalar dispatch and rounding mode;
-a different evaluator requires its own adapter or refuses. Compare the actual
+Detect the loaded libc version through \texttt{gnu\_get\_libc\_version}
+and check the architecture and round-to-nearest mode at runtime. Unknown
+versions or evaluator routes refuse polar accepted-point action. The
+benchmark host reports glibc 2.34; the local validation host has 2.39. The
+high-precision comparison selects the detected runtime's table entry,
+rather than asserting the local host's version. Local measurements cover
+2.39; they are not measurements on the benchmark host's 2.34 library. Compare the actual
 build's sine and cosine against high-precision values across every target's
 angle-argument ranges, including endpoints, neighboring representable values,
 zeros and random samples. This regression tests the premise but does not
@@ -749,7 +786,7 @@ assumption, nonfinite proposal, exhausted work allowance, changed tolerance
 or deadline expiration installs nothing. A previously checked stronger
 bound remains available after a later failed attempt.
 
-\section{Implementation plan}
+\section{Implementation and validation}
 
 Both solvers have unfinished affected models in their baselines, so both
 receive an implementation. This is class C initially: exact recognition and
@@ -757,11 +794,20 @@ arithmetic have bounded work, but a cheap outside gate has not been measured.
 The structural affected set consists of full-set models satisfying the
 network grammar above, independently of whether an oracle succeeds or a
 runtime budget refuses. The source census has 18 power-flow models, nine in each coding.
-A fresh frozen-SCIP presolve census checks all 18 source candidates with
-surviving bus provenance; native coefficient capture and acceptance adapters
-still require implementation tests. Discopt's imported-row census remains a
-Phase 2 check. Keep unresolved structural candidates conservatively in A. Large members remain in this conservative set even if the
-work limits prevent action.
+The production SCIP scan also admits \texttt{polygon25}, \texttt{polygon50},
+\texttt{polygon75} and \texttt{polygon100}: SCIP's objective epigraph puts the
+nonlinear objective in a captured row and leaves a linear network objective.
+They remain in A even though the current accepted-point objective adapter
+refuses that mapping. Discopt retains the nonlinear objective and its gate
+refuses these four. The resulting conservative sets contain 22 SCIP models
+and 18 Discopt models.
+The frozen-SCIP presolve census checked those source candidates. The
+implementation captures original rows for both outcomes, which avoids a
+feasibility map through presolve. The Phase 2 census ran the production native
+recognizers over all 1609 entries of \texttt{sets/full.txt}. Longer runs of the
+same gate and exact source support checks resolved resource refusals; no
+unresolved structural cases were excluded. Large power-flow members remain
+in this conservative set even when the production work limit prevents action.
 
 The proposed common limits are two million visited references or exact
 arithmetic work units for recognition, 32768 terms per row, 16384-bit
@@ -772,11 +818,19 @@ fit this remaining allowance. A total feature time grant is at
 most the smaller of 5 seconds and one tenth of the remaining solve budget;
 recognition, conversion, the NLP or IPM, factorization and exact checking are
 all single-threaded and charged once against that same wall-clock grant.
+Deadlines are checked cooperatively and optimizer time limits are soft:
+a call can overshoot slightly, but an incomplete or late exact check never
+authorizes a certificate, and all elapsed proposal time is charged.
 Reserve time for the exact checker and local fallback before granting the IPM
 its remaining time. The earlier 20-second diagnostic NLP limit is not a
 production allowance. These are general resource
 limits, not mathematical admission criteria. Use sparse symbolic storage and
 residual products; charge neighbor updates, allocation and rational bit growth.
+Literal norm checks are iterative and memoized, including on shared expression
+DAGs. The norm bootstrap refuses coefficient-only products that may round
+before the voltage term is read, unless the adapter encloses that error;
+SCIP's supported products are checked for exact binary64 representability.
+Release copied refusal state before ordinary search.
 A dense matrix or quadratic scan is not justified by sparse clique counts. No useful certificate is
 assumed on models that hit them.
 
@@ -786,11 +840,19 @@ under \texttt{discopt/\_relax/}. Add a separate optional extra for
 \texttt{clarabel==0.11.1}, imported only after the enabled structural gate.
 Construct its standard conic form directly with SciPy sparse matrices,
 quadratic cost and clique PSD cones with overlap equalities; CVXPY is only
-an offline diagnostic dependency. Scale rows and objectives with recorded
-maps and undo those maps on dual proposals. Use one thread and the common
-deadline. When installed, the IPM runs first. On a suspected infeasible
-relaxation it can propose an objective-free feasibility ray, including a
-finite iterate from a failed solve. The direct conic representation can
+an offline diagnostic dependency. Keep explicit row and cone maps and undo their multiplier conventions on
+proposals. Use one thread and the common
+deadline. When installed, the IPM runs first. For infeasibility proposals it solves a phase-I elastic SDP: minimize a
+nonnegative scalar slack and relax each row by the slack times its certified
+row allowance, with a strictly positive floor for proposal conditioning.
+Start boxes and norms at their certified accepted-point expansions and
+relax them using positive weights on their native tolerance scale.
+Equality rows become two elastic sides. Positive minimum
+slack suggests separation of the accepted set; only the independent exact
+checker can establish it. Missing or zero allowance weights require a
+proved strictly positive proposal weight or refusal, never division by zero.
+Any finite objective or elastic iterate remains an untrusted proposal,
+including when the numerical optimizer reports failure. The direct conic representation can
 reuse its objective-independent constraint matrix, sides and cones with
 zero objective data; no second recognizer or checker is added. Any extra
 feasibility solve shares the same grant; reserve checker and fallback time
@@ -799,10 +861,17 @@ Missing Clarabel or an unusable proposal falls back to the existing local
 NLP within the same remaining grant. Check its available row multipliers
 for both a finite objective bound and an objective-free contradiction;
 neither local infeasibility nor IPM status alone authorizes infeasibility. An interrupted producer never
-bypasses exact checking. The benchmark's plain-wheel install does not select
-extras: plan an explicit pinned optional-package install, retaining every
-other pin and no off-path import. A build-recipe change requires the protocol's
-new baseline self-comparison before decision runs.
+bypasses exact checking. Without a known feasible witness, try the elastic
+infeasibility producer even if the objective iterate already supplied a
+checked finite bound. Only if neither IPM attempt supplies a certificate does
+the local NLP fallback use the remaining grant. Optimizer status never
+authorizes a bound or infeasibility claim. The benchmark builds and installs a plain wheel,
+without extras. Clarabel is absent from that environment; the benchmark arm
+therefore uses the local NLP fallback. The separate optional-IPM diagnostic
+installs the same wheel and pins plus \texttt{clarabel==0.11.1}. The extra is
+inert when absent or when the feature is off. This implementation leaves the
+benchmark build recipe unchanged. Enabling the optional package in that recipe
+would require the protocol's new baseline self-comparison before decision runs.
 Obtain local proposals through
 \texttt{solvers/nlp\_pounce.py} on the stored model; preserve the evaluator's
 actual row map and variable order. Recognition and state belong to a helper
@@ -811,10 +880,17 @@ selection returns the original unwrapped entry points and introduces no new
 locals in \texttt{Model.solve} or \texttt{solve\_model}. Their
 \texttt{co\_nlocals}, \texttt{co\_cellvars}, \texttt{co\_freevars} and
 \texttt{co\_stacksize} must equal baseline, including the seed and exit sites
-inside \texttt{solve\_model}. Use import-selected module helpers at existing
-factory/composer sites rather than extending those hot frames. With the
+inside \texttt{solve\_model}. Replace the existing ownership decorator at import time with a wrapper having
+the same locals, cells, free variables and evaluation-stack size; this adds no
+solve frame. Select the tree factory through a module global, leaving the
+body of \texttt{solve\_model} unchanged. With the
 switch on, a refused attempt returns before the ordinary solve starts,
-which must have the same call depth and frame sizes as baseline.
+which must have the same call depth and frame sizes as the frozen baseline.
+The later merge into main must separately check that the merged switch-off
+code preserves main's then-current frame layout. Refusal also
+preserves the native time-limit argument exactly; its bounded recognition
+cost is reported separately. After structural acceptance, the entire feature
+attempt is subtracted from the ordinary solve's remaining allowance.
 
 Use one checked-bound accessor for the tree seed and the independently
 rigorous exit candidates in \texttt{solver.py}. Convert into the tree's
@@ -841,7 +917,11 @@ import-selected helper
 before ordinary search. Use the existing presolve-infeasibility provenance
 route, naming the chordal Shor certificate, with no primal point, objective,
 bound or gap. Under Discopt's result contract, \texttt{gap\_certified=true}
-then means proved infeasibility, not an optimality gap. Keep the proof's
+then means proved infeasibility, not an optimality gap. This early outcome
+uses the ordinary default public option profile (time limit, one thread and
+automatic solver selection). Extra public options and multi-argument
+positional calls defer to native option validation and do not take this early
+infeasibility route. Keep the proof's
 model/tolerance signature and exact margin in solve-private diagnostics.
 A positive exact-point certificate without the allowance proof returns no
 infeasible status; ordinary search continues.
@@ -851,8 +931,12 @@ Use a default-off root relaxator, proposed parameter
 \texttt{relaxing/\allowbreak chordalshor/\allowbreak enabled}. Its only mathematical output is a
 checked transformed-objective lower bound or an accepted-point infeasibility
 certificate; it declares no nonlinear-handler
-enforcement methods and adds no LP row. Capture supported active nonlinear
-and linear rows after presolve, with explicit bus-coordinate provenance.
+enforcement methods and adds no LP row. Capture supported original nonlinear
+and linear rows and original bounds in the relaxator's initialization callback,
+before presolve. Use these rows for both finite bounds and infeasibility, so no
+presolve tightening or substitution needs an accepted-point map. This is a
+conservative implementation of the proof premises: merged or zero flow terms
+are still admitted by the grammar when present in the captured source.
 Use header-only Boost.Multiprecision \texttt{cpp\_int} and
 \texttt{cpp\_rational} directly. The benchmark disables GMP/MPFR and SCIP's
 own \texttt{scip::Rational} is a stub there; neither it nor
@@ -863,11 +947,13 @@ other identities, that exact stored $0.1+0.2-0.3=2^{-55}\ne0$.
 No conic optimizer dependency is added to SCIP.
 
 SCIP keeps its native local NLP producer. Try its available multipliers with
-$f=0$ as well as with the objective; unusable or unavailable multipliers
-refuse, including at a locally infeasible NLP. This does not promise that a
+$f=0$ as well as with the objective. At a locally infeasible NLP, use its
+multipliers if available; unusable or unavailable multipliers refuse. This does not promise that a
 local NLP will reproduce the diagnostic conic ray.
 SCIP's NLP interfaces expose row and bound duals; these are proposals only,
-including when their NLP box has been tightened. Recheck signs and exact
+through a private NLPI problem built from the captured original variables,
+rows and bounds. The feature solves this NLP itself under the common grant;
+it does not assume an existing root NLP has run. Recheck signs and exact
 cancellation against the captured rows. A root relaxator callback returns
 its valid lower bound for ordinary SCIP consumption. Register with priority
 at least zero and root-only frequency. This schedules it before the LP;
@@ -891,6 +977,44 @@ status with no incumbent; do not manufacture a huge finite bound or use an
 objective conversion to signal infeasibility. Verify that a root cutoff is
 consumed and reported by a full local solve. Existing incumbents, objective
 cutoffs or a certificate on only a restricted domain prevent this outcome.
+
+\paragraph{Native local validation.}
+Full 60-second switch-off/on solves cover all 22 SCIP models at seeds
+0--2 (132 solves). All processes exit normally without a reference-bound
+violation. The local NLP yields a checked accepted-point contradiction on
+0057p in all three seeds, and the supported root cutoff reports infeasible.
+It yields none on 0057r or either 0300 coding. Thus the infeasibility of those
+relaxations is established, but the current SCIP producer has no measured
+success on the other three. The polygon objective adapter and the largest
+power-flow models refuse without installing a bound.
+
+Discopt's 18-model campaign covers switch off, the plain switch-on build,
+and the optional-Clarabel build (54 solves), without a process error or a
+reference-bound violation. Both producers close the prescribed native gap
+on the 9-, 14- and 30-bus twins. On 0039p, the plain producer leaves a bound
+of about 8765.14; the optional producer checks about 41867.77969882, and both
+0039 codings then finish within the native gap tolerance. The optional elastic
+producer reports infeasible on 0057p and 0057r, with strict accepted-point
+margins about 6.78 and 7.32 after row charges about 0.96 and 0.97.
+The raw scale of these rays is arbitrary. Plain Discopt produces neither
+infeasibility result. On both 0118 and both 0300 models, the direct objective
+proposals exhaust the two-million-unit exact-checking allowance; no late or
+partial certificate is used. The larger power-flow models exhaust recognition.
+Thus 0118 and 0300 remain foregone production targets under the fixed grant,
+and the plain benchmark build also forgoes the optional 0039 and 0057 results.
+An infeasible result without an external reference is unverified by the
+harness; the exact accepted-point check and witness veto supply its evidence.
+These are local implementation diagnostics, not a server timing decision.
+
+The exact/native SCIP tests and all 28 focused Discopt regressions pass.
+Discopt's full switch-on suite has 18913 passes and only the six saved
+baseline failures (three checkout/wheel-link checks and three unavailable
+cyipopt checks), with no new failure. Across both solvers, 44 deterministic
+baseline/off/refusal comparisons preserve status, objective, bound and nodes,
+and SCIP also preserves LP iterations. Five repetitions of the required
+baseline/off/on timing controls are complete. Discopt's median off/baseline
+ratios range from 0.976 to 1.044 and on/baseline from 0.979 to 1.034;
+these local diagnostics do not establish server performance.
 
 \paragraph{Checks required before a decision run.}
 Exercise exact coefficient collection, ambiguous maps, negative and missing
