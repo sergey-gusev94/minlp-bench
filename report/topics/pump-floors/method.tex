@@ -189,7 +189,8 @@ establish a loss sign also contribute their errors. Stronger first-period
 or pump-specific bounds may be used only with their own certificates.
 
 \subsection{Station friction rows}
-For a station group $g$, collect distinct pumps with a common network head $\Delta$. Require a
+For a station group $g$, collect pumps with pairwise distinct flow columns
+and a common network head $\Delta$. Require a
 certificate from the original flow rows that their total flow is the pipe
 flow $X$, and a head witness that retains its nonnegative loss:
 \[
@@ -431,9 +432,12 @@ coefficient is near one, with an outward side and no underflow of nonzero
 coefficients. Use a nonmodifiable, global, initial, nonremovable linear
 constraint, with checking and enforcement disabled. Keep propagation only
 through the solver's certified linear-constraint machinery. No original
-row or objective is replaced. Validate the stored support, signs and sides;
+row or objective is replaced. Writing the original problem after a transform
+includes the named generated relaxation rows. Validate the stored support, signs and sides;
 account for coefficient changes by their worst effect on certified accepted
-bounds, or refuse export. Exact-solving modes without a covered conversion
+bounds, or refuse export. This certifies the constraint at creation. Later
+presolve rescaling and substitutions use the native linear machinery; their
+coefficients need not remain bit-identical. Exact-solving modes without a covered conversion
 contract refuse. Changed tolerances require removing and regenerating the
 rows before another solve; rows cannot outlive their acceptance certificate.
 Apply the same export checks, flags and scaling to station rows. Their
@@ -522,6 +526,11 @@ including 12 models beyond the declared dimension budget. The SCIP census
 uses the native transformation hook, with eight dimension-budget refusals.
 Both identify the same nine \texttt{waterno2} models and certify all 711
 pump-period rows and 2133 station tangents, without reader or evaluator errors.
+The homogeneous head recognizer requires a zero collected side: a constant
+offset cannot be dropped from the reachability proof. Repeated power rows
+and distinct power columns sharing one flow may retain valid individual
+pump floors, but their entire station family refuses. A set of columns
+cannot certify a sum with multiplicities.
 The initial recognizer requires both operating columns to occur in the
 power polynomial; zero individual coefficients are allowed. A polynomial
 depending on only one column refuses this recognizer, rather than guessing
@@ -532,7 +541,13 @@ depth eight, 64 product terms, one million charged work units, 4096-bit
 checked exact intermediates, and 4096 interval discharges per certificate.
 SCIP also limits source-expression depth to 64 and collected rows to 64
 terms; discopt parses iteratively and permits 1024 terms in a sum.
-Station witnesses use at most three equality substitutions. Cache identical
+Station witnesses use at most three equality substitutions. Charge every
+child edge, including cached repeated references, and check the deadline
+inside every sum, product and power loop. Check exact results before
+conversion or reuse; adding or multiplying two checked 4096-bit rationals
+can temporarily require up to 8193 bits before refusal. Nonnegative error and magnitude
+accumulators round outward after each child, preventing denominator growth
+with arity. Cache identical
 complete certificate data within one solve. Discopt can first group identical
 curve and tariff data on a common containing domain: take the smallest head
 and lower endpoints and largest upper endpoints, then certify that entire
@@ -541,8 +556,20 @@ Stop at the enclosing solve deadline. Budget exhaustion refuses the batch
 before publishing any rows and never changes a source row. These work limits
 are not wall-clock bounds; full-set measurements must assess the detection
 cost as well as the gains on A.
-The native evaluation adapter currently covers x86-64 glibc 2.39 and
-refuses other libm environments. It bounds the unsimplified evaluation
+The native evaluation adapter covers x86-64 glibc 2.34 (the EL9 benchmark
+host) and 2.39; its runtime allowlist refuses unknown versions. Both tagged
+double-precision \texttt{pow} implementations document a worst-case error
+of 0.54 ULP:
+\url{https://github.com/bminor/glibc/blob/glibc-2.34/sysdeps/ieee754/dbl-64/e_pow.c}
+and
+\url{https://github.com/bminor/glibc/blob/glibc-2.39/sysdeps/ieee754/dbl-64/e_pow.c}.
+For a normal result this is at most $1.08u|z|<2u|z|$; for a subnormal result
+it is below $2\eta$, with $u=2^{-53}$ and $\eta=2^{-1074}$. The existing
+$2u|z|+2\eta$ power allowance therefore covers both versions. Other trusted
+operations are IEEE basic arithmetic, exact binary scaling and exponent
+extraction, and adjacent-float selection. Square roots and other functions
+used only by proposals are untrusted and require the independent exact
+implication certificate. The adapter bounds the unsimplified evaluation
 graph, including cancellation, integer powers, side subtraction and the
 checker's scale calculation. Proof-polynomial simplification does not
 replace that graph when computing error allowances.
@@ -564,7 +591,8 @@ Existing plugin arrays and their priority ties remain unchanged:
 Sub-SCIPs and exact-solving modes refuse. The module re-reads the final
 stored linear coefficients and sides before publication and charges their
 conversion errors. Repeated transforms remove old rows before rebuilding;
-changed acceptance settings force regeneration before another solve.
+changed acceptance settings force regeneration before another solve or
+explicit presolve, including continuation of an interrupted stage.
 
 If integration instead requires a new plugin, merely giving it a unique
 priority is insufficient: changing the array length can permute old ties
