@@ -42,8 +42,8 @@ $s_r(x)=a_r^{\mathsf T}x-d_r\ge0$. Ranged constraints supply two sides;
 equalities also supply both sides. Only finite sides are eligible.
 
 Before exact capture, inspect counts, types, carrier ownership, domains and
-expression opcodes under the visit cap, then run a binary64 interval pre-check
-of the proposed polynomial and pivots. Definite failures refuse immediately;
+expression opcodes under the visit cap, then screen the proposed matrix pivots with outward binary64 arithmetic
+before exact factorization. Definite failures refuse immediately;
 uncertain supported cases may use the separately budgeted exact path.
 The recognizer captures stored binary64 coefficients as exact dyadic rationals,
 splitting a cross-monomial coefficient equally between the symmetric matrix
@@ -127,7 +127,9 @@ feasible set left by presolve.
 \subsection{Certifying a proposal without an exact stationary solve}
 
 For $L(x)=x^{\mathsf T}Qx+p^{\mathsf T}x+k$, let $t$ be any finite
-dyadic vector, for example a floating stationary solve rounded to binary64.
+dyadic vector. By default round a floating stationary solve to the fixed
+$2^{-40}$ grid, setting entries below half a grid step to zero. This limits
+denominator growth; it is not a premise or a model-data gate.
 Compute $L(t)$ and $r=2Qt+p$ exactly from captured data. Completing the
 square around $t$ gives
 \[
@@ -157,7 +159,11 @@ pruning, and use $\underline{\bar\phi}$ in the cutoff schedule. This
 can only enlarge the containing region. An unresolved comparison refines
 the enclosures within the same budget or refuses; it must not trigger an
 uncharged exact stationary solve. Cache a completed proposal and its
-enclosures across rounds and the deferred call. A failed certification
+enclosures across rounds and the deferred call. With fixed multipliers,
+$r$, $C^+$ and the center enclosure are unchanged when the boxes or
+acceptance allowances change. Recompute only the constant in $\bar L(t)$
+exactly from the new $K$ and $\eta$, and hence its certified lower value.
+A failed certification
 does not change the incumbent, published bounds or the saved QP proposal.
 
 \subsection{Covering the solver's accepted points}
@@ -332,7 +338,7 @@ epigraph loss, which gives the exact-model claim.
 
 The default schedule is
 \[
- T_k=\min\{U,\bar\phi+g2^k\},\qquad g=\min_i D_i/4>0,
+ T_k=\min\{U,\underline{\bar\phi}+g2^k\},\qquad g=\min_i D_i/4>0,
 \]
 with $U=+\infty$ if no incumbent has passed the original checks. An incumbent
 caps the cutoff; it does not replace the small-gap schedule. The step $g$
@@ -421,11 +427,13 @@ refuse. No restoration is written into the solver's model.
 All proof quantities are exact rationals or outward enclosures of them.
 Exact $Q$, stationary equations, slacks and factorization are the reference.
 Floating linear algebra proposes multipliers or an order only. Directed
-binary64 interval pre-checks are mandatory before exact capture and at every
+binary64 interval pre-checks are mandatory before exact factorization and at every
 search, endpoint and leaf test. An uncertain comparison
 falls back to exact arithmetic or refuses, never to a nearest-rounded prune.
 Use an outward square root and both outward additions for scan endpoints.
-Reject NaN, overflow, unsupported subnormal behavior and solver infinity
+Check finiteness after every interval primitive, before any min/max can
+discard a NaN; reject the entire attempt on NaN or infinity.
+Reject overflow, unsupported subnormal behavior and solver infinity
 sentinels. Preserve the caller's rounding mode; restore round-to-nearest
 before native checks. Compile any rounding-mode code with the same controls
 as the solver's verified interval code. Do not use fast-math.
@@ -449,18 +457,23 @@ linear check is stricter. Nonlinear checking uses absolute
 \texttt{feastol}, and integrality uses that tolerance. Variable bounds have
 their own relative allowance; they are not rounded inward without it.
 
-Discopt's inspected OA feasibility check uses an absolute $10^{-4}$ row
-allowance and $10^{-5}$ integrality allowance. The spatial checker also
-imposes an absolute residual test and can impose a stricter distance cap.
-Read configured values and verify the applicable entry path. Do not substitute
-the notes' blanket relative-row formula. Other acceptance paths need their
-own certified envelope or must refuse this adapter. Native original-model
-checks remain mandatory for every candidate; they do not replace the
-three-outcome proof test.
+Discopt's OA feasibility check uses an absolute $10^{-4}$ row allowance
+and $10^{-5}$ integrality allowance. Its canonical original-point verifier
+also has scaled row and relative bound tests. These are distinct acceptance
+contracts. The initial discopt adapter therefore refuses continuing-search
+publication and returns only an independently proved exact stored-model
+optimum, verified by the canonical native checker. Its diagnostic row tube
+contains every exactly feasible source point; it is not claimed to contain
+every point accepted by every native route. Unknown native evaluation or
+candidate checks refuse the terminal return. Native original-model checks
+remain mandatory; they do not replace the three-outcome proof test.
 
 The limits are 64 integer coordinates, 256 original rows, 65536 expression
 visits, 4096-bit reduced rational numerators and denominators, and 128 MiB
-proof storage. Inspect counts, types, carrier ownership and opcodes before
+proof storage. The native adapters additionally cap retained signed and
+absolute polynomial entries at 10000 and retained leaves at a conservative
+32 MiB allowance, including container capacity and maximum-size rational limbs.
+Inspect counts, types, carrier ownership and opcodes before
 allocating rational polynomials. All visits, including unsupported and
 cancelled operands, count. Bound temporary products and sums before
 allocation (at most 8193 bits for one binary operation at the rational cap).
@@ -483,7 +496,10 @@ no uncharged exact library solve or factorization is permitted.
 
 Setup allows four million binary64 operations and eight million exact-work
 units, including the cached factor enclosures and mandatory QP proposal
-and its certification. The root search allows 50000 tested values, eight million binary64
+and its certification. SCIP reserves one million of these binary64
+units for mandatory certification and source-error work after the bounded
+QP proposal; unused work is not an additional allowance. Exact-to-binary64
+proposal conversions are charged once and cached. The root search allows 50000 tested values, eight million binary64
 operations and two million exact-work units. The single deferred search
 allows 200000 further values, 32 million binary64 operations and eight
 million exact-work units. Within the root budget, reserve at most 100000
@@ -493,7 +509,9 @@ residual, correction, conversions and comparisons. Charge all attempted
 work, including failure, to the root counters; this is not an additional
 budget. Stop that attempt before its sub-cap would be exceeded and fall
 back to the QP proposal, leaving at least 1.5 million exact-work units and
-7.9 million binary64 operations for the root search. Do not recertify LP
+7.9 million binary64 operations before publication reserves. SCIP reserves
+50000 exact-work units and 10000 binary64 operations within each search
+budget for candidate checks and publication. Do not recertify LP
 proposals in the deferred call. Outside this recoverable sub-cap, the first exhausted cap stops the call; unused
 work is not transferred between arithmetic budgets. Counters include endpoint
 failures as well as successful prefixes. Retain only complete independent
@@ -530,7 +548,7 @@ policy, and neither finishing within it nor finding a useful proof is promised.
 
 \section{Solver integration and measurement plan}
 
-Both solvers are planned. The baseline contains slow targets in each;
+Both solvers have native implementations. The baseline contains slow targets in each;
 discopt's different convex route is an integration choice, not evidence
 against implementing the mathematical capability. Each feature starts from
 the protocol baseline. The existing \texttt{integer-quadratic} result stays
@@ -541,9 +559,17 @@ measure their combination if both survive their individual screens.
 \paragraph{SCIP.}
 Use \texttt{src/scip/event\_dualgap.cpp} with an append-only event handler
 \texttt{dualgap}, switch \texttt{constraints/dualgap/enabled=TRUE}, default
-off, and switch-guarded capture of original constraints in the event
-initialization callback before presolve. Read proposals at \texttt{LPSOLVED}
-without changing domains there. Run the root call once after the root's
+off. Exact arithmetic uses header-only Boost.Multiprecision
+\texttt{cpp\_int/cpp\_rational}; it does not use SCIP's rational stub in
+the benchmark's GMP-OFF build. An independent test checks arithmetic beyond
+binary64 precision and non-dyadic division. The native source adapter requires
+unit minimization scale and zero source objective offset. Presolve objective
+scale and offset changes are checked by the publication conversion below.
+The LP adapter currently proposes row weights only; QP proposals also use
+box sides. Unmatched rows and reduced costs contribute zero LP weights.
+Capture original constraints in the event
+initialization callback before presolve. Read the existing root LP proposal
+at the solver-owned hook. Run the root call once after the root's
 \texttt{AFTERLPLOOP|AFTERNODE} heuristics and before branching. Use a small
 switch-guarded solver-owned hook immediately after that heuristic block in
 \texttt{solve.c}; an LP-completion event is too early and the next focused
@@ -570,6 +596,10 @@ unsupported exact mode before capture or action.
 The event-handler list is appended without a priority sort in
 \texttt{SCIPsetIncludeEventhdlr}; adding this handler must preserve the
 relative order of every existing handler and callback subscription.
+The benchmark build has 37 event handlers before this addition and 38 after
+it; it retains 18 presolvers, 10 propagators, 61 heuristics and 26 separators.
+The native test compares the existing registration order vectors with exactly
+the new event handler omitted. The handler has no priority.
 Do not register a propagator, presolver or separator: appending even a
 distinct-priority plugin can change the unstable ordering of existing tied
 plugins. Test the complete existing plugin-order vectors, both with the
@@ -582,6 +612,20 @@ Require enough reserve to prove that no nonlinear check can enter its
 failed-row solution-repair path; otherwise refuse before those callbacks.
 This prevents an unsuccessful native check from changing future heuristics
 on an attempt reported as having no action.
+The checked platform uses ordinary IEEE binary64 with gradual underflow;
+SCIP refuses non-nearest rounding, fast-math and FTZ/DAZ. Native square
+expressions also require the verified x86-64 glibc evaluator range (2.29--2.39);
+unknown square evaluators refuse rather than assuming an error bound.
+The decision platform is EL9 x86-64 with glibc 2.34; the local measurements
+use glibc 2.39. The runtime guard includes both versions. The
+\href{https://github.com/bminor/glibc/blob/release/2.34/master/sysdeps/ieee754/dbl-64/e_pow.c}{glibc
+2.34 power implementation} specifies a 0.54-ulp worst-case error, including
+its FMA/non-FMA cases, within the square envelope used here. Its
+\href{https://github.com/bminor/glibc/blob/release/2.34/master/sysdeps/ieee754/dbl-64/e_sqrt.c}{square-root
+implementation} specifies correct rounding. The inspected local SCIP ELF
+requests \texttt{pow@GLIBC\_2.29}, provided by the server's newer runtime.
+No EL9 execution is claimed by the local measurements.
+
 Submit only a completed search's fully reconstructed candidate through
 \texttt{SCIPcheckSolOrig}, current checks and \texttt{SCIPtrySol} with full
 bounds, integrality and LP-row checking. Verify storage/cutoff results rather
@@ -625,16 +669,23 @@ covers the below-two objectives for which the carrier's absolute $10^{-4}$
 allowance keeps $V-\Delta$ from closing the requested gap. If an ambiguous
 leaf has smaller value, exact optimality is unproved and this return is
 forbidden. A carrier completion that fails the outward primal-gap test also
-continues ordinary solving. Whenever ordinary solving continues, carry only
-the accepted-point bound $L_T$ in a solve-scoped context through \texttt{solver.py} and
-\texttt{solvers/oa.py}'s certified-bound promotion and final-result paths;
-retain absent incumbents and bound-validity provenance. The spatial route
-can consume the same certificate; no HiGHS internal node callback is needed.
-Do not enable cut-pool reuse, node reduction or another general pass.
-The deferred call is optional and limited to the solver-owned spatial loop;
-the initial convex-route implementation is root-only. Preserve the unwrapped
-entry function and its hot-frame locals when disabled, using import-time
-selection as required by the existing call-frame regression experience.
+continues ordinary solving. Whenever ordinary solving continues, retain no feature bound or incumbent.
+No solve-scoped cache, node reduction, cut-pool reuse or deferred call is
+installed in this adapter. The initial convex-route implementation is root-only.
+Both ON and OFF preserve the existing entry functions, wrapper chains, local
+names, cell variables and stack sizes. The helper returns before the ordinary
+solve begins. Explicit solver options and explicit solver environment settings
+select their ordinary route; marker, deterministic-mode and benchmark
+concurrency controls are neutral. Diagnostic markers require
+\texttt{DISCOPT\_FEATURE\_MARKERS=1}, preserving JSON stdout. A terminal
+certificate also passes the shared objective-evaluation-error guard.
+Before interval work, discopt checks Linux x86-64, glibc 2.34 or 2.39,
+binary64 format, nearest rounding and gradual underflow at runtime. Unknown
+contracts refuse. Subnormal probes compare stored bits, so DAZ cannot turn
+the reference comparison into a comparison with zero. Tests cover simulated
+server/local version eligibility and actual FTZ, DAZ and combined modes,
+restoring the saved floating-point environment afterward.
+
 
 \paragraph{Class, affected set and checks.}
 Both features declare class C: exact capture and factorization can be costly
@@ -699,3 +750,63 @@ start near 88.0795, so their corresponding improvement is about 0.0026.
 A completed empty
 small-gap round can expose that gain without a fixing. A zero-gap completion
 still needs the fixing or an independently justified terminal result.
+
+\section{Local implementation checks}
+
+The production source scan admits 47 of the 1609 full-set models in each
+solver: 30 portfolios, 11 NVS models and six other small integer quadratics.
+The declared-column limit rejects 1012 sources before algebraic capture;
+597 require the full native gate. Search completion is not a membership test.
+
+Discopt's 94 full 60-second ON/OFF solves all pass the benchmark reference
+checks. The feature returns 31 terminal exact-model proofs; the other 16 ON
+solves continue through the ordinary solver. It performs no fixing. Baseline
+and OFF reproduce twice on ten node-limited cases, including five inside the
+affected set. Refused ON reproduces on the five outside cases as well.
+Status, objective, bound and nodes agree. The entry functions' complete
+wrapper chains, local-variable names, cell variables and stack sizes match
+baseline for ON and OFF. The innermost frames retain 144 locals and stack
+size 12 for \texttt{Model.solve}, and 995 locals and stack size 22 for
+\texttt{solve\_model}.
+
+The following diagnostic uses three fresh-process repetitions, 100 nodes,
+a nonbinding 300-second limit, deterministic mode and one solver thread.
+Numbers are median local loading-plus-solving seconds. They check the
+requested call-frame cases; local timings establish no performance decision.
+\begin{center}
+\begin{tabular}{lrrr}
+Model & Baseline & OFF & Refused ON\\
+\hline
+\texttt{prob09} & 1.609 & 1.643 & 1.652\\
+\texttt{st\_e04} & 1.922 & 1.850 & 1.955\\
+\texttt{ex9\_1\_1} & 0.933 & 1.006 & 1.011\\
+\texttt{ex9\_2\_2} & 2.748 & 2.739 & 2.649\\
+\texttt{pooling\_haverly1pq} & 1.026 & 1.079 & 1.027\\
+\end{tabular}
+\end{center}
+
+The enabled discopt suite passes 18918 tests with only the six saved persistent
+baseline failures (three installed-wheel skill links and three missing-cyipopt
+cases). It reports 123 skips, three expected failures and one unexpected pass.
+The run uses four single-CPU workers, a 12 GiB per-process address-space limit
+and the shared slot queue. Dedicated tests cover an accepted tolerance-band
+point, exact-feasibility refusal, ties, nonfinite intervals, unsupported
+structures, work/bit limits, deadline refusal and attribution counters.
+Native-kernel-specific probes select their existing route explicitly.
+
+SCIP's final seeded local check comprises 282 ON/OFF solves (47 models,
+seeds 0--2) with no reference-check errors or wrong results: 250 finish and
+32 reach the limit. It reproduces baseline/OFF twice on the ten cases above,
+including LP iterations, and also reproduces refused ON outside the affected
+set. The 141 ON solves record 35 incumbent improvements and 20 actual fixing
+applications, separately from bound publication. The largest per-solve
+arithmetic totals are about 14.991M exact units and 25.427M binary64 operations;
+the largest traversal tests 62896 values, including resumed work.
+
+Live LP certification is attempted 126 times: 36 certificates complete and
+90 attempts fall back under the charged sub-cap. None displaces the QP
+proposal. These live proposals differ from the static diagnostic LP above;
+the native evidence supports constrained QP-budget enumeration and safe LP
+fallback, without attributing a gain to the LP proposal. Local timing and
+completion differences make no default-on decision. The six portfolio budget
+groups and their five copies remain distinct reporting levels.
