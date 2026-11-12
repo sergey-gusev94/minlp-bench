@@ -398,23 +398,35 @@ handling intact.
 
 For an accepted certificate, termination may use the host's documented
 objective comparison tolerance, explicitly reporting the proved $U-D$.
-For SCIP require the certified gap, after enclosed conversion to transformed
-objective units, to be at most its absolute \texttt{numerics/epsilon}
-($10^{-9}$ by default). Account explicitly for the certified rounding error of
-the bound, witness and native objective carrier; native agreement must be
-explained by those enclosures, not a relative tolerance. After the original and current checks accept the point and SCIP stores it,
-read the stored transformed objective using \texttt{SCIPgetSolTransObj}. It must
-agree with the certified upper bound mapped through the original offset,
-transformed scale and offset within the same absolute epsilon. Only then
-may the root bound be returned at SCIP's cutoff. An accepted point whose
-stored objective fails this symmetric check does not trigger closure. This uses SCIP's absolute finish tolerance and is no looser
-than its ordinary cutoff comparison. It is approximate optimality within the
-reported certified gap, not symbolic equality. Retain the independently proved
-$D$ in statistics and report $U-D$ for every claimed gain. Without this finish,
-SCIP's absolute comparison can leave a root open a few rounding units below its
-incumbent when the requested gap limit is zero. Discopt uses the caller's
-absolute/relative gap contract after the same checks, and retains $D$ as the
-bound. No extra finish is attempted with only an unchecked native incumbent.
+In SCIP a new witness is eligible for submission only when its certified gap,
+after enclosed conversion to transformed objective units, is at most the
+absolute \texttt{numerics/epsilon} ($10^{-9}$ by default). Its original/current
+checks and native objective agreement still precede submission. Native
+agreement must be explained by certified rounding enclosures, not a relative
+tolerance.
+
+Root closure is a separate dual-bound check. Let $\widehat D$ be the
+outward-rounded transformed certificate and let $P$ be
+\texttt{SCIPgetSolTransObj} of SCIP's best accepted incumbent. Close only if
+\[
+ P\le\widehat D+\epsilon.
+\]
+Then publish SCIP's cutoff $C$, which satisfies $C\le P$. Since
+$\widehat D\le z^*_{\rm transformed}$, the published bound satisfies
+$C\le z^*_{\rm transformed}+\epsilon$. This is no looser than SCIP's ordinary
+absolute cutoff comparison; two separate epsilon allowances are not added.
+Any SCIP-accepted incumbent may supply $P$, including an incumbent below $D$
+or a duplicate of the proposed witness. No witness-identity eligibility test
+is imposed: a smaller cutoff only weakens the published lower bound. A native
+witness rejection with only a worse incumbent leaves the independent $D$
+available and does not close the root. Log that refusal separately from a
+duplicate witness, and retain both the original witness gap $U-D$, when
+available, and the stored-incumbent gap $P-\widehat D$.
+
+This is approximate optimality within the reported resolution, not symbolic
+equality. Discopt uses the caller's absolute/relative gap contract after the
+original witness checks and retains $D$ as the bound; it attempts no extra
+finish from an unchecked incumbent.
 Objective conversion to SCIP's internal scale and offset is itself enclosed
 downward, including cancellation with offsets; stepping down an arbitrary
 number of ulps of the final result is insufficient.
@@ -479,8 +491,9 @@ Fixed, aggregated, negated and multi-aggregated variables do not cause a
 status-based refusal: SCIP owns the original-to-transformed solution mapping.
 Candidates use \texttt{SCIPcreateOrigSol} and pass native original/current
 checks before \texttt{SCIPtrySol}, and are submitted only when the proved gap
-meets the absolute finish tolerance above. Count stored-objective disagreements
-separately; they forbid closure while preserving the independent root bound.
+meets the absolute submission tolerance above. Separately apply the single
+stored-incumbent comparison with $\widehat D+\epsilon$ for closure. Count
+failed closing attempts, native witness rejections and duplicates separately.
 Unsupported objective maps, exact-solve
 mode and sub-SCIPs refuse in this first implementation.
 
@@ -522,11 +535,17 @@ Enable no unrelated cut-pool or solver behavior.
 
 Avoid new locals in hot solve entry frames and any wrapper when the switch
 is off: select the original callable at import time and put enabled work in
-its module. When enabled, a bounded pointer-only screen at method lookup checks
-for integer decisions and the necessary objective grammar. An unrelated model
-receives the original bound method, so its NLP callbacks keep the baseline
-call stack. The screen's time is recorded separately in the activity markers. Reuse an existing outer ownership scope where appropriate without
-adding a frame to the off path. Test baseline/off identity and NLP-heavy
+its module. When enabled, replace the existing outer solve-depth wrapper,
+rather than adding one. That replacement has the same four locals, one closure
+slot and operand-stack capacity as the baseline wrapper. A preparation step
+checks necessary syntax, full recognition and caller controls, then returns
+before the unchanged ownership wrapper and ordinary solve body run. Thus all
+refused models retain the baseline call depth and frame footprint, including
+models that pass the necessary syntax screen. Feature work reduces the
+remaining native time allowance and is added to the result's wall time.
+Recognition is solve-scoped, so saved bound methods cannot retain a stale
+recognition after model edits. Successful certificate results receive the
+usual problem fingerprint. Test baseline/off identity and NLP-heavy
 inactive timing as well as node counts; call-frame layout has caused costs
 that markers did not measure. The marker is exactly
 \texttt{[feature] name=facility-lagrangian applicable=<0|1> acted=<0|1> seconds=<float>},
