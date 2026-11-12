@@ -185,9 +185,9 @@ right derivative.
 Only input-model binary fixings are retained. SCIP uses bounds captured at
 RELAXINIT, before presolve; discopt uses the declared model's bounds before
 family dispatch. Pricing ignores all later host-tightened bounds, including
-cutoff-dependent fixings. A multi-aggregated or otherwise inexact mapping refuses witness submission
-and increments a refusal counter. It does not invalidate the independent
-original-model bound. No transformed bound or row is used to construct it.
+cutoff-dependent fixings. Presolve mappings affect only witness checking, not
+the independent original-model bound. No transformed bound or row is used
+to construct it.
 Thus the priced domains still contain every original feasible solution:
  forbidden items are removed; required
 items form a set $F$ added to the constant and to the aggregate offset.
@@ -283,7 +283,7 @@ tolerances can admit a slightly lower objective.
 \section{Recognition and numerical contract}
 
 \paragraph{Structural gate.}
-Normalize the objective sense to minimization before checking its shape. The
+This implementation admits minimization objectives only; maximization refuses. The
 first gate is a bounded iterative traversal of the objective, accepting only
 linear costs and nonnegative square roots of affine arguments. A unique free
 objective carrier with a monotone epigraph row may expose those terms; its
@@ -302,8 +302,12 @@ Intersect these implied bounds with the stored bounds of $P$. Product upper
 bounds must be redundant over that effective interval; their lower bounds
 are zero. Supplier--assignment products use all three AND inequalities and
 bounds $[0,1]$, so they equal $xz$ at binary points. All other auxiliary and
-flow lower bounds are zero. Only $x,y,z$ and optional AND variables may be
-integer. Unsupported products, extra integer service variables, negative
+flow lower bounds are zero. Only $x,y,z$ and, in discopt, optional AND variables may be
+integer. In SCIP the AND auxiliaries must be continuous in $[0,1]$. The current
+service-time recognizers require strictly positive stored travel and variance
+coefficients; zero-weight core pricing and zero aggregate endpoint options
+remain supported. These are conservative grammar restrictions, not premises
+of the endpoint lemma. Unsupported products, extra integer service variables, negative
 aggregate weights and two-aggregate costs refuse.
 
 Flow big-$M$ and individual flow upper bounds and aggregate upper bounds are
@@ -398,9 +402,12 @@ For SCIP require the certified gap, after enclosed conversion to transformed
 objective units, to be at most its absolute \texttt{numerics/epsilon}
 ($10^{-9}$ by default). Account explicitly for the certified rounding error of
 the bound, witness and native objective carrier; native agreement must be
-explained by those enclosures, not a relative tolerance. After the original and
-current checks accept the point, the node bound may be returned at its native
-incumbent value. This uses SCIP's absolute finish tolerance and is no looser
+explained by those enclosures, not a relative tolerance. After the original and current checks accept the point and SCIP stores it,
+read the stored transformed objective using \texttt{SCIPgetSolTransObj}. It must
+agree with the certified upper bound mapped through the original offset,
+transformed scale and offset within the same absolute epsilon. Only then
+may the root bound be returned at SCIP's cutoff. An accepted point whose
+stored objective fails this symmetric check does not trigger closure. This uses SCIP's absolute finish tolerance and is no looser
 than its ordinary cutoff comparison. It is approximate optimality within the
 reported certified gap, not symbolic equality. Retain the independently proved
 $D$ in statistics and report $U-D$ for every claimed gain. Without this finish,
@@ -421,7 +428,9 @@ instances. The switches, default off, are
 a bounded structural gate, followed by work only on matching blocks. Its affected
 set is the structural matches above, independently of whether the bounded master
 finds a certificate. The affected census is eight native models, four data sets, in both solvers.
-Matching and action are recorded independently of whether a witness closes the gap.
+Matching is recorded separately from action. In discopt action means that a
+closing witness was returned or the bound actually replaced the host bound;
+computing a redundant or conflicting bound is not action.
 
 The initial budgets are 100000 objective nodes/references, 1000000 row entries
 for recognition, 4096-bit exact arithmetic, 100000 retained master columns,
@@ -434,7 +443,14 @@ all stages charge the host deadline, including certification and checking.
 An incomplete price cannot replace a previous verified one. Preserve the exact
 finite binary64 price vector that produced the published certificate, including
 the zero vector when only its initial certificate survives. Reserve final
-certificate work before a proposal safety cap; log master time separately. Budgets limit
+certificate work before a proposal safety cap: proposals use at most 60\%
+of the remaining time and visit allowance, leaving the rest for the exact
+oracle. Rank proposal prices only to select the vector to certify; that
+floating score is never a proof. Discopt stops after 64 proposal iterations
+without a score above the initial certified bound, rather than spending the
+whole allowance on a clearly weak relaxation. A two-second proposal safety
+cap applies until the first estimated improvement; matched models still
+reserve their final certification allowance. Log master time separately. Budgets limit
 work, not the mathematical class. Gate cost outside the affected set must be
 measured, and class G is reconsidered if recognition proves costly.
 
@@ -447,7 +463,9 @@ with exponent $0.5$; the carrier is not the complete objective when linear
 opening, assignment or flow costs remain on other variables. A separate LPI
 solves the restricted master with incremental columns and one thread.
 Use frequency zero and positive priority 2, ahead of the existing Benders
-relaxator at priority 1. The first root execution is before its LP, so a costly native root relaxation
+relaxator at priority 1. Reject unchecked, local or modifiable constraints and active pricers.
+Check the nonlinear expression before converting affine rows to rationals.
+The first root execution is before its LP, so a costly native root relaxation
 cannot prevent bound publication. Publish a certified objective lower bound,
 not a lower bound on the nonlinear carrier alone. SCIP presolve preserves the optimal value. Therefore a bound proved on the
 captured original model remains valid for the transformed problem, even when
@@ -456,12 +474,14 @@ root dual bound, never as a local node bound. Reapply that cached global
 certificate at the root after restarts without rerunning column generation.
 Use \texttt{SCIPtransformObj} for the original-to-transformed objective map;
 enclose its scale/offset arithmetic outward, including the original offset.
-An objective-offset/scale regression checks this conversion after presolve. Candidate
-solutions are refused and counted when any required variable map is
-multi-aggregated or otherwise not an exact original-variable mapping. Otherwise
-they use \texttt{SCIPcreateOrigSol} and pass native original/current
+An objective-offset/scale regression checks this conversion after presolve.
+Fixed, aggregated, negated and multi-aggregated variables do not cause a
+status-based refusal: SCIP owns the original-to-transformed solution mapping.
+Candidates use \texttt{SCIPcreateOrigSol} and pass native original/current
 checks before \texttt{SCIPtrySol}, and are submitted only when the proved gap
-meets the absolute finish tolerance above. Unsupported objective maps, exact-solve
+meets the absolute finish tolerance above. Count stored-objective disagreements
+separately; they forbid closure while preserving the independent root bound.
+Unsupported objective maps, exact-solve
 mode and sub-SCIPs refuse in this first implementation.
 
 Adding a plugin can reorder existing plugins tied in priority, even
@@ -495,7 +515,9 @@ provenance, retained on budget exits even with no tree, no incumbent or a
 previous bound marked invalid. Current main's nuclear-bound scope and result
 retention provide relevant integration points, but their model-specific tests
 are not assumed to authorize this feature's bound. Caller-owned callbacks,
-explicit incompatible backends, decomposition objects and warm starts refuse.
+explicit incompatible backends, decomposition objects, sensitivity/LLM solve
+options and warm starts refuse. The named absolute gap tolerance is resolved
+and validated directly from the bound public call, preserving explicit zero.
 Enable no unrelated cut-pool or solver behavior.
 
 Avoid new locals in hot solve entry frames and any wrapper when the switch
