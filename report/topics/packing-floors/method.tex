@@ -37,8 +37,9 @@ bounds can also be intersected with the intervals in
 objects to discard.
 
 For the area action require defining rows $A=XY$, $z=A-c$, and a complete
-original objective $\alpha z+\beta$ in the lower-bound direction: minimization
-with $\alpha>0$, or maximization with $\alpha<0$. The square case uses $A=X^2$.
+original objective that minimizes $z$ with coefficient exactly one and no other
+variable objective terms. SCIP may also store a constant objective offset.
+The square case uses $A=X^2$.
 For dispersion, require finite coordinate bounds and either
 \begin{equation}\label{packing-floors:dispersion}
  \|p_i-p_j\|^2\ge t\quad\hbox{for all pairs},\qquad\hbox{or}\qquad
@@ -506,8 +507,14 @@ verification remain authoritative.
 Recognition is a single bounded pass: at most $10^5$ expression-node and
 stored-entry visits, with degree at most two and at most eight monomials
 in a distance expansion. Above the cap the feature returns without action.
+Capture uses one such budget for the whole original model. In SCIP, conversion
+of stored rows after presolve has a separate $10^5$-visit budget, shared by all
+blocks in one root attempt and reset after a restart. Discopt runs recognition
+once per owned solve; reentrant calls on that working model do not repeat it.
 The first implementation has a total of two million numeric DP transitions
-or window evaluations per root attempt, at most 16 exact class sequences,
+or window evaluations per root attempt, shared across every recognized block
+and supported defining link. A restart gets a fresh attempt. There are at most
+16 exact class sequences per block,
 and bounded tables charged before allocation. These are work limits, not
 claims about elapsed time. A partial height cover retains elementary bounds
 on all unevaluated cells. Publication requires a certified tightening of the
@@ -560,15 +567,18 @@ still apply the protocol's loss rules.
 \paragraph{Discopt.}
 Discopt uses \texttt{DISCOPT\_PACKING\_FLOORS=1}, default off, with a module
 under \texttt{python/discopt/\_relax/}. When enabled, it recognizes the original
-model and tightens the objective carrier or separation carrier on a clone
-before relaxation construction. It keeps original rows and the source-model
+model and tightens the objective carrier or separation carrier in place
+before relaxation construction. The existing solve-ownership boundary restores
+caller bounds on exit. It keeps original rows and the source-model
 incumbent check. Existing native-kernel production forwards variable bounds
 through \texttt{global\_lo/global\_hi}; the Python relaxation path likewise
 sees the carrier bound. Pointpack04 activates and solves correctly through
-both routes. Off mode retains the original solve function at import time,
-with no wrapper or new locals in its hot entry frame. Refused calls forward
-the original arguments and budget; acted calls charge preprocessing to the
-requested solve time. The feature enables no cut-pool option or other solver
+both routes. Both modes retain the original solve function,
+with no wrapper or new locals in its hot entry frame. Enabled mode installs a
+step before declared-box tightening; its frame has returned before search.
+This step runs after the whole-solve clock starts, charging all preparation,
+including recognized but refused actions, to the requested solve time.
+Optional preparation failures leave the original bounds unchanged. The feature enables no cut-pool option or other solver
 behavior. Missing or
 invalid dual bounds remain missing unless this certificate is explicitly
 installed as a bound source. Both solvers declare class G.
@@ -594,6 +604,14 @@ comparisons must include c61, c62, c63, c72, diffcircles5a/5b/6/7/8 and
 pointpack04/06/08, using the recognized full model names. Diffcircles8's
 historical 49.9~s completion is close to the 55~s clear-loss boundary.
 Full benchmark and solver checks follow the protocol.
+
+Discopt's local integration checks also run the harness worker
+\texttt{solvers/discopt\_worker.py} in fresh baseline, switch-off and switch-on
+processes on prob09, st\_e04, every ex9\_1\_* and pooling\_haverly* model,
+plus affected examples. Rotate arm order over three repetitions and compare
+results and solve times. This checks for a persistent call-frame slowdown
+outside the affected set, in addition to direct code-chain identity checks
+in both modes. Local timing diagnostics do not replace the decision run.
 
 The production census and historical forecast are recorded below. The stored SCIP
 60~s reference finishes 18 targets and leaves 15; its 600~s reference finishes
@@ -625,7 +643,11 @@ conversions refuse.
 
 The coordinate domains contain both original bounds with acceptance slack and
 the hulls of the transformed bounds after reconstruction. Bounds in discopt
-also include the Python checker's absolute $10^{-4}$ allowance. For an
+also include the Python checker's absolute $10^{-4}$ allowance.
+Discopt refuses all norm-row actions: exact polynomial recognition does not
+bound the Jacobian of a stored square-root evaluator near cancellation or a
+singular radicand. Such recognized blocks remain in its affected set, with no
+publication. For supported squared-distance rows and SCIP norm rows with an
 initially unbounded dispersion carrier, first derive a finite positive-carrier
 cap from the box diagonal: a single unit affine carrier path has evaluator
 error at most $E_0+\alpha|t|$, with $\alpha$ bounded from its operation count.
