@@ -7,7 +7,7 @@ representative of each part. Capacity constraints can then contain many binary
 products. Linearizing those products loses the fact that all decisions at an
 element describe the same part.
 
-The proposed capability recognizes these two structures, enumerates their
+The capability recognizes these two structures, enumerates their
 feasible parts, and computes a certified set-partitioning lower bound. It can
 also prove optimality by complete search over parts whose reduced costs permit
 an improvement. A master LP supplies multiplier proposals, with ascent as a
@@ -21,9 +21,9 @@ uses model names, reference objective values or stored solutions. Refusal and
 interruption leave the original solver available. An unfinished attempt exports
 only certified bounds; a point is submitted only with a complete optimality
 proof. Original rows and the full objective remain the authority for incumbents.
-This is a proposal for both
-solvers; the mathematical algorithms are classical, and no solver speedup has
-yet been measured.
+Both solver forks implement this capability behind default-off switches.
+The mathematical algorithms are classical; local validation checks correctness
+and activation, while a decision run is still required to measure benefit.
 
 \section{Mathematics}
 \subsection{Two exact representations}
@@ -37,8 +37,10 @@ bounds; endpoint fixings are allowed. Unsupported expression operators, larger
 integer domains, logical constraints, hidden builder rows and private
 continuous variables refuse. A free objective carrier with one certified
 binding epigraph row is the sole continuous-variable exception: its coefficient
-in the oriented objective must be positive, and it occurs only in that row and
-the objective. Substitute the carrier's defining
+in the oriented objective must be nonzero, and it occurs only in that row and
+the objective. If the coefficient is negative, make the exact virtual change
+$u=-t$, which makes its oriented coefficient positive and reverses the carrier
+row. This changes no stored row or solver variable. Substitute the carrier's defining
 polynomial, including that coefficient, to obtain the binary objective $F$.
 Constants, linear objective terms, the objective sense and its offset are included.
 Bounds fixing a binary to an endpoint become unary private rows; other domain
@@ -552,7 +554,7 @@ winning lift refuses the whole finish before any mutation. An incomplete search
 permits neither fixings nor an optimal status. This distinction prevents a
 small tolerance gap from being presented as an exact proof.
 
-\section{Proposed implementation and limits}
+\section{Implementation and limits}
 
 \paragraph{Budgets and affected set.}
 Use a read-only domain screen first: all variables must have binary integral
@@ -573,10 +575,10 @@ whose reserved certification work cannot fit. These are resource limits, not
 node counts or data thresholds chosen for an instance. They do not guarantee
 that an admitted easy model cannot slow down; that requires measurement.
 
-Propose class C initially, because a structural match can spend material time
+Both implementations use class C, because a structural match can spend material time
 on enumeration before refusing. Define $A$ by either certified structural
 representation P or E, including the row-free-block restriction, before
-numerical and enumeration refusal. It has fourteen currently checked test
+numerical and enumeration refusal. The production structural scans find fourteen test
 models, nine P and five E. Budget refusals remain in $A$. Outside $A$, the
 screen must leave search state untouched. A future class G claim would need
 measured cheap rejection and the full-run overhead evidence.
@@ -626,8 +628,8 @@ changed before accepting the plugin.
 
 \paragraph{Discopt.}
 Use default-off \texttt{DISCOPT\_PARTITION\_PATTERNS=1}. Put source extraction
-and the return adapter in a cohesive solver module; put enumeration, sparse
-ascent and exact search in the core if the Python prototype cost requires it.
+and the return adapter in a cohesive Python solver module; enumeration, sparse
+ascent and exact search use a native Rust kernel with checked integer arithmetic.
 The outermost hook belongs immediately before binary aliases in
 \texttt{solve\_model}, after option validation, on the source model before
 alias recursion or factorable reformulation. It therefore precedes
@@ -635,8 +637,11 @@ alias recursion or factorable reformulation. It therefore precedes
 E models. Reuse existing decomposition
 incidence utilities only after certifying objective privacy. Guard recursive
 solves. Decline unsupported backend selections, callbacks, warm starts,
-explicit algorithms and builder-only constraints. With the switch off, add
-no wrapper, hot-frame locals or callback stack depth.
+explicit algorithms and builder-only constraints. The feature step returns
+before the ordinary solve starts. Neither switch mode adds a wrapper,
+hot-frame locals or callback stack depth, including when an enabled gate refuses.
+The existing result adapter accounts for feature time without changing the
+callback frame chain.
 
 A complete certified winner returns through the existing exact-solve result
 route, after the canonical verifier on the source model and exact objective
@@ -648,7 +653,8 @@ certified bounds: $\kappa+L$ or the strongest completed failed target
 $\kappa+U_t$, with the publication allowances. Discard all private incumbents.
 Carry bounds into the ordinary solve through its owning root-bound interface; if no safe
 bound interface exists for a source shape, decline partial publication there
-until that small integration is implemented. Preserve a published bound through
+rather than weaken that source contract. This implementation declines partial
+publication for continuous carrier models. Preserve a published bound through
 binary aliases: map its objective units and carry it into the inner
 \texttt{solve\_model} call on the aliased model. Guarding recursive feature
 entry must not drop the bound. Test that the inner root-bound interface
@@ -657,7 +663,8 @@ Charge hook time against both
 solve and incumbent-extension budgets; include load time in end-to-end timing.
 Do not enable a general cut-pool or decomposition option to carry this bound.
 
-Both implementations print the protocol marker on every enabled solve,
+SCIP prints the protocol marker on every enabled solve; Discopt does so when
+\texttt{DISCOPT\_FEATURE\_MARKERS=1}, as set by the benchmark harness,
 including refusal, with \texttt{name=partitionpatterns}. Applicability records
 the structural gate, action records a committed bound or certified
 reduction. The marker ends immediately after its seconds field. Other counters
@@ -677,16 +684,12 @@ make \texttt{binaryaliases} on \texttt{main} refuse recognition. Its existing
 dominance map remains valid because the protected row holds at every original
 exact-feasible point; this interaction concerns performance and must be measured.
 
-\section{Evidence needed before implementation is accepted}
+\section{Local validation and remaining measurement}
 
-Independently checked source models provide real headroom in both solvers.
-Four lead prototypes and the independent panel computations together certify
-original optima on twelve of the thirteen completed-pool models, including the
-largest P pools. The remaining model, \texttt{sonet23v4}, has a complete pool
-but no completed optimality check. This supports a ceiling of thirteen exact
-finishes per solver if the integrated work fits half the remaining solve time,
-capped at 30~s; it does not establish that timing. This ceiling concerns exact
-finishes and requires final-acceptance margins. A stored-binary64 row
+The structural gate is checked through each production adapter over
+\texttt{sets/full.txt}. Complete enumeration and proof are checked on the
+original source models; local tests also force interruption to exercise the
+bound-only interfaces. A stored-binary64 row
 diagnostic retains all thirteen completed pools at SCIP's unsnapped
 $10^{-6}$ and Discopt's snapped zero perturbation: the narrowest SCIP
 margin is about $0.82$ allowance against residual $1$ on \texttt{sonet21v6}.
@@ -708,10 +711,12 @@ This is an independently checked witness and proof, not a claim of literature
 priority. Complete pool counts and rejection boundaries were measured on
 thirteen models; one
 model exceeds the proposed column cap. The memo records those measurements.
-No full integrated solve has yet tested initialization cost, the fixing
-callback, result handling or fallback bound transport.
+The solver integration tests exercise initialization, fixing, result handling
+and inner root-bound transport. Full local on/off solves use the benchmark
+60~s limit; SCIP also uses seeds 0, 1 and 2. These checks establish local
+correctness and activity, not a benchmark decision.
 
-Required tests include exhaustive comparison of both recognizers and enumerators
+The regression tests cover exhaustive comparison of both recognizers and enumerators
 with small arbitrary models; relabelling, all triangle orientations, additional
 rows and fixed binaries; switched zero patterns, singleton slack blocks and
 objective constants; negative costs and floor division; duplicate supports;
@@ -729,14 +734,13 @@ a nonzero linear objective part, the $4t$ allowance counterexample, and mixed
 snapped/unsnapped Discopt accepting routes. Include bound-side exhaustive checks, rather
 than using an open reference optimum as the sole regression oracle.
 
-Before a decision run, measure full 60~s on/off solves on all of $A$ in each
-solver, including refusal, None/invalid-bound results and exact original-row
-validation. Check SCIP node and LP-iteration identity outside activation in
-deterministic tests, and Discopt switch-off call-frame identity against its
-baseline on small callback-heavy controls. Run each solver's protocol-required
-checks and measure the full-run screen cost. The baseline tags and hook locations
-must be reread when implementation begins; historical headroom runs are not
-current candidate measurements.
+The local checks compare full 60~s on/off solves over $A$, including refusal
+and invalid-bound paths. Timing-independent off-checks compare status, objective,
+bound and nodes, plus SCIP LP iterations. Discopt callback frame chains and
+on/off timings are checked against current \texttt{main} on \texttt{prob09},
+\texttt{st\_e04}, \texttt{ex9\_1\_1}, \texttt{ex9\_2\_2} and
+\texttt{pooling\_haverly1pq}. The full Discopt suite runs with the switch on.
+A subsequent decision run must still measure refusal cost over the full set.
 
 \section{Extensions and prior work}
 
