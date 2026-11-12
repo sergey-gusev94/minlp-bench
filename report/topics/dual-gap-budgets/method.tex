@@ -114,12 +114,51 @@ relaxation auxiliaries supply new premises.
 Clip negative proposals to zero and certify each resulting dual value from
 the captured objective and original sides. At every root call run a bounded
 QP proposal on these same affine sides, even if an LP proposal exists, and
-keep the proposal with the better certified $\bar\phi$. Hitting the QP work
+keep the proposal with the better certified lower bound on $\bar\phi$;
+ties retain the QP proposal. Certify the QP proposal first. Attempt at most
+one LP proposal under the separate sub-cap below; an interrupted, nonfinite
+or inconclusive LP certificate leaves the QP proposal available. Hitting the QP work
 cap leaves its best nonnegative iterate, or zero weights; no QP optimality
 test is required. Floating eigenvalues, LP objectives and unchecked
 stationary equations are not certificates. Thus the claim about every
 accepted point depends only on original-row acceptance, never on the
 feasible set left by presolve.
+
+\subsection{Certifying a proposal without an exact stationary solve}
+
+For $L(x)=x^{\mathsf T}Qx+p^{\mathsf T}x+k$, let $t$ be any finite
+dyadic vector, for example a floating stationary solve rounded to binary64.
+Compute $L(t)$ and $r=2Qt+p$ exactly from captured data. Completing the
+square around $t$ gives
+\[
+ L(t+v)=L(t)+r^{\mathsf T}v+v^{\mathsf T}Qv,\qquad
+ h=t-\tfrac12Q^{-1}r,\qquad
+ \phi=L(t)-\tfrac14r^{\mathsf T}Q^{-1}r.
+\]
+These identities hold even for a poor $t$; the floating solve supplies no
+premise. Reuse the certified $Q=M^{\mathsf T}DM$ factors. Solve
+$M^{\mathsf T}z=r$ with outward intervals and enclose
+\[
+ C=\tfrac14\sum_i z_i^2/D_i
+   =\tfrac14r^{\mathsf T}Q^{-1}r.
+\]
+Positive exact pivots and interval squares give a nonnegative upper bound
+$C^+$. Thus $\underline\phi=L(t)-C^+\le\phi$ is certified without
+an exact rational triangular solve. To enclose the center, solve
+$Mv=D^{-1}z$ outward and use $h\in t-v/2$. Reuse cached outward enclosures
+of the exact factors, never factors of a nearby floating matrix. A divisor
+interval containing zero or a nonfinite result rejects this proposal.
+The same derivation applies to $\bar L$ after acceptance allowances.
+
+The identities and search below refer to the exact $h$ and $\phi$;
+their representation may be interval enclosures. Use lower prefix-cost
+endpoints and the enlarged radius $T+\Delta-\underline{\bar\phi}$ for
+pruning, and use $\underline{\bar\phi}$ in the cutoff schedule. This
+can only enlarge the containing region. An unresolved comparison refines
+the enclosures within the same budget or refuses; it must not trigger an
+uncharged exact stationary solve. Cache a completed proposal and its
+enclosures across rounds and the deferred call. A failed certification
+does not change the incumbent, published bounds or the saved QP proposal.
 
 \subsection{Covering the solver's accepted points}
 
@@ -303,10 +342,17 @@ certify the displayed relation consistently or refuse. An a priori source
 box permits it to be fixed from the outset. Stop when a completed round
 has relevant survivors or reaches $U$; never repeat an unchanged cutoff.
 Otherwise double the gap after a completed empty round.
+A relevant survivor is a possibly feasible surviving leaf, including a
+tolerance-band leaf, whose exact objective is below the final $T+\Delta$.
+The fixing consumer below also retains equality at that boundary.
 
 In-round shrinking and nearest-first value order are the default. A privately
 certified exactly feasible candidate supplies an outward upper objective
-$U'$; shrink to $\min(T,U')$, keeping the containing round's $Y$, $K$,
+$U'$ that bounds both its exact source value and its normalized native
+stored objective, including all scaling and offset rounding. For a carrier,
+use the same completed carrier value for submission and shrinking; certify
+its native objective conversion before shrinking. If this enclosure cannot
+be certified, do not shrink. Shrink to $\min(T,U')$, keeping the containing round's $Y$, $K$,
 $\eta$ and $\Delta$. These allowances cover the smaller region. Every prefix
 previously pruned under the larger budget remains prunable; every new prune
 uses the smaller budget. Consequently the final traversal covers the final
@@ -328,8 +374,13 @@ points round to a single surviving tuple $x^*$. Complete coverage with final
 cutoff at least the fully checked current incumbent $U$ and retain every possibly feasible leaf with
 $f(x)\le U+\Delta$, including ties and tolerance-band leaves. For this
 consumer use a strict objective exclusion $f(x)>U+\Delta$, so boundary ties
-are retained. After the completed proof and successful
-submission, every improving accepted point has that tuple. Provided the
+are retained. Require that $x^*$ itself is exactly feasible for the captured
+original model, not merely tolerance-accepted. After the completed proof and successful
+submission, re-read the stored incumbent and verify $U\le T$ in the
+same normalized units. In particular, a cutoff shrunk to $U'$ permits fixing
+only after the candidate is stored with normalized objective at most $U'$;
+a failed submission or an upward rounding beyond $U'$ refuses fixing.
+Then every improving accepted point has that tuple. Provided the
 live mapping is a fixed value or a one-to-one unit affine integer mapping,
 the solver may fix the integer variables to that tuple, leaving the
 carrier and all original checks in place. Weak dual-reduction permission
@@ -431,10 +482,19 @@ fallbacks, setup, candidate reconstruction and validation consume budgets;
 no uncharged exact library solve or factorization is permitted.
 
 Setup allows four million binary64 operations and eight million exact-work
-units. The root search allows 50000 tested values, eight million binary64
+units, including the cached factor enclosures and mandatory QP proposal
+and its certification. The root search allows 50000 tested values, eight million binary64
 operations and two million exact-work units. The single deferred search
 allows 200000 further values, 32 million binary64 operations and eight
-million exact-work units. The first exhausted cap stops the call; unused
+million exact-work units. Within the root budget, reserve at most 100000
+binary64 operations and 500000 exact-work units for the single LP proposal
+attempt, including correspondence checks, clipping, center proposal,
+residual, correction, conversions and comparisons. Charge all attempted
+work, including failure, to the root counters; this is not an additional
+budget. Stop that attempt before its sub-cap would be exceeded and fall
+back to the QP proposal, leaving at least 1.5 million exact-work units and
+7.9 million binary64 operations for the root search. Do not recertify LP
+proposals in the deferred call. Outside this recoverable sub-cap, the first exhausted cap stops the call; unused
 work is not transferred between arithmetic budgets. Counters include endpoint
 failures as well as successful prefixes. Retain only complete independent
 certificates on exhaustion. All capture and refusal time counts as feature
@@ -443,18 +503,27 @@ time, including work outside the affected set.
 Single-threaded Python diagnostic kernels on this host, under an 8 GiB
 address-space limit and a 180-second timeout, measured the dense portfolio
 factorization and exact KKT setup at about 0.07 seconds and 5.82 million
-exact-work units. Dense 64-coordinate ill-conditioned dyadic matrices were
-also tested, with 256 side rows and the expression-visit cap; high-bit cases
-refuse within the setup budget. Forced-uncertain comparisons with operands
-from 8 to 4096 bits exhaust the eight-million exact-work cap in under
-0.3 seconds in these measurements. The 32-million interval-work stress
+exact-work units. Caching the portfolio factor enclosures adds about
+108000 exact-work units. The residual certificate for a static b150 LP
+proposal uses about 210000 exact-work units and 23000 binary64 operations,
+charged to the root budget, with a correction upper bound about
+$4.1\cdot10^{-29}$. These are arithmetic-core measurements; source capture,
+native mapping and callback work must also fit the stated budgets.
+Dense 64-coordinate dyadic matrices were also tested; low-bit structured
+matrices can fit, whereas generic dense 53-bit data reach the setup limit
+above roughly 30 coordinates. The dimension ceiling of 64 is not a promise
+of activation there. Forced-uncertain comparisons with non-cancelling
+operands, including shared-denominator sums near 4096 bits, exhaust the
+eight-million exact-work cap in about 0.4 seconds in these measurements.
+The 32-million interval-work stress
 case takes about 1.2 seconds. These are worst observed diagnostic costs,
 not a hardware-independent time theorem or production solver timings.
-The expected budgeted cost is below about one second for capture plus a
-root call, and below about two seconds for a deferred call on this host.
-Use additional elapsed-time guards of one and two seconds respectively,
-checked at every exact operation and at most every 128 interval operations,
-on accumulated feature time, as well as the solve deadline. Phase 2 must measure the complete native
+The simpler kernels suggest about one second for setup plus root work and
+about two seconds for deferred work on this host; a fully instrumented
+Python traversal can take longer. These are exposure estimates, not guards.
+All feature decisions use deterministic work counts, including refusal;
+do not add a result-changing feature wall-clock guard. The solver's overall
+deadline and the external experiment timeout remain in force. Phase 2 must measure the complete native
 paths, adversarial refusals and easy targets against these expectations;
 reduce caps if callbacks or proposal work exceed them. A cap is a work
 policy, and neither finishing within it nor finding a useful proof is promised.
@@ -488,9 +557,11 @@ One deferred call may resume an unfinished round after 4096 cumulative
 processed nodes, retaining counters across restarts. The old 500-node
 trigger would land just before easy copies finish in 485--715 nodes. This
 power-of-two delay is a general search-effort policy; it uses no model name
-or runtime. The b150 evidence needs resumption: its approximately 96000
-values do not fit the 50000-value root cap, and exact-work exhaustion can
-interrupt it earlier. The latter call reuses source data and the saved round,
+or runtime. The interval-first b150 diagnostic needs resumption: its
+approximately 63000 values do not fit the 50000-value root cap, and the
+eight-million binary64-operation cap interrupts it earlier. Padded-interval
+diagnostics overstate value counts and exact leaf work; they do not measure
+the mandatory interval-first path. The deferred call reuses source data and the saved round,
 not the possibly linearized live Hessian. Compute at a safe
 \texttt{NODEFOCUSED} boundary, then revalidate before mutations. No repeated
 node enumeration is enabled. Check sub-SCIPs, probing, repropagation and
@@ -588,11 +659,16 @@ incumbent without false optimality, retained certificates after timeout and
 restart, and failed original/current candidate checks without a cutoff.
 Test exact LP/source matching against normalization rounding, merged ranged
 rows and dual presolve; a mismatch must give zero proposed weight. Test large
+and inaccurate residuals, interval correction and center enclosure against
+an independent exact solve, and LP sub-cap exhaustion with charged work and
+QP fallback. Test large
 objective offsets through the actual internal conversion. Include a completed
 exact-model discopt result below objective two, and forbid promotion of that
 bound into a continuing tolerance-accepted search.
 For the fixing consumer, test a second tuple inside the objective allowance
-and native bound acceptance around the retained tuple.
+and native bound acceptance around the retained tuple, a unique band-only
+tuple that must not fix, and a shrunk cutoff below the incumbent after
+native objective conversion or failed submission.
 
 Before decision runs, run full 60-second local solves on the final affected
 set with the switch on and off, comparing objectives, proved bounds and
@@ -608,12 +684,18 @@ record when an earlier incumbent changes the ordinary search before a fixing.
 An exact bound or fixing gain must not be inferred from an incumbent change.
 The benchmark comparison uses the protocol's full set, settings and queued dispatcher.
 
-The 30 portfolio rows are six effective optimization problems repeated five
-times: their return rows are inactive throughout the relevant search regions.
+The 30 portfolio rows supply six budget groups with identical exact optima,
+each repeated five times. Their differing return rows are inactive in the
+certified scheduled regions. This equivalence is local to those regions:
+for b010 the smallest return-side limiting radius is about $34.76g$,
+against the final scheduled $32g$ before allowances. A larger cutoff can
+activate that row, notably in the r4 and r5 copies.
 SCIP times vary by up to 50 times across copies in the 60-second data (and
 more in the 600-second data). Treat the six groups as the evidence units,
 report their copies, and do not claim 30 independent confirmations. The
-certified QP bound already improves b150's observed root bound from about
-88.0703 to about 88.0821 before acceptance allowances; a completed empty
+certified QP bound already improves r1b150's observed root bound from about
+88.0703 to about 88.0821 before acceptance allowances. The r2--r5 copies
+start near 88.0795, so their corresponding improvement is about 0.0026.
+A completed empty
 small-gap round can expose that gain without a fixing. A zero-gap completion
 still needs the fixing or an independently justified terminal result.
