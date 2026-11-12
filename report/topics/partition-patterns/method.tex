@@ -447,8 +447,10 @@ tolerance formula for this code contract.
 
 \paragraph{Exact bound arithmetic.}
 Scale costs by their own common denominator $D_f$, which includes the halving
-in P and any carrier objective coefficient. Set $Q=D_f2^{16}$ and round
-proposed multipliers to multiples of $1/Q$, rather than the coarser $1/D_f$.
+in P and any carrier objective coefficient. Set $Q=D_f2^{16}$. The LP and
+ascent proposals are rounded to the coarser
+$1/D_f$ grid; the independent reduced-cost correction below uses the finer
+$1/Q$ grid. Proposal rounding affects strength, not validity.
 Recompute every reduced cost on the complete pool. Set
 \[
  \widehat m_e=\frac{1}{Q}
@@ -471,7 +473,10 @@ If their rounded binaries belong to the certified pool,
 the substituted binary polynomial obeys
 $F(x)\ge\kappa+L-\eta H_F$, with $H_F$ defined as above for that full
 polynomial, including all carrier scaling. Without a carrier this is the
-objective. With a carrier, write the actual oriented objective as
+objective. Raw carrier occurrences are checked before expansion and cancellation.
+A canceled occurrence outside its owned row, or a carrier product, refuses;
+a free carrier is never given a binary-sized error allowance.
+With a carrier, write the actual oriented objective as
 $J(x,t)=B(x)+a t$, $a>0$, with the objective offset included in $B$, and its
 normalized epigraph row as $G(x)-t\le0$. Then $F(x)=B(x)+aG(x)$;
 $\kappa$ is the constant of this expanded polynomial. The positive coefficient
@@ -567,7 +572,15 @@ validation pass at $200\,000$ references; this pass checks intermediate
 magnitudes before expansion, and shares the same overall deadline. The
 expansion and recognition counter keeps its independent $200\,000$ limit.
 Native cover and local-pattern masks admit at most 63 elements; larger
-representations refuse before enumeration. The enumeration has limits of two million
+representations refuse before enumeration. SCIP dense template preparation
+preflights a conservative storage bound before
+allocating matrices, including capacity growth, temporary matrices and
+recursive copies. It has an independent $10^8$ preparation-work limit and
+checks the shared deadline during conversion, comparisons and initialization.
+SCIP source and recognition storage, pool capacity, later working arrays and LP
+proposal copies share the 256~MiB private-storage allowance. Linking equalities
+are paired by their exact polynomial key rather than an all-row comparison.
+The enumeration has limits of two million
 columns, sixteen million memberships, ten million visited children, one hundred
 million coefficient updates, and 256~MiB of private storage. Search counts
 scanned child entries, capped at $2\cdot10^8$ across all rounds, rather than
@@ -599,6 +612,9 @@ its ownership and direction. Names such as \texttt{nlobjvar} are not evidence.
 Presolver initialization precedes constraint-handler initialization, so the
 products are still visible. Other initialization callbacks can nevertheless
 change state: recheck the captured rows and variable mapping before acting.
+Certify, coefficient by coefficient, that objective scaling preserved the
+original objective exactly; refuse a rounded transformed objective. Bound
+counter values are explicitly labelled as transformed objective units.
 
 \texttt{SCIPtrySol} accepts an original-space point in this stage and invokes
 its original constraint checks. Use that route and check the current model too.
@@ -613,6 +629,11 @@ rows, bounds, representability and mappings before the first fixing; changed
 state refuses the fixing plan. Keep the source rows and objective. If every
 variable, including a permitted carrier, is fixed to an exactly checked winner,
 ordinary presolve can finish without constructing product columns or a root LP.
+Before adding a bound row, certify both its outward side and its full-objective
+coefficients, then compare every coefficient and side with the constraint as
+SCIP actually stores it. Refuse the row if creation dropped or changed any
+coefficient, including a small free-carrier coefficient. No proposed row is
+trusted merely because its pre-creation arithmetic was exact.
 If only a bound was certified, ordinary presolve, linearization, separation and
 branch and bound continue on the remaining budget. Adding a bound and an
 incumbent alone does not establish a time to completion. Submit a winner through
@@ -664,8 +685,9 @@ binary aliases: map its objective units and carry it into the inner
 \texttt{solve\_model} call on the aliased model. Guarding recursive feature
 entry must not drop the bound. Test that the inner root-bound interface
 actually consumes it; otherwise decline that publication path.
-Charge hook time against both
-solve and incumbent-extension budgets; include load time in end-to-end timing.
+Charge hook time once against the solve budget; keep the additional
+incumbent extension unchanged. Include load time in end-to-end timing.
+Fixings used in a certificate are recorded and rechecked during bound transport.
 Do not enable a general cut-pool or decomposition option to carry this bound.
 
 SCIP prints the protocol marker on every enabled solve; Discopt does so when
@@ -697,7 +719,8 @@ original source models; local tests also force interruption to exercise the
 bound-only interfaces. A stored-binary64 row
 diagnostic retains all thirteen completed pools at SCIP's unsnapped
 $10^{-6}$ and Discopt's snapped zero perturbation: the narrowest SCIP
-margin is about $0.82$ allowance against residual $1$ on \texttt{sonet21v6}.
+production margin is $0.8220024481241026$ allowance against residual $1$
+on \texttt{sonet21v6}; the separate diagnostic gives about $0.82$.
 It does not require the wider publication margins. At Discopt's
 $\eta_{\rm pub}=10^{-5}$, the earlier all-boundaries diagnostic fails on seven
 complete-pool models, including all five E models. Partial-bound prospects
@@ -757,19 +780,25 @@ These are local correctness checks, not decision-run measurements.
 
 Measured native enumeration calls take 0.0016--1.563~s in SCIP and
 0.0020--2.282~s in Discopt; native cover search takes
-0.000022--0.253~s and 0.000044--0.199~s, respectively. The largest complete
-feature time, including recognition and verification, is 9.765~s in SCIP and
-7.467~s in Discopt. Every attempt stays within the 30~s cap.
+0.000022--0.253~s and 0.000044--0.199~s, respectively. These call timings are
+retained local measurements. The revision also tests
+preparation refusal under a two-second solver limit: the oversized templates
+are rejected before matrix allocation, with shared-deadline checks in all
+preparation stages.
 
 SCIP adds one presolver: 18 to 19 against baseline, and 31 to 32 in the main
 integration. Constraint handlers, heuristics, separators and propagators keep
 their previous counts. Complete priority, name-sort and copied-solver order
 checks preserve every legacy presolver, including a bound-only attempt.
 Discopt's main/off/on controls have identical callback chains, local counts and
-stack sizes on all five callback-heavy models. The final switch-on suite has
-18\,906 passes and only the seven documented baseline failures; the feature
-checks have 22 passes, with one main-only test skipped, and the main integration
-has 23 passes.
+stack sizes on all five callback-heavy models. The revised feature checks
+have 34 passes, with one main-only test skipped;
+the main integration has 35 passes. The budget, deadline and flag-audit checks
+pass. Independent exhaustive kernel tests cover positive constants, owners,
+fixed bits, separate margins, cubic costs and interrupted proofs; the C++
+oracle also runs under EL9 with glibc 2.34. Stored-row, carrier-direction,
+raw-cancellation, near-tolerance and oversized-preparation fixtures pin the
+acceptance and cost contracts.
 
 \section{Extensions and prior work}
 
