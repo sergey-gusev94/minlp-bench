@@ -14,8 +14,8 @@ refutations of every cheaper cell certify the exact original optimum. Interrupti
 leaves a proved lower bound at the cheapest undecided cell. The closed-form
 capacity bounds and the search form one capability with one switch.
 
-This is a proposal, with prototype evidence, for both solvers. It makes no
-measured speed claim. An exact-state optimum and a native tolerance-safe dual
+The method is implemented for both solvers. Local checks establish activation
+and certificate behavior; they make no server speed claim. An exact-state optimum and a native tolerance-safe dual
 bound are separate outputs. The latter needs the outward allowances below.
 SCIP can nevertheless finish with its own integral-objective cutoff when that
 allowance is smaller than the reported objective step. Otherwise the ordinary
@@ -699,12 +699,14 @@ needed for this solver capability.
 \section{Per-solver implementation plan and required validation}
 
 \paragraph{SCIP.}
-Implement an optional \texttt{presol\_trimlosscells.cpp} presolver and header,
+Use an optional \texttt{presol\_trimlosscells.cpp} module and header,
 registered in the default-plugin and build lists, with
 \texttt{presolving/trimlosscells/enabled=FALSE}. Run once in the main problem,
-before presolve reductions, outside exact mode and sub-SCIPs; set the maximum
-call count to one, including restarts. Follow \texttt{presol\_finitefibers}
-for original capture and current-space checks, and use a C++ search kernel.
+before presolve reductions, outside exact mode and sub-SCIPs, at most once
+including restarts. Use a gated entry step before plugin initialization and a
+root step before ordinary node processing. Register only the parameter: no
+new sorted plugin can reorder existing priority ties. Include the C++ object
+in CMake and the legacy Makefile. Use exact Boost rationals and a C++ search kernel.
 The complete acceptance map is checked, not inferred from nominal priority.
 Create an original-space solution, verify it exactly and with
 \texttt{SCIPcheckSolOrig} and the current check, then submit it through the
@@ -712,8 +714,7 @@ native original-solution path. Retain the bound certificate privately until
 an associated root callback runs in the solving stage, before branching.
 Revalidate the persistent acceptance envelope and objective map after presolve,
 then call \texttt{SCIPupdateNodeLowerbound} on the focus root with the safely
-converted internal bound. A root-only relaxator is a suitable callback; it
-submits no LP row. Skip publication if the solve ended during presolve, and
+converted internal bound. The root step submits no LP row. Skip publication if the solve ended during presolve, and
 invalidate pending certificates on an unsupported restart or map change.
 Do not call a node-bound API during presolve. Refuse aggregation before capture,
 unmapped variables, or an objective change without a certified error envelope.
@@ -729,9 +730,12 @@ fixing or feature-side objective lattice rounding.
 Implement \texttt{discopt.solvers.trim\_loss\_cells} with a Rust search kernel
 called before ordinary routing on the original scalar model. Use
 \texttt{DISCOPT\_TRIM\_LOSS\_CELLS=1}, default off. The module owns detection,
-verification and the bound transaction. At import time, select the original
-unwrapped dispatch function when off; leave hot entry frames and their local
-layouts unchanged. Do not enable cut-pool reuse or other general behavior.
+verification and the bound transaction. Select the feature step at import time. Call it from the existing model-ownership
+boundary and return from it before ordinary solving starts, including on refusals.
+Keep their existing wrapper chains, hot-frame locals, and frame stack sizes
+unchanged in both switch arms. Model.solve charges the returned step time through
+its existing prework clock, so route and fallback budgets use the caller's full
+allowance consistently; direct \texttt{solve\_model} calls receive the remaining time. Do not enable cut-pool reuse or other general behavior.
 With a checked witness and a closed native gap, return a \texttt{SolveResult}
 with the actual outward objective, bound and gap, \texttt{bound\_valid=True},
 \texttt{gap\_certified=True}, zero search nodes and explicit proof provenance.
@@ -743,6 +747,63 @@ Add \texttt{trim\_loss\_cells} to the closed \texttt{BOUND\_SOURCES} vocabulary
 in \texttt{modeling/core.py}. Use \texttt{SolveResult.\_set\_bound} to move
 the independent bound, validity and source together; preserve the distinction
 between \texttt{bound\_valid} and \texttt{gap\_certified}.
+
+Both adapters require x86\_64 binary64 arithmetic, round-to-nearest and
+gradual underflow at runtime. The supported glibc releases are 2.34 through
+2.39, including the EL9 decision server's 2.34. Their double-precision
+\texttt{pow} implementation states a worst-case error of 0.54 ulp, with
+and without FMA; the envelope uses 32 binary64 epsilons per operation,
+including an absolute allowance for subnormals.\footnote{\url{https://github.com/bminor/glibc/blob/glibc-2.34/sysdeps/ieee754/dbl-64/e_pow.c}; the same error bound appears in releases 2.35 through 2.39.}
+Check the loaded glibc version and floating environment, and probe powers,
+square roots and gradual underflow before certification. A probe is a runtime
+consistency check, not a replacement for the implementation error bound.
+The outward square-root enclosure itself is checked by exact squaring.
+Unsupported environments refuse. SCIP rechecks the floating state before
+publication and incumbent adoption. These checks cover the stated server
+platform; local timings are not server measurements.
+
+SCIP treats implied-integral continuous coordinates through their defining-row
+allowances; direct factors and selectors require checked integer types.
+SCIP retains the original-model feasibility check at every incumbent adoption,
+including unchecked addition routes. It separately checks eliminated original
+integer coordinates against their certified radii. Increasing feasibility
+allowances or enabling a larger linear zero-side allowance after publication
+rejects that candidate. Expanded substitutions must have integral coefficients
+for original integer coordinates; the original bounds and rows remain effective
+through the adoption check. Expand every aggregation path over its stored dyadics,
+with a rounding envelope at every product and sum, including nested cancellation;
+a flattened floating coefficient list alone is insufficient. Include current-objective
+evaluation in the conversion allowance. Once a bound is published, disable further
+presolve restarts to retain this certified map and restore the caller's restart
+setting when the transformed problem is freed. Refuse reoptimization, active
+pricing and active Benders models. Tests inject an improving unchecked point that
+violates an eliminated binary bound after actual multi-aggregation.
+
+The SCIP continuous-definition envelope also covers the optional linear
+zero-side check scaled by the largest term. Its allowance includes the unknown
+defined coordinate itself; solve that inequality outward before deriving its
+radius. A native accepted-point test combines selector rounding and a scaled
+zero-side residual, with surplus production so the demand row cannot hide a
+missing allowance.
+
+Discopt certifies the point after its native integer snapping. Its continuous
+defining rows retain their native acceptance allowances. A continuation row
+also covers unsnapped integer coordinates and uses an exact power-of-two scale;
+this allowance is separate from the objective allowance used for the final gap.
+Discopt reserves native tape construction and value-check work, with extra
+storage for native expressions, sparse supports and name encodings. It requires
+the double-precision tape backend and checks the witness against the native
+Jacobian-free acceptance thresholds before calling the native verifier; a
+witness that would require derivative evaluation refuses. This bounds the
+verification path without silently building a dense Jacobian. The pinned tape
+implementation reuses variable sets after their last use, avoiding quadratic
+storage along additive chains.\footnote{\url{https://github.com/jkitchin/pounce/blob/v0.14.0/crates/pounce-nl/src/nl_tape.rs}}
+SCIP counts current constraint entries and preflights the current expression
+graph before native evaluation; presolve expansion cannot escape the entry or
+work limits.
+Both native implementations charge conservative setup/library tariffs. SCIP
+limits recursive pattern/search depth to 768 and search-stack storage to 1 MiB;
+resource exhaustion preserves only a completed certificate or refuses.
 
 Both plans conservatively use class C: enumeration and numerical certification
 are part of detection and can be costly on a refusal. The structural affected
