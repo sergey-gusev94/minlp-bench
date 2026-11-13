@@ -39,7 +39,7 @@ uv pip install --quiet --python "$py" -c "$here/discopt-constraints.txt" maturin
     --interpreter "$py" --out "$prefix/wheels")
 # Compile bytecode now: otherwise the first solves after a build compile it
 # concurrently and run seconds slower than later ones.
-uv pip install --quiet --compile-bytecode --python "$py" -c "$here/discopt-constraints.txt" "$prefix"/wheels/*.whl
+uv pip install --quiet --compile-bytecode --python "$py" -c "$here/discopt-constraints.txt" "$prefix"/wheels/*.whl clarabel
 "$py" -c "import discopt, discopt._rust; print('discopt', discopt.__file__)"
 uv pip freeze --python "$py" > "$prefix/packages.txt"
 rm -rf "$prefix/src/target"

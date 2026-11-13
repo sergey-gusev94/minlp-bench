@@ -298,6 +298,11 @@ concurrently. Each discopt record stores the effective value as
   needs only the C library and libgcc_s of the system, not a recent
   libstdc++. Setup records the resolved environment in
   `~/minlp-bench-data/conda/discopt-deps.lock`.
+  Every discopt build, in both benchmark arms, also installs Clarabel 0.10.0
+  as an optional conic solver for features that opt in, such as
+  `DISCOPT_CHORDAL_SHOR`. The baseline does not import Clarabel and is
+  unaffected by its presence. This version needs only the pinned NumPy and
+  SciPy packages.
 - SCIP: SoPlex `v8.1.0` and PaPILO `v3.0.2`, the versions of the SCIP
   Optimization Suite 10.1.0; Ipopt 3.14.20 and Boost 1.92.0 from conda-forge
   ([env/scip-deps.yml](env/scip-deps.yml)). Compilers and CMake come from
