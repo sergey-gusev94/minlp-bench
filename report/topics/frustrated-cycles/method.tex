@@ -499,6 +499,25 @@ use those rows' actual acceptance allowances instead, which can be relative.
 Deleted ANDs need a certified substitution or surviving acceptance witness;
 a missing witness refuses publication as well as its cuts.
 
+For a changed restart witness, a tighter direct enclosure is available:
+\[
+ d_{ij}^{\rm corner}=\max(\delta_y,\epsilon_A)
+                    +\max(\rho_i,\rho_j)+\rho_i\rho_j.
+\]
+Write the operands as $b_i+e_i,b_j+e_j$, with $b_i,b_j\in\{0,1\}$.
+At $(b_i,b_j)=(0,0)$, the upper Fortet rows bound the positive product
+error by $\epsilon_A+\min(\rho_i,\rho_j)+\rho_i\rho_j$;
+the resultant lower bound controls the negative error by
+$\delta_y+\rho_i\rho_j$. At $(0,1)$ and $(1,0)$ the positive error is
+at most $\epsilon_A+\rho_i\rho_j$, and the negative error is at most
+$\delta_y+\max(\rho_i,\rho_j)+\rho_i\rho_j$.
+At $(1,1)$ the sum lower row cancels both first-order operand errors,
+leaving negative error at most $\epsilon_A+\rho_i\rho_j$;
+the two upper rows give positive error at most
+$\epsilon_A+\max(\rho_i,\rho_j)+\rho_i\rho_j$.
+Their maximum proves the displayed uniform allowance, also for a continuous
+resultant. This refinement changes neither the accepted points nor their checks.
+
 SCIP's factorized binary-product route needs a different witness. For each
 block write $S_h(x)=\sum_j c_{hj}x_j$, abbreviate
 $\widetilde S_h=S_h(\widetilde x)$, and let $w_h$ replace $x_h S_h(x)$.
@@ -530,7 +549,14 @@ $\Delta(t)+e$, where $e$ encloses its evaluation error and any difference
 from the displayed row. Use the largest certified tolerance of the enabled
 native row/LP acceptance paths. A skipped constraint check needs its LP-row
 witness; the relative formula is not assumed to cover a different LP test
-without verification. An enabled alternative such as
+without verification. With \texttt{lp/checkprimfeas} enabled, the default
+\texttt{SCIPlpGetSol} path recomputes unscaled row activities and uses the
+absolute LP feasibility tolerance, bounded by the main feasibility tolerance.
+The defining linear and varbound handlers copy their rows into the LP.
+After the row/substitution pullback and evaluation enclosure, this absolute
+path is covered by the relative-side allowance above. A disabled primal
+check or an unsupported row rewrite refuses this publication path.
+An enabled alternative such as
 \texttt{constraints/linear/\allowbreak checkrelmaxabs} must supply an
 enclosing row allowance below or refuse; increasing $\epsilon$ in
 $\Delta$ alone does not cover its term-magnitude/noise tests.
@@ -550,7 +576,10 @@ For floating evaluation bounds use
 $|w_h|\le\max(|a_h|,|b_h|)+\delta_w$ and the expanded operand bounds;
 enclose repeated entries and cancellation as actually stored. Further row
 scaling, side changes or presolve substitutions need their own pullback
-error, or publication refuses.
+error, or publication refuses. Negating a stored row and interchanging its
+sides preserves the relative test exactly: both the residual magnitude and
+$\max(1,|t|,|\widehat H|)$ are unchanged. A $\pm1$ rescaling therefore
+keeps its allowance with an exact sign pullback.
 
 Put $M_h=\max(|a_h|,|b_h|)$ and
 $T_h=\sum_j|c_{hj}|(1+\rho_j)$, so $|\widetilde S_h|\le T_h$.
@@ -632,6 +661,32 @@ Repeated premise entries or cancellation-prone evaluations must be enclosed
 as stored, or refused. A backend tolerance or objective identity without a
 finite proved enclosure refuses publication for that route.
 
+The Discopt implementation verifies the affine standard form actually sent
+through the LP/MILP extractor. Its collected coefficients, objective offset,
+integer flags and one-row logical columns must agree exactly with the
+captured affine premises; coefficients that the backend may drop refuse the
+adapter. Logical-column bound excursions are included in the row allowance.
+The original model snapshot keeps its declared boxes, expressions and sense,
+even when later transformations tighten bounds or adopt a different model.
+A returned original point is checked against the source allowance and priced
+from the exact captured polynomial before composing the reported bound.
+The tree seed is restricted to the particular verified adopted model. The
+uniform/spatial and kernel fallback routes receive no independent tree seed.
+Unsupported source powers and computed denominators refuse publication until
+their actual evaluation has a primitive-arithmetic witness.
+
+The arithmetic premise is checked on the running worker, including the EL9
+server: IEEE binary64 representation and gradual underflow must hold. SCIP
+also tests outward interval rounding and rejects fast-math builds. While the
+feature is active on a captured model, SCIP evaluates powers zero, one and
+two with constants, identity and multiplication. Search-only logarithms and
+powers propose supports that the certificate checker rebuilds; their libm
+accuracy is not a premise. Evaluation envelopes propagate an absolute
+subnormal error at every primitive operation before later scalings. A
+relative $\gamma_n$ term alone would miss amplified underflow. Every final
+rational-to-binary64 downward conversion is checked against the exact value.
+No allowance assumes the local glibc version or a libm ulp guarantee.
+
 A point test used to accept or exclude a model point has three outcomes:
 exact satisfaction may be accepted, violation exceeding the native allowance
 may be excluded, and the intermediate band refuses the attempt. Half-point
@@ -640,13 +695,27 @@ They require certified exact satisfaction for the predictor's theorem.
 
 \paragraph{Cuts and publication.}
 Use nonmodifiable relaxation rows and exact power-of-two scaling to keep their
-largest coefficient near one. Original constraints remain enforced. Rows on
-relaxation-only auxiliaries require no premise allowance. If a mapped column
+largest coefficient near one. Original constraints remain enforced. Before computing coefficient-error
+payments, apply SCIP's actual integer snapping and zero-dropping rules to the
+scaled coefficients. Pay the difference over the expanded global column boxes.
+Refuse a nearly fixed loose column that the row builder would fold into a
+constant. Compare the stored row's columns, coefficients, constant and side
+with the paid row before admission; an unexpected mutation skips that row.
+Rows on relaxation-only auxiliaries require no premise allowance. If a mapped column
 instead relies on tolerance-accepted product or affine defining rows, bound
 its deviation from the named exact product and weaken the cut outward by the
 sum of absolute row coefficients times those deviations. Include coordinate
 projection error as above. Refuse an unsupported map rather than installing
 an exact-premise row. Test an accepted point near each premise tolerance.
+
+SCIP's incremental solution-objective cache can retain an error from trial
+values that are absent from the final accepted point. A fresh-dot error
+allowance does not cover that history. Recompute the gated candidate's
+price before the native admission comparison; include that evaluation and
+its objective conversions in $G_{\rm obj}$. The source-model and transformed
+pricing adapters must both pass before publication. Refuse fixed-expression
+substitutions until their accepted bound excursions are paid for; exact
+substitution on the declared box alone does not establish that contract.
 
 The stored certificate is in original minimization objective space. SCIP
 publishes only in \texttt{SOLVING}, at the first root focus before its first
@@ -660,6 +729,14 @@ margin proves outwardness. Do not publish in presolve or call
 valid external-to-internal adapter. If presolve finishes the solve or the
 limit is reached before root focus, this feature publishes nothing.
 
+If SCIP marks the current objective integral, round the submitted internal
+floor down to an integer before calling the bound API. This avoids its native
+upward integrality adjustment recovering a unit that was already spent in the
+accepted-point allowance. Require the declared improvement margin after this
+weakening too. Revalidate a retained floor against a new restart witness before
+applying the usefulness test; a weaker or unsupported restart witness ends the
+solve with a numerical refusal because the stored floor cannot be withdrawn.
+
 Restarts expose an existing SCIP numerical limitation: stored bounds pass
 through round-to-nearest objective conversions, and restarted presolve may
 change the acceptance witnesses. This affects native LP bounds too. The
@@ -667,15 +744,44 @@ later offsets and witnesses are unknown at first publication; a future
 worst-case reserve cannot be promised, and republishing cannot lower an
 already stored bound. Rebuild witnesses and enclose new publications after
 a restart, but do not describe that as repairing a retained bound.
+A native two-run diagnostic with an unchanged acceptance path measured
+an inward difference of about $2.4\cdot10^{-15}$ against a cutoff epsilon of
+$10^{-9}$. A second diagnostic enables default presolving between runs: the
+new adapter endpoint is $-2.0000230000191261$, while the retained floor is
+$-1.0000100000132033$. This loss of about $1.000013$ exceeds that epsilon
+and requires a stronger witness before continuing the new root.
+The exact full-box bound remains $-1$: the weaker number is the new
+interval enclosure, not a new mathematical optimum. A bounded refinement
+can validate the retained floor without changing it. First, pay the
+coordinate projection by the smaller of the termwise payment and
+$\sum_i\eta_i\sup|\partial_i f|$, enclosing each signed derivative on
+the expanded original box. The coordinate path from the projected point
+to the accepted point stays in that box, proving this alternative payment.
+For the difference between the native semantic objective and the composed
+source objective, fold an explicitly binary $x_i^2$ to $x_i$, paying
+$|c|\rho_i(1+\rho_i)$ for its coefficient $c$.
+The remaining multiaffine difference attains its minimum at a box corner.
+Enumerate all corners only if the existing two-million-operation witness
+budget permits, evaluating each with outward intervals. Otherwise retain
+the termwise interval enclosure. The direct AND corner allowance above
+supplies the product payment. An independent lower bound obtained from
+the current affine objective over its accepted global box, less its native
+summation/conversion error, may improve the transformed endpoint too.
+Take the smaller of the source and transformed acceptance endpoints.
+The refined endpoint in this diagnostic is $-1.0000090000160811$,
+which validates the retained $-1.0000100000132033$ floor. If even the
+refinement fails, stop with a numerical refusal; no retained bound is
+withdrawn or repaired. Tests at cancelling
+offsets $2^{20}$ and $2^{53}$ refuse first publication. These are measured
+native limitations, not a guarantee about all later witnesses.
 A static binary64 conversion diagnostic with cancelling offsets measured
 inward errors below $2\cdot10^{-10}$ at offsets up to $2^{20}$ and a maximum
-of about $2.042122$ objective units at offsets $2^{53}$, even starting from
+of about $2.042121$ objective units at offsets $2^{53}$, even starting from
 an outward internal floor. This is an arithmetic diagnostic,
-not a native restart measurement or a universal error bound. Phase 2 must
-force restarts with large cancelling offsets and changed presolve witnesses,
-compare the retained root floor against the exact certificate and the new
-acceptance-safe endpoint in both objective spaces, and report the maximum
-excursion against SCIP's own cutoff epsilon. Before first publication,
+not a native restart measurement or a universal error bound. The native diagnostics above compare the retained root floor with the
+exact certificate and the new acceptance-safe endpoint in both objective
+spaces; their largest loss is the changed-witness case, not the small
+conversion drift. Before first publication,
 refuse offset/scale regimes whose measured and enclosed conversion excursion
 exceeds that epsilon. Future restart drift remains a measured native
 limitation, not an exact guarantee about unknown offsets or acceptance paths.
@@ -701,7 +807,9 @@ short rows may still use individual verified supports.
 
 The normalized polynomial has at most 200000 terms, the long graph at most
 200000 edges, intermediate expansion at most two million term operations,
-and capture at most one million expression visits. The term limit bounds
+and capture at most one million expression visits. Discopt also counts
+source coordinates against that visit ceiling and refuses an oversized
+array before allocating scalar references. The term limit bounds
 sparse coefficient, adjacency and certificate storage before any quadratic
 wedge enumeration; it does not assert that a 200000-term exact Python
 normalization is cheap. These are initial resource ceilings, not thresholds
@@ -709,15 +817,24 @@ inferred from instance sizes. Class C and measured refusal cost remain
 necessary. Short search admits at most $5\cdot10^7$ wedge visits per pass,
 counting the anchor for packing; long search does not require a small $W$.
 
-Use a cheap expression-degree, form and domain walk first. Next do a floating side-row
-half-point refusal pass. Only survivors pay for certified normalization,
-atom signs, exact half-point and carrier-bound confirmation. Finally search
-and certify. Publish an independent bound only for an improvement over $H$ of at least
+Use inexpensive form and domain refusals where available, then budgeted
+certified normalization, atom signs, exact half-point and carrier-bound
+confirmation. Finally search and certify. The current recognizers do not
+claim a separate floating half-point prepass or a cheap exact gate. Publish an independent bound only for an improvement over $H$ of at least
 $0.005\max(1,|H|)$; a long-cycle certificate may establish
 that improvement when short cycles do not. This publication threshold
 does not gate long separation: verified violated rows may help the current
 constrained LP even if the independent packing misses the threshold.
 A failed search changes nothing.
+The production recognizers scan all 1609 names in \texttt{sets/full.txt}
+through the benchmark's NL loaders. They admit 77 SCIP and 76 Discopt
+structural candidates. The fixed expansion budget refuses the largest three
+layout models in SCIP and four in Discopt; the budget is unchanged.
+The scan records five unsupported SCIP NL reads and one Discopt load timeout,
+separately from successful structural refusals. These recognizers and their
+resource limits define the declared sets; the Phase 1 count of 80 remains a
+mathematical screen rather than a native-activation count.
+
 Class C is the conservative initial declaration in both solvers: a work cap
 does not by itself show that exact normalization is cheap on refused models.
 Gate costs over \texttt{full} must justify any later class G declaration.
@@ -785,8 +902,9 @@ independent bound before \texttt{binary\_\allowbreak multilinear\_\allowbreak re
 and before expensive relaxation construction. Store it in model-associated
 solve state and feed \texttt{independent\_\allowbreak bounds\_\allowbreak internal} at every
 \texttt{\_\allowbreak finalize\_\allowbreak reported\_\allowbreak bound} exit and any earlier timeout exit.
-Feed the same acceptance-safe global floor into the native spatial and
-MILP branch-and-bound root inherited bound, node-bound maximum and gap
+On an adopted, verified all-binary multilinear MILP, feed the same
+acceptance-safe global floor into the native MILP branch-and-bound root
+inherited bound, node-bound maximum and gap
 termination through the existing \texttt{PyTreeManager.\allowbreak seed\_\allowbreak root\_\allowbreak bound}
 hook, so it can prune and stop the tree. That hook's current policy admits
 only the same engine's node bounds and deliberately leaves the HiGHS
@@ -802,8 +920,19 @@ HiGHS MILP route, add a verified global objective-floor row in its internal
 units; use the pre-MILP incumbent gap test when it already closes. No
 callback support is assumed. If that backend cannot consume the bound
 safely, identify that route as reporting-only rather than claiming pruning.
-Preserve original solve entry frames when off: no wrapper, decorator or extra
-hot-frame locals. An import-time disabled hook returns the original callable.
+The feature is a completed preparation step before ordinary solving, returning
+either a result or a refusal with the remaining time. Do not wrap
+\texttt{Model.solve} or \texttt{solve\_model}. Preserve their ordinary call
+depth and frame layout with the switch off and with the switch on when the
+gate rejects. Decide feature availability at import time, add no hot-frame
+locals, and check frame sizes as well as executable callback depth. Time
+main, switch-off and switch-on on \texttt{prob09}, \texttt{st\_e04},
+\texttt{ex9\_1\_1}, \texttt{ex9\_2\_2} and
+\texttt{pooling\_haverly1pq}.
+Charge lazy feature import, coordinate prechecks, successful preparation
+and refused preparation to the caller's remaining time and the existing
+prework metric. The preparation frame has returned before NLP callbacks
+begin.
 Do not enable general cut-pool reuse or change unrelated solver defaults.
 
 Add short support/triangle rows using Fortet columns on the MILP route and
@@ -819,9 +948,10 @@ remain in force. On any adopted all-binary MILP route with a full verified produ
 including constrained models, run a root HiGHS LP cut
 loop before handing the MILP to HiGHS, since that route has no cut callback.
 Use at most 100 rounds, the same length/row limits, and ten percent of the
-remaining solve budget. A compiled sparse shortest-path kernel is the planned
-implementation for long separation and packing; Python proposes and checks
-certificates. Its packing cap is $10^8$ arc scans, with the same support
+remaining solve budget in timed mode. In deterministic mode the component
+time slice is neutralized, while the caller deadline and fixed arc/row caps
+remain active. A compiled sparse shortest-path kernel implements long
+separation and packing; Python rebuilds and checks certificates. Its packing cap is $10^8$ arc scans, with the same support
 storage cap. Publish the first checked prefix before the root cut loop, and
 retain the best later prefix. On fallback models, including box-variable
 quadratics, the independent bound is available even when no cycle LP runs.
@@ -949,6 +1079,21 @@ Original-model acceptance margins still apply at publication.
 
 The completion and speed case on \texttt{edgecross} concerns existing product
 columns, with a separate independent-bound case on larger factorized models.
+Identify those models from surviving factorized auxiliaries and their
+defining rows in SCIP's presolved problem; the original degree-at-least-50
+screen is only a risk count and is not a factorization census.
+The first-root inventory over the 231 native switch-on solves finds 25
+models with surviving factory-recorded auxiliaries and defining rows;
+23 publish the paid independent floor. This is a census of the actual
+first-root witnesses, not a prediction from the original graph degree.
+Native records confirm two surviving blocks and eight defining rows on
+\texttt{faclay33}, and eight blocks and 32 rows on \texttt{faclay35}; the
+paid independent floors are published on both. The structural recognizer
+also admits \texttt{faclay60}, whose independent publication refuses at the
+native witness work budget, and \texttt{ising2\_5-300\_5555}, whose
+publication refuses at the objective-conversion guard. The latter still
+receives cycle rows. No independent-bound benefit is claimed for those two
+native refusal paths.
 On \texttt{sporttournament}, short-cycle packing is insufficient; long-cycle
 rows are the completion mechanism. SCIP's bound-only movement there is not
 assumed to meet the progress route's primal-dual-integral requirement.
