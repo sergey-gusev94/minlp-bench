@@ -1,0 +1,612 @@
+\section{What the method does and why it should help}
+
+An assignment model can charge a facility for the square root of the total
+variance it serves. Relaxing the square root and the assignment links separately
+loses the economies of pooling. This method retains the binary decisions inside
+each facility, relaxes only the rows assigning each item once, and computes a
+proved root lower bound. A facility subproblem needs one sort per discrete
+option. An option can also select an endpoint of a shared service-time interval.
+When an integral solution of the pattern master attains the bound and passes
+the original model, it supplies an optimality certificate.
+
+The proposed implementation uses column generation, rather than depending on a
+subgradient sequence to produce compatible facility minimizers. The LP solver
+proposes prices and patterns; an independent directed-rounding oracle certifies
+the lower bound. An unfinished or numerically unsuccessful master cannot supply
+a bound by itself. Original rows and the original objective remain authoritative.
+This is a root feature; it introduces no node pricing, variable fixing, replacement
+formulation or lifted cuts into the host model.
+
+The capability concerns assignment models with one concave, nondecreasing
+aggregate cost per facility option. The mathematical statements below allow
+such functions whenever their values have certified enclosures. The first
+implementation accepts square roots with a nonnegative shift, including zero.
+It also accepts the service-time extension under the endpoint conditions below.
+The test bed exercises two written formulations of one supply-chain model,
+not eight independent applications.
+
+\section{Mathematics}
+\subsection{Patterns and a lower model}
+
+Items are indexed by $k$, facilities by $j$. Assignment binaries satisfy
+\begin{equation}\label{facility-lagrangian:assignment}
+ \sum_j z_{jk}=1,\qquad z_{jk}\le y_j,\qquad
+ \sum_i x_{ij}=y_j,
+\end{equation}
+where $y_j$ opens facility $j$ and $x_{ij}$ selects an optional supplier.
+Without suppliers there is one open choice. Each $z_{jk}$ belongs to one
+assignment row; an assignment row contains at most one variable of each
+facility. The sets of items and suppliers need not be complete or uniform.
+
+A closed pattern has incidence vector zero and cost $c_{0j}$. An open pattern
+selects option $r$ and a set $S\subseteq K_{jr}$, with cost
+\begin{equation}\label{facility-lagrangian:pattern}
+ C_j(r,S)=f_j+f_{jr}+\sum_{k\in S}\alpha_{jrk}
+                         +G_j\left(\sum_{k\in S}b_{jrk}\right),
+ \qquad b_{jrk}\ge0.
+\end{equation}
+Here $G_j$ is finite, continuous, concave and nondecreasing on $[0,\infty)$.
+In the square-root implementation $G_j(u)=q_j\sqrt{\epsilon_j+u}$ with
+$q_j,\epsilon_j\ge0$ and $c_{0j}=G_j(0)$; the closed cost is not replaced by zero.
+Fixed and linear costs may have either sign. The empty open pattern is retained,
+especially when opening costs are negative.
+
+Let $c$ be the original objective constant. We require the following lower-model
+property: every exactly feasible original point induces patterns satisfying
+\eqref{facility-lagrangian:assignment}, and
+\begin{equation}\label{facility-lagrangian:lower-model}
+ f(v)\ge c+\sum_j C_j(p_j).
+\end{equation}
+Patterns may belong to a deliberate relaxation of the original blocks. In
+particular, dropping aggregate upper bounds or enlarging supplier-flow capacities
+is allowed privately. This does not assert equivalence to the original model.
+The omission is recorded, and a proposed certificate must check those original
+bounds and capacities too. No near-redundancy threshold is needed for validity.
+Unknown rows, extra occurrences or unrecognized objective terms cause refusal,
+rather than an implicit assertion of \eqref{facility-lagrangian:lower-model}.
+
+\subsection{Deriving the service-time options}
+
+The accepted extension has nonnegative data $\sigma_{jk},\mu_{jk},c_k,q_j,T_{ij},t_{jk}$,
+a continuous service time $\ell_j\in[\underline\ell_j,\overline\ell_j]$, and
+an item attribute $a_k\in[\underline a_k,\overline a_k]$. Its only row outside
+one facility is
+\begin{equation}\label{facility-lagrangian:attribute}
+ a_k\ge\sum_j(w_{jk}+t_{jk}z_{jk}),\qquad w_{jk}=\ell_j z_{jk}.
+\end{equation}
+The item objective term is $c_k h_k(a_k)$, with $h_k$ concave and nondecreasing
+on its declared domain. The implementation uses $h_k(a)=\sqrt{\eta_k+a}$,
+$\eta_k\ge0$ and $\underline a_k\ge-\eta_k$.
+
+At an exactly one-hot binary point, minimizing the item term gives
+$a_k=\max\{\underline a_k,\ell_j+t_{jk}\}$ for its assigned facility.
+This follows because the attribute row then has just one nonzero summand and
+the objective is nondecreasing in $a_k$. Its upper bound gives the cap
+$\ell_j\le\overline a_k-t_{jk}$ when $z_{jk}=1$.
+This substitution need agree with the original objective only on one-hot points.
+
+Two aggregate encodings are accepted. In the product encoding, there is a
+nonnegative continuous $n_j\in[\underline n_j,\overline n_j]$ with
+\[
+ \ell_j+n_j\ge\sum_iT_{ij}x_{ij},\qquad
+ s_j=\sum_k\sigma_{jk}u_{jk},\qquad u_{jk}=n_jz_{jk}.
+\]
+There are no other occurrences of $n_j$ or $s_j$ except their stated bounds and
+$q_j\sqrt{\epsilon_j+s_j}$. At fixed supplier and assignments, monotonicity
+sets $n_j=\nu_{ij}(\ell)=\max\{\underline n_j,T_{ij}-\ell\}$.
+The feasible service interval starts at
+$a=\max\{\underline\ell_j,T_{ij}-\overline n_j\}$; let
+$b=\min\{\overline\ell_j,\max\{a,T_{ij}-\underline n_j\}\}$.
+An empty interval supplies no option. This clamp handles a positive lower
+service bound lying beyond the net-lead-time kink.
+
+In the flow encoding, mean and variance flows obey
+\[
+ 0\le F_{ij}\le M_{ij}x_{ij},\quad
+ \sum_iF_{ij}+d_j=\sum_k\mu_{jk}z_{jk},\quad
+ 0\le d_j\le M_j(1-y_j),
+\]
+with an analogous system $F'$, $d'$, $\sigma$ for variance. The aggregate row is
+\[
+ s_j=\sum_iT_{ij}F'_{ij}-\sum_k\sigma_{jk}w_{jk},\qquad s_j\ge0.
+\]
+Both occurrences of every $\sigma_{jk}$ must agree exactly as stored.
+For an open block the unselected flows and slack vanish, so the selected flows
+equal the assigned totals. Hence $s_j=(T_{ij}-\ell)\sigma_j(S)$ and the linear
+flow costs become assignment costs. The privately relaxed capacities admit
+these totals. When $\sigma_j(S)>0$ the feasible interval is
+$[a,b]=[\underline\ell_j,\min\{\overline\ell_j,T_{ij}\}]$.
+If $\sigma_j(S)=0$, the aggregate is zero and the least service time is best.
+If $\underline\ell_j>T_{ij}$, that supplier admits only zero-variance items at
+$\underline\ell_j$. This case includes the empty set.
+
+\begin{lemma}\label{facility-lagrangian:endpoints}
+Suppose for every available item and supplier with $a\le b$,
+\[
+ \underline a_k\le a+t_{jk},\qquad
+ \overline a_k\ge b+t_{jk}.
+\]
+At fixed binaries, the privately relaxed block attains its minimum at $a$ or
+$b$. In the flow encoding zero-variance sets attain a minimum at $a$, even
+when they allow service times beyond $b$.
+\end{lemma}
+\begin{proof}
+On $[a,b]$ the item terms are $c_k h_k(\ell+t_{jk})$, concave in $\ell$,
+and the aggregate term is concave in an affine, nonnegative argument, or
+constant if $a$ is beyond the kink. Their sum is concave, so a minimum is at
+an endpoint. Beyond $b$ in the product encoding the aggregate is constant
+and the item costs do not decrease. In the flow encoding positive variance
+forbids $\ell>T_{ij}$; zero variance leaves a constant aggregate and
+nondecreasing item costs. The cap inequalities keep both endpoints admissible.
+\end{proof}
+
+Thus an option $r=(i,\ell)$ has
+\[
+ \alpha_{jrk}=d_{jk}+p_{ijk}+c_k h_k(\ell+t_{jk}),\qquad
+ b_{jrk}=\nu_{ij}(\ell)\sigma_{jk},
+\]
+with $\nu=T_{ij}-\ell$ in the flow encoding. The exceptional flow option
+above uses only zero-variance items and $b_{jrk}=0$.
+Duplicate endpoints are merged. A closed facility contributes $G_j(0)$;
+its private service variables have any feasible bounds-only completion.
+
+The cap premise ensures endpoint witness admissibility, not validity of the
+lower bound: dropping a binding cap only enlarges the private interval. The
+first implementation nevertheless refuses a service-time block with an interior item
+lower-bound kink or a binding item cap below $b$. Such blocks require
+additional candidates $\underline a_k-t_{jk}$ and $\overline a_k-t_{jk}$:
+partitioning at those points gives the same concavity proof. This is a valid
+extension, but is deferred because no target needs it. The fixed-lead-time
+core \eqref{facility-lagrangian:pattern} needs no service-time tests.
+
+\subsection{One sort prices a block}
+\begin{lemma}\label{facility-lagrangian:sort}
+For $a_k\in\mathbb R$, $b_k\ge0$ and $G$ as above, a minimizer of
+$a(S)+G(b(S))$ is among prefixes of the negative-$a$ items: first those with
+$b_k=0$, then those with $b_k>0$ in increasing order of $a_k/b_k$.
+Include the empty prefix. Ties may have any consistent order.
+\end{lemma}
+\begin{proof}
+Removing an item with $a_k\ge0$ cannot increase the value. Let $S^*$ minimize.
+If $b(S^*)=0$, the set of all zero-weight negative-cost items is at least as
+good and is a prefix. Otherwise concavity supplies a finite supergradient
+$\beta\ge0$ at $u^*=b(S^*)>0$, including a left support at a finite domain
+endpoint. Put $T=\{k:a_k+\beta b_k<0\}$. Then
+\[
+ a(T)+G(b(T))\le a(T)+\beta b(T)+G(u^*)-\beta u^*
+                 \le a(S^*)+G(u^*).
+\]
+The second inequality holds because $T$ minimizes the linear sum. It is a
+prefix, since its positive-weight items satisfy $a_k/b_k<-\beta$.
+The separate zero-aggregate argument covers $\sqrt u$ at zero without a finite
+right derivative.
+\end{proof}
+
+Only input-model binary fixings are retained. SCIP uses bounds captured at
+RELAXINIT, before presolve; discopt uses the declared model's bounds before
+family dispatch. Pricing ignores all later host-tightened bounds, including
+cutoff-dependent fixings. Presolve mappings affect only witness checking, not
+the independent original-model bound. No transformed bound or row is used
+to construct it.
+Thus the priced domains still contain every original feasible solution:
+ forbidden items are removed; required
+items form a set $F$ added to the constant and to the aggregate offset.
+Apply the lemma to $G(b(F)+u)$ on the remaining items. A forced item absent
+from an option makes that option unavailable. Supplier fixings and opening
+fixings select the corresponding options or closed pattern. Inconsistent
+fixings cause refusal; the feature does not infer infeasibility from them.
+Pricing costs $O(\sum_{j,r}|K_{jr}|\log(1+|K_{jr}|))$ per price vector.
+
+\subsection{Lagrangian bound and master LP}
+
+For any real multipliers $\lambda_k$, define
+\begin{equation}\label{facility-lagrangian:dual}
+ B_j(\lambda)=\min_{p\in P_j}\{C_j(p)-\lambda^Tz^p_j\},\qquad
+ L(\lambda)=c+\sum_k\lambda_k+\sum_jB_j(\lambda).
+\end{equation}
+The finite pattern set $P_j$ includes the closed and empty open patterns when
+allowed. Lemma~\ref{facility-lagrangian:sort} prices every open option with
+$a_k=\alpha_{jrk}-\lambda_k$. For every original feasible point,
+\eqref{facility-lagrangian:lower-model} and the one-hot rows give
+$f(v)\ge L(\lambda)$. Thus any price vector gives a valid lower bound.
+No convergence claim is needed to publish it.
+
+The full pattern master is
+\begin{equation}\label{facility-lagrangian:master}
+ \begin{split}
+ \min\quad &c+\sum_{j,p}C_j(p)\theta_{jp},\\
+ \text{subject to}\quad &\sum_p\theta_{jp}=1\quad(\text{each }j),\\
+ &\sum_{j,p}z^p_{jk}\theta_{jp}=1\quad(\text{each }k),\qquad\theta\ge0.
+ \end{split}
+\end{equation}
+\begin{proposition}
+When the master is feasible, its value is $\sup_\lambda L(\lambda)$.
+\end{proposition}
+\begin{proof}
+The dual has free facility prices $\gamma_j$ and item prices $\lambda_k$,
+with $\gamma_j+\lambda^Tz_j^p\le C_j(p)$ for every pattern. At fixed
+$\lambda$ the best $\gamma_j$ equals $B_j(\lambda)$. Strong duality applies
+to this finite feasible bounded LP. Feasibility follows from an original
+feasible point; if the algorithm cannot establish master feasibility it
+refuses a certificate and may still check a finite $L(\lambda)$ separately.
+\end{proof}
+
+The restricted master's minimization value is an \emph{upper} estimate of the
+full LP value. Its reported objective, infeasibility and reduced-cost status
+are never published as proofs. Column generation solves a restricted LP,
+prices all blocks at its proposed $\lambda$, and adds improving patterns.
+Closed and all-item options can seed the endpoint case; sparse graphs or
+fixings instead use an artificial-column Phase I. Artificial columns never
+count as original patterns, bounds or feasible incumbents. Budget exhaustion
+in Phase I causes refusal of the master route.
+
+In exact arithmetic, adding a truly negative-reduced-cost absent column until
+none remains terminates after finitely many additions and solves the full LP.
+This does not guarantee an integral master optimum. Even when the optimal
+value has an integral witness, a degenerate LP can return a fractional one.
+An integral master solution or compatible oracle minimizers propose a
+certificate; otherwise this version publishes the bound only. No tie search,
+restricted integer master or incumbent repair is included.
+
+The implied condition $\sum_jy_j\ge1$, when items exist, can strengthen an
+intermediate price bound by requiring one open block. If $o_j$ is the best
+open value and $B_j=\min(c_{0j},o_j)$, the strengthened value is
+$c+\sum\lambda+\min_j(o_j+\sum_{h\ne j}B_h)$, with an already forced-open
+block handled directly. It has the same LP supremum because the covering
+and convexity rows already imply an opening. The initial implementation
+uses \eqref{facility-lagrangian:dual}; this optional improvement is unnecessary
+when column generation reaches the full master value.
+
+\subsection{What certifies optimality}
+\begin{proposition}\label{facility-lagrangian:certificate}
+Let $D\le z^*$ be a certified bound and let $v^*$ be a point checked feasible
+in the original model, with an objective enclosure $f(v^*)\le U$. Then
+$0\le f(v^*)-z^*\le U-D$. In particular, exact equality certifies optimality.
+If true block minimizers at $\lambda$ cover each item once and their completion
+is feasible in the original model with cost $L(\lambda)$, they are optimal.
+\end{proposition}
+\begin{proof}
+Feasibility gives $z^*\le f(v^*)\le U$ and the lower certificate gives
+$D\le z^*$. For the second statement the multipliers cancel over the
+one-hot rows, so the completed cost equals the lower bound.
+\end{proof}
+
+An integral restricted-master solution need not be optimal. It is accepted
+only when the independent sandwich gives $U-D$ within the finish tolerance.
+Only then may it be submitted to the host. A nonclosing witness is discarded;
+there is no incumbent-only heuristic effect. If a dropped capacity binds,
+the original point check can fail even when the master is integral; then only
+the valid lower bound survives, and the host may find its own incumbent. The method makes no assertion that every
+accepted host incumbent lies above the exact-model bound: feasibility
+tolerances can admit a slightly lower objective.
+
+\section{Recognition and numerical contract}
+
+\paragraph{Structural gate.}
+This implementation admits minimization objectives only; maximization refuses. The
+first gate is a bounded iterative traversal of the objective, accepting only
+linear costs and nonnegative square roots of affine arguments. A unique free
+objective carrier with a monotone epigraph row may expose those terms; its
+coefficient, offset and scale are retained. No variable or row name establishes
+a role. Every nonobjective row must match the assignment, opening, supplier,
+attribute, aggregate, product or flow roles above. Rows stored with repeated
+columns are refused; a side infinite under the host's sentinel test (in SCIP,
+\texttt{SCIPisInfinity}) is never an equality. Affine premises
+stored as nonlinear constraints are refused in this version. Incidence checks
+account for every variable occurrence and objective coefficient.
+
+The accepted product encoding is the exact triplet
+$w+w'=P$, $0\le w\le Mz$, $0\le w'\le M(1-z)$, $M\ge0$.
+At either binary value this gives $w=Pz$ and $0\le P\le M$.
+Intersect these implied bounds with the stored bounds of $P$. Product upper
+bounds must be redundant over that effective interval; their lower bounds
+are zero. Supplier--assignment products use all three AND inequalities and
+bounds $[0,1]$, so they equal $xz$ at binary points. All other auxiliary and
+flow lower bounds are zero. Only $x,y,z$ and, in discopt, optional AND variables may be
+integer. In SCIP the AND auxiliaries must be continuous in $[0,1]$. The current
+service-time recognizers require strictly positive stored travel and variance
+coefficients; zero-weight core pricing and zero aggregate endpoint options
+remain supported. These are conservative grammar restrictions, not premises
+of the endpoint lemma. Unsupported products, extra integer service variables, negative
+aggregate weights and two-aggregate costs refuse.
+
+Flow big-$M$ and individual flow upper bounds and aggregate upper bounds are
+omitted from the private pricing model when their active-side capacities could
+bind; the zero-flow implications for unselected suppliers and closed blocks
+remain. The bound proof uses a relaxation explicitly, so a shortfall of one
+ulp is treated exactly like a larger capacity. Item caps, service bounds and
+product equalities remain as specified. The endpoint inequalities are proved
+on the stored data; a failed or undecidable comparison refuses. No model
+identifier, dimension, particular data value, reference optimum or saved price
+enters the gate or price selection.
+
+\paragraph{Certified arithmetic and sorting.}
+Stored binary64 coefficients mean their exact dyadic values, not the decimal
+numbers that happened to produce them. Algebra, interval endpoints and sign
+comparisons use those data. The endpoint formulas involve rational operations,
+minima and maxima and can be computed exactly within a bit budget. This avoids
+ambiguous cap, kink, supplier and endpoint comparisons. If the bit budget is
+exceeded the attempt refuses; it does not choose a side by a feasibility epsilon.
+
+For a fixed option and proposed finite binary64 $\lambda$, compute dyadic
+$\widehat a_k\le\alpha_{jrk}-\lambda_k$ and
+$0\le\widehat b_k\le b_{jrk}$ by outward operations. Include the forced-item
+constant and aggregate offset with the same downward convention. Then for
+every subset
+\[
+ \widehat a(S)+G_j(\widehat b(S))
+       \le (\alpha_{jr}-\lambda)(S)+G_j(b_{jr}(S)).
+\]
+Sort these \emph{fixed rounded data} exactly: for positive weights compare
+$\widehat a_k\widehat b_l$ and $\widehat a_l\widehat b_k$ as exact dyadic
+products. No floating-point division determines the order. Zero weights and
+the sign of $\widehat a_k$ are exact comparisons. This handles ties, subnormal
+numbers, cancellation around zero and ratios that would overflow. Each prefix
+is evaluated downward; the minimum of these lower evaluations is at most the
+minimum of the rounded-data problem by Lemma~\ref{facility-lagrangian:sort},
+and hence at most the true option minimum. Round the closed costs, fixed costs,
+objective constant, multiplier sum and sum of block bounds downward too.
+This proves the published $D\le L(\lambda)\le z^*$.
+
+Square-root enclosures require a proved primitive. One independent construction
+for rational $x\ge0$ is: for precision $p$, find the integer
+$m=\lfloor\sqrt{2^{2p}x}\rfloor$ by integer square root and exact comparisons.
+Then $m2^{-p}\le\sqrt{x}<(m+1)2^{-p}$, with equality handled separately.
+Native interval square root is also usable when it has this enclosure contract.
+NaNs, overflow, unavailable domains or invalid arithmetic refuse publication.
+A complete previously verified price bound survives an interrupted later price.
+LP feasibility tolerances never replace these certification steps.
+
+\paragraph{Original-point checks.}
+Reconstruct an exact rational witness from the selected patterns: set binary
+variables to exactly zero or one, attributes to their monotone minima, triplet
+variables to $Pz$ and $P(1-z)$, AND variables to $xz$, and selected flows to
+their assigned totals. In the flow encoding compute $s=(T-\ell)\sigma(S)$;
+its exact value at the unpooled endpoint is zero, avoiding subtractive
+cancellation. Closed blocks get feasible bounds-only service values, zero
+assignment products, flows and aggregates; complement products retain $P$. Check every original bound and row, including
+all deliberately relaxed capacities, on this complete witness.
+
+A row test has three outcomes using a certified enclosure of its residual
+and the host's actual acceptance rule: satisfied exactly, the candidate may
+continue; violated by more than the host's tolerance (including floating
+row-evaluation error), this candidate may be rejected; uncertain or within
+tolerance but not proved exact, the certificate attempt refuses. It does not
+exclude a branch, fix variables or declare infeasibility. Nonrepresentable
+rational continuous coordinates are rounded only after the exact witness is
+checked. The full binary64 point then passes the host's original and current
+checks, including bounds, integrality, domains and the original objective.
+This second check validates the submitted representation, not a rewritten model.
+
+Enclose the exact witness objective and the submitted point's objective outward.
+In SCIP set the free nonlinear objective carrier at an upward enclosure of the
+nonlinear terms, and set any fixed objective-constant variable. Account for
+the difference between native objective evaluation and these enclosures before
+claiming a gap. A native check alone does not establish exact mathematical
+feasibility or an exact zero gap. Its result never enlarges the interval $[D,U]$.
+No new row is added on original variables, so no unbudgeted tolerance allowance
+from a derived row is needed.
+
+\paragraph{Publication and termination.}
+Log $D$, the checked witness upper bound $U$ when present, and their gap in
+original objective units. A valid root bound requires no incumbent. Missing or
+invalid host bounds are not compared as proofs; preserve a stronger bound only
+when its validity is known. Never reject or repair an existing host incumbent
+because it lies below $D$. If that conflicts with displaying a primal--dual
+interval, retain the proof in separate statistics and leave ordinary status
+handling intact.
+
+For an accepted certificate, termination may use the host's documented
+objective comparison tolerance, explicitly reporting the proved $U-D$.
+In SCIP a new witness is eligible for submission only when its certified gap,
+after enclosed conversion to transformed objective units, is at most the
+absolute \texttt{numerics/epsilon} ($10^{-9}$ by default). Its original/current
+checks and native objective agreement still precede submission. Native
+agreement must be explained by certified rounding enclosures, not a relative
+tolerance.
+
+Root closure is a separate dual-bound check. Let $\widehat D$ be the
+outward-rounded transformed certificate and let $P$ be
+\texttt{SCIPgetSolTransObj} of SCIP's best accepted incumbent. Close only if
+\[
+ P\le\widehat D+\epsilon.
+\]
+Then publish SCIP's cutoff $C$, which satisfies $C\le P$. Since
+$\widehat D\le z^*_{\rm transformed}$, the published bound satisfies
+$C\le z^*_{\rm transformed}+\epsilon$. This is no looser than SCIP's ordinary
+absolute cutoff comparison; two separate epsilon allowances are not added.
+Any SCIP-accepted incumbent may supply $P$, including an incumbent below $D$
+or a duplicate of the proposed witness. No witness-identity eligibility test
+is imposed: a smaller cutoff only weakens the published lower bound. A native
+witness rejection with only a worse incumbent leaves the independent $D$
+available and does not close the root. Log that refusal separately from a
+duplicate witness, and retain both the original witness gap $U-D$, when
+available, and the stored-incumbent gap $P-\widehat D$.
+
+This is approximate optimality within the reported resolution, not symbolic
+equality. Discopt uses the caller's absolute/relative gap contract after the
+original witness checks and retains $D$ as the bound; it attempts no extra
+finish from an unchecked incumbent.
+Objective conversion to SCIP's internal scale and offset is itself enclosed
+downward, including cancellation with offsets; stepping down an arbitrary
+number of ulps of the final result is insufficient.
+
+\section{Implementation for each solver}
+
+Both implementations are justified by baseline timeouts and slow completed
+instances. The switches, default on, are
+\texttt{relaxing/facilitylagrangian/enabled=TRUE} in SCIP and
+\texttt{DISCOPT\_FACILITY\_LAGRANGIAN=1} in discopt. The decision uses class C:
+recognition has counted work limits, but its cost is weighed over the full set.
+The original declaration was class G. Its affected
+set is the structural matches above, independently of whether the bounded master
+finds a certificate. The affected census is eight native models, four data sets, in both solvers.
+Matching is recorded separately from action. In discopt action means that a
+closing witness was returned or the bound actually replaced the host bound;
+computing a redundant or conflicting bound is not action.
+
+The initial budgets are 100000 objective nodes/references, 1000000 row entries
+for recognition, 4096-bit exact arithmetic, 100000 retained master columns,
+1000 master iterations, 1000000 retained option--item coefficient entries,
+and 20000000 combined capture, recognition and pricing visits. Deterministic work caps govern normal completion. A wall-clock cap of the
+lesser of 10 seconds and 20\% of the remaining solve budget is a safety net only;
+log whether convergence, iterations, columns, pricing visits, arithmetic, the
+safety cap or the host deadline stopped the attempt;
+all stages charge the host deadline, including certification and checking.
+An incomplete price cannot replace a previous verified one. Preserve the exact
+finite binary64 price vector that produced the published certificate, including
+the zero vector when only its initial certificate survives. Reserve final
+certificate work before a proposal safety cap: proposals use at most 60\%
+of the remaining time and visit allowance, leaving the rest for the exact
+oracle. Rank proposal prices only to select the vector to certify; that
+floating score is never a proof. Discopt stops after 64 proposal iterations
+without a score above the initial certified bound, rather than spending the
+whole allowance on a clearly weak relaxation. A two-second proposal safety
+cap applies until the first estimated improvement; matched models still
+reserve their final certification allowance. Log master time separately. Budgets limit
+work, not the mathematical class. Gate cost outside the affected set must be
+measured as part of the class C cost assessment.
+
+\paragraph{SCIP.}
+A root relaxator captures original rows in its initialization callback after
+transformation and before presolve,
+reads the nonlinear objective through its carrier epigraph and retains an
+original-variable completion map. The NL reader's square roots are powers
+with exponent $0.5$; the carrier is not the complete objective when linear
+opening, assignment or flow costs remain on other variables. A separate LPI
+solves the restricted master with incremental columns and one thread.
+Use frequency zero and positive priority 2, ahead of the existing Benders
+relaxator at priority 1. Reject unchecked, local or modifiable constraints and active pricers.
+Check the nonlinear expression before converting affine rows to rationals.
+The first root execution is before its LP, so a costly native root relaxation
+cannot prevent bound publication. Publish a certified objective lower bound,
+not a lower bound on the nonlinear carrier alone. SCIP presolve preserves the optimal value. Therefore a bound proved on the
+captured original model remains valid for the transformed problem, even when
+continuous auxiliaries become multi-aggregated. Publish it only as a global
+root dual bound, never as a local node bound. Reapply that cached global
+certificate at the root after restarts without rerunning column generation.
+Use \texttt{SCIPtransformObj} for the original-to-transformed objective map;
+enclose its scale/offset arithmetic outward, including the original offset.
+An objective-offset/scale regression checks this conversion after presolve.
+Fixed, aggregated, negated and multi-aggregated variables do not cause a
+status-based refusal: SCIP owns the original-to-transformed solution mapping.
+Candidates use \texttt{SCIPcreateOrigSol} and pass native original/current
+checks before \texttt{SCIPtrySol}, and are submitted only when the proved gap
+meets the absolute submission tolerance above. Separately apply the single
+stored-incumbent comparison with $\widehat D+\epsilon$ for closure. Count
+failed closing attempts, native witness rejections and duplicates separately.
+Unsupported objective maps, exact-solve
+mode and sub-SCIPs refuse in this first implementation.
+
+Adding a plugin can reorder existing plugins tied in priority, even
+when the feature is off. Registration must leave the existing relaxator sequence
+unchanged after removing this plugin. Test both the inclusion sequence and
+the resulting default priority order, preserving the reference order of every
+existing tie, and compare deterministic off and inapplicable solves with the
+reference. Apply the same checks to every other plugin type touched.
+This addresses the plugin-order failure documented in benchmark PR~168.
+The current default list has only the Benders relaxator, so no other plugin
+type needs registration changes. The feature claims no nonlinear enforcement
+methods and prints the same activity marker specified below.
+
+\paragraph{Discopt.}
+Recognition, pricing, master proposals and certification live in
+\texttt{python/discopt/\_relax/facility\_lagrangian.py}.
+The first integration serves automatic dispatch through \texttt{Model.solve}. The recognizer reads the Python
+model's declared expression DAG before \texttt{\_canonicalize\_like\_terms}
+and before family dispatch. Extract the stored binary64 coefficients directly;
+do not re-associate sums or multiply coefficients into rounded intermediate
+products. Nested sums and negations require exact rational accumulation, and
+repeated columns are refused. Run before family dispatch so a
+checked certificate can return an optimal \texttt{SolveResult} without a tree.
+Use the HiGHS interface with serial simplex and parallel work disabled for the
+separate master. Initialize a one-thread scheduler when none exists; if another
+caller already owns HiGHS's global scheduler, borrow it for serial simplex
+without resetting or resizing it. Explicit multithreaded caller controls refuse
+this first integration.
+A nonclosing certificate has a solve-scoped bound with validity and root
+provenance, retained on budget exits even with no tree, no incumbent or a
+previous bound marked invalid. Current main's nuclear-bound scope and result
+retention provide relevant integration points, but their model-specific tests
+are not assumed to authorize this feature's bound. Caller-owned callbacks,
+explicit incompatible backends, decomposition objects, sensitivity/LLM solve
+options and warm starts refuse. The named absolute gap tolerance is resolved
+and validated directly from the bound public call, preserving explicit zero.
+Enable no unrelated cut-pool or solver behavior.
+
+Avoid new locals in hot solve entry frames and any wrapper when the switch
+is off: select the original callable at import time and put enabled work in
+its module. When enabled, replace the existing outer solve-depth wrapper,
+rather than adding one. That replacement has the same four locals, one closure
+slot and operand-stack capacity as the baseline wrapper. A preparation step
+checks necessary syntax, full recognition and caller controls, then returns
+before the unchanged ownership wrapper and ordinary solve body run. Thus all
+refused models retain the baseline call depth and frame footprint, including
+models that pass the necessary syntax screen. Feature work reduces the
+remaining native time allowance and is included in the reported prework,
+Python time and wall time, preserving the ordinary accounting identities.
+Recognition is solve-scoped, so saved bound methods cannot retain a stale
+recognition after model edits. Successful certificate results receive the
+usual problem fingerprint. Test baseline/off identity and NLP-heavy
+inactive timing as well as node counts; call-frame layout has caused costs
+that markers did not measure. The marker is exactly
+\texttt{[feature] name=facility-lagrangian applicable=<0|1> acted=<0|1> seconds=<float>},
+with proof values and other counters on separate lines. Discopt emits diagnostics
+on standard error so JSON-only standard output remains valid. The harness
+combines both streams, and parsing is checked with its feature parser.
+
+\paragraph{Measurement and tests.}
+Feature branches and the decision run use the frozen \texttt{baseline} tag.
+Composite envelopes is enabled in discopt main; record that distinction rather
+than treating main and baseline as equivalent. Any later interaction comparison
+with main retains its enabled features in both arms and is reported separately.
+At 600 seconds SCIP's medium product model already finishes in the baseline;
+SCIP's evidence at that horizon must come from speed and the primal--dual
+integral, not a medium-instance completion gain. The two largest bound changes
+alone do not meet the three-instance progress threshold.
+
+Required tests include exhaustive small-block pricing and full-master comparisons;
+zero weights/shifts, negative costs, empty blocks, forced items, supplier/opening
+fixings, equal and extreme ratios; a host cutoff-fixed assignment before the
+relaxator runs (the proof must still price the captured input bounds); endpoint clamps, tied lead times and cap
+equality/one-ulp failures; extra occurrences, duplicate columns and false infinite
+equalities; real auxiliary/flow/aggregate caps; and three-outcome witness checks.
+Check objective offsets, the carrier, rejected rounded completions, fractional
+masters, interrupted Phase I, incomplete pricing, no-incumbent/invalid-bound
+exits, restart publication, and proof/native objective disagreement. The inline
+fixed-lead-time core needs synthetic tests independent of the supply-chain
+encodings. Before queueing, both recognizers must activate on all eight native
+NL files; run the full 60-second on/off solves over the affected set, compare
+objectives/statuses and original residuals, run required fork tests including
+the discopt enabled suite, and establish identity outside the structure.
+
+\section{Scope and related work}
+
+The assignment decomposition for the service-time supply-chain model is already
+in You and Grossmann's work; their published approach uses piecewise-linear
+subproblem bounds. The concave one-aggregate sort is classical facility-pricing
+work, including Daskin, Coullard and Shen, and Shen, Coullard and Daskin.
+Endpoint minimization is the vertex principle for concave minimization, with
+Simpson's inventory rule a special case. The master identity is LP duality;
+the compatible-minimizer certificate is Everett's principle. The contribution
+here is their composition as a recognized, independently checked solver
+capability, not a new decomposition or an assertion of universal zero duality gap.
+The underlying model and its attribution can be checked in
+\href{https://egon.cheme.cmu.edu/Papers/MLSS_SCD_paper1.pdf}{You--Grossmann's preprint}
+and the
+\href{https://www.minlplib.org/supplychainp1_022020.html}{MINLPLib instance record}.
+
+For fixed lead times, the binary concave square-root epigraph has polyhedral
+extended polymatroid (Lov\'asz-extension) inequalities with sort separation,
+not a convex conic epigraph formulation. Continuous service time requires
+endpoint-choice variables and lifting for such inequalities. A full pattern master already gives the convex hull of each
+priced block in incidence/cost space. Replacing the oracle by another block-local
+convex relaxation cannot improve that hull, although host cuts coupling blocks
+can exceed the root Lagrangian bound. No dominance claim is made for every
+native root relaxation or for bounds after dropping genuinely binding capacities.
+Lagrangian reduced-cost fixing against an incumbent is the next extension;
+it needs a separate tolerance contract. Node hull cuts, two concave aggregates,
+capacity-aware pricing and exhaustive near-optimal pattern searches are separate extensions.
+They are not needed for the initial certificate route. Existing project pattern
+oracles use the same master/certificate concepts; reuse a sound landed engine
+if one exists at implementation time, without adding a speculative shared layer.

@@ -41,6 +41,7 @@ Solver bugs found in the work are reported upstream:
 | SCIP | [#281](https://github.com/scipopt/scip/issues/281) | not fixed: the public partial-solution count is missing from shared-library exports; internal calls are unaffected |
 | SCIP | [#282](https://github.com/scipopt/scip/issues/282) | not fixed upstream: expression cache tags repeat after freeTransform; the finite-image extension preserves borrowed-expression identities while active |
 | SCIP | [#284](https://github.com/scipopt/scip/issues/284) | not fixed upstream: incremental solution pricing can admit a false optimum; the frustrated-cycle implementation reprices gated candidates at admission |
+| SCIP | [#285](https://github.com/scipopt/scip/issues/285) | not fixed: symmetry computation can crash when presolving rounds are disabled; the fixed benchmark profile keeps the default presolving rounds |
 | SCIP | [#286](https://github.com/scipopt/scip/issues/286) | not fixed upstream: a cancelling objective offset can yield a suboptimal certificate; the frustrated-cycle implementation refuses publication in the tested large-offset regime |
 | SCIP | [#246](https://github.com/scipopt/scip/issues/246), [#247](https://github.com/scipopt/scip/issues/247) | none: performance only |
 | Discopt | [#1952](https://github.com/jkitchin/discopt/issues/1952)–[#1956](https://github.com/jkitchin/discopt/issues/1956), [#1958](https://github.com/jkitchin/discopt/issues/1958) | upstream [#1967](https://github.com/jkitchin/discopt/pull/1967), in `baseline` |
@@ -300,6 +301,11 @@ concurrently. Each discopt record stores the effective value as
   needs only the C library and libgcc_s of the system, not a recent
   libstdc++. Setup records the resolved environment in
   `~/minlp-bench-data/conda/discopt-deps.lock`.
+  Every discopt build, in both benchmark arms, also installs Clarabel 0.10.0
+  as an optional conic solver for features that opt in, such as
+  `DISCOPT_CHORDAL_SHOR`. The baseline does not import Clarabel and is
+  unaffected by its presence. This version needs only the pinned NumPy and
+  SciPy packages.
 - SCIP: SoPlex `v8.1.0` and PaPILO `v3.0.2`, the versions of the SCIP
   Optimization Suite 10.1.0; Ipopt 3.14.20 and Boost 1.92.0 from conda-forge
   ([env/scip-deps.yml](env/scip-deps.yml)). Compilers and CMake come from
