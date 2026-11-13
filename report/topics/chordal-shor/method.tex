@@ -463,8 +463,9 @@ certificate does not need either point to be feasible. The point may enter
 the ordinary incumbent pipeline, which alone decides acceptance.
 Discopt may try the optional objective and elastic SDP producers, then
 use the local NLP fallback only if neither supplied a certificate, all within
-the same grant. SCIP runs its local producer once at the root. There is no
-loop over fixed benchmark points or stored multipliers.
+the same grant. SCIP runs its local producer once at the root and may reuse
+that untrusted proposal for one later certificate attempt after the first
+incumbent. There is no loop over fixed benchmark points or stored multipliers.
 
 \begin{proposition}[When local multipliers suffice]
 Suppose the retained rectangular model has a KKT point $(\bar u,\bar p)$ with
@@ -972,10 +973,9 @@ The native high-precision test includes square evaluation. Unknown runtimes
 refuse this adapter too; it does not silently assume correct rounding of pow.
 
 \paragraph{SCIP.}
-The SCIP schedule below is provisional: a bounded retry after the first
-incumbent is under implementation and must be validated before queueing.
-The Discopt declaration and checked implementation are ready for their
-server comparison.
+The revised SCIP schedule below remains provisional pending coordinator
+re-check and a decision on the measured absence or presence of finite
+cutoffs. Discopt's clean implementation is queued for its server comparison.
 Use a default-off root relaxator, proposed parameter
 \texttt{relaxing/\allowbreak chordalshor/\allowbreak enabled}. Its only mathematical output is a
 checked transformed-objective cutoff or an accepted-point infeasibility
@@ -1004,22 +1004,52 @@ through a private NLPI problem built from the captured original variables,
 rows and bounds. The feature solves this NLP itself under the common grant;
 it does not assume an existing root NLP has run. Recheck signs and exact
 cancellation against the captured rows. A finite bound is consumed only as
-a supported root cutoff after downward conversion; a smaller bound returns
-\texttt{SCIP\_DIDNOTRUN} and does not raise the node lower bound. Register with priority
-at least zero and root-only frequency. This schedules it before the LP;
-it must solve the NLP itself under the shared grant. A relaxator executes
-at most once per node, so no incumbent retry is promised. Disabled callbacks
-return \texttt{SCIP\_DIDNOTRUN}. Missing NLP support,
-missing multipliers or an unproved acceptance adapter refuses. Call it once per solve at the root, including across restarts. The checked value bounds SCIP's internal objective,
+a supported global cutoff after downward conversion; a smaller bound returns
+\texttt{SCIP\_DIDNOTRUN} and does not raise the node lower bound. Register with
+priority zero and an initial root-only frequency. This schedules the initial
+attempt before the LP; it must solve the NLP itself under the shared grant.
+If the cutoff is infinite, solve the original-domain proposal NLP first.
+An accepted NLP witness then ends that initial attempt before acceptance-domain
+construction. If there is no witness, construct the accepted domain and try
+only the objective-free contradiction. Do not run an objective check while
+the cutoff is infinite. With a finite initial cutoff, construct the acceptance domain before the
+NLP, preserving cheap refusals when that domain is unsupported. The finite
+cutoff then permits the objective check.
+Missing NLP support, missing multipliers or an unproved acceptance adapter
+refuses.
+
+After a nonacting infinite-cutoff attempt with a complete proposal and
+remaining time and work, retain the captured original model and proposal.
+Catch the first \texttt{BESTSOLFOUND} event once. The event drops its own
+subscription and enables frequency one, requesting a retry at the first
+different ordinary node. Probing nodes cannot consume it. SCIP executes a
+relaxator at most once per node; this does not request a second call at the
+current root. At retry, restore the original frequency unless the caller has since fixed
+that parameter, and perform at most
+one more certificate check, using the same untrusted proposal. No second
+NLP is run. If native search finishes at the root, no retry is needed or
+promised. A fixed schedule or exhausted allowance prevents scheduling.
+The initial producer and both checks share the original five-second feature
+grant and the same remaining two-million-unit producer/checker work counter;
+there is no reset at retry. Recognition has its separate original work cap.
+End-of-solve cleanup drops any unconsumed event, restores the schedule and
+releases retained state. Disabled and refused models add no event subscription.
+The attempt count persists across restarts. Incremental marker times are
+summed by the harness, without charging the initial attempt twice.
+
+The checked value bounds SCIP's internal objective,
 which excludes \texttt{transprob->objoffset}. The external map is sense times
 scale times (internal plus transformed offset), plus original offset.
 Invert this map exactly, including epigraph allowances, subtract the offsets,
 and round the internal bound downward. Verify actual scheduling and bound uptake on
 local targets. Compare the downward internal value directly with
 \texttt{SCIPgetCutoffbound}; only a value at least that cutoff may return
-\texttt{SCIP\_CUTOFF}. No finite bound is installed otherwise. This forgoes
-partial bound progress in SCIP, retaining infeasibility and genuine cutoff
-opportunities.
+\texttt{SCIP\_CUTOFF}. The proof covers the entire original domain, so a
+successful later-node check also marks the root subtree with the supported
+\texttt{SCIPcutoffNode} route. Returning \texttt{SCIP\_CUTOFF} alone would
+cut only the current later node. No weaker finite bound is installed.
+The retry makes a finite-cutoff check reachable after an incumbent; it does
+not guarantee that its bound reaches that incumbent's cutoff.
 
 For the infeasibility outcome return \texttt{SCIP\_CUTOFF} from the root
 relaxator after the strict accepted-point check and witness guard. SCIP's
@@ -1040,42 +1070,58 @@ the root with bound 539.71 through all five seeds, while off reached
 570.7--572.7. The 0014r and fixed-node 0009r runs also became worse.
 These were integration regressions despite valid mathematical bounds.
 
-The implementation now consumes a finite certificate only when it reaches
-the cutoff. All other checked finite proposals leave the node and LP bounds
-unchanged. This is a deliberate strength trade-off rather than an LP-row
-installation, and removes the source of the search regression. A full
-on/off campaign covers all 22 models at seeds 0--2, with seeds 3--4 also on
-the three affected rectangular twins (144 solves). All processes exit normally,
-with eight harness-verified completions, three unverified infeasibility
-results and 133 limits; none violates a reference bound. All five 0030r seeds
-leave the root, reaching 1070--1353 nodes and bounds 570.66--572.65 with the
-switch on, compared with 1069--1427 nodes and 570.69--572.65 off.
-Four 0009r seeds finish with exactly the same objective, node count and LP
-iterations in both arms. Seed 3 reaches the time limit in both arms, with
-bounds differing by less than $4\cdot10^{-7}$. Nine separate 2000-node
-comparisons on the three rectangular twins (seeds 0--2) have identical
-status, objective, bound, nodes and LP iterations.
+The implementation consumes finite certificates only at cutoff and leaves
+all other node and LP bounds unchanged. The earlier once-before-LP schedule
+could not use finite certificates on A: the initial power-flow cutoffs were
+infinite, while the four polygon objective adapters refused before checking.
+Its only measured gain was the 0057p infeasibility proof.
+The revised one-shot first-incumbent schedule makes the finite check
+reachable later, under the same total grant.
 
-Time-limited progress can still regress because the proposal consumes time.
-The following are the largest observed reductions of the final lower bound
-(on minus off) for each affected model with a negative difference; these
-are local diagnostics, without a noise-based causal claim:
-\begin{center}
-\begin{tabular}{lrr}
-Model & Seed & Lower-bound difference \\
-\hline
-\texttt{powerflow0009p} & 0 & $-10.971$ \\
-\texttt{powerflow0009r} & 3 & $-3.74\cdot10^{-7}$ \\
-\texttt{powerflow0014r} & 0 & $-0.03774$ \\
-\texttt{powerflow0030r} & 0 & $-0.12853$ \\
-\texttt{powerflow0057r} & 1 & $-150.077$ \\
-\texttt{polygon25} & 1 & $-0.01030$ \\
-\texttt{polygon50} & 2 & $-0.25271$ \\
-\end{tabular}
-\end{center}
-Both 0300 codings spend about five seconds without acting and process fewer
-LP iterations. The finite-bound scheduling regression is removed; proposal
-cost and time-limited progress losses remain a risk for the decision run.
+The final 60-second on/off campaign covers all 22 models and seeds 0--2
+(132 solves). All processes exit normally, with six reference-verified
+completions, three unverified infeasibility results and 123 limits; no result
+violates a reference. Every 0030r run branches beyond the root. The switch-on
+bounds are 570.96--573.02, compared with 570.87--573.02 off.
+
+The retry executes on both codings of 0009, 0014, 0030 and 0039, at all
+three seeds: 24 finite-cutoff checks, all at later nodes. None reaches the
+cutoff. For example, 0009p checks about 5285.4614 against an incumbent cutoff
+5296.6862; 0039p checks about 8527.0108 against 41869.0515. Making the route
+reachable therefore produces no finite-cutoff gain on A with this producer
+and these accepted-point bounds. The only activation remains the 0057p
+objective-free infeasibility proof, at all three seeds. SCIP is not queued;
+the coordinator will decide whether to retain only that infeasibility route.
+No finite-cutoff benefit is claimed.
+
+The initial feasible-witness path costs about 0.52--0.59 seconds on the 0118
+twins and avoids acceptance construction there; no native incumbent requests
+a retry on these runs. Both 0300 codings still spend about 5.01 seconds
+without acting. The cached proposal is reused, so the retry adds no second
+NLP. Polygon adapters retain acceptance-first order at finite initial cutoffs:
+unsupported objective domains refuse before an NLP call. Their measured
+feature costs range from about 0.005 to 0.214 seconds.
+
+Nine rectangular off/on comparisons at 2000 nodes (three models, seeds
+0--2) match status, objective, bound, nodes and LP iterations exactly.
+Fifteen baseline/off/repeated-off/on-refused comparisons on the five required
+outside controls also match. The final full-run lower-bound reductions
+(on minus off, largest per model) are: \texttt{polygon100} (seed 0, $-0.0264617$); \texttt{polygon25} (seed 0, $-0.0102069$); \texttt{polygon50} (seed 0, $-0.111659$); \texttt{powerflow0009p} (seed 2, $-7.24496$); \texttt{powerflow0014r} (seed 0, $-0.0757658$); \texttt{powerflow0039r} (seed 2, $-4.34627$); \texttt{powerflow0057r} (seed 1, $-152.694$).
+
+To identify the loss causes, near-limit node caps reproduce the largest
+non-root-limited losses: 2301 nodes on polygon25, 770 on polygon50, 6075 on
+0009p, 14575 on 0014r, 395 on 0039r and 228 on 0057r, at the seeds listed
+above. Off, repeated-off and on match status, objective, bound, nodes and LP
+iterations exactly in all twelve comparisons. The measured search is
+unchanged in these controls; the 60-second losses come from charged feature
+time and timing noise. Polygon100 remains root-limited: its objective
+adapter refuses before the NLP and adds no row, bound or event.
+
+
+The earlier root stall is absent. Timing noise remains visible even without
+this feature: identical off runs of 0009p in the independent re-check differed
+by seven lower-bound units at 60 seconds. These diagnostics identify the
+source of the observed losses; they establish no server performance benefit.
 
 \paragraph{Native local validation.}
 Discopt's final campaign uses the approved plain-wheel benchmark recipe with
@@ -1103,15 +1149,22 @@ harness; the exact accepted-point check and witness veto supply its evidence.
 These are local implementation diagnostics, not a server timing decision.
 
 The exact/native SCIP tests and all 42 focused Discopt regressions pass.
+The new native tests exercise a real second-node retry, global root-subtree
+cutoff under a later objective limit, a nonacting retry, time and work
+exhaustion, a single NLP call, schedule restoration, cleanup and an
+infinite-cutoff witness that avoids an otherwise refused acceptance domain.
+The epigraph multiplier and error zeroing on the feasibility route and the
+objective cap are defensive: their equivalent surviving mutations are
+explained in the code comments, rather than assigned artificial failure tests.
 Discopt's full switch-on suite with the pinned package has 18927 passes
 and only the six saved baseline failures (three checkout/wheel-link checks
 and three unavailable cyipopt checks), with no new failure. Final Discopt
 frame comparisons include every wrapper, local, cell, free variable and
-stack size against the frozen baseline, off and on for refusals. All 30
-final deterministic baseline/off/refusal comparisons across both solvers
+stack size against the frozen baseline, off and on for refusals. Discopt's
+15 baseline/off/refusal comparisons and SCIP's 15 fresh outside controls
 preserve status, objective, bound and nodes, and SCIP LP iterations too.
-Three repetitions of the five required baseline/off/on timing controls
-are complete. Discopt's median off/baseline ratios range from 0.993 to 1.023 and
+The earlier three repetitions of the five required baseline/off/on timing
+controls remain local diagnostics; the fresh retry identity checks are above. Discopt's median off/baseline ratios range from 0.993 to 1.023 and
 on/baseline from 0.969 to 1.045. SCIP's printed medians on the three arms
 are 0.79/0.82/0.78 seconds on \texttt{prob09}, 0.23/0.23/0.24 on
 \texttt{st\_e04}, and 0--0.02 on the remaining controls.
