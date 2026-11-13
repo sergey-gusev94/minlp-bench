@@ -12,8 +12,13 @@ with short-cycle and arbitrary-cycle searches under edge, scan, row and
 length budgets, with or without side constraints. It keeps the
 original objective and constraints. It introduces no product columns, changes
 no existing separator parameter, and does not change variable types. The bound
-remains useful when presolve has factorized products or the root LP does not
-finish. Cuts require a verified map to existing product columns.
+remains mathematically valid when presolve has factorized products or the
+root LP does not finish. Cuts require a verified map to existing product
+columns. Default SCIP uses root cuts without publishing the independent
+floor: its pseudo-objective propagator otherwise turns that floor into a
+carrier bound and flattens the LP objective. Discopt reports the independent
+certificate separately and seeds only a verified native tree; it adds no
+dense objective-floor row to an opaque MILP.
 
 This is a solver implementation of classical cut-polytope inequalities and
 fractional packing, not new polyhedral theory. The mathematical sources are
@@ -717,8 +722,11 @@ pricing adapters must both pass before publication. Refuse fixed-expression
 substitutions until their accepted bound excursions are paid for; exact
 substitution on the declared box alone does not establish that contract.
 
-The stored certificate is in original minimization objective space. SCIP
-publishes only in \texttt{SOLVING}, at the first root focus before its first
+The stored certificate is in original minimization objective space. The
+following SCIP publication rules apply to the optional diagnostic parameter
+\texttt{separating/frustratedcycles/bounds=TRUE}; its default is false.
+The default feature adds cuts without this independent floor. In the
+diagnostic mode SCIP publishes only in \texttt{SOLVING}, at the first root focus before its first
 LP. Enclose the conversion with the final objective sense, positive scale
 and original/transformed offsets after presolve, and pass its transformed
 minimization lower endpoint to \texttt{SCIPupdateLocalLowerbound}. For
@@ -843,18 +851,18 @@ Gate costs over \texttt{full} must justify any later class G declaration.
 Implement shared capture/certification data with one separator
 \texttt{frustratedcycles}; switch
 \texttt{separating/\allowbreak frustratedcycles/\allowbreak enabled}, default false. The separator initialization callback captures the original model before
-binary-product reformulation. A shared event handler computes or retains the short
-packing during setup, but publishes only at the first focused root in
-\texttt{SOLVING}, before its first LP. It needs no new presolver or propagator
-in the priority-sorted plugin lists. Compute the long packing once there,
-under $10^8$ arc scans, $\varepsilon=0.2$, and one million recorded edge
-incidences. Packing may retain long cycles or verified even-degree
-odd-parity walks within this storage cap; the 32-edge emission limit below
-applies only to LP rows. Retain and publish a
-checked prefix before entering further root work. Never wait for \texttt{AFTERLPLOOP} to publish it. Do not tighten
-the carrier: that could block SCIP's existing dual aggregation and integral
-objective detection. No lattice-pruning gain from that existing mechanism
-is credited to this feature.
+binary-product reformulation. A shared event handler computes the short
+packing at root focus to propose small supports. It needs no new presolver
+or propagator in the priority-sorted plugin lists. Default operation neither
+publishes an independent node floor nor computes unused long packing.
+SCIP's pseudo-objective propagator uses the global dual bound to tighten
+objective-bearing columns. On a carrier model, an independent floor can
+therefore create a flat LP face before ordinary cut separation and branching.
+Stronger reported root bounds then need not imply better LP search.
+The diagnostic bounds parameter retains the fully paid publication adapter
+and computes long packing once under $10^8$ arc scans, $\varepsilon=0.2$
+and one million recorded edge incidences. It is excluded from the default
+candidate settings. No carrier bound is tightened directly by this feature.
 
 Build the product map from live two-operand AND constraints and supported
 fixed or integer affine substitutions; use nonlinear-handler auxiliaries for
@@ -864,7 +872,7 @@ factorization or create replacement products. Rebuild mapping after restarts.
 
 Register the separator last in the default separator inclusion block, after
 \texttt{rapidlearning}, with unique priority $-10001$ and delay enabled.
-Use frequency five, with an internal root/depth filter as stated below.
+Use frequency zero (root only), with an explicit root-depth check.
 A source-list simulation using SCIP's actual pointer sort preserves the
 projection onto all existing separators on both current main and baseline.
 It preserves each version's own mixing/impliedbounds order; those orders
@@ -879,21 +887,19 @@ using stable order restoration if insertion alone does not suffice.
 Unique priority alone is insufficient. This retains the requirement from
 PR~\#168.
 
-At the first delayed root call compare the short certificate
-against the then-current LP bound; this is a runtime comparison, not a
-prediction from stored baseline root bounds. Add small full-map supports
-(at most 1000 rows and one quarter of current LP rows) to the root LP;
-otherwise offer only verified, violated support rows to the pool. Separate
-triangles and chordless four-cycles at the root, at most 500 rows per round
-and 2000 additional rows in total. Charge every short-search pass against
-a cumulative $10^8$ root wedge-visit cap, even if it emits no rows; skip an
-unchanged mapped LP vector. The long route uses its oracle
-at the root and at depths divisible by five: at most 32 edges per emitted
-cycle, $2|V|$ rows per root round, at most 10000 long rows per solve,
-$2\cdot10^8$ root arc scans in total,
-and $2\cdot10^6$ scans and 100 rows per eligible node. Root work caps
-are cumulative over all root rounds and restarts in a solve. Unsupported or
-inefficacious rows are skipped; any cap destroys completeness, not validity.
+Separate only at the root. A solve may use at most 100 changed LP vectors
+and submit 2000 rows in total across restarts, with at most 100 per call.
+Offer verified short packing supports first, then triangles and chordless
+four-cycles, then oracle cycles of at most 32 edges. Each row must pass the
+native efficacy test and the global pool's duplicate check. Submit it without
+forcing selection, and retain it in SCIP's global cut pool so native
+selection, reuse and ageing handle later rounds and nodes. The feature runs
+no shortest-path oracle at nonroot nodes; the pool may reuse an existing
+global row there. Charge short scans to a cumulative $10^8$ wedge-visit
+budget and long scans to a cumulative $2\cdot10^8$ root arc budget.
+Skip unchanged mapped LP vectors. The row, round and scan caps destroy
+completeness, not validity. They also avoid carrying thousands of repeated
+root proposals into the native LP.
 
 \paragraph{Discopt.}
 Use one module under \texttt{python/\allowbreak discopt/\allowbreak \_\allowbreak relax/\allowbreak } with switch
@@ -915,11 +921,11 @@ backend LP value. Require that certificate before seeding; a reporting-only
 or failed acceptance adapter must not seed the tree. Document this exception
 at the call site; it does not admit other engines' bounds or enable general
 root-cut reuse. Preserve stronger valid node bounds and existing
-uncertified-region bookkeeping. On an opaque
-HiGHS MILP route, add a verified global objective-floor row in its internal
-units; use the pre-MILP incumbent gap test when it already closes. No
-callback support is assumed. If that backend cannot consume the bound
-safely, identify that route as reporting-only rather than claiming pruning.
+uncertified-region bookkeeping. On an opaque HiGHS MILP route the
+independent certificate is reporting-only: no dense objective-floor row is
+added and no pruning through an unavailable callback is claimed. This
+keeps the LP objective's search gradient rather than flattening it at an
+external floor.
 The feature is a completed preparation step before ordinary solving, returning
 either a result or a refusal with the remaining time. Do not wrap
 \texttt{Model.solve} or \texttt{solve\_model}. Preserve their ordinary call
@@ -947,13 +953,24 @@ version. Missing columns skip individual rows. Existing row caps
 remain in force. On any adopted all-binary MILP route with a full verified product map,
 including constrained models, run a root HiGHS LP cut
 loop before handing the MILP to HiGHS, since that route has no cut callback.
-Use at most 100 rounds, the same length/row limits, and ten percent of the
-remaining solve budget in timed mode. In deterministic mode the component
+Use at most two cut batches and a final measurement LP, and ten percent of
+the remaining solve budget in timed mode. Each batch contains at most
+$\min(100,\max(1,\lfloor m/20\rfloor))$ rows for the initial row count
+$m$. There are no unconditional support insertions. Prefer shorter cycles,
+require violation exceeding both $10^{-6}$ and $10^{-4}$ times the row's
+Euclidean norm, and retain every numerical acceptance payment. These
+floating scores only filter proposals; the reconstructed row proves validity.
+Keep the trial rows only if their certified LP dual bound improves the
+independent paid floor by more than $10^{-6}\max(1,|B_{\rm acc}|)$.
+Otherwise remove the whole trial suffix before ordinary solving. This
+runtime usefulness test avoids paying a basis cost for rows that do not
+improve the already available global bound. Record initial, trial and kept
+LP bounds, matrix size, LP iterations and work separately. In deterministic mode the component
 time slice is neutralized, while the caller deadline and fixed arc/row caps
 remain active. A compiled sparse shortest-path kernel implements long
 separation and packing; Python rebuilds and checks certificates. Its packing cap is $10^8$ arc scans, with the same support
-storage cap. Publish the first checked prefix before the root cut loop, and
-retain the best later prefix. On fallback models, including box-variable
+storage cap. Retain the first checked packing certificate before the root cut loop, and
+use the best later prefix for reporting and any verified native tree seed. On fallback models, including box-variable
 quadratics, the independent bound is available even when no cycle LP runs.
 No new box-to-binary, symmetry fixing, carrier substitution or product-column
 integrality reduction is bundled into this feature.
@@ -977,18 +994,20 @@ Fortet/MILP, original verifier and spatial/kernel pricing paths, including
 snapped and repaired incumbents, representability retries and missing
 Jacobians. Include the forced-restart offset/witness measurement above;
 an arithmetic-only conversion check does not discharge it.
-Check first-root and restarted-root bounds before any LP and
-a timeout before root focus; compare every published endpoint in original
+For SCIP's bound-enabled diagnostic mode, check first-root and
+restarted-root bounds before any LP and a timeout before root focus; compare every published endpoint in original
 and transformed units. Check Discopt's bound changes pruning/gap termination
 and survives early exits even after model replacement. Exhaustively compare small
 quadratic boxes with their binary corners and exact packing bounds.
 
-On real completion/speed targets verify the transformed full map and the LP
-bound immediately after support insertion. Run 60-second on/off solves on the
+On real completion/speed targets verify the transformed full map, the LP
+bound before separation, and the bound after each retained cut batch. Run 60-second on/off solves on the
 whole affected set before declaring the feature ready; compare original
 optima and statuses. Run the protocol's off-check and the Discopt suite with
 the switch on. Verify marker parsing: a published bound counts as
-\texttt{acted=1} even when the separator later adds nothing; extra counters
+\texttt{acted=1} even when the separator later adds nothing. An unused
+native certificate is not an action, including after a final refusal; count
+actual tree seeding, retained rows, or an improved reported bound. Extra counters
 belong on separate lines. Emit an aggregate feature marker whose seconds include capture, events,
 packing and separation; separator timing alone omits the event work. Log
 root LP bound, independent bound, publication
@@ -1048,10 +1067,10 @@ arcs, within the proposed root scan budget. This is full-map relaxation
 headroom for Discopt: its 1520 Fortet products need 4560 rows, below the
 6000-row guard. SCIP's default factorization removes the hub's individual
 product columns, so this experiment supplies no SCIP cycle-LP benefit
-claim. No hub-free SCIP cycle LP has been measured. SCIP retains only
-individually mapped cycle rows and the independently certified block-paid
-bound; its native benefit, map coverage, delayed rounds and LP cost remain
-implementation tests.
+claim. No hub-free SCIP cycle LP has been measured. SCIP's default retains only individually mapped cycle rows; the
+independently certified block-paid floor is a diagnostic control, with no
+default benefit claim. Native map coverage, root rounds and LP cost must be
+measured.
 
 The lead's exact checker, which shares the screen's normalization, verified a dual certificate for the cycle LP of
 \texttt{sporttournament24}: its mathematical upper bound is
@@ -1077,26 +1096,30 @@ The continuous-endpoint extension gives $449$ on \texttt{edgecross10-060}
 and $63$ on \texttt{edgecross14-039}, which the binary-only search misses.
 Original-model acceptance margins still apply at publication.
 
-The completion and speed case on \texttt{edgecross} concerns existing product
-columns, with a separate independent-bound case on larger factorized models.
+The default SCIP completion and speed case concerns existing product
+columns. No default independent-bound benefit is claimed on larger
+factorized models.
 Identify those models from surviving factorized auxiliaries and their
 defining rows in SCIP's presolved problem; the original degree-at-least-50
 screen is only a risk count and is not a factorization census.
 The first-root inventory over the 231 native switch-on solves finds 25
 models with surviving factory-recorded auxiliaries and defining rows;
-23 publish the paid independent floor. This is a census of the actual
-first-root witnesses, not a prediction from the original graph degree.
+23 publish the paid independent floor in bound-enabled diagnostic controls.
+Default operation leaves that publication disabled. This is a census of
+actual first-root witnesses, not a prediction from the original graph degree.
 Native records confirm two surviving blocks and eight defining rows on
 \texttt{faclay33}, and eight blocks and 32 rows on \texttt{faclay35}; the
-paid independent floors are published on both. The structural recognizer
+diagnostic paid independent floors are published on both. The structural recognizer
 also admits \texttt{faclay60}, whose independent publication refuses at the
 native witness work budget, and \texttt{ising2\_5-300\_5555}, whose
 publication refuses at the objective-conversion guard. The latter still
 receives cycle rows. No independent-bound benefit is claimed for those two
 native refusal paths.
 On \texttt{sporttournament}, short-cycle packing is insufficient; long-cycle
-rows are the completion mechanism. SCIP's bound-only movement there is not
-assumed to meet the progress route's primal-dual-integral requirement.
+rows are the proposed completion mechanism. A sound row allowance can leave
+a small fractional gap near an integral incumbent, so a stronger root bound
+alone does not establish a completion. SCIP's diagnostic bound-only movement
+is not assumed to meet the progress route's primal-dual-integral requirement.
 Completions and speed must be measured. Local LP or packing experiments make
 no timing claim and do not establish the promised number of completions.
 SCIP time-limit rows already below relative gap $10^{-4}$ are listed apart
