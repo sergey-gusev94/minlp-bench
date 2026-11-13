@@ -159,6 +159,16 @@ class FeatureMarkerTest(unittest.TestCase):
                 })
                 self.assertEqual(parse_features(line.rstrip() + " rows=134\n"), {})
 
+    def test_dualgap_native_incumbent_only_action(self):
+        # Captured from the native deferred-call regression: successful storage
+        # is an action even when neither a bound nor a fixing is published.
+        text = (DATA / "dualgap_incumbent_only_scip.txt").read_text()
+        self.assertIn("published=0 incumbents=1", text)
+        self.assertIn("fixings=0", text)
+        feature = parse_features(text)["dual-gap-budgets"]
+        self.assertEqual((feature["applicable"], feature["acted"]), (1, 1))
+        self.assertGreater(feature["seconds"], 0)
+
     def test_lines_aggregate_per_name(self):
         text = ("output\n"
                 "[feature] name=gate applicable=1 acted=0 seconds=0.25\n"
