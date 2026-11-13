@@ -461,8 +461,10 @@ It uses the model's own domains, before FBBT, OBBT or branching restrictions.
 It may start from an ordinary incumbent or a structural flat start; the
 certificate does not need either point to be feasible. The point may enter
 the ordinary incumbent pipeline, which alone decides acceptance.
-Discopt may make one further proposal within the same total budget; SCIP
-runs its producer once at the root. There is no loop over fixed benchmark points or stored multipliers.
+Discopt may try the optional objective and elastic SDP producers, then
+use the local NLP fallback only if neither supplied a certificate, all within
+the same grant. SCIP runs its local producer once at the root. There is no
+loop over fixed benchmark points or stored multipliers.
 
 \begin{proposition}[When local multipliers suffice]
 Suppose the retained rectangular model has a KKT point $(\bar u,\bar p)$ with
@@ -611,19 +613,14 @@ from an incumbent is included. Such an extension would require a proved
 upper bound at least as large as the true optimum, together with all native
 acceptance allowances.
 
-SCIP requires a certificate in its transformed objective and for its actual
-accepted premises. Read transformed active rows and the active tolerance
-settings. Never carry an original-row certificate through a rounded
-presolve substitution without rechecking the resulting identity and
-allowances. Zero-fixed reference coordinates can be embedded as zeros;
-merged flows, zero-fixed flows, ranged balances and fixed reference angles
-are admitted as above. Other substitutions that break the admitted separable
-homogeneous form refuse. Presolved norm and network boxes require the same
-acceptance justification as rows; a rounded bound tightening is not an exact
-consequence of the source model merely because presolve produced it.
-An objective epigraph contributes its own accepted-row allowance. A model
-whose active representation cannot be matched safely simply receives no
-certificate.
+SCIP checks the captured original rows and bounds under its actual
+acceptance settings. It converts only the final objective value to the
+transformed objective, exactly, including both offsets. No presolve
+substitution or tightened transformed box becomes a certificate premise.
+Every premise must be checked and enforced, global, nonmodifiable, nondynamic
+and nonremovable; any unsupported constraint flag refuses the whole capture.
+Merged flows and fixed references in the captured source are admitted by the
+stated grammar, without inferring provenance from names.
 
 \begin{proposition}[Acceptance allowance]
 Suppose every accepted point lies in certified expanded intervals
@@ -777,9 +774,10 @@ exists and the attempt refuses. Positive overflow may return
 $\mathrm{DBL\_MAX}$ after exact comparison. A negative subnormal rounded to
 negative zero needs a downward step.
 Recognition uses a private snapshot and cannot mutate native model caches.
-The bound and its model signature are private to the solve. Install a
-finite-bound certificate only if it strengthens an existing valid bound or
-supplies a previously absent finite bound. The additional infeasibility
+The bound and its model signature are private to the solve. Discopt installs
+a finite-bound certificate only if it strengthens an existing valid bound or
+supplies a previously absent finite bound. SCIP consumes it only when it
+reaches the current cutoff; otherwise it changes no stored node bound. The additional infeasibility
 outcome requires~\eqref{chordal-shor:farkas-acceptance} and the witness guard;
 activity records either a bound installation or that outcome. Any failed
 assumption, nonfinite proposal, exhausted work allowance, changed tolerance
@@ -789,8 +787,9 @@ bound remains available after a later failed attempt.
 \section{Implementation and validation}
 
 Both solvers have unfinished affected models in their baselines, so both
-receive an implementation. This is class C initially: exact recognition and
-arithmetic have bounded work, but a cheap outside gate has not been measured.
+receive an implementation. This is class C: exact recognition and
+arithmetic have bounded work. Discopt has a bounded syntactic screen, but two
+measured outside cases still exceed one second, so class C is retained.
 The structural affected set consists of full-set models satisfying the
 network grammar above, independently of whether an oracle succeeds or a
 runtime budget refuses. The source census has 18 power-flow models, nine in each coding.
@@ -804,15 +803,20 @@ and 18 Discopt models.
 The frozen-SCIP presolve census checked those source candidates. The
 implementation captures original rows for both outcomes, which avoids a
 feasibility map through presolve. The Phase 2 census ran the production native
-recognizers over all 1609 entries of \texttt{sets/full.txt}. Longer runs of the
-same gate and exact source support checks resolved resource refusals; no
-unresolved structural cases were excluded. Large power-flow members remain
-in this conservative set even when the production work limit prevents action.
+recognizers over all 1609 entries of \texttt{sets/full.txt}. Extended structural
+checks and exact source support checks resolved resource refusals using the
+same algebraic premises; no unresolved structural cases were excluded.
+The bounded screen and work limits can refuse a structurally admitted model
+without removing it from A. Large power-flow members remain in this
+conservative set even when the production work limit prevents action.
 
-The proposed common limits are two million visited references or exact
-arithmetic work units for recognition, 32768 terms per row, 16384-bit
+The production common limits are two million visited references or exact
+arithmetic work units for recognition, a 32768-term multiplication-expansion
+cap, 16384-bit
 rational numerators and denominators, and two million additional certificate
-work units. Charge generated terms, copying and factor-residual products
+work units. Discopt also enforces the term cap at every expanded expression
+boundary, including affine addition. SCIP directly captured linear rows are
+bounded by the global reference allowance rather than a per-row term cap. Charge generated terms, copying and factor-residual products
 before allocating or computing them. Factor storage and cubic work have to
 fit this remaining allowance. A total feature time grant is at
 most the smaller of 5 seconds and one tenth of the remaining solve budget;
@@ -835,9 +839,26 @@ A dense matrix or quadratic scan is not justified by sparse clique counts. No us
 assumed on models that hit them.
 
 \paragraph{Discopt.}
+Before full exact expansion, a cheap syntactic screen requires a sin/cos atom
+or a literal two-square norm seed. It retains at most three monomials per
+expression node, visits at most 20000 references and considers at most 32768
+rows. Shared nodes are memoized; failed syntax or a screen budget refuses.
+This screen is only a bounded necessary-pattern search, never a proof of
+admission. A remains the conservative source-defined structural set.
+The repeated scan covers all 1609 full-set entries. Among 1590 measured
+models outside A, gate time totals 7.256 seconds (previously 102.526), with
+median 0.0614 milliseconds, 95th percentile 19.50 milliseconds, 99th
+percentile 33.88 milliseconds and maximum 1.555 seconds. Seven exceed
+0.1 seconds and two exceed one second; previously 78 and 35 did so.
+One other outside model fails native import before feature execution and
+has no measured gate time; its source grammar exclusion was checked
+separately. Import time is excluded from all these gate measurements.
+The remaining slow refusals are not hidden by the screen or removed from
+the costly-gate assessment.
+
 Use \texttt{DISCOPT\_CHORDAL\_SHOR=1}, default off, with an isolated module
 under \texttt{discopt/\_relax/}. Add a separate optional extra for
-\texttt{clarabel==0.11.1}, imported only after the enabled structural gate.
+\texttt{clarabel==0.10.0}, imported only after the enabled structural gate.
 Construct its standard conic form directly with SciPy sparse matrices,
 quadratic cost and clique PSD cones with overlap equalities; CVXPY is only
 an offline diagnostic dependency. Keep explicit row and cone maps and undo their multiplier conventions on
@@ -865,13 +886,19 @@ bypasses exact checking. Without a known feasible witness, try the elastic
 infeasibility producer even if the objective iterate already supplied a
 checked finite bound. Only if neither IPM attempt supplies a certificate does
 the local NLP fallback use the remaining grant. Optimizer status never
-authorizes a bound or infeasibility claim. The benchmark builds and installs a plain wheel,
-without extras. Clarabel is absent from that environment; the benchmark arm
-therefore uses the local NLP fallback. The separate optional-IPM diagnostic
-installs the same wheel and pins plus \texttt{clarabel==0.11.1}. The extra is
-inert when absent or when the feature is off. This implementation leaves the
-benchmark build recipe unchanged. Enabling the optional package in that recipe
-would require the protocol's new baseline self-comparison before decision runs.
+authorizes a bound or infeasibility claim. The original plain-wheel benchmark profile omitted Clarabel and used the
+local NLP fallback. The approved environment change adds pinned Clarabel
+separately from this feature. When that environment is installed, the
+switch-on arm uses the objective and elastic producers and the switch-off
+arm still performs no optional import. Local checks use
+\texttt{clarabel==0.10.0}, matching the merged benchmark environment change.
+The recipe explicitly installs Clarabel with the plain wheel; it does not
+request the solver extra. Thus Clarabel is present on the server and the
+enabled arm attempts its objective and elastic producers. The solver extra
+remains optional, and absence still selects the native local NLP fallback.
+Switch-off and refused models do not import Clarabel. The separate environment
+change preserves all previous package pins and supplies its own identity
+checks; its required baseline self-comparison is separate from this feature.
 Obtain local proposals through
 \texttt{solvers/nlp\_pounce.py} on the stored model; preserve the evaluator's
 actual row map and variable order. Recognition and state belong to a helper
@@ -904,7 +931,12 @@ root certificate as precedent. The exact checker proves a bound over the
 whole captured domain; every descendant box is a subset, and original rows
 and incumbent checks remain in force. Together with the feature-side crossing
 check above, this justifies inheritance independently of the node-bound
-engine. No unchecked approximate SDP value is eligible for the exception. A tainted tree can discard its seed;
+engine. Seed only a depth-one tree created under the captured model's sole
+owner, with the same column count, variable identities and objective.
+Nested or other-owner trees are refused. A stronger valid native bound is
+kept, and completion is promoted only when this certificate supplies the
+exit bound. An existing native infeasible result receives no finite bound.
+No unchecked approximate SDP value is eligible for the exception. A tainted tree can discard its seed;
 the independent exit candidate must therefore survive separately and be
 merged with other valid bounds by maximum. Never replace a valid bound by
 an absent or invalid one, and never enable general cut-pool reuse.
@@ -923,13 +955,26 @@ automatic solver selection). Extra public options and multi-argument
 positional calls defer to native option validation and do not take this early
 infeasibility route. Keep the proof's
 model/tolerance signature and exact margin in solve-private diagnostics.
+The accepted-point adapter calls the canonical evaluator factory and requires
+its actual result to be the scalar \texttt{TapeNLPEvaluator}. Explicit JAX,
+unavailable-tape fallback and other evaluator routes refuse this outcome;
+checking host libc alone cannot certify device arithmetic. Exact-point
+finite bounds retain their separate mathematical contract.
 A positive exact-point certificate without the allowance proof returns no
 infeasible status; ordinary search continues.
+
+SCIP's square handler calls libm \texttt{pow}, rather than an IEEE
+multiplication. Its adapter therefore charges two outward multiplication
+rounding terms, enclosing a one-ULP square-error premise on the same detected
+x86\_64 glibc 2.34/2.39 runtimes. This is conservative relative to the
+0.54-ULP figure documented in those releases' pow source.\footnote{\url{https://raw.githubusercontent.com/bminor/glibc/release/2.34/master/sysdeps/ieee754/dbl-64/e_pow.c}; \url{https://raw.githubusercontent.com/bminor/glibc/release/2.39/master/sysdeps/ieee754/dbl-64/e_pow.c}.}
+The native high-precision test includes square evaluation. Unknown runtimes
+refuse this adapter too; it does not silently assume correct rounding of pow.
 
 \paragraph{SCIP.}
 Use a default-off root relaxator, proposed parameter
 \texttt{relaxing/\allowbreak chordalshor/\allowbreak enabled}. Its only mathematical output is a
-checked transformed-objective lower bound or an accepted-point infeasibility
+checked transformed-objective cutoff or an accepted-point infeasibility
 certificate; it declares no nonlinear-handler
 enforcement methods and adds no LP row. Capture supported original nonlinear
 and linear rows and original bounds in the relaxator's initialization callback,
@@ -941,7 +986,7 @@ Use header-only Boost.Multiprecision \texttt{cpp\_int} and
 \texttt{cpp\_rational} directly. The benchmark disables GMP/MPFR and SCIP's
 own \texttt{scip::Rational} is a stub there; neither it nor
 \texttt{SCIP\_RATIONAL} is a checker. Guard availability of the Boost headers
-and refuse if unavailable, without enabling SCIP's general exact solver.
+and fail the build if unavailable, without enabling SCIP's general exact solver.
 An exactness test must decode binary64 values by bits and establish, among
 other identities, that exact stored $0.1+0.2-0.3=2^{-55}\ne0$.
 No conic optimizer dependency is added to SCIP.
@@ -954,20 +999,23 @@ SCIP's NLP interfaces expose row and bound duals; these are proposals only,
 through a private NLPI problem built from the captured original variables,
 rows and bounds. The feature solves this NLP itself under the common grant;
 it does not assume an existing root NLP has run. Recheck signs and exact
-cancellation against the captured rows. A root relaxator callback returns
-its valid lower bound for ordinary SCIP consumption. Register with priority
+cancellation against the captured rows. A finite bound is consumed only as
+a supported root cutoff after downward conversion; a smaller bound returns
+\texttt{SCIP\_DIDNOTRUN} and does not raise the node lower bound. Register with priority
 at least zero and root-only frequency. This schedules it before the LP;
 it must solve the NLP itself under the shared grant. A relaxator executes
 at most once per node, so no incumbent retry is promised. Disabled callbacks
 return \texttt{SCIP\_DIDNOTRUN}. Missing NLP support,
-missing multipliers or an unproved acceptance adapter refuses. Call it once at the root. The return value bounds SCIP's internal objective,
+missing multipliers or an unproved acceptance adapter refuses. Call it once per solve at the root, including across restarts. The checked value bounds SCIP's internal objective,
 which excludes \texttt{transprob->objoffset}. The external map is sense times
 scale times (internal plus transformed offset), plus original offset.
 Invert this map exactly, including epigraph allowances, subtract the offsets,
 and round the internal bound downward. Verify actual scheduling and bound uptake on
-local targets; a plugin that never runs is not an implementation.
-SCIP's zero gap limit makes progress the expected outcome; a nearly tight
-bound is not promised to finish a model.
+local targets. Compare the downward internal value directly with
+\texttt{SCIPgetCutoffbound}; only a value at least that cutoff may return
+\texttt{SCIP\_CUTOFF}. No finite bound is installed otherwise. This forgoes
+partial bound progress in SCIP, retaining infeasibility and genuine cutoff
+opportunities.
 
 For the infeasibility outcome return \texttt{SCIP\_CUTOFF} from the root
 relaxator after the strict accepted-point check and witness guard. SCIP's
@@ -978,43 +1026,107 @@ objective conversion to signal infeasibility. Verify that a root cutoff is
 consumed and reported by a full local solve. Existing incumbents, objective
 cutoffs or a certificate on only a restricted domain prevent this outcome.
 
-\paragraph{Native local validation.}
-Full 60-second switch-off/on solves cover all 22 SCIP models at seeds
-0--2 (132 solves). All processes exit normally without a reference-bound
-violation. The local NLP yields a checked accepted-point contradiction on
-0057p in all three seeds, and the supported root cutoff reports infeasible.
-It yields none on 0057r or either 0300 coding. Thus the infeasibility of those
-relaxations is established, but the current SCIP producer has no measured
-success on the other three. The polygon objective adapter and the largest
-power-flow models refuse without installing a bound.
+\paragraph{SCIP delivery regression and correction.}
+Returning a finite bound through \texttt{SCIP\_SUCCESS} makes
+\texttt{solveNodeRelax} call \texttt{SCIPnodeUpdateLowerbound}. That update
+raises the node's lower bound and estimate monotonically, and descendants
+inherit it; no matching LP constraint is installed. The resulting LP/node
+mismatch changed search and separation. The earlier 0030r runs stayed at
+the root with bound 539.71 through all five seeds, while off reached
+570.7--572.7. The 0014r and fixed-node 0009r runs also became worse.
+These were integration regressions despite valid mathematical bounds.
 
-Discopt's 18-model campaign covers switch off, the plain switch-on build,
-and the optional-Clarabel build (54 solves), without a process error or a
-reference-bound violation. Both producers close the prescribed native gap
-on the 9-, 14- and 30-bus twins. On 0039p, the plain producer leaves a bound
-of about 8765.14; the optional producer checks about 41867.77969882, and both
-0039 codings then finish within the native gap tolerance. The optional elastic
-producer reports infeasible on 0057p and 0057r, with strict accepted-point
-margins about 6.78 and 7.32 after row charges about 0.96 and 0.97.
-The raw scale of these rays is arbitrary. Plain Discopt produces neither
-infeasibility result. On both 0118 and both 0300 models, the direct objective
-proposals exhaust the two-million-unit exact-checking allowance; no late or
-partial certificate is used. The larger power-flow models exhaust recognition.
-Thus 0118 and 0300 remain foregone production targets under the fixed grant,
-and the plain benchmark build also forgoes the optional 0039 and 0057 results.
+The implementation now consumes a finite certificate only when it reaches
+the cutoff. All other checked finite proposals leave the node and LP bounds
+unchanged. This is a deliberate strength trade-off rather than an LP-row
+installation, and removes the source of the search regression. A full
+on/off campaign covers all 22 models at seeds 0--2, with seeds 3--4 also on
+the three affected rectangular twins (144 solves). All processes exit normally,
+with eight harness-verified completions, three unverified infeasibility
+results and 133 limits; none violates a reference bound. All five 0030r seeds
+leave the root, reaching 1070--1353 nodes and bounds 570.66--572.65 with the
+switch on, compared with 1069--1427 nodes and 570.69--572.65 off.
+Four 0009r seeds finish with exactly the same objective, node count and LP
+iterations in both arms. Seed 3 reaches the time limit in both arms, with
+bounds differing by less than $4\cdot10^{-7}$. Nine separate 2000-node
+comparisons on the three rectangular twins (seeds 0--2) have identical
+status, objective, bound, nodes and LP iterations.
+
+Time-limited progress can still regress because the proposal consumes time.
+The following are the largest observed reductions of the final lower bound
+(on minus off) for each affected model with a negative difference; these
+are local diagnostics, without a noise-based causal claim:
+\begin{center}
+\begin{tabular}{lrr}
+Model & Seed & Lower-bound difference \\
+\hline
+\texttt{powerflow0009p} & 0 & $-10.971$ \\
+\texttt{powerflow0009r} & 3 & $-3.74\cdot10^{-7}$ \\
+\texttt{powerflow0014r} & 0 & $-0.03774$ \\
+\texttt{powerflow0030r} & 0 & $-0.12853$ \\
+\texttt{powerflow0057r} & 1 & $-150.077$ \\
+\texttt{polygon25} & 1 & $-0.01030$ \\
+\texttt{polygon50} & 2 & $-0.25271$ \\
+\end{tabular}
+\end{center}
+Both 0300 codings spend about five seconds without acting and process fewer
+LP iterations. The finite-bound scheduling regression is removed; proposal
+cost and time-limited progress losses remain a risk for the decision run.
+
+\paragraph{Native local validation.}
+Discopt's final campaign uses the approved plain-wheel benchmark recipe with
+Clarabel 0.10.0: off/on over all 18 models (36 solves). All processes exit normally, with eight reference-verified completions,
+two unverified infeasibility results, 26 limits and no reference violation.
+Both producers close the prescribed native gap on the 9-, 14- and 30-bus
+twins. The earlier absent-Clarabel diagnostic left a 0039p local-producer
+bound of about 8765.14; the optional producer checks about 41867.78 and both
+0039 codings then finish within the native gap tolerance. This is a local
+producer limitation rather than weak Shor strength.
+The optional elastic producer reports infeasible on 0057p and 0057r after
+strict accepted-point checking. The remaining margins are about 6.778484 and 7.322784 after allowance
+charges about 0.963402 and 0.974774.
+Ray scale is arbitrary. The absent-Clarabel fallback produces neither
+infeasibility result. Both 0300 codings are independently known to have
+infeasible Shor relaxations, but the production producer/check budget yields
+no accepted contradiction; infeasibility is not numerical failure. Both
+0118 codings also yield no production certificate. The larger power-flow
+models exhaust the screen or recognition allowance. These foregone targets
+remain in A. SCIP's local NLP obtains accepted-point infeasibility on 0057p
+at all three seeds, and none on 0057r or either 0300 coding. Its success was
+unmeasured before implementation; no success is claimed on the other three.
 An infeasible result without an external reference is unverified by the
 harness; the exact accepted-point check and witness veto supply its evidence.
 These are local implementation diagnostics, not a server timing decision.
 
-The exact/native SCIP tests and all 28 focused Discopt regressions pass.
-Discopt's full switch-on suite has 18913 passes and only the six saved
-baseline failures (three checkout/wheel-link checks and three unavailable
-cyipopt checks), with no new failure. Across both solvers, 44 deterministic
-baseline/off/refusal comparisons preserve status, objective, bound and nodes,
-and SCIP also preserves LP iterations. Five repetitions of the required
-baseline/off/on timing controls are complete. Discopt's median off/baseline
-ratios range from 0.976 to 1.044 and on/baseline from 0.979 to 1.034;
-these local diagnostics do not establish server performance.
+The exact/native SCIP tests and all 42 focused Discopt regressions pass.
+Discopt's full switch-on suite with the pinned package has 18927 passes
+and only the six saved baseline failures (three checkout/wheel-link checks
+and three unavailable cyipopt checks), with no new failure. Final Discopt
+frame comparisons include every wrapper, local, cell, free variable and
+stack size against the frozen baseline, off and on for refusals. All 30
+final deterministic baseline/off/refusal comparisons across both solvers
+preserve status, objective, bound and nodes, and SCIP LP iterations too.
+Three repetitions of the five required baseline/off/on timing controls
+are complete. Discopt's median off/baseline ratios range from 0.993 to 1.023 and
+on/baseline from 0.969 to 1.045. SCIP's printed medians on the three arms
+are 0.79/0.82/0.78 seconds on \texttt{prob09}, 0.23/0.23/0.24 on
+\texttt{st\_e04}, and 0--0.02 on the remaining controls.
+These local diagnostics do not establish server performance.
+
+The strengthened tests isolate a coupled two-bus rational minimum with
+nonzero factor shift and residual at both endpoints, overlapping clique
+homes, negative inequality multipliers, quadratic vertices and clipping,
+unbounded-coordinate cancellation and refusal, and downward conversion.
+Native SCIP points test bound, singleton, flow, epigraph and norm allowances
+at accepted boundaries; separate enclosures pin evaluation error, $\gamma$
+and sin/cos. A real \texttt{execChordal} solve exercises maximization with
+both offsets. Only its untrusted NLPI producer is controlled in that test;
+capture, acceptance, exact checking and SCIP cutoff consumption are real.
+Discopt tests cover the actual evaluator route, all exit crossings,
+stronger native bounds, owned depth-one tree seeding and a public
+\texttt{Model.solve} subprocess. Replaying the reviewers' valid mutations
+and additional boundary probes catches all 27 C++ and 34 Python mutations;
+one intentionally nonexistent Python pattern is reported invalid, not caught.
 
 \paragraph{Checks required before a decision run.}
 Exercise exact coefficient collection, ambiguous maps, negative and missing
