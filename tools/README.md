@@ -74,8 +74,12 @@ benchmark build. It holds the baseline's build plus the optional packages upstre
 P=~/agent-work/minlp/builds/discopt-test
 BENCH_HOME=~/work/reset-20261102/discopt solvers/build_discopt.sh ~/repo/discopt-dev/.git baseline "$P"
 uv pip install --python "$P/venv/bin/python" -c solvers/discopt-constraints.txt pytest pytest-timeout \
-  pytest-xdist hypothesis jsonschema jax jaxlib openpyxl scikit-learn pyyaml sympy pyscipopt
+  pytest-xdist hypothesis jsonschema jax jaxlib openpyxl scikit-learn pyyaml sympy pyscipopt mpmath
 ```
+
+`mpmath` supplies the high-precision reference for
+`python/tests/test_chordal_shor.py::test_native_trig_premise`; it is a test dependency,
+not a benchmark solver dependency.
 
 Run the suite from a worktree of the commit under test, after installing that commit's wheel in a venv
 built the same way, and save the log:
