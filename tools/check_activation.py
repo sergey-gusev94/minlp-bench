@@ -2,8 +2,8 @@
 """Check one activation witness per feature whose latest decision is on.
 
 Run through slot.sh, for example:
-  ~/agent-tools/slot.sh python3 tools/check_scip_activation.py SCIP_BINARY --out SCRATCH
-  ~/agent-tools/slot.sh python3 tools/check_scip_activation.py DISCOPT_PYTHON --solver discopt --out SCRATCH
+  ~/agent-tools/slot.sh python3 tools/check_activation.py SCIP_BINARY --out SCRATCH
+  ~/agent-tools/slot.sh python3 tools/check_activation.py DISCOPT_PYTHON --solver discopt --out SCRATCH
 Discopt uses the benchmark worker's settings and clean environment, with no
 feature overrides. SCIP overrides only resource limits and thread settings. Every
 solve uses solver.sh. Logs and summary.json go to the explicit scratch directory.
@@ -26,7 +26,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from bench import DATA, clean_env, feature_columns, parse_features, parse_scip  # noqa: E402
+from bench import DATA, discopt_invocation, feature_columns, parse_features, parse_scip  # noqa: E402
 from tools.metrics import fnum, latest_decisions, tol  # noqa: E402
 
 # Witnesses were active in their recorded decision runs. They are checked with
@@ -175,10 +175,9 @@ def solve_discopt(case, args):
     log = args.out / (name + ".log")
     record = args.out / (name + ".json")
     record.unlink(missing_ok=True)
-    hard = math.ceil(1.5 * args.time_limit + 30)
-    command = [str(Path.home() / "agent-tools/solver.sh"), str(hard), str(args.binary),
-               str(ROOT / "solvers/discopt_worker.py"), str(args.nl_dir / (instance + ".nl")),
-               str(args.time_limit), str(record)]
+    command, env, hard = discopt_invocation(args.binary, args.nl_dir / (instance + ".nl"),
+                                            args.time_limit, record, {"PYTHONUNBUFFERED": "1"})
+    command = [str(Path.home() / "agent-tools/solver.sh"), str(hard), *command]
     row = dict(feature=name, instance=instance, marker=marker, passed=False, log=str(log))
     exception = args.preemptions.get(name)
     if exception is not None:
@@ -186,7 +185,7 @@ def solve_discopt(case, args):
     try:
         with log.open("w") as out:
             result = subprocess.run(command, stdout=out, stderr=subprocess.STDOUT,
-                                    env=clean_env({"PYTHONUNBUFFERED": "1"}), cwd=args.out,
+                                    env=env, cwd=args.out,
                                     timeout=hard + 10)
         output = log.read_text()
         applicable, acted, seconds = activity(output, marker, "discopt")
@@ -203,7 +202,10 @@ def solve_discopt(case, args):
             row.update(preemptor_applicable=other_applicable,
                        preemptor_acted=other_acted, preemptor_seconds=other_seconds,
                        objective=objective, objective_matches=matches,
-                       passed=result.returncode == 0 and status == "optimal" and other_acted == 1 and matches)
+                       passed=result.returncode == 0 and applicable is None and status == "optimal"
+                       and other_acted == 1 and matches)
+            if applicable is not None:
+                row["error"] = "stale pre-emption exception: the feature was reached and printed a marker"
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         row["error"] = str(exc)
     return row
@@ -249,6 +251,8 @@ def main():
               f"acted={int(row.get('acted') == 1)} seconds={row.get('seconds') or 0:.9f}")
         print(f"{'PASS' if row['passed'] else 'FAIL'} {row['feature']}: {row['instance']} "
               f"({row.get('status') or row.get('error') or 'no result'})")
+        if row.get("error") and row.get("status"):
+            print(f"  {row['error']}")
         if row.get("preemption"):
             exception = row["preemption"]
             print(f"  pre-empted by {exception['by']} ({exception['date']}): {exception['reason']} "

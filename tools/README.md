@@ -10,7 +10,7 @@ These scripts use only the Python standard library, apart from `gh` for the ones
 | `dispatch.py add\|once\|status` | the queue of benchmark runs |
 | `collect.py RUN_ID NAME` | copies a run's four core files to `report/data/<NAME>/<RUN_ID>/` |
 | `check_repo.py [--warn-only]` | checks file sizes, `report/data/` and build products |
-| `check_scip_activation.py EXECUTABLE --out SCRATCH [--solver scip\|discopt] [--workers 1..4]` | checks one activation witness for every selected solver feature whose latest ledger decision is `on`, using main defaults |
+| `check_activation.py EXECUTABLE --out SCRATCH [--solver scip\|discopt] [--workers 1..4]` | checks one activation witness for every selected solver feature whose latest ledger decision is `on`, using main defaults |
 | `tables.py` | generates the report's tables into `report/generated/` |
 | `recount.py` | runs the current recommendation on every feature's latest ledger row, writes `report/recount/recount.csv` with the fairness of each run, and prints the disturbed ones |
 
@@ -19,8 +19,8 @@ These scripts use only the Python standard library, apart from `gh` for the ones
 Before integrating solver changes, run the activation smoke check on the built main:
 
 ```sh
-~/agent-tools/slot.sh python3 tools/check_scip_activation.py /path/to/scip --out /path/to/scratch --workers 4
-~/agent-tools/slot.sh python3 tools/check_scip_activation.py /path/to/discopt/venv/bin/python --solver discopt --out /path/to/scratch --workers 4
+~/agent-tools/slot.sh python3 tools/check_activation.py /path/to/scip --out /path/to/scratch --workers 4
+~/agent-tools/slot.sh python3 tools/check_activation.py /path/to/discopt/venv/bin/python --solver discopt --out /path/to/scratch --workers 4
 ```
 
 It uses 10 seconds per witness, single-threaded solves through `solver.sh`, and no
@@ -41,8 +41,9 @@ Discopt permits an explicit, dated pre-emption exception with a reason in
 whole affected set. Its check requires dual-gap-budgets to remain `on`, emit
 `acted=1` on the witness, and finish with status `optimal` and the objective from
 integer-quadratic's latest decision runs, within the benchmark's objective
-tolerance. Missing action, a changed objective or an unfinished solve fails the
-check. Output and `summary.json` identify this exception separately from direct
+tolerance. Integer-quadratic must emit no marker: reaching its route makes the
+exception stale and fails the check. Missing pre-emptor action, a changed objective
+or an unfinished solve also fails. Output and `summary.json` identify this exception separately from direct
 activation; it is never a skipped solve.
 
 Give the `full` run at 60 s and every later run of the feature:

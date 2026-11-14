@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from tools.check_scip_activation import ROOT, activity, cases
-from tools import check_scip_activation as smoke
+from tools.check_activation import ROOT, activity, cases
+from tools import check_activation as smoke
 from tools.metrics import latest_decisions
 
 
@@ -124,7 +124,7 @@ def test_discopt_cli_preserves_venv_python_and_reports_failure(tmp_path, monkeyp
     python.symlink_to(sys.executable)
     (tmp_path / 'witness.nl').touch()
     out = tmp_path / 'out'
-    monkeypatch.setattr(sys, 'argv', ['check_scip_activation.py', str(python), '--solver', 'discopt',
+    monkeypatch.setattr(sys, 'argv', ['check_activation.py', str(python), '--solver', 'discopt',
                                      '--nl-dir', str(tmp_path), '--out', str(out)])
     monkeypatch.setattr(smoke, 'cases', lambda ledger, solver: [('feature', 'witness', 'f')])
 
@@ -149,6 +149,16 @@ def test_preemption_requires_another_current_on_feature():
               'discopt,feature,dual-gap-budgets,off,unused\n')
     with pytest.raises(ValueError, match='current on feature: dual-gap-budgets'):
         smoke.discopt_preemptions(ledger, cases(ledger, 'discopt'))
+
+
+def test_preemption_matches_real_latest_on_decisions():
+    ledger = (ROOT / 'report/decisions.csv').read_text()
+    on = {r['name'] for r in latest_decisions(ledger, ('on',)) if r['solver'] == 'discopt'}
+    for name, exception in smoke.DISCOPT_PREEMPTIONS.items():
+        assert name in on, f'{name}: pre-empted feature is no longer on'
+        assert exception['by'] in on, f'{name}: pre-empting feature is no longer on'
+    exceptions = smoke.discopt_preemptions(ledger, cases(ledger, 'discopt'))
+    assert exceptions.keys() == smoke.DISCOPT_PREEMPTIONS.keys()
 
 
 def test_preemption_objective_comes_from_latest_decision(tmp_path, monkeypatch):
@@ -208,3 +218,24 @@ def test_preemption_requires_its_marker_and_recorded_finished_objective(
     row = smoke.solve_discopt(('integer-quadratic', 'nvs12', 'integer-quadratic'), args)
     assert row['passed'] is passed
     assert row['preemption'] == exception
+
+
+@pytest.mark.parametrize('applicable,acted', [(1, 0), (0, 0), (1, 1)])
+def test_preemption_rejects_a_reached_feature(tmp_path, monkeypatch, applicable, acted):
+    exception = dict(smoke.DISCOPT_PREEMPTIONS['integer-quadratic'],
+                     marker='dual-gap-budgets', expected_objective=-481.2)
+    args = SimpleNamespace(binary=tmp_path / 'python', out=tmp_path, nl_dir=tmp_path,
+                           time_limit=10, preemptions={'integer-quadratic': exception})
+
+    def run(command, **kwargs):
+        kwargs['stdout'].write(f'[feature] name=integer-quadratic applicable={applicable} acted={acted} seconds=0.01\n')
+        kwargs['stdout'].write('[feature] name=dual-gap-budgets applicable=1 acted=1 seconds=0.01\n')
+        (tmp_path / 'integer-quadratic.json').write_text('{"status":"optimal","objective":-481.2}')
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(smoke.subprocess, 'run', run)
+    row = smoke.solve_discopt(('integer-quadratic', 'nvs12', 'integer-quadratic'), args)
+    assert not row['passed']
+    assert row['preemptor_acted'] == 1
+    assert row['objective_matches']
+    assert 'stale pre-emption exception' in row['error']
