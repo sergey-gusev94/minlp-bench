@@ -82,7 +82,7 @@ def test_current_on_witnesses_have_recorded_activation(solver):
 ])
 def test_discopt_requires_marker_and_successful_worker(tmp_path, monkeypatch, output, status, rc, passed):
     args = SimpleNamespace(binary=tmp_path / 'venv/bin/python', out=tmp_path,
-                           nl_dir=tmp_path / 'nl', time_limit=10)
+                           nl_dir=tmp_path / 'nl', time_limit=10, preemptions={})
     monkeypatch.setenv('DISCOPT_BINARY_ALIASES', '0')
     monkeypatch.setenv('DISCOPT_FEATURE_MARKERS', '0')
 
@@ -106,7 +106,7 @@ def test_discopt_requires_marker_and_successful_worker(tmp_path, monkeypatch, ou
 def test_discopt_cannot_reuse_stale_worker_result(tmp_path, monkeypatch):
     (tmp_path / 'feature.json').write_text('{"status": "optimal"}')
     args = SimpleNamespace(binary=tmp_path / 'python', out=tmp_path,
-                           nl_dir=tmp_path, time_limit=10)
+                           nl_dir=tmp_path, time_limit=10, preemptions={})
 
     def run(command, **kwargs):
         kwargs['stdout'].write('[feature] name=f applicable=1 acted=1 seconds=0.01\n')
@@ -140,3 +140,71 @@ def test_discopt_cli_preserves_venv_python_and_reports_failure(tmp_path, monkeyp
     assert summary['defaults'] is True
     assert summary['node_limit'] is None
     assert not summary['results'][0]['passed']
+
+
+def test_preemption_requires_another_current_on_feature():
+    ledger = ('solver,kind,name,outcome,runs\n'
+              'discopt,feature,integer-quadratic,on,old\n'
+              'discopt,feature,dual-gap-budgets,on,unused\n'
+              'discopt,feature,dual-gap-budgets,off,unused\n')
+    with pytest.raises(ValueError, match='current on feature: dual-gap-budgets'):
+        smoke.discopt_preemptions(ledger, cases(ledger, 'discopt'))
+
+
+def test_preemption_objective_comes_from_latest_decision(tmp_path, monkeypatch):
+    ledger = ('solver,kind,name,outcome,runs\n'
+              'discopt,feature,integer-quadratic,on,old\n'
+              'discopt,feature,dual-gap-budgets,on,unused\n'
+              'discopt,feature,integer-quadratic,on,new\n')
+    for run, objective in [('old', 7), ('new', -481.2)]:
+        path = tmp_path / 'report/data/discopt-integer-quadratic' / run
+        path.mkdir(parents=True)
+        (path / 'run.json').write_text('{"feature": "integer-quadratic"}')
+        (path / 'instances.csv').write_text(
+            'instance,cand_status,cand_feat_acted,cand_objective\n'
+            f'nvs12,optimal,1,{objective}\n')
+    monkeypatch.setattr(smoke, 'ROOT', tmp_path)
+    exception = smoke.discopt_preemptions(ledger, cases(ledger, 'discopt'))['integer-quadratic']
+    assert exception['expected_objective'] == -481.2
+    assert exception['marker'] == 'dual-gap-budgets'
+    (path / 'instances.csv').write_text('instance,cand_status,cand_feat_acted,cand_objective\n')
+    with pytest.raises(ValueError, match='missing or inconsistent recorded objective'):
+        smoke.discopt_preemptions(ledger, cases(ledger, 'discopt'))
+
+
+@pytest.mark.parametrize('marker,status,objective,rc,passed', [
+    ('dual-gap-budgets', 'optimal', -481.2, 0, True),
+    ('dual-gap-budgets', 'optimal', -481.2000001, 0, True),
+    ('dual-gap-budgets', 'optimal', -480., 0, False),
+    ('dual-gap-budgets', 'optimal', None, 0, False),
+    ('dual-gap-budgets', 'optimal', float('nan'), 0, False),
+    ('dual-gap-budgets', 'feasible', -481.2, 0, False),
+    ('dual-gap-budgets', 'time_limit', -481.2, 0, False),
+    ('dual-gap-budgets', 'error', -481.2, 0, False),
+    ('dual-gap-budgets', 'optimal', -481.2, 1, False),
+    ('other', 'optimal', -481.2, 0, False),
+    ('inactive', 'optimal', -481.2, 0, False),
+])
+def test_preemption_requires_its_marker_and_recorded_finished_objective(
+        tmp_path, monkeypatch, marker, status, objective, rc, passed):
+    exception = dict(smoke.DISCOPT_PREEMPTIONS['integer-quadratic'],
+                     marker='dual-gap-budgets', expected_objective=-481.2)
+    args = SimpleNamespace(binary=tmp_path / 'python', out=tmp_path, nl_dir=tmp_path,
+                           time_limit=10, preemptions={'integer-quadratic': exception})
+
+    def run(command, **kwargs):
+        # Even action by the original feature cannot bypass this exception's
+        # requirement that the named pre-emptor still acts.
+        if marker in ('inactive', 'other'):
+            kwargs['stdout'].write('[feature] name=integer-quadratic applicable=1 acted=1 seconds=0.01\n')
+        if marker == 'inactive':
+            kwargs['stdout'].write('[feature] name=dual-gap-budgets applicable=1 acted=0 seconds=0.01\n')
+        else:
+            kwargs['stdout'].write(f'[feature] name={marker} applicable=1 acted=1 seconds=0.01\n')
+        (tmp_path / 'integer-quadratic.json').write_text(json.dumps({'status': status, 'objective': objective}))
+        return subprocess.CompletedProcess(command, rc)
+
+    monkeypatch.setattr(smoke.subprocess, 'run', run)
+    row = smoke.solve_discopt(('integer-quadratic', 'nvs12', 'integer-quadratic'), args)
+    assert row['passed'] is passed
+    assert row['preemption'] == exception

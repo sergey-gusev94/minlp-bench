@@ -10,9 +10,12 @@ solve uses solver.sh. Logs and summary.json go to the explicit scratch directory
 Activity uses the benchmark's markers/plugin statistics. Integer-energy's native
 infeasibility certificate is explicit evidence because plugin change counts omit
 cutoffs. The script prints a normalized [feature] marker for each witness.
+Explicit, dated pre-emption exceptions require the other on feature to act and
+finish with the recorded objective.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import csv
 import json
 import math
 import os
@@ -24,10 +27,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from bench import DATA, clean_env, feature_columns, parse_features, parse_scip  # noqa: E402
-from tools.metrics import latest_decisions  # noqa: E402
+from tools.metrics import fnum, latest_decisions, tol  # noqa: E402
 
 # Witnesses were active in their recorded decision runs. They are checked with
-# main defaults, so an earlier feature consuming a witness is a visible failure.
+# main defaults. Pre-emption requires an explicit, checked exception below.
 WITNESSES = {
     "binary-aliases": ("ising2_5-300_5555", "binaryaliases"),
     "boolean-lowreach": ("autocorr_bern20-03", "booleanlowreach"),
@@ -66,7 +69,7 @@ DISCOPT_WITNESSES = {
     "grid-counts": ("graphpart_clique-20", "grid-counts"),
     "integer-quadratic": ("nvs12", "integer-quadratic"),
     "log-space-monomials": ("cvxnonsep_nsig20", "logspace"),
-    "mixfix": ("gabriel05", "mixfix"),
+    "mixfix": ("blend029", "mixfix"),
     "nuclear-root-bounds": ("nuclearvd", "nuclear-root-bounds"),
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
     "pedigree-lifting": ("pedigree_ex485", "pedigree-lifting"),
@@ -75,6 +78,16 @@ DISCOPT_WITNESSES = {
     "shared-service-perspective": ("sssd08-04", "shared-service-perspective"),
     "termwise-convexity": ("arki0019", "termwiseconvexity"),
     "trim-loss-cells": ("tln2", "trim-loss-cells"),
+}
+
+# Exceptions remain checked solves, never skipped features. The expected
+# objective comes from the feature's latest decision runs, not a second table.
+DISCOPT_PREEMPTIONS = {
+    "integer-quadratic": {
+        "by": "dual-gap-budgets",
+        "date": "2026-11-14",
+        "reason": "Solves all 15 affected instances first, retaining every objective and completion.",
+    },
 }
 
 
@@ -86,6 +99,34 @@ def cases(ledger, solver="scip"):
     if missing:
         raise ValueError("add activation witnesses for: " + ", ".join(sorted(missing)))
     return [(name, *witnesses[name]) for name in names]
+
+
+def discopt_preemptions(ledger, selected):
+    decisions = {r["name"]: r for r in latest_decisions(ledger, ("on",)) if r["solver"] == "discopt"}
+    exceptions = {}
+    for name, instance, marker in selected:
+        exception = DISCOPT_PREEMPTIONS.get(name)
+        if exception is None:
+            continue
+        other = exception["by"]
+        if other == name or other not in decisions:
+            raise ValueError(f"{name}: pre-emption requires another current on feature: {other}")
+        objectives = []
+        for run in decisions[name]["runs"].split():
+            path = ROOT / "report/data" / f"discopt-{name}" / run / "instances.csv"
+            if not path.is_file() or json.loads(path.with_name("run.json").read_text()).get("feature") != marker:
+                continue
+            with path.open() as stream:
+                for row in csv.DictReader(stream):
+                    objective = fnum(row.get("cand_objective"))
+                    if (row["instance"] == instance and row.get("cand_status") == "optimal"
+                            and fnum(row.get("cand_feat_acted")) == 1 and objective is not None):
+                        objectives.append(objective)
+        if not objectives or any(abs(v - objectives[0]) > tol(objectives[0]) for v in objectives):
+            raise ValueError(f"{name}: missing or inconsistent recorded objective for {instance}")
+        exceptions[name] = dict(exception, marker=DISCOPT_WITNESSES[other][1],
+                                expected_objective=objectives[0])
+    return exceptions
 
 
 def activity(text, marker, solver="scip"):
@@ -139,17 +180,30 @@ def solve_discopt(case, args):
                str(ROOT / "solvers/discopt_worker.py"), str(args.nl_dir / (instance + ".nl")),
                str(args.time_limit), str(record)]
     row = dict(feature=name, instance=instance, marker=marker, passed=False, log=str(log))
+    exception = args.preemptions.get(name)
+    if exception is not None:
+        row["preemption"] = exception
     try:
         with log.open("w") as out:
             result = subprocess.run(command, stdout=out, stderr=subprocess.STDOUT,
                                     env=clean_env({"PYTHONUNBUFFERED": "1"}), cwd=args.out,
                                     timeout=hard + 10)
-        applicable, acted, seconds = activity(log.read_text(), marker, "discopt")
+        output = log.read_text()
+        applicable, acted, seconds = activity(output, marker, "discopt")
         row.update(applicable=applicable, acted=acted, seconds=seconds, exit=result.returncode)
         rec = json.loads(record.read_text())
         status = rec.get("status")
         row.update(status=status, error=rec.get("error"),
                    passed=result.returncode == 0 and status not in (None, "error") and acted == 1)
+        if exception is not None:
+            other_applicable, other_acted, other_seconds = activity(output, exception["marker"], "discopt")
+            objective = fnum(rec.get("objective"))
+            expected = exception["expected_objective"]
+            matches = objective is not None and abs(objective - expected) <= tol(expected)
+            row.update(preemptor_applicable=other_applicable,
+                       preemptor_acted=other_acted, preemptor_seconds=other_seconds,
+                       objective=objective, objective_matches=matches,
+                       passed=result.returncode == 0 and status == "optimal" and other_acted == 1 and matches)
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         row["error"] = str(exc)
     return row
@@ -174,7 +228,9 @@ def main():
     if not args.binary.is_file():
         p.error(f"missing {args.solver} executable: {args.binary}")
     try:
-        selected = cases((ROOT / "report/decisions.csv").read_text(), args.solver)
+        ledger = (ROOT / "report/decisions.csv").read_text()
+        selected = cases(ledger, args.solver)
+        args.preemptions = discopt_preemptions(ledger, selected) if args.solver == "discopt" else {}
     except ValueError as exc:
         p.error(str(exc))
     absent = [instance for _, instance, _ in selected if not (args.nl_dir / (instance + ".nl")).is_file()]
@@ -193,10 +249,16 @@ def main():
               f"acted={int(row.get('acted') == 1)} seconds={row.get('seconds') or 0:.9f}")
         print(f"{'PASS' if row['passed'] else 'FAIL'} {row['feature']}: {row['instance']} "
               f"({row.get('status') or row.get('error') or 'no result'})")
+        if row.get("preemption"):
+            exception = row["preemption"]
+            print(f"  pre-empted by {exception['by']} ({exception['date']}): {exception['reason']} "
+                  f"acted={row.get('preemptor_acted')}; objective={row.get('objective')}; "
+                  f"expected={exception['expected_objective']}; matches={row.get('objective_matches')}")
     failed = [r["feature"] for r in rows if not r["passed"]]
-    print(f"{len(rows) - len(failed)}/{len(rows)} on features activated")
+    preempted = sum(r["passed"] and bool(r.get("preemption")) for r in rows)
+    print(f"{len(rows) - len(failed)}/{len(rows)} on features passed; documented pre-emptions: {preempted}")
     if failed:
-        print("No confirmed activation: " + ", ".join(failed))
+        print("No confirmed activation or pre-emption: " + ", ".join(failed))
     return int(bool(failed))
 
 

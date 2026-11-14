@@ -36,6 +36,15 @@ records and a JSON summary stay in the supplied scratch directory. An unknown wi
 missing instance, failed solve or absent action fails the check. A feature decided `on`
 but awaiting merge is still checked and will fail until it is available on main.
 
+Discopt permits an explicit, dated pre-emption exception with a reason in
+`DISCOPT_PREEMPTIONS`. Integer-quadratic is pre-empted by dual-gap-budgets on its
+whole affected set. Its check requires dual-gap-budgets to remain `on`, emit
+`acted=1` on the witness, and finish with status `optimal` and the objective from
+integer-quadratic's latest decision runs, within the benchmark's objective
+tolerance. Missing action, a changed objective or an unfinished solve fails the
+check. Output and `summary.json` identify this exception separately from direct
+activation; it is never a skipped solve.
+
 Give the `full` run at 60 s and every later run of the feature:
 
 ```sh
