@@ -218,6 +218,13 @@ def clean_env(extra):
     return env
 
 
+def discopt_invocation(python, nl, time_limit, result, options):
+    """The benchmark worker command, clean environment and wall-clock limit."""
+    command = [str(python), str(ROOT / "solvers/discopt_worker.py"),
+               str(nl), str(time_limit), str(result)]
+    return command, clean_env(options), 1.5 * time_limit + 30
+
+
 def solve(task, run):
     """Run one solve and return its record."""
     solver, tl = run["solver"], run["time_limit"]
@@ -226,9 +233,8 @@ def solve(task, run):
     work = Path(run["dir"]) / "work" / f"{task['name']}.{task['arm']}"
     work.mkdir(parents=True, exist_ok=True)
     if solver == "discopt":
-        cmd = [f"{arm['build']}/venv/bin/python", str(ROOT / "solvers/discopt_worker.py"),
-               str(nl), str(tl), str(work / "result.json")]
-        env = clean_env(arm["opts"])
+        cmd, env, hard = discopt_invocation(f"{arm['build']}/venv/bin/python", nl, tl,
+                                           work / "result.json", arm["opts"])
     else:
         settings = work / "scip.set"
         params = {"limits/time": tl, "limits/memory": run["memory_mb"], "lp/threads": 1,
@@ -237,7 +243,7 @@ def solve(task, run):
         cmd = [f"{arm['build']}/build/bin/scip", "-s", str(settings), "-c", f"read {nl}",
                "-c", "optimize", "-c", "display statistics", "-c", "quit"]
         env = clean_env({"LD_LIBRARY_PATH": f"{run['scip_deps']}/lib"})
-    hard = 1.5 * tl + 30
+        hard = 1.5 * tl + 30
     t0 = time.monotonic()
     with open(work / "out.txt", "w") as out:
         p = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT,

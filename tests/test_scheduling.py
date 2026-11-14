@@ -34,6 +34,21 @@ class LaunchTest(unittest.TestCase):
         self.assertLess(cmd.index("optimize"), cmd.index("display statistics"))
         self.assertLess(cmd.index("display statistics"), cmd.index("quit"))
 
+    def test_discopt_command_environment_and_hard_limit_are_unchanged(self):
+        with tempfile.TemporaryDirectory() as d:
+            options = {"DISCOPT_TEST_OPTION": "1"}
+            run = {"solver": "discopt", "time_limit": 12.5, "dir": d,
+                   "arms": {"cand": {"build": "/build", "opts": options}}}
+            with mock.patch.object(bench.subprocess, "Popen") as popen:
+                popen.return_value.wait.return_value = 0
+                bench.solve({"name": "case", "arm": "cand"}, run)
+            work = Path(d) / "work/case.cand"
+            self.assertEqual(popen.call_args.args[0], [
+                "/build/venv/bin/python", str(bench.ROOT / "solvers/discopt_worker.py"),
+                str(bench.DATA / "nl/case.nl"), "12.5", str(work / "result.json")])
+            self.assertEqual(popen.call_args.kwargs["env"], bench.clean_env(options))
+            popen.return_value.wait.assert_called_once_with(timeout=48.75)
+
 
 class SetNameTest(unittest.TestCase):
     def test_load_set_accepts_affected_lists_and_rejects_other_paths(self):
