@@ -54,7 +54,7 @@ WITNESSES = {
 
 DISCOPT_WITNESSES = {
     "allocation-projection": ("squfl010-080persp", "allocationprojection"),
-    "binary-aliases": ("ising2_5-300_5555", "binary-aliases"),
+    "binary-aliases": ("toroidal2g20_5555", "binary-aliases"),
     "boolean-exact": ("autocorr_bern20-03", "boolean-exact"),
     "chordal-shor": ("powerflow0057p", "chordal-shor"),
     "composite": ("ex14_1_8", "composite"),
