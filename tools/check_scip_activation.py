@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Check one activation witness per SCIP feature whose latest decision is on.
+"""Check one activation witness per feature whose latest decision is on.
 
 Run through slot.sh, for example:
   ~/agent-tools/slot.sh python3 tools/check_scip_activation.py SCIP_BINARY --out SCRATCH
-Only resource limits and single-thread settings override main's defaults. Every
+  ~/agent-tools/slot.sh python3 tools/check_scip_activation.py DISCOPT_PYTHON --solver discopt --out SCRATCH
+Discopt uses the benchmark worker's settings and clean environment, with no
+feature overrides. SCIP overrides only resource limits and thread settings. Every
 solve uses solver.sh. Logs and summary.json go to the explicit scratch directory.
 Activity uses the benchmark's markers/plugin statistics. Integer-energy's native
 infeasibility certificate is explicit evidence because plugin change counts omit
@@ -21,7 +23,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from bench import DATA, feature_columns, parse_features, parse_scip  # noqa: E402
+from bench import DATA, clean_env, feature_columns, parse_features, parse_scip  # noqa: E402
 from tools.metrics import latest_decisions  # noqa: E402
 
 # Witnesses were active in their recorded decision runs. They are checked with
@@ -50,17 +52,46 @@ WITNESSES = {
     "trim-loss-cells": ("tln2", "trim-loss-cells"),
 }
 
+DISCOPT_WITNESSES = {
+    "allocation-projection": ("squfl010-080persp", "allocationprojection"),
+    "binary-aliases": ("ising2_5-300_5555", "binary-aliases"),
+    "boolean-exact": ("autocorr_bern20-03", "boolean-exact"),
+    "chordal-shor": ("powerflow0057p", "chordal-shor"),
+    "composite": ("ex14_1_8", "composite"),
+    "diagonal-attainment": ("nvs09", "diagonal-attainment"),
+    "dual-gap-budgets": ("st_miqp1", "dual-gap-budgets"),
+    "facility-lagrangian": ("supplychainp1_020306", "facility-lagrangian"),
+    "finite-fibers": ("gear", "finite-fibers"),
+    "fractional-homogenization": ("csched1a", "fractional-homogenization"),
+    "grid-counts": ("graphpart_clique-20", "grid-counts"),
+    "integer-quadratic": ("nvs12", "integer-quadratic"),
+    "log-space-monomials": ("cvxnonsep_nsig20", "logspace"),
+    "mixfix": ("gabriel05", "mixfix"),
+    "nuclear-root-bounds": ("nuclearvd", "nuclear-root-bounds"),
+    "partition-patterns": ("sonetgr17", "partitionpatterns"),
+    "pedigree-lifting": ("pedigree_ex485", "pedigree-lifting"),
+    "pump-floors": ("waterno2_01", "pumpfloors"),
+    "reflection-rescue": ("autocorr_bern25-19", "reflection-rescue"),
+    "shared-service-perspective": ("sssd08-04", "shared-service-perspective"),
+    "termwise-convexity": ("arki0019", "termwiseconvexity"),
+    "trim-loss-cells": ("tln2", "trim-loss-cells"),
+}
 
-def cases(ledger):
+
+def cases(ledger, solver="scip"):
     """Include every current on decision; an unknown witness must not be skipped."""
-    names = sorted(r["name"] for r in latest_decisions(ledger, ("on",)) if r["solver"] == "scip")
-    missing = set(names) - WITNESSES.keys()
+    witnesses = DISCOPT_WITNESSES if solver == "discopt" else WITNESSES
+    names = sorted(r["name"] for r in latest_decisions(ledger, ("on",)) if r["solver"] == solver)
+    missing = set(names) - witnesses.keys()
     if missing:
         raise ValueError("add activation witnesses for: " + ", ".join(sorted(missing)))
-    return [(name, *WITNESSES[name]) for name in names]
+    return [(name, *witnesses[name]) for name in names]
 
 
-def activity(text, marker):
+def activity(text, marker, solver="scip"):
+    if solver == "discopt":
+        feature = parse_features(text).get(marker, {})
+        return tuple(feature.get(key) for key in ("applicable", "acted", "seconds"))
     rec = parse_scip(text)
     rec["features"] = parse_features(text)
     applicable, acted, seconds = feature_columns(rec, marker)
@@ -72,7 +103,7 @@ def activity(text, marker):
     return applicable, acted, seconds
 
 
-def solve(case, args):
+def solve_scip(case, args):
     name, instance, marker = case
     log = args.out / (name + ".log")
     settings = args.out / (name + ".set")
@@ -98,32 +129,63 @@ def solve(case, args):
         return dict(feature=name, instance=instance, marker=marker, passed=False, error=str(exc), log=str(log))
 
 
+def solve_discopt(case, args):
+    name, instance, marker = case
+    log = args.out / (name + ".log")
+    record = args.out / (name + ".json")
+    record.unlink(missing_ok=True)
+    hard = math.ceil(1.5 * args.time_limit + 30)
+    command = [str(Path.home() / "agent-tools/solver.sh"), str(hard), str(args.binary),
+               str(ROOT / "solvers/discopt_worker.py"), str(args.nl_dir / (instance + ".nl")),
+               str(args.time_limit), str(record)]
+    row = dict(feature=name, instance=instance, marker=marker, passed=False, log=str(log))
+    try:
+        with log.open("w") as out:
+            result = subprocess.run(command, stdout=out, stderr=subprocess.STDOUT,
+                                    env=clean_env({"PYTHONUNBUFFERED": "1"}), cwd=args.out,
+                                    timeout=hard + 10)
+        applicable, acted, seconds = activity(log.read_text(), marker, "discopt")
+        row.update(applicable=applicable, acted=acted, seconds=seconds, exit=result.returncode)
+        rec = json.loads(record.read_text())
+        status = rec.get("status")
+        row.update(status=status, error=rec.get("error"),
+                   passed=result.returncode == 0 and status not in (None, "error") and acted == 1)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        row["error"] = str(exc)
+    return row
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("binary", type=Path)
+    p.add_argument("binary", type=Path, help="SCIP binary, or discopt build's venv/bin/python")
+    p.add_argument("--solver", choices=("scip", "discopt"), default="scip")
     p.add_argument("--nl-dir", type=Path, default=DATA / "nl")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--workers", type=int, choices=range(1, 5), default=1)
     p.add_argument("--time-limit", type=float, default=10)
-    p.add_argument("--node-limit", type=int, default=100)
+    p.add_argument("--node-limit", type=int, default=100, help="SCIP only (default: 100)")
     args = p.parse_args()
     if not math.isfinite(args.time_limit) or not 0 < args.time_limit <= 60 or args.node_limit < 1:
         p.error("use a positive time limit of at most 60 seconds and a positive node limit")
-    args.binary = args.binary.resolve()
+    # Resolving a venv's Python symlink would bypass its installed packages.
+    args.binary = args.binary.absolute()
+    args.nl_dir = args.nl_dir.resolve()
     args.out = args.out.resolve()
     if not args.binary.is_file():
-        p.error(f"missing SCIP binary: {args.binary}")
+        p.error(f"missing {args.solver} executable: {args.binary}")
     try:
-        selected = cases((ROOT / "report/decisions.csv").read_text())
+        selected = cases((ROOT / "report/decisions.csv").read_text(), args.solver)
     except ValueError as exc:
         p.error(str(exc))
     absent = [instance for _, instance, _ in selected if not (args.nl_dir / (instance + ".nl")).is_file()]
     if absent:
         p.error("missing activation instances: " + ", ".join(absent))
     args.out.mkdir(parents=True, exist_ok=True)
+    solve = solve_discopt if args.solver == "discopt" else solve_scip
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         rows = list(pool.map(lambda case: solve(case, args), selected))
-    summary = dict(binary=str(args.binary), time_limit=args.time_limit, node_limit=args.node_limit,
+    summary = dict(solver=args.solver, binary=str(args.binary), time_limit=args.time_limit,
+                   node_limit=args.node_limit if args.solver == "scip" else None,
                    defaults=True, results=rows)
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     for row in rows:
