@@ -10,10 +10,25 @@ These scripts use only the Python standard library, apart from `gh` for the ones
 | `dispatch.py add\|once\|status` | the queue of benchmark runs |
 | `collect.py RUN_ID NAME` | copies a run's four core files to `report/data/<NAME>/<RUN_ID>/` |
 | `check_repo.py [--warn-only]` | checks file sizes, `report/data/` and build products |
+| `check_scip_activation.py SCIP_BINARY --out SCRATCH [--workers 1..4]` | checks one activation witness for every SCIP feature whose latest ledger decision is `on`, using main defaults |
 | `tables.py` | generates the report's tables into `report/generated/` |
 | `recount.py` | runs the current recommendation on every feature's latest ledger row, writes `report/recount/recount.csv` with the fairness of each run, and prints the disturbed ones |
 
 ## Deciding
+
+Before integrating SCIP changes, run the activation smoke check on the built main:
+
+```sh
+~/agent-tools/slot.sh python3 tools/check_scip_activation.py /path/to/scip --out /path/to/scratch --workers 4
+```
+
+It uses 10 seconds and 100 nodes per witness, single-threaded solves through
+`solver.sh`, and no feature-option overrides. It prints normalized activity markers
+from the benchmark parser's markers or plugin change counts; integer-energy's
+explicit infeasibility certificate also establishes activity. Logs and a JSON
+summary stay in the supplied scratch directory. An unknown witness, missing
+instance, failed solve or absent action fails the check. A feature decided `on`
+but awaiting merge is still checked and will fail until it is available on main.
 
 Give the `full` run at 60 s and every later run of the feature:
 
