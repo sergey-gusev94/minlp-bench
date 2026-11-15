@@ -611,6 +611,30 @@ class RecountTest(unittest.TestCase):
 
 
 class TablesTest(unittest.TestCase):
+    def test_baseline_rows_include_epoch_and_move_run_folders(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            ledger = []
+            cases = [("scip-baseline", "1001", "frozen", "old", "old"),
+                     ("scip-baseline-epoch3", "2002", "frozen", "new", "new"),
+                     ("scip-baseline-move-epoch2", "3003", "moved", "old", "new")]
+            for folder, run_id, outcome, base, candidate in cases:
+                run_dir = data / folder / run_id
+                run_dir.mkdir(parents=True)
+                (run_dir / "run.json").write_text(json.dumps({
+                    "arms": {"base": {"sha": base}, "cand": {"sha": candidate}},
+                    "time_limit": 60, "workers": 24}))
+                (run_dir / "summary.json").write_text(json.dumps({
+                    "classes": {"solved": [1, 1], "unverified": [0, 0],
+                                "limit": [0, 0], "wrong": [0, 0], "error": [0, 0]},
+                    "sgm": [1.0, 1.0]}))
+                ledger.append({"kind": "baseline", "solver": "scip", "date": "2026-11-14",
+                               "outcome": outcome, "runs": run_id})
+            result = tables.baseline_table("scip", ledger, data)
+            self.assertIn("frozen & self & 1001 & 60 s", result)
+            self.assertIn("frozen & self & 2002 & 60 s", result)
+            self.assertIn("moved & old vs new & 3003 & 60 s", result)
+
     def test_tables_for_every_topic_with_the_scip_names_and_a_cap(self):
         with tempfile.TemporaryDirectory() as d:
             report, lists = Path(d, "report"), Path(d, "lists")

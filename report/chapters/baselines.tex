@@ -5,12 +5,29 @@ A baseline is the fixed reference that every feature of a solver is measured aga
 
 \section{SCIP}
 
-The baseline is SCIP 10.1.0 plus fixes. It differs from the upstream commit in four ways:
+The baseline is SCIP 10.1.0 plus fixes. It includes the following local fixes:
 \begin{itemize}
 \item fixes for wrong optimal values and false cutoffs, reported as \href{https://github.com/scipopt/scip/issues/242}{\#242}--\href{https://github.com/scipopt/scip/issues/245}{\#245};
 \item fixes for simplifications that erase the domain of an expression such as a logarithm, interval reductions that exclude feasible points, unchecked LP proofs, and symmetry detection that treats different numbers as equal, reported as \href{https://github.com/scipopt/scip/issues/249}{\#249}--\href{https://github.com/scipopt/scip/issues/258}{\#258};
 \item fixes for failures after a memory allocation error: row construction cleans up, coefficient capacity grows atomically and LP data keep their owners. Features build rows through this code;
-\item a fix for convex estimators built from points outside the variable bounds, which cut off feasible solutions, reported as \href{https://github.com/scipopt/scip/issues/278}{\#278}.
+\item a fix for convex estimators built from points outside the variable bounds, which cut off feasible solutions, reported as \href{https://github.com/scipopt/scip/issues/278}{\#278};
+\item fixes for large integer powers in interval evaluation and reverse propagation
+(\href{https://github.com/scipopt/scip/issues/266}{\#266} and
+\href{https://github.com/scipopt/scip/issues/291}{\#291}), objective-space conversion
+of presolve dual bounds (\href{https://github.com/scipopt/scip/issues/279}{\#279}),
+shared-library export of the partial-solution count
+(\href{https://github.com/scipopt/scip/issues/281}{\#281}), and expression cache
+identities across \texttt{freeTransform}
+(\href{https://github.com/scipopt/scip/issues/282}{\#282});
+\item fixes for symmetry-graph multiplicities and signed squares
+(\href{https://github.com/scipopt/scip/issues/285}{\#285}), probing aggregation from
+bounds that are only epsilon-close
+(\href{https://github.com/scipopt/scip/issues/280}{\#280}), and admission of a
+solution with a stale objective
+(\href{https://github.com/scipopt/scip/issues/284}{\#284});
+\item deterministic inclusion order for equal-priority plugins, including after
+statistics, priority changes and copying
+(\href{https://github.com/scipopt/scip/issues/294}{\#294}).
 \end{itemize}
 An incrementally cached solution objective can produce a false optimum,
 reported as \href{https://github.com/scipopt/scip/issues/284}{\#284}.
@@ -18,58 +35,101 @@ During solving, constructing the feasible point $(x,y)=(0,1)$ for
 $\min\{2^{60}x+y:0\le x\le1,\ 1\le y\le2\}$ by setting $x=1$, $y=1$,
 then $x=0$ leaves a cached price of zero. The native admission path accepts
 that price and reports optimality at zero, although the optimum is one.
-This issue is outside the baseline. The frustrated-cycle implementation
-reprices its gated candidates before admission so that its objective-error
-allowance depends on the accepted point rather than the trial history.
+The baseline now recomputes candidate objectives from their values before admission.
+The frustrated-cycle implementation retains its gated repricing so that its
+objective-error allowance depends on the accepted point rather than the trial history.
 No benchmark instance is attributed to this API reproduction.
 
 Two reports concern performance only and are not fixed in the baseline: \href{https://github.com/scipopt/scip/issues/246}{\#246} and \href{https://github.com/scipopt/scip/issues/247}{\#247}.
 
 
-A separate cancelling-offset diagnostic reports an optimum of 3 even though
-SCIP's original-model checker accepts a point of objective 0. The model uses
-three binary variables, a quadratic carrier and an objective offset of $2^{53}$;
-the failure occurs without any externally published bound or restart. It is
-reported as \href{https://github.com/scipopt/scip/issues/286}{\#286}. This is a
-numerical-limit diagnostic, with no benchmark-instance attribution. The
-frustrated-cycle adapter refuses publication in that tested offset regime.
+A separate constructed-model failure remains unfixed:
+\texttt{SCIPtreeBranchVar} fixes a continuous variable whose domain is small only
+in relative terms and reports a suboptimal value as optimal
+(\href{https://github.com/scipopt/scip/issues/286}{\#286}). A diagnostic with three
+binary variables, a quadratic carrier and an objective offset of $2^{53}$ reports
+an optimum of 3 even though SCIP's original-model checker accepts a point of
+objective 0. It uses no externally published bound or restart. No sound local
+fix is included, and no benchmark instance is attributed to it. The
+frustrated-cycle adapter retains its refusal in that tested large-offset regime.
 
 \input{generated/baseline-scip}
 
-At 60~s the baseline has four wrong flags in each arm of its self-comparison: \texttt{emfl050\_5\_5}, \texttt{ex7\_3\_5}, \texttt{hybriddynamic\_fixedcc} and \texttt{hybriddynamic\_varcc}. An audit of the reference attributed the first to a listed feasible value below the exact optimum, and the other three to points accepted within SCIP's feasibility tolerance. Six instances end in errors in each arm. Neither depends on a feature, and a flag in the base does not count against one. At 600~s the same four instances are the only wrong flags.
+The current baseline's 60~s self-comparison, run 43628331157, solves 799 instances in each arm, with no differing finished searches. Its provisional noise estimates are $s=0.015255$ and $r=0.005006$. Each arm has four known wrong flags: \texttt{emfl050\_5\_5}, \texttt{ex7\_3\_5}, \texttt{hybriddynamic\_fixedcc} and \texttt{hybriddynamic\_varcc}. An audit of the reference attributed the first to a listed feasible value below the exact optimum, and the other three to points accepted within SCIP's feasibility tolerance. Six instances end in errors in each arm. Neither depends on a feature, and a flag in the base does not count against one. The current baseline's 600~s self-comparison is running as 43724676130. Until it finishes, the 60~s data provide headroom and the 600~s trigger uses only 60~s signals.
 
-Before the latest move, two more instances were wrong at 600~s, \texttt{p\_ball\_10b\_5p\_4d\_h} and \texttt{p\_ball\_30b\_7p\_2d\_h}. SCIP claimed optimal values of 74.21 and 16.97, but MINLPLib lists feasible points with objective 71.37 and 13.93, which satisfy every constraint within $2\cdot 10^{-10}$. The cause is a SCIP bug, reported as \href{https://github.com/scipopt/scip/issues/278}{\#278}. Both models contain terms $(0.0001+0.9999\,b)^{-2}$ for binary $b$. This function is convex on $[0,1]$ and has a pole just below zero. The convex nonlinear handler underestimates such a term by a secant through the two integers next to the LP value of $b$. When that LP value lies slightly below zero, still within the feasibility tolerance, the handler took the secant through $-1$ and $0$, on opposite sides of the pole, and the resulting global cut removed every solution with $b=1$. Current upstream SCIP has the same bug. The fix makes the handler build its estimators only from points within the global bounds: it enforces the bounds before choosing the integers, takes its fallback tangent within the bounds, and uses the value itself for a variable fixed to one value. With it, \texttt{p\_ball\_10b\_5p\_4d\_h} solves to the MINLPLib optimum in 160~s, and \texttt{p\_ball\_30b\_7p\_2d\_h} stops at the 600~s limit with a valid incumbent of 17.71 and a valid bound.
+Before the preceding move for \#278, two more instances were wrong at 600~s, \texttt{p\_ball\_10b\_5p\_4d\_h} and \texttt{p\_ball\_30b\_7p\_2d\_h}. SCIP claimed optimal values of 74.21 and 16.97, but MINLPLib lists feasible points with objective 71.37 and 13.93, which satisfy every constraint within $2\cdot 10^{-10}$. The cause is a SCIP bug, reported as \href{https://github.com/scipopt/scip/issues/278}{\#278}. Both models contain terms $(0.0001+0.9999\,b)^{-2}$ for binary $b$. This function is convex on $[0,1]$ and has a pole just below zero. The convex nonlinear handler underestimates such a term by a secant through the two integers next to the LP value of $b$. When that LP value lies slightly below zero, still within the feasibility tolerance, the handler took the secant through $-1$ and $0$, on opposite sides of the pole, and the resulting global cut removed every solution with $b=1$. The fix makes the handler build its estimators only from points within the global bounds: it enforces the bounds before choosing the integers, takes its fallback tangent within the bounds, and uses the value itself for a variable fixed to one value. With it, \texttt{p\_ball\_10b\_5p\_4d\_h} solves to the MINLPLib optimum in 160~s, and \texttt{p\_ball\_30b\_7p\_2d\_h} stops at the 600~s limit with a valid incumbent of 17.71 and a valid bound.
 
-The fix also changes other results, because the LP value of a variable in a convex term often lies just outside its bounds, and the tangent is now taken at the nearest point within them. In the run of the previous baseline against the current one at 60~s, 108 of the 1609 instances change: 82 that both finish take a different search, 6 change class and 20 move their dual bound materially at the limit. They are mostly the \texttt{syn}, \texttt{rsyn}, \texttt{batch} and \texttt{cvxnonsep} families, convex models with logarithms and exponentials. Five instances finish only with the fix and one, \texttt{cvxnonsep\_pcon40}, only without it, and the time ratio over all instances is 0.999. Because the changed instances are known one by one, a feature is measured again only if its affected set contains one of them. Of the features worth keeping, only finite-fibers does, with 11 such instances. The other SCIP decisions keep their runs on the previous baseline, which the column \emph{Baseline of} in the summary table names. A new run of \texttt{main} against the current baseline checks the merged features together.
+The probing fix \href{https://github.com/scipopt/scip/issues/280}{\#280}
+prevents equality deductions from conditional bounds that differ only within the
+feasibility tolerance. On a scaled reciprocal graph that difference is amplified,
+so the old deduction could certify a wrong optimum. The finite-image extension
+retains its protection against aggregation of added variables and its complete
+binary reciprocal-table regression.
 
-At 600~s the baseline finishes 897 instances in each arm and the arms agree to a time ratio of 1.000. About 99 of them finish only between 60~s and 600~s; these are where a speedup can still show up as a clear gain in a 600~s run. The 701 instances still at the limit after 600~s need a stronger method, not a faster one.
+The baseline exports the public partial-solution count
+(\href{https://github.com/scipopt/scip/issues/281}{\#281}) and keeps expression
+cache identities unique across \texttt{freeTransform}
+(\href{https://github.com/scipopt/scip/issues/282}{\#282}). The finite-image
+extension retains its borrowed-expression identity protection and removes its
+derived rows and columns when the transformation is freed.
 
-A separate constructed-model failure remains in the baseline and current upstream,
-reported as \href{https://github.com/scipopt/scip/issues/280}{\#280}. Probing can
-aggregate a scaled reciprocal graph from conditional bounds that differ by less
-than the feasibility tolerance. The graph scale amplifies the displacement and
-SCIP certifies the wrong optimum. The finite-image extension avoids this path by
-marking its added variables against aggregation, without changing global presolve
-settings. Its regression checks a complete solve of a binary reciprocal table.
+Repeated variables created parallel edges in the symmetry graph, causing a
+sassy+nauty crash or a wrong optimum with nauty alone
+(\href{https://github.com/scipopt/scip/issues/285}{\#285}). The baseline preserves
+multiplicities in a simple graph and corrects signed-square encoding. Disabling
+presolving exposed the crash on \texttt{gastrans135}; that setting was a reproducer,
+not the cause.
 
-The public partial-solution count is absent from the shared-library exports,
-reported as \href{https://github.com/scipopt/scip/issues/281}{\#281}. Internal
-calls work; this does not affect the finite-image consumer compiled into SCIP.
-
-Expression cache identities can repeat after \texttt{freeTransform}, returning
-an old value at a new point (\href{https://github.com/scipopt/scip/issues/282}{\#282}).
-The finite-image extension preserves these identities while it holds source
-expressions and removes all of its derived rows and columns when the transformation
-is freed. A bound-expansion regression checks the next solve in the original model.
-
-With \texttt{presolving/maxrounds=0}, symmetry computation can crash on
-\texttt{gastrans135}; this reproduces on current upstream and is reported as
-\href{https://github.com/scipopt/scip/issues/285}{\#285}. The fixed benchmark
-profile retains the default presolving rounds. A diagnostic gate scan can call
-the original-row recognizer without running symmetry detection.
+The latest move adds the plugin-order fix and correctness/API fixes
+\#266, \#279, \#280, \#281, \#282, \#284 and \#285. Its trigger is bugs in code
+paths needed by features; constructed-model and robustness fixes are collected
+at the same move. Old-to-new run 43587889678 changes 52 results under the protocol:
+two class losses and 50 node or LP-iteration differences on finished pairs. Eight
+more unfinished instances have material gap changes. Attribution run 43610066862,
+ending before \#285, \#280 and \#284, changes no result. The seven reruns retain on for finite-fibers, binary-aliases,
+log-space-monomials and facility-lagrangian, and off for shared-scalar cubic
+cuts and frustrated-cycles. Shared-service perspective changes from on to
+off, available: large gains on perspective formulations do not remove
+repeated search slowdowns on plain formulations. Other features keep their
+decisions and earlier measured baselines.
 
 \subsection*{Merged features together}
-The features decided on are merged into \texttt{main}, each switched on. Each was measured alone against the baseline, so a side-by-side run of \texttt{main} against the baseline checks how they act together. The check ran twice. With the seven SCIP features then merged, \texttt{main} solved 826 instances at 60~s and the previous baseline 798. On the current baseline, with ten features merged, \texttt{main} solves 829 and the baseline 802, and \texttt{main} also proves \texttt{ball\_mk4\_15} infeasible, for which MINLPLib has no status, as it proves \texttt{ball\_mk4\_10} infeasible, which MINLPLib lists as infeasible. Of the 29 clear gains, 20 are \texttt{autocorr\_bern} models; the others are \texttt{graphpart\_clique}, \texttt{ball\_mk4}, \texttt{chimera} and \texttt{ising} models. There is no clear loss and no new wrong result, and the time ratio on instances both finish is 0.962. The one finish fewer, \texttt{squfl030-150persp}, takes 56.2~s in the baseline, after the cut-off for a clear result, and between 51.8 and 55.3~s in the baseline's self-comparisons. The run index lists the runs as \texttt{scip-main}.
+Reflection-rescue silently refused on \texttt{main} from 2026-11-08 until the
+integration fix on 2026-11-14 in \href{https://github.com/sergey-gusev94/scip-dev/pull/68}{\#68}.
+Its closed event-handler allowlist rejected the new fractional-root handler
+and later registrations. Main run
+42711682294 therefore lost the five reflection-rescue gains on
+\texttt{autocorr\_bern25-19}, \texttt{autocorr\_bern25-25},
+\texttt{autocorr\_bern30-23}, \texttt{autocorr\_bern35-18} and
+\texttt{autocorr\_bern35-26}. The fix admits compatible handlers and admits
+potentially interfering handlers only while their switches are off; retained
+callbacks also check those switches. A main activation smoke check now requires
+an action on one recorded witness for every feature decided on.
+
+The combined check measures all merged features at main defaults, including
+pump-floors and the shared-service default-off change. In
+\href{https://github.com/sergey-gusev94/minlp-bench/actions/runs/43718006010}{run 43718006010},
+main finishes 854 cases at 60~s, including one unverified infeasibility,
+against 798 for the baseline. There are 57 clear gains and no clear loss.
+The 797 finished pairs have a shifted time ratio of 0.939, saving 420.6~s;
+node and LP-iteration ratios are 0.774 and 0.616. The capped full-set time
+ratio is 0.863, and the primal--dual integral ratio is 0.866. There is no
+new wrong result, error or objective disagreement: both arms have the same
+four known wrong flags and six errors.
+
+All five reflection-rescue gains missing from the earlier main run are
+restored, finishing in 0.21--1.27~s instead of reaching the limit.
+The only lost completion is \texttt{rsyn0815m04hfsg}, which the baseline
+finishes at 59.86~s, beyond the clear-result cutoff. It is already on the
+baseline flaky list; the requested seed repeat is queued. Formal fairness
+is unknown because this combined run has no single feature marker that
+identifies inactive controls. This does not block the run under the
+fewer-than-50-controls rule.
+
+Pump-floors passed exact equivalence against its measured candidate on five
+affected models with earlier features off. The main activation smoke check
+passes all 20 features decided on. The run index lists the combined check
+under \texttt{scip-main}.
 
 \section{Discopt}
 
