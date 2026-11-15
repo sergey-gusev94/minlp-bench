@@ -307,9 +307,12 @@ def baseline_table(solver, ledger, data):
         if row["kind"] != "baseline" or row["solver"] != solver:
             continue
         for run_id in row["runs"].split():
-            run_dir = Path(data) / f"{solver}-baseline" / run_id
-            if not (run_dir / "summary.json").exists():
+            matches = list(Path(data).glob(f"*/{run_id}/summary.json"))
+            if not matches:
                 continue
+            if len(matches) != 1:
+                raise ValueError(f"baseline run {run_id} appears in multiple data folders")
+            run_dir = matches[0].parent
             summary = json.loads((run_dir / "summary.json").read_text())
             run = json.loads((run_dir / "run.json").read_text())
             arms = run["arms"]
