@@ -91,4 +91,52 @@ At 600~s the baseline finishes 662 instances in each arm, 62 more than at 60~s, 
 At 600~s, \texttt{radar-2000-10-a-6\_lat\_7} is wrong in each arm. Discopt stops at the time limit with an incumbent of 2637.98 and a bound of 0. MINLPLib's best known value and best known bound are both 2639.00. The bound of 0 is valid; the check flags the incumbent, whose value lies below the proven bound. The incumbent is feasible only within the feasibility tolerance. It satisfies every constraint within $7.1\cdot 10^{-7}$, below the usual tolerance of $10^{-6}$, so SCIP accepts it at its default tolerance and rejects it at $10^{-9}$. In this model the 2000 candidate sensors share a coverage that must sum to one, and a sensor that is switched off may carry none of it. The incumbent leaves up to $7.1\cdot 10^{-7}$ on each of 978 switched-off sensors, $6.9\cdot 10^{-4}$ in total. That share is missing from the one sensor that is on, whose cost grows with the square of its share, so the objective drops by 1.02. This is not a Discopt bug, and there is nothing to report upstream. Three of the four SCIP flags at 60~s have the same kind of cause.
 
 \subsection*{Merged features together}
-The same check for Discopt ran four times. With the four features merged first, \texttt{main} solves 620 instances at 60~s and the baseline 600. After integer-quadratic and finite-fibers were merged as well, \texttt{main} solves 619 and the baseline again 600, and the time ratio on instances both finish falls from 0.991 to 0.971. The one finish fewer is \texttt{elf}, which the baseline finishes in 58.3~s, after the cut-off for a clear result. After nuclear-root-bounds was merged, \texttt{main} again solves 620 against 600, with a time ratio of 0.976 on instances both finish. The first three runs have the same 20 clear gains, all \texttt{autocorr\_bern} and \texttt{graphpart\_clique} models, no clear loss and no new wrong result. After binary-aliases was merged as well, \texttt{main} solves 619 against 600, with a time ratio of 0.977 on instances both finish. It adds \texttt{ising2\_5-300\_5555} to the 20 clear gains and has no new wrong result. Two instances finish only in the baseline. \texttt{clay0205m} finishes there in 58.5~s, after the cut-off for a clear result. \texttt{maxcsp-geo50-20-d4-75-36} finishes there in 45~s and stops at the limit with no incumbent in \texttt{main}. No merged feature acts on it: binary-aliases inspects it for 0.3~s and finds nothing to merge, and the others do not apply. The instance either finishes in about 45~s or ends at the limit without a node, and it has done both in each arm across runs: both arms stopped at the limit in an earlier side-by-side run, and locally both the baseline and \texttt{main} stop at the limit. So this is not a loss caused by a feature. The run index lists the four runs as \texttt{discopt-main}.
+The combined check measures all merged features under their default switches
+against the frozen baseline. In
+\href{https://github.com/sergey-gusev94/minlp-bench/actions/runs/43635567858}{run 43635567858},
+Discopt has 71 clear gains and one clear loss at 60~s, with no wrong result in
+either arm. The shifted geometric mean time ratio over all instances is 0.865.
+The loss, \texttt{maxcsp-geo50-20-d4-75-36}, finishes in about 45~s in the
+baseline and stops at the limit in \texttt{main}. The run index lists this
+comparison under \texttt{discopt-main}.
+
+\subsection*{Integration repair}
+No merged feature acts on this instance, but refusal alone did not preserve the
+ordinary solve. Two integration defects affected its time budget and execution.
+First, several gates deducted preparation time even when they found no usable
+plan; facility Lagrangian also reported such time as deducted prework, and the
+recentred pump path reduced its inner limit on refusal. The repaired admission
+rule requires a plan the feature will act on. Refusal preserves the caller's
+time and route arguments and reports no deducted prework. Feature markers may
+still report the elapsed inspection time. The audit and regressions cover empty
+plans as well as explicit refusals.
+
+Second, merged feature stages had accumulated 44 extra locals in
+\texttt{solve\_model} and three in \texttt{Model.solve}. On CPython 3.12 this
+changed frame allocation during unchanged recursive expression walks, adding
+seconds before the native route. Instrumented phase traces and a replay that
+changed only frame storage reproduced the delay; they provide relative
+attribution, not benchmark speed estimates. Individual feature decisions did
+not contain this cumulative frame growth. Preparation now runs in helpers that
+return before the ordinary walks. A regression pins the deep-worker caller
+chain, including local, cell and free-variable counts, operand-stack sizes and
+its 13-frame depth, to the frozen baseline. Mathematics, feature order, budgets
+and certificates are unchanged by this layout repair.
+
+The server comparison of the repair against the preceding main,
+\href{https://github.com/sergey-gusev94/minlp-bench/actions/runs/43689853108}{run 43689853108},
+finishes \texttt{maxcsp-geo50-20-d4-75-36} in 46.79~s; main reaches the limit.
+The two other class changes are opposite late finishes, \texttt{elf} gained and
+\texttt{p\_ball\_10b\_5p\_3d\_m} lost, at 95--98\% of the limit. Neither is a
+clear change. The time ratio over all instances is 1.000, and over instances
+both finish it is 1.001. The run index records this integration check under
+\texttt{discopt-main-frame-layout}; it is not a new feature decision.
+
+The repair deliberately retains the default-on fractional, composite and
+chordal lifetimes on shallow solves. Their pinned inline chain has 24 frames
+against the baseline's 17. Removing that remaining sensitivity requires a
+separate lifetime or fresh-thread insulation change. Switch-off is a separate
+contract: import-time disabled decorators must return the original function,
+and disabling every ownership feature permits the baseline ownership body.
+The follow-up regression pins that all-off inline chain to the baseline's full
+17-frame fingerprint while retaining the accepted default-on chain.
