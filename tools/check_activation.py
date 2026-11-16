@@ -76,6 +76,7 @@ DISCOPT_WITNESSES = {
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
     "pedigree-lifting": ("pedigree_ex485", "pedigree-lifting"),
     "pump-floors": ("waterno2_01", "pumpfloors"),
+    "rectangle-layouts": ("slay05h", "rectanglelayouts"),
     "reflection-rescue": ("autocorr_bern25-19", "reflection-rescue"),
     "shared-service-perspective": ("sssd08-04", "shared-service-perspective"),
     "termwise-convexity": ("arki0019", "termwiseconvexity"),
