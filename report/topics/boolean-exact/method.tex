@@ -6,14 +6,17 @@ boundary assignment and later reconstruct a full optimizer. The table size then 
 on the size of that boundary, not on the number of all assignments. Spatial
 branch-and-bound has no such shortcut and may enumerate a large tree.
 
-Two exact methods use this idea. Discopt applies strict reductions to quadratic objectives
+The existing exact methods use this idea. Discopt applies strict reductions to quadratic objectives
 and then runs general variable elimination. SCIP converts an integral polynomial of degree
 at most four to parity terms, removes complement symmetries, and runs a dynamic program
 over a sliding window of variables. Both should help on pure Boolean objectives with a
 small elimination width or a narrow interaction window, such as the
 \texttt{autocorr\_\allowbreak bern}, \texttt{sporttournament} and \texttt{hadamard} families, and in
 Discopt also sparse quadratic \texttt{graphpart} models. They do nothing when the width is
-large or when the model has other structure. Neither is a general constrained Boolean optimizer.
+large or when the model has other structure. Neither is a general constrained Boolean optimizer. A proposed quadratic level-order
+route extends the same capability to sparse graphs whose file order is wide;
+Section~\ref{boolean-exact:levels} defines that revision and its separate
+validation requirements.
 
 \section{Mathematics}
 
@@ -196,7 +199,298 @@ $\rho<0$. For fixed $x$, the value $w=az+r(x)$ determines $z$, and $\theta kz=\r
 $\rho$ in $w$, so the unique fiber optimum is $w=b$. The reduced objective on the cube is
 $c_0+(k/a)(b-r(x))$, and $z_*(x)=(b-r(x))/a$ attains it.
 
-\subsection{Numerical contract}
+\subsection{Level orders for sparse quadratics: proposed extension}
+\label{boolean-exact:levels}
+
+The level route extends this topic's exact objective optimization. It changes
+how a frontier is found and evaluated, rather than adding a separate bound
+family. The measured tables describe the existing routes; the level route
+has no solver measurements yet. Its comparison must be against main with
+the earlier Boolean and reflection routes enabled in both arms. A comparison
+against the frozen baseline alone would credit earlier improvements again.
+
+The initial scope is deliberately narrow. The entire reduced objective is
+quadratic, every non-carrier variable has the full Boolean domain, and there
+are no side rows. A carrier, if present, is free, has unit objective and row
+coefficients, occurs in exactly one row, and has no nonlinear occurrence.
+The finite improving side defines the reduced objective by
+Proposition~\ref{boolean-exact:prop-row}. A ranged row is allowed only with
+ordered sides and that free carrier; equality is included. Pure objective
+form is also allowed in Discopt. Infinite sides use the solver's infinity
+predicate. Fixed variables, aliases, restricted Boolean domains, continuous
+box variables and finite carrier bounds are outside this initial route.
+These restrictions concern this route only; the existing routes retain
+their capabilities.
+
+\paragraph{Graph and recognition.}
+Write the minimized objective as
+\[
+ f(x)=c+\sum_i a_i x_i+\sum_{ij\in E}q_{ij}x_ix_j.
+\]
+Combine coefficients exactly, delete exact zero coefficients, and fold a
+repeated variable only when it is declared Boolean. The graph has one vertex
+per Boolean variable and an edge for each surviving quadratic term. Require
+it to be connected and to contain an edge. A \emph{thin level structure}
+is a partition $L_1,\ldots,L_T$ with no edge inside a level or skipping a
+level, for which each bipartite graph $H_t=G[L_t,L_{t+1}]$ has maximum degree
+two. Neither coefficient signs nor complement symmetry enter this test.
+
+A deterministic proposal uses the minimum-degree vertex set $D$. Choose
+$d\in D$ by stored index, and a farthest $e\in D$ by graph distance, breaking
+ties by stored index. Set
+\[
+ S=\{v\in D:\operatorname{dist}(d,v)<\operatorname{dist}(e,v)\},
+\]
+using $\{d\}$ when this set is empty. Distances from $S$ define the levels.
+Check every level and edge explicitly. Failure is a refusal, not evidence
+that no useful level order exists. No assumption about the diameter or the
+meaning of a model variable is needed. A few additional BFS sources might
+find other models, but have no demonstrated benefit in the present census
+and are not included.
+
+\begin{proposition}\label{boolean-exact:level-width}
+A thin level structure has an order, placing complete levels in sequence,
+whose active frontier has size at most $\max_t|L_t|+1$.
+If all levels have size $k$, every slot graph is 2-regular, and $T\ge3$,
+this order has width exactly $k+1$, and every level-respecting order has
+width at least $k+1$.
+\end{proposition}
+\begin{proof}
+Place $L_1$ in stored order. To place $L_{t+1}$, decompose $H_t$ into paths,
+cycles and isolated vertices, including isolated vertices on both sides.
+Process components by nondecreasing surplus
+$|K\cap L_{t+1}|-|K\cap L_t|$, ties by stored index. Walk a path from an
+endpoint in $L_t$ when one exists, otherwise from either endpoint; walk a
+cycle in either direction. Place the vertices of $L_{t+1}$ in walk order.
+
+During this transition all active vertices are in $L_t\cup L_{t+1}$.
+Let $q$ count placed new vertices and $r$ count old vertices with all new
+neighbors placed, counting old isolated vertices from the start. The active
+count is at most $|L_t|+q-r$; some new vertices may already be inactive.
+Completed components contribute their surplus to $q-r$, and untouched
+components contribute at most zero. A path with both ends old has surplus
+$-1$ and transient contribution at most zero. A path with one end on each
+side has surplus zero and transient zero when started at the old end.
+A cycle has surplus zero and transient at most one. A path with both ends
+new has surplus $+1$ and transient one. Processing negative, then zero,
+then positive surpluses gives
+$q-r\le\max(1,|L_{t+1}|-|L_t|)$. This proves the bound, including isolated
+vertices and the final level.
+
+For the lower bound, consider the first vertex placed in $L_2$. Every
+vertex of $L_1$ still has an unplaced neighbor, since it has two distinct
+neighbors there. The new vertex is active because it has a neighbor in
+$L_3$. Thus the frontier has size $k+1$.
+\end{proof}
+
+This is a guarantee among level-respecting orders. No claim of globally
+optimal pathwidth or treewidth is required. In particular, an elimination
+width from a filled graph and an active-frontier width are different
+quantities; both measure table dimensions for their respective algorithms.
+
+\paragraph{Why round-based objectives have this graph.}
+For a fixed timetable, assign one orientation bit to each match. If nonlinear
+terms couple a team's matches in rounds $t$ and $t+1$, each match has at most
+two neighbors in either adjacent round, one through each team. The rounds
+are therefore thin levels. With an even number $n$ of teams in a single
+round robin, all rounds have $n/2$ matches. Different matches in adjacent
+rounds cannot share both teams, so nonzero team weights give distinct edges
+and 2-regular slot graphs. There are $n-1\ge3$ levels, giving width
+$n/2+1$. An indicator of a home/away break is
+$(1+\epsilon s_i s_j)/2$, where $s_i=2x_i-1$ and $\epsilon=\pm1$ is
+fixed by the team labels. Weighted break objectives consequently have no
+spin fields. The algorithm also admits fields. Byes with terms joining
+nonconsecutive calendar rounds do not satisfy this argument; the graph
+check must establish the structure independently.
+
+\paragraph{Exact recurrence and traceback.}
+For any proposed permutation $v_1,\ldots,v_N$, let $A_i$ be the placed
+vertices that have an unplaced neighbor, with $A_0=A_N=\varnothing$.
+Let $P_i$ be the nonconstant terms whose last variable is placed at step
+$i$, and $U_i=A_{i-1}\cup\{v_i\}$. Start with $T_0(\varnothing)=0$ and use
+\[
+ T_i(a)=\min_{x_{U_i\setminus A_i}}
+ \left[T_{i-1}(x_{A_{i-1}})+\sum_{M\in P_i}c_M\prod_{j\in M}s_j\right],
+ \qquad x_{A_i}=a.
+\]
+Here $c_M$ are integer-scaled spin coefficients defined below; the constant
+is held separately. Each new term contains $v_i$, and every other vertex
+in its scope was active immediately before step $i$. A vertex that already
+left can occur in no new term. Induction therefore identifies $T_i$ with
+the minimum charged cost for its boundary assignment. At the last step
+there is no boundary and every term is charged once. This proves the final
+minimum. Record a minimizing bit for each individual eliminated coordinate
+and remaining table assignment, breaking ties toward zero. Reversing those
+eliminations reconstructs an attainer. No symmetry quotient, transform,
+row state or partial lower bound is used.
+
+\paragraph{Arithmetic and input checks.}
+Source constants are the exact rationals represented by stored binary64
+values. With $s_i=2x_i-1$, direct expansion gives
+\[
+ f=C+\sum_i h_i s_i+\sum_{ij\in E}J_{ij}s_is_j,\quad
+ C=c+\tfrac12\sum_i a_i+\tfrac14\sum_{ij}q_{ij},\quad
+ h_i=\tfrac12a_i+\tfrac14\sum_jq_{ij},\quad J_{ij}=q_{ij}/4.
+\]
+Choose a positive common denominator $D$ for the nonconstant coefficients.
+The final value is $C+T_N/D$; do not assume that $D$ also clears $C$.
+Source conversion uses at most 512-bit exact rational numbers. SCIP uses
+Boost.Multiprecision, not the disabled GMP rational stub. Discopt uses
+Python integers and rationals outside its native kernel.
+
+For each pass, compute $\Lambda=\sum|k|$ over the actual coefficient entries
+supplied to the kernel. Every partial path cost is a signed sum of a subset
+of these entries and lies in $[-\Lambda,\Lambda]$. Choose signed 16-bit
+storage if $\Lambda\le32767$, otherwise signed 32-bit storage if
+$\Lambda\le2^{31}-1$, otherwise refuse. Use wider checked intermediates;
+there is no integer infinity sentinel and no addition to an unreachable
+state. All boundary assignments are reachable in this full-box problem.
+The constant is restored using exact rational arithmetic outside the tables.
+
+Independently check that the order is a permutation of all coordinates,
+that each active set is exactly the placed vertices with future neighbors,
+that every scope is a set, and that each coefficient is charged once at
+its last vertex. Compute range and storage from those checked lists, not
+from a presumed correctly merged polynomial. Duplicate or cancelling
+entries must either be merged with exact arithmetic or remain in the
+absolute-sum range bound. Re-expand the actual spin term lists with
+$s_i=2x_i-1$ in exact arithmetic and require coefficient-by-coefficient
+equality with the captured Boolean polynomial, including its constant.
+Quadratic reverse expansion has linear cost in the term list. This checks
+the representation deterministically; it does not excuse an incorrect source
+extractor. No coefficient is dropped by a floating threshold.
+
+A second, value-only pass uses a freshly constructed closing order for the
+reversed \emph{levels}, not the reversed first permutation. Choose a
+fixed deterministic sign vector $g_i\in\{-1,1\}$, transform
+$k_M$ to $3k_M\prod_{i\in M}g_i$, and require its minimum to be exactly three
+times the first minimum. Recompute its range, dimensions and memory.
+This follows from the bijection $s_i\mapsto g_i s_i$ of the cube. Evaluate
+the original expression tree and the supplied term lists independently and
+exactly at the recovered point, including the carrier and objective scale.
+Recapture original/current model ownership before publication.
+
+These checks are safeguards, not an independent proof of arbitrary kernel
+code. A common recurrence or extraction error can survive both passes;
+a point check establishes attainment only. Small exhaustive tests and
+independently implemented SCIP and Rust kernels must agree on every open
+reference they both finish. Agreement with an open MINLPLib interval alone
+is insufficient. Random identity tests are not used as proof obligations.
+
+\paragraph{Storage, work and interruption.}
+Put $d_i=|A_{i-1}|+1$ and $r_i=d_i-|A_i|$. The exact trace length for the
+first pass is
+\[
+ B=\sum_i\sum_{j=1}^{r_i}2^{d_i-j}\quad\hbox{bits}.
+\]
+A single-threaded fused kernel enumerates the extended assignments in registers and writes
+only the next frontier table. It needs two buffers of $2^{w_*}$ entries,
+where $w_*$ is the larger frontier width of the two checked orders.
+The admission estimate is
+\[
+ M=2e\,2^{w_*}+\lceil B/8\rceil+64\,{\rm MiB}\le1\,{\rm GiB},
+\]
+where $e$ is the common entry size covering both passes. The reserve covers
+checked metadata, source arithmetic and allocation overhead; actual total
+allocation is capped too. An implementation that materializes an extended
+table must count that storage instead and rederive its admission set.
+Peak memory includes the retained first trace during pass two.
+
+Charge at most 100000 expression references, 200000 generated or copied
+polynomial entries, 40000 stored terms, and two million total detector units,
+including graph traversals, fill edges, rational operations and copied data.
+Limit expression depth to 128 and exact-number bit size to 512. Reject an
+unsupported operator even inside a term that cancels. Refuse a produced
+monomial of degree above two immediately; the route need not prove that
+higher degrees would cancel. Charge all counts before doing the work.
+These are resource ceilings, not model-size classifiers.
+
+The detector checks the original-order frontier width and a bounded
+minimum-degree elimination on the same polynomial after any legacy strict
+reductions. Require the proposed frontier to be strictly smaller than both.
+The minimum-degree check can stop once its selected degree exceeds the
+proposed width. Its fill work is charged before materialization. This
+comparison protects attribution, not mathematical validity: no width
+comparison is needed for exactness. Initially, a nonzero-field objective
+that the legacy strict reductions would change may conservatively refuse
+this comparison rather than receive an invented baseline order.
+
+Static admission defines the affected set independently of the solve time
+limit; a later throughput refusal remains in that set. Bound total action
+work by $\sum_i2^{d_i}(1+|P_i|)$ across both passes, with a ceiling of
+$10^{11}$ charged operations. For a thin graph there are at most two
+incoming quadratic terms per step, plus a field, so this is a usable bound.
+At the first of one percent of the action's available time or two percent
+of first-pass estimated traffic, estimate the remaining two-pass cost from
+completed work and bytes. Continue only if the projected finish uses at
+most half the available time. Enforce a hard half-time action deadline
+including traceback and checks, with stop checks at most every 4096 states.
+Aborting later still costs time; an early projection cannot guarantee future
+bandwidth. The deadline, not that projection, protects the ordinary solve's
+remaining half. No result is published until both passes and all checks
+finish. Allocation failure and any uncertainty discard the attempt.
+
+Refusal changes no model, option, random state, callbacks, input arguments,
+route budgets or caller time limit. Detection uses private counters.
+An admitted but aborted action also leaves those objects unchanged; its
+elapsed wall time is real cost against the existing absolute solve deadline,
+never refunded by resetting clocks. No new wrapper or live helper frame
+survives into ordinary solving. Report detection and admitted-action time
+separately, and conservatively declare the revision class C until the full
+run establishes recognition cost. Counted work is not a subsecond guarantee.
+
+\paragraph{Acceptance contract and publication.}
+The exact minimum $m$ and a feasible attainer establish a mathematical
+optimum for the stated full-box problem. They do not alone justify a bound
+on every tolerance-accepted native point. Let $\widetilde x$ be an accepted
+binary vector, $b$ its rounded Boolean vector, and $\rho_i$ an enclosing
+native bound and integrality distance, with $\rho_i<1/2$. Then
+\[
+ |f(\widetilde x)-f(b)|\le E_x:={}
+ \sum_i|a_i|\rho_i+
+ \sum_{ij}|q_{ij}|(\rho_i+\rho_j+\rho_i\rho_j).
+\]
+Indeed $\widetilde x_i=b_i+\delta_i$, and expanding each product gives
+$|b_i\delta_j+b_j\delta_i+\delta_i\delta_j|$ bounded by the displayed
+quantity. Add an outward enclosure $E_{\rm eval}$ of the actual expression
+and objective evaluation, including repeated entries and cancellation.
+If the carrier residual in objective units is at most $\alpha+\beta|\phi|$,
+where $\phi$ is the minimized native objective and $0\le\beta<1$, then
+\[
+ \phi+\beta|\phi|\ge m-E_x-E_{\rm eval}-\alpha=:K,
+ \qquad
+ B_{\rm acc}=\begin{cases}K/(1+\beta),&K\ge0,\\
+ K/(1-\beta),&K<0.
+ \end{cases}
+\]
+The function on the left is increasing, proving the endpoint. All bound
+conversions round outward. An unchanged nonlinear SCIP row has an absolute
+acceptance test; a transformed linear row, product auxiliary, eliminated
+carrier or backend arbiter may have a different test. Certify every enabled
+publication path or refuse it. Reuse the checked acceptance mechanisms of
+frustrated-cycles where their premises match, without enabling its cuts.
+The new route must not assume that its native auxiliary products are exact.
+
+A source-preserving terminal result may report the proved mathematical
+optimum only through an explicit exact-certificate result contract. A bound
+inserted into ongoing native search must use $B_{\rm acc}$, not $m$.
+A paid endpoint can leave a fractional gap even when $m$ is integral.
+Neither the integer lattice nor a checked incumbent permits rounding away
+that payment, setting the public bound equal to the incumbent, or claiming
+native gap closure. If the solver has no suitable terminal contract, retain
+the checked incumbent and paid bound and let its existing gap rule decide.
+Completion forecasts are conditional on this integration contract, especially
+for SCIP's zero-gap profile. Establish closure on closed-reference targets
+before making any claimed completion gain on open references.
+
+Every point admitted has exactly satisfied source rows and is checked by
+the native original-model checker. A row violation larger than its certified
+native allowance can reject a candidate; a nonzero residual inside that
+allowance refuses the whole attempt. A candidate rejection proves no model
+infeasibility. No Boolean variable is fixed to an arbitrary DP minimizer,
+no model row is removed, and no finite-carrier infeasibility is inferred.
+
+\subsection{Existing-route numerical contract}
 
 Discopt uses exact integers after scaling, with coefficients limited to 512 bits. It returns a
 result only if the objective and the point are exactly representable in binary64.
@@ -237,3 +531,229 @@ half a second and 5\% of the time limit. The action solves the cube problem and 
 original row exactly at the attainer. If the attainer violates a row, the method declines, with no
 infeasibility claim. Otherwise it returns a complete result with zero nodes. The model is never
 changed.
+
+\section{Level-route headroom and implementation plan}
+
+\paragraph{Structural census.}
+A fresh scan of all 1609 benchmark OSiL files finds 22 connected thin-level
+quadratic carrier models with full Boolean domains: the 23
+\texttt{sporttournament} models except \texttt{sporttournament14}.
+The original NL row polynomials, unit carriers and full binary bounds were
+checked independently and agree exactly on those 22 models. Each has
+$n(n-1)/2$ Boolean coordinates, $n(n-2)$ surviving edges, $n-1$ levels of
+size $n/2$, 2-regular slot graphs and exactly zero spin fields. The checked
+closing orders in both level directions have width $n/2+1$.
+The small exact experiment gives maxima 12 and 24 on
+\texttt{sporttournament06} and \texttt{08} in either direction; exhaustive
+Boolean enumeration independently checks the first. This experiment
+supports recurrence and file identity, not large-instance timing.
+
+The proposed level-route subset has 17 models in SCIP:
+\texttt{sporttournament10}, \texttt{12}, \texttt{16}, and the even suffixes
+18--44. In Discopt it has 14, the even suffixes 18--44. The differences
+come from existing routes, not different level mathematics. SCIP's
+reflection route already owns \texttt{08}; its legacy source envelope
+can conservatively defer level work without changing that route. The
+window route owns \texttt{06}. Discopt's existing elimination handles
+\texttt{06}--\texttt{16}, except \texttt{14}. Its static table or work
+budgets already refuse 18--32, and its coordinate budget refuses 34 upward.
+No strict dominance reduction applies on the censused zero-field graphs:
+each variable has at least two nonzero equal-magnitude couplings, so no
+single coupling dominates its remaining incident weight.
+
+For a revision run the declared A must include the existing feature's
+structural set as well as the new level set. Measure legacy preservation
+there and report the level-route subset separately. The union of the
+current declared lists and these proposed subsets has 69 SCIP and 120
+Discopt instances: some new-route candidates already belonged to the old
+prospective lists even though the old route could not solve them. Runtime interruption
+or refusal stays in A. The lists above predict native admission under the
+stated ownership assumptions; the native phase-2 census must confirm them
+before lists are committed. They are not name-based gate rules.
+
+Both pass tables and the full first traceback use about 185~MiB on
+\texttt{40}, 417~MiB on \texttt{42}, and 916~MiB on \texttt{44}, before
+the fixed metadata reserve. The 1~GiB total cap still admits these three.
+It refuses 46--50, whose traces and buffers exceed the cap. The two passes
+visit approximately $5.94\cdot10^9$, $1.34\cdot10^{10}$ and
+$2.96\cdot10^{10}$ extended assignments on 40, 42 and 44. This is
+substantial computation; a Python loop is unsuitable.
+
+\paragraph{Current headroom.}
+The epoch-three SCIP self-comparisons at 60 and 600~s and the current-main
+60~s comparison supersede the earlier baseline screen. SCIP main finishes
+18, 20 and 22 in 3.98, 13.74 and 43.18~s. All 24--50 remain unfinished.
+The 600~s baseline finishes 24 in 155.70~s and 28 in 275.67~s, but leaves
+26 and 30--50 unfinished. None of those time-limit rows has relative gap
+below $10^{-4}$; they are genuine remaining headroom.
+
+Discopt main finishes 18 and 20 in 13.13 and 35.47~s and leaves 22--50
+unfinished. Its 600~s baseline finishes 22, 24 and 28 in 150.60, 136.02
+and 396.08~s, respectively; 26 and 30--50 remain unfinished.
+\texttt{sporttournament14} is also unfinished on main but lies outside
+this route. Rounding its 70 continuous box variables to endpoints requires
+a separate multilinearity certificate and must not be smuggled into a
+Boolean extractor that folds squares. For a possible later extension, fixing
+all other coordinates makes a multilinear objective affine in any continuous
+coordinate. Replacing that coordinate by its better endpoint cannot increase
+the objective; repeating proves equality of box and Boolean minima. This
+requires no side rows and a source-level formal degree at most one in every
+continuous coordinate. The term $x_c^2-x_c$ shows why Boolean point tests or
+folding continuous squares cannot verify the premise. The initial revision
+excludes this separate source and acceptance contract rather than crediting
+that possible additional Discopt finish to the level order.
+
+Within the level-route memory-admitted set there are therefore 11 current
+60~s completion opportunities for SCIP (24--44), and 12 for Discopt
+(22--44). Eight in each remain unfinished in the 600~s reference (26 and
+30--44). No level-route instance is marked flaky in the current noise
+files. These are opportunities, not measured gains. The 9-SCIP and
+8-Discopt forecast corresponds to the subsets 24--40 and 22--36, all still
+unfinished on current main. With two compiled kernels, 22--40 offers ten
+Discopt opportunities. Neither a guaranteed floor nor a best-known-value
+optimality claim follows from this census. Kernel throughput under the
+server's 24-way load and acceptance-safe native closure remain unmeasured.
+The recommendation is to implement both solvers after the mathematics
+review, with the first full checks concentrating on those two risks.
+
+\paragraph{SCIP integration.}
+Retain the feature name \texttt{boolean-lowreach}, plugin
+\texttt{booleanlowreach} and its existing enabled parameter. Add the
+initially false revision parameter
+\texttt{presolving/\allowbreak booleanlowreach/\allowbreak levels}. A private level callback in
+\texttt{presol\_booleanlowreach.cpp} runs once after both existing exact
+Boolean callbacks have had their opportunity, before generic rewrites
+lose original/current row authority. A separate internal scheduling hook,
+if needed, must have a unique priority and preserve the projected order of
+all existing plugins; it is not a second campaign feature. Aggregate its
+marker under \texttt{booleanlowreach}, with per-route counters separately.
+Do not alter the legacy window path's scheduling or resource budgets.
+
+Use a sparse degree-two extractor with index pairs rather than extending
+the old 128-bit support mask. Keep graph construction, checked schedules,
+range selection and the fused C++ kernel in a cohesive internal module.
+Require original/live variable and row ownership, no hidden restrictions,
+sub-SCIP or probing context, no reoptimization and weak dual reductions
+permitted. Recapture before the commit point. Disabled operation performs
+no scan, allocation or random draw. Outside the new source gate the
+existing behavior must be identical. The first publication implementation
+must certify source and transformed acceptance and objective conversion;
+matching an old bound-tightening call is not sufficient evidence. Keep the
+original objective and row checked and refuse unsupported publication.
+Never replace a paid lower bound by an unproved exact native gap closure.
+
+For the isolated revision comparison, use main in both arms and
+\texttt{presolving/\allowbreak booleanlowreach/\allowbreak levels=TRUE} only in the candidate;
+keep the legacy feature enabled and frustrated-cycles off in both.
+A later baseline comparison provides context but cannot replace this test.
+
+\paragraph{Discopt integration.}
+Retain \texttt{DISCOPT\_BOOLEAN\_EXACT} and the marker
+\texttt{boolean-exact}; add \texttt{DISCOPT\_\allowbreak BOOLEAN\_\allowbreak EXACT\_\allowbreak LEVELS=1}
+for the revision, initially off. Put recognition and orchestration in a
+helper beside \texttt{solvers/boolean\_exact.py}, reusing sound source
+validation without lifting the old route's budgets. Put the new integer
+frontier kernel in \texttt{crates/discopt-core} with a narrow checked binding
+in \texttt{crates/discopt-python}; its inputs are validated coefficients,
+orders, scopes, budgets and cancellation/deadline information. Avoid a
+second NumPy kernel and avoid calling back to Python per state.
+
+The entry belongs in the existing optional-stage helper chain, after
+legacy exact Boolean/reflection attempts and before ordinary recursive
+expression walks. Extend helper-local state only. Add no locals, wrappers,
+decorators or surviving frames to \texttt{Model.solve}, \texttt{solve\_model}
+or the worker's baseline-pinned caller chain. If the attempt refuses,
+resume the original function with exactly its original arguments and
+route budgets. Enable no cut pool, MILP route or other feature as a side
+effect. A completed source certificate returns only through the explicit
+result contract described above; otherwise preserve an attainer and
+acceptance-safe bound without claiming a certified zero gap.
+
+Compare current main against the same main plus
+\texttt{DISCOPT\_\allowbreak BOOLEAN\_\allowbreak EXACT\_\allowbreak LEVELS=1}, with the existing Boolean
+switch enabled and frustrated-cycles off. Both solvers begin from main
+because this revises an already merged capability.
+
+\paragraph{Interaction with frustrated-cycles.}
+Both methods act on tournament objectives but solve different problems.
+The level DP computes an exact full-box minimum; cycle packing and cuts
+supply incomplete bounds for much broader constrained and wide graphs.
+The latter remains useful when the DP refuses, including large tournaments,
+continuous models and side-constrained problems. The earlier methods are
+not evidence that tournament headroom is already gone.
+
+Both frustrated-cycle switches are currently off. Its epoch-three SCIP
+screen slows 18 from 3.82 to 11.38~s and loses the 22 finish; the
+600~s run takes 99.48 rather than 43.47~s on 22. A second seed takes
+212.98 rather than 42.87~s. Conversely it finishes 24 at 60~s and 26 at
+600~s, while larger models gain bounds without finishing. Discopt's
+finished-pair preparation cost remains measurable even when rows roll
+back. Its recorded new tournament finish is 14, which this DP excludes.
+
+When both switches are explicitly enabled, the DP must run first. A
+completed exact solve bypasses cycle preparation and separation. A refused
+DP leaves the cycle feature's input model, settings and original route
+budgets unchanged; elapsed time against the shared deadline remains real.
+Do not combine their completion forecasts or switch on cycle separation
+as part of the DP revision. Reuse only validated numerical acceptance
+knowledge; no joint optimizer or cut-producing DP is planned.
+Test the four switch combinations on admitted, DP-refused and nonmatching
+models. On a DP-admitted model, an enabled cycle preparation that changes
+the graph or its ownership before exact capture must cause refusal rather
+than reuse a stale certificate. No second rewrite of the cycle chapter or
+its implementation is part of this extension.
+
+\paragraph{Tests and phase-two checks.}
+The tests must distinguish exactness, recognition, native publication and
+ordinary-path preservation.
+\begin{enumerate}
+\item Compare values and reconstructed points with exhaustive enumeration
+on small thin graphs with arbitrary signed coefficients and fields.
+Include paths of each endpoint type, cycles, isolated slot vertices,
+unequal levels, ties, one/two/three levels, and disconnected-graph refusal.
+Check the width theorem independently from the kernel's active-set code.
+\item Test original and reversed-level schedules, multiple simultaneous
+leaving coordinates, changing state bit positions, empty final frontier,
+and a reversed permutation that is wider than a fresh reversed-level walk.
+\item Check exact scaling, a constant with a different denominator,
+coefficient cancellation, large duplicate listed entries, int16/int32
+boundaries, a sentinel-free minimum at a type boundary, and overflow refusal
+before allocation or mutation. Corrupt an order, scope, bucket, traceback
+and second-pass value deliberately; require rejection.
+\item Exercise all carrier sign/orientation cases, equality and ranged
+rows, nonzero objective constants and their conversion, infinite sides,
+finite carrier refusal, continuous-square refusal even after cancellation,
+and unsupported operators in zero terms. Native accepted near-tolerance
+binary and carrier points must respect every submitted bound. Include
+transformed AND/factorized products and relative linear acceptance, not
+only exact original binary points.
+\item Abort at detection, allocation, either pass, traceback, exact source
+check and publication. Snapshot arguments, model ownership, callback state,
+route budgets and random state; require them unchanged on every refusal.
+Test the shared absolute deadline without refunding elapsed time.
+\item Run native full 60~s on/off checks over the entire declared A, checking
+optima, statuses, bounds and actual level-route activity. First establish
+the terminal/paid-bound contract on closed references. Compare independent
+kernel values on every open reference completed by both solvers. Do not use
+a reference interval to certify an alleged new optimum.
+\item Preserve existing exact-route activation. For SCIP, require
+status, objective, bound, nodes and LP iterations to match on nonmatching
+models, legacy-owned sources and aborted pre-admission paths in a
+nonbinding-time, node-limited check. Check old-plugin order after inclusion,
+copy, priority changes, statistics, reset and re-solve.
+\item For Discopt, run the pinned frame fingerprint for worker, inline and
+inline-off paths with all new routes refusing. Check main/OFF/ON identity
+and timing on \texttt{prob09}, \texttt{st\_e04}, \texttt{ex9\_1\_1},
+\texttt{ex9\_2\_2} and \texttt{pooling\_haverly1pq}. Then run the required
+full suite with the revision enabled, accounting for saved baseline failures.
+\item Verify the complete activity-marker line with the harness parser;
+put additional counters on separate lines. A failed or interrupted attempt
+must not claim a committed bound or completed action.
+\end{enumerate}
+
+The quotient, checkpointed traceback, cache-blocked passes, side-row state,
+continuous-box endpoint theorem and additional BFS candidates are deferred.
+They either add separate numerical contracts or trade memory for recomputation;
+none is needed to test the present structural opportunity. The unresolved
+risks are native completion under the paid-bound contract, server throughput,
+late interruption cost, old-route scheduling and open-reference correctness.
