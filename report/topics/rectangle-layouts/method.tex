@@ -620,8 +620,9 @@ iterative expression walk, depth at most 4096, 200000 capture visits and at most
 32 MiB of stored polynomial terms. Binary expression sums from a reader need
 not have shallow trees. Unsupported expression types and non-algebraic rows
 refuse. Polynomial expansion is limited to 4096 terms and degree two.
-Both admit at most sixteen coordinates per axis, 120 four-way groups,
-240 attraction edges and 240 current difference rows.
+Both admit at most sixteen coordinates per axis and 120 four-way groups.
+Each convex oracle call is limited to 240 attraction edges and 240 current
+difference rows; exceeding either work limit refuses the attempt.
 
 The search allows 512 convex product-of-axis subproblem calls, 4096 processed
 maps and one million coordinate updates. These are general resource guards,
@@ -635,7 +636,9 @@ propagation; neither was needed for the panel's 62/278-QP examples.
 
 SCIP has an approximately one-second feature-work backstop, including source
 capture, search, exact checks and the remaining root-publication work. Discopt
-has two seconds, also bounded by the caller's time limit. Check deadlines in
+has two seconds, also bounded by the caller's time limit. A slow machine can
+therefore turn an otherwise complete search into a safe backstop refusal;
+this can occur in the server candidate arm as well. Check deadlines in
 bounded inner batches. Native check and scheduler overshoot remain measurable
 costs, not a hard real-time guarantee. The 512-call count is sized against the
 panel's 1.4--2 ms per axis-QP anchor, with the wall backstop covering differences
@@ -668,7 +671,10 @@ Refuse a contradictory incumbent. Run the native original-model check, submit
 the exact double witness through the full current-model check, and require it
 to be stored. Re-read the actual incumbent, verify its enclosure and SCIP's own
 comparison predicate, then call \texttt{SCIPupdateLocalDualbound} once in
-original objective units. Subscribe only for an admitted pending proof and
+original objective units. The registered event handler can change solutions and bounds. At the main
+merge, add it to reflection-rescue's switch-conditional closed handler list,
+admitting it only while \texttt{presolving/rectanglelayouts/enabled=FALSE}.
+Subscribe only for an admitted pending proof and
 clear all state at solve/transform exit. Keep every original row and domain.
 Report ``optimal within objective-comparison precision'' with honest endpoints.
 
@@ -695,8 +701,11 @@ explicit JAX feasibility backend are unsupported by this first adapter.
 Preparation returns before ordinary recursive work and before the ordinary
 route's clocks start. It reuses an existing local in \texttt{solve\_model};
 there is no new local, cell, wrapper or active caller frame in either hot solve
-entry. On refusal every argument, source model, warm start and route budget is
-unchanged. The pinned baseline worker and inline caller-chain fixtures are used
+entry. A structural refusal leaves every argument, source model, warm start
+and route budget unchanged. After structural admission, an unsuccessful attempt
+returns the remaining time, clamped at zero; the ordinary solve uses that time
+limit. Thus failed search and verification are charged once. Nested RENS,
+probe and race solves skip preparation. The pinned baseline worker and inline caller-chain fixtures are used
 unchanged, with the feature both off and refusing.
 
 The reviewed default route is unchanged. All fourteen source models dispatch
@@ -712,20 +721,23 @@ column order. This prevents a late refusal from creating or reordering source
 evaluator and representation caches. The first implementation
 requires the stronger exact epsilon enclosure, including the native price,
 before returning an optimal result. It reports ``optimal within
-objective-comparison precision''.
+objective-comparison precision''. Its \texttt{bnb\_tree} provenance refers
+to the finite relation-search tree; \texttt{node\_count} counts processed
+relation maps, and QP calls are reported separately.
 
 The reviewed paid partial route would add an outward-scaled objective-floor
 row to the LP/NLP-BB master, retain it on restarts, and seed only a supported
 fallback tree. It must first establish the union of native source acceptance
 paths and the conversion above. That adapter is not implemented or enabled
-in this first version; partial work refuses before ordinary solving and leaves
-its budgets untouched. No source objective-floor row or general root-pool
+in this first version; partial work refuses before ordinary solving and its
+elapsed time is deducted after structural admission. No source objective-floor row or general root-pool
 switch is added. Complete exact certificates do not depend on that route.
 
 Both solvers emit the harness-compatible marker
 \texttt{[feature] name=rectanglelayouts applicable=0 acted=0 seconds=0.000000},
 with actual values and nothing after seconds. Search counts and certificate
-publication/submission diagnostics use separate lines. Incumbent-only activity
+publication/submission diagnostics use separate lines. The SCIP event reports
+\texttt{acted=1} only when it publishes the bound. Incumbent-only activity
 is not credited as a completion benefit.
 
 \subsection{Local verification}
@@ -737,8 +749,11 @@ native proposals, renamed/reordered source models, implied copy caps and rejecte
 copy bounds, unsupported extra rows, bounded deep expression sums and interruption.
 A near-tolerance point passes the native checker but fails the exact witness
 check. Native SCIP tests include a complete layout with an objective constant
-and a repeated solve after switching the feature off. Discopt tests cover
-refusal without argument/model/budget changes, fresh-process availability
+and a repeated solve after switching the feature off, zero linear costs,
+original objective offsets, a contradictory tolerance-accepted incumbent,
+source replay mismatch and structural refusals. Discopt tests cover
+structural refusal without argument/model/budget changes, admitted-failure
+time charging, default-box rejection, nested-entry suppression, fresh-process availability
 snapshots, direct/lazy imports and the pinned baseline frame chain.
 
 Phase 2 also runs complete 60-second on/off solves over A, timing-independent
