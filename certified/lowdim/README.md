@@ -37,3 +37,9 @@ The initial probe uses a 0.045 s deadline including adapter capture, reserving
 320 million primitive units, 65536 frontier cells, and bounded exact work.
 Generic boxes receive the initial probe only; exp/sqrt-capable boxes may
 unlock the longer action tranche. A partial cover remains private when the native publication contract is absent.
+
+The packed scalar-DAG entry point charges normalization to the same probe. It
+balances long sums before certification and preserves the exact-real expression.
+Capture time is included in the action ceiling. Discopt reserves 0.5 seconds
+for native verification and publication. The phase producer uses only the
+initial min(1 s, T/60) tranche until its native progress premise is established.
