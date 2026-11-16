@@ -1,6 +1,7 @@
 /* Shared certified low-dimensional minimization. C ABI; no solver objects. */
 #ifndef MINLP_CERTIFIED_LOWDIM_H
 #define MINLP_CERTIFIED_LOWDIM_H
+#include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -37,6 +38,20 @@ struct LDOutput {
 /* No errors escape the ABI. Refusal has no model or argument side effects. */
 int ld_minimize(const struct LDInput *, struct LDOutput *);
 const char *ld_version(void);
+/* Packed scalar DAG: 1 constant, 2 variable, 3/4 add/sub, 5/6 mul/div,
+ * 7 binary power (literal exponent), 8 neg, 9 abs, 10 n-ary sum,
+ * 20 exp, 21 log, 24 sqrt, 33 tanh, 34 abs. Unreachable nodes are ignored.
+ * All child references precede their node. ptr has nnode+1 entries. */
+struct LDPacked {
+   const int *op;
+   const int64_t *a, *b;
+   const double *k;
+   const int64_t *args, *ptr;
+   int nnode, narg, root;
+};
+/* The base supplies bounds, budgets and tolerances; its tape fields are ignored except objective, which is
+ * the sign +1/-1. Row-free input only. Normalization is charged to the same proof probe. */
+int ld_minimize_packed(const struct LDPacked *, const struct LDInput *, struct LDOutput *);
 /* Independent blocks already contain f_i + lambda^T h_i. Every linking row
  * is represented by lambda_j*(sum h_ij - side_j), with a PROVED native-safe
  * absolute residual allowance. A missing contract (certified_envelope==0)

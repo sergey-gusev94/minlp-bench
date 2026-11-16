@@ -73,6 +73,33 @@ int main() {
    std::vector<double> lo{-1}, hi{1}, point(1, 99);
    auto r = run(t, 1, lo, hi, point);
    assert(r.status == LD_GAP && r.lower <= 0 && r.upper >= 0 && r.upper - r.lower <= 1e-9 && point[0] == 0);
+   // Packed scalar tapes preserve the exact expression and objective sign.
+   std::vector<int> op{2, 1, 7};
+   std::vector<int64_t> pa{-1, -1, 0}, pb{-1, -1, 1}, ptr(4, 0);
+   std::vector<double> constants{0, 2, 0};
+   LDPacked packed{op.data(), pa.data(), pb.data(), constants.data(), nullptr, ptr.data(), 3, 0, 2};
+   LDInput packed_input{nullptr, 0, 1, 1, lo.data(), hi.data(), nullptr, 0, 60, 1e-9, 0, -INFINITY, 0};
+   LDOutput packed_result{};
+   packed_result.point = point.data();
+   assert(ld_minimize_packed(&packed, &packed_input, &packed_result) == LD_GAP);
+   assert(packed_result.lower <= 0 && packed_result.upper >= 0 && point[0] == 0);
+   packed_input.objective = -1;
+   assert(ld_minimize_packed(&packed, &packed_input, &packed_result) == LD_GAP);
+   assert(packed_result.lower <= -1 && packed_result.upper >= -1);
+   packed_input.objective = 1;
+   // A long left-deep sum is balanced, rather than refused for recursion depth.
+   op = {1}; pa = {-1}; pb = {-1}; constants = {0};
+   for (int i = 1; i < 600; ++i) {
+      op.push_back(3); pa.push_back(i - 1); pb.push_back(0); constants.push_back(0);
+   }
+   ptr.resize(601, 0);
+   packed = {op.data(), pa.data(), pb.data(), constants.data(), nullptr, ptr.data(), 600, 0, 599};
+   assert(ld_minimize_packed(&packed, &packed_input, &packed_result) == LD_GAP);
+   assert(packed_result.lower == 0 && packed_result.upper == 0);
+   point[0] = 99;
+   pa[599] = 599; // forward/self reference: no partial result or point write
+   assert(ld_minimize_packed(&packed, &packed_input, &packed_result) == LD_REFUSED);
+   assert(point[0] == 99);
    // A resource refusal never writes a caller's point.
    LDInput in{t.data(), int(t.size()), 1, 1, lo.data(), hi.data(), nullptr, 0, 60, 1e-9, 0, -INFINITY, .05};
    LDOutput refused{};

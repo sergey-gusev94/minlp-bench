@@ -16,7 +16,7 @@ struct Interrupted {};
 struct Budget {
    using Clock = std::chrono::steady_clock;
    Clock::time_point start = Clock::now();
-   double limit = .05, maximum = 4;
+   double limit = .05, maximum = 4, initial = 1;
    std::uint64_t ops = 0, exact = 0, nextcheck = 0, cap = 200000;
    double elapsed() const { return std::chrono::duration<double>(Clock::now() - start).count(); }
    void tick(std::uint64_t n = 1) {
@@ -32,7 +32,7 @@ struct Budget {
    void admit(bool useful) {
       if (!useful)
          return;
-      limit = std::min(1.0, maximum / 4);
+      limit = std::min(maximum, initial);
       cap = 320000000;
    }
    void extend() { limit = maximum; }

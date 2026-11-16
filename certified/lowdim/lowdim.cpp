@@ -1100,7 +1100,7 @@ Program prepare(const LDInput &in) {
 }
 } // namespace lowdim
 extern "C" const char *ld_version(void) { return "lowdim-1"; }
-extern "C" int ld_minimize(const LDInput *input, LDOutput *output) {
+static int minimize_charged(const LDInput *input, LDOutput *output, std::uint64_t imported_operations) {
    using namespace lowdim;
    if (!input || !output)
       return LD_REFUSED;
@@ -1111,7 +1111,9 @@ extern "C" int ld_minimize(const LDInput *input, LDOutput *output) {
    output->operations = output->cells = 0;
    output->seconds = 0;
    Budget state;
-   state.maximum = std::min(4., input->seconds / 15);
+   state.maximum = std::max(0., std::min(4., input->seconds / 15) - input->probe_seconds);
+   state.initial = std::max(0., std::min(1., input->seconds / 60) - input->probe_seconds);
+   state.ops = imported_operations;
    state.limit = std::min(std::max(0., .045 - input->probe_seconds), state.maximum);
    struct Scope {
       Budget *old;
@@ -1242,6 +1244,10 @@ extern "C" int ld_minimize(const LDInput *input, LDOutput *output) {
    return output->status;
 }
 
+extern "C" int ld_minimize(const LDInput *input, LDOutput *output) {
+   return minimize_charged(input, output, 0);
+}
+
 extern "C" int ld_phase_bound(const LDPhaseInput *input, LDPhaseOutput *output) {
    using namespace lowdim;
    if (!input || !output)
@@ -1250,7 +1256,8 @@ extern "C" int ld_phase_bound(const LDPhaseInput *input, LDPhaseOutput *output) 
    output->lower = -INFINITY;
    output->seconds = 0;
    Budget state;
-   state.maximum = std::min(4., input->seconds / 15);
+   state.maximum = std::max(0., std::min(1., input->seconds / 60) - input->probe_seconds);
+   state.initial = state.maximum;
    state.limit = std::min(state.maximum, std::max(0., .045 - input->probe_seconds));
    struct Scope {
       Budget *old;
@@ -1290,7 +1297,7 @@ extern "C" int ld_phase_bound(const LDPhaseInput *input, LDPhaseOutput *output) 
       output->lower = total.l;
       output->status = LD_BOUND;
       state.admit(true);
-      state.extend();
+
       for (int k = 0; k < input->nblock; ++k) {
          double left = state.maximum - state.elapsed();
          if (left <= 0)
@@ -1314,5 +1321,161 @@ extern "C" int ld_phase_bound(const LDPhaseInput *input, LDPhaseOutput *output) 
    } catch (const std::exception &) {
    }
    output->seconds = state.elapsed();
+   return output->status;
+}
+
+namespace lowdim {
+struct PackedImport {
+   const LDPacked &p;
+   std::vector<LDNode> nodes;
+   std::vector<int> memo;
+   std::map<std::tuple<int, int, int, std::uint64_t>, int> intern;
+   std::uint64_t references = 0;
+   explicit PackedImport(const LDPacked &source) : p(source), memo(source.nnode, -1) {}
+   int put(int op, int a = -1, int b = -1, double value = 0) {
+      tick();
+      if (nodes.size() >= 50000)
+         throw Refused();
+      if ((op == LD_ADD || op == LD_MUL) && a > b)
+         std::swap(a, b);
+      std::uint64_t bits;
+      std::memcpy(&bits, &value, sizeof bits);
+      auto key = std::make_tuple(op, a, b, bits);
+      auto found = intern.find(key);
+      if (found != intern.end())
+         return found->second;
+      int id = int(nodes.size());
+      nodes.push_back({op, a, b, value});
+      intern[key] = id;
+      return id;
+   }
+   void edge(std::int64_t child, int parent) {
+      tick();
+      if (++references > 200000 || child < 0 || child >= parent)
+         throw Refused();
+   }
+   int read(int at, int depth = 0) {
+      tick();
+      if (at < 0 || at >= p.nnode || depth > 128)
+         throw Refused();
+      if (memo[at] >= 0)
+         return memo[at];
+      int code = p.op[at], result;
+      if (code == 1 || code == 2)
+         result = put(code == 1 ? LD_CONST : LD_VAR, -1, -1, p.k[at]);
+      else if (code == 3 || code == 4 || code == 10) {
+         std::vector<std::pair<int, int>> todo{{at, 1}};
+         std::vector<int> terms;
+         while (!todo.empty()) {
+            tick();
+            auto item = todo.back();
+            todo.pop_back();
+            int j = item.first, sign = item.second, c = p.op[j];
+            if (c == 3 || c == 4) {
+               edge(p.a[j], j);
+               edge(p.b[j], j);
+               todo.push_back({int(p.a[j]), sign});
+               todo.push_back({int(p.b[j]), c == 3 ? sign : -sign});
+            } else if (c == 10) {
+               if (!p.ptr)
+                  throw Refused();
+               std::int64_t lo = p.ptr[j], hi = p.ptr[j + 1];
+               if (lo < 0 || hi < lo || hi > p.narg || (hi > lo && !p.args))
+                  throw Refused();
+               for (auto k = lo; k < hi; ++k) {
+                  edge(p.args[k], j);
+                  todo.push_back({int(p.args[k]), sign});
+               }
+            } else {
+               int child = read(j, depth + 1);
+               if (sign < 0)
+                  child = put(LD_MUL, put(LD_CONST, -1, -1, -1), child);
+               terms.push_back(child);
+               if (terms.size() > 50000)
+                  throw Refused();
+            }
+         }
+         if (terms.empty())
+            terms.push_back(put(LD_CONST, -1, -1, 0));
+         while (terms.size() > 1) {
+            std::vector<int> next;
+            next.reserve((terms.size() + 1) / 2);
+            for (size_t i = 0; i < terms.size(); i += 2)
+               next.push_back(i + 1 == terms.size() ? terms[i] : put(LD_ADD, terms[i], terms[i + 1]));
+            terms.swap(next);
+         }
+         result = terms[0];
+      } else {
+         edge(p.a[at], at);
+         int a = read(int(p.a[at]), depth + 1);
+         if (code == 5 || code == 6) {
+            edge(p.b[at], at);
+            result = put(code == 5 ? LD_MUL : LD_DIV, a, read(int(p.b[at]), depth + 1));
+         } else if (code == 7) {
+            edge(p.b[at], at);
+            if (p.op[p.b[at]] != 1)
+               throw Refused();
+            double power = p.k[p.b[at]];
+            result = put(power == .5 ? LD_SQRT : LD_POW, a, -1, power == .5 ? 0 : power);
+         } else if (code == 8)
+            result = put(LD_MUL, put(LD_CONST, -1, -1, -1), a);
+         else {
+            int op = code == 9 || code == 34 ? LD_ABS
+                     : code == 20            ? LD_EXP
+                     : code == 21            ? LD_LOG
+                     : code == 24            ? LD_SQRT
+                     : code == 33            ? LD_TANH
+                                             : -1;
+            if (op < 0)
+               throw Refused();
+            result = put(op, a);
+         }
+      }
+      return memo[at] = result;
+   }
+};
+} // namespace lowdim
+extern "C" int ld_minimize_packed(const LDPacked *packed, const LDInput *base, LDOutput *output) {
+   using namespace lowdim;
+   if (!packed || !base || !output)
+      return LD_REFUSED;
+   auto start = Budget::Clock::now();
+   output->status = LD_REFUSED;
+   output->lower = -INFINITY;
+   output->upper = INFINITY;
+   output->dimension = output->nonlinear_definitions = output->radial_terms = 0;
+   output->operations = output->cells = 0;
+   output->seconds = 0;
+   Budget state;
+   state.limit = std::max(0., .045 - base->probe_seconds);
+   struct Scope {
+      Budget *old;
+      Scope(Budget *b) : old(budget) { budget = b; }
+      ~Scope() { budget = old; }
+   } scope(&state);
+   try {
+      if (packed->nnode < 1 || packed->nnode > 50000 || packed->narg < 0 || packed->narg > 200000 ||
+          packed->root < 0 || packed->root >= packed->nnode || !packed->op || !packed->a || !packed->b ||
+          !packed->k || base->nrow || !(base->seconds > 0) || !std::isfinite(base->seconds) ||
+          !std::isfinite(base->probe_seconds) || base->probe_seconds < 0)
+         throw Refused();
+      PackedImport program(*packed);
+      int root = program.read(packed->root);
+      if (base->objective == -1)
+         root = program.put(LD_MUL, program.put(LD_CONST, -1, -1, -1), root);
+      else if (base->objective != 1)
+         throw Refused();
+      LDInput input = *base;
+      input.nodes = program.nodes.data();
+      input.nnode = int(program.nodes.size());
+      input.objective = root;
+      input.probe_seconds = base->probe_seconds + state.elapsed();
+      minimize_charged(&input, output, state.ops);
+   } catch (const Refused &) {
+   } catch (const Interrupted &) {
+   } catch (const std::exception &) {
+   }
+   output->operations = std::max<unsigned long long>(output->operations, state.ops);
+   output->seconds = std::chrono::duration<double>(Budget::Clock::now() - start).count();
    return output->status;
 }
