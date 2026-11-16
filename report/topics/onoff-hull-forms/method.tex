@@ -1,7 +1,7 @@
 \section{What the method does and why it should help}
 
-\emph{Phase 1 draft for the mathematical panel; no solver implementation or
-measured feature gain is claimed.}
+\emph{Implementation draft for the code panel. Local correctness checks and
+structural counts do not establish a campaign gain.}
 
 A disjunctive model can contain a large explicit hull formulation: one copy of
 a continuous variable per alternative, binary-scaled copy bounds, aggregation
@@ -467,8 +467,10 @@ If projecting into the shadow's integral realization changes a selector
 cost or an unchanged row, pay that objective or row transfer separately.
 Without a complete acceptance and objective-transfer implication, withhold
 the shadow bound and continue the original solve. Do not substitute SCIP's tolerance or a nominal $10^{-6}$. An
-unsupported native acceptance path refuses. This adapter remains a Phase 2
-proof obligation. Refusal changes no model, caller argument, time limit or
+unsupported native acceptance path refuses. The implementation pins the native
+absolute row, scaled-Jacobian row, bound and integrality checks; interval
+value and absolute derivative-program bounds cover their union. It refuses
+array columns, unsupported operators and unbounded proof contexts. Refusal changes no model, caller argument, time limit or
 route budget. Point-based deductions use the protocol's three outcomes:
 exact satisfaction, violation beyond the native tolerance, or refusal in
 between. No tolerance turns negative curvature into zero.
@@ -595,6 +597,21 @@ it need not dominate the uniform row at every fractional point. The uniform
 $G_k$ row is a proof reference, not a second default configuration. All
 constant-folding, evaluation and stored-coefficient errors remain payable.
 
+The discopt implementation projects every integral column, including general
+integers in unchanged rows and objective carriers, to its exact rounded value.
+Consequently the shadow selectors are exactly one-hot. It uses
+$f_k(\bar x)\le\sum_l(M_{kl}+G_{kl})\bar y_l$, without a second
+$\eta M$ or $\eta G$ charge. The active-sector derivative segment contains
+both the source copy and the projected aggregate; their enclosing boxes must
+be united rather than intersected. The $e_{ij}$ bound additionally pays
+$\eta$ when the aggregate is integral. Each unchanged row separately pays
+its derivative bound times every integral displacement, and the objective
+transfer pays the analogous sum. Thus a raw accepted source vector maps to
+an exactly integral shadow vector with an outward-paid objective change.
+This also covers already-snapped source paths by setting their displacement
+to zero. Shadow bounds and any proved objective carrier caps are expanded
+to contain that projected vector.
+
 Use these weakened rows only for the bound shadow. Expand aggregate bounds
 to contain native-accepted source values. Unchanged shadow rows also need
 acceptance envelopes if their shadow acceptance is stricter; otherwise
@@ -632,7 +649,10 @@ $b+\sum_i|\widetilde a_i-a_i|X_i$, plus certified evaluation error.
 Check the actual final row after cleanup, coefficient dropping, conversion
 and active-variable substitution. An infinite relevant $X_i$ refuses unless
 the corresponding coefficient is exact. Scale nonmodifiable linear rows by
-an exact power of two before submission. For compact quadratics perform the
+an exact power of two before submission. The stored SCIP rows drop
+coefficients below the maximum divided by the smaller of the native
+maximum coefficient ratio and $10^4$, and pay every dropped coefficient
+over the accepted box. This numerical quality filter is additional to validity. For compact quadratics perform the
 same comparison on constant, linear and quadratic monomials over the expanded
 finite box. A tiny coefficient is not zero without paying its range.
 
@@ -642,19 +662,31 @@ proved convergent series, or reuse the existing independently verified
 termwise support producer after checking its domain and coefficient contract.
 Do not rely on an unproved fixed number of libm ulps. H itself needs no
 transcendental evaluation. Tolerance or checker-mode changes invalidate
-cached certificates; existing rows must be removed or the solve restarted before increasing the
-tolerances they protect. A refusal may not leave partially added rows.
+cached certificates. While rows are live, SCIP rejects an increase beyond
+their recorded feasibility tolerance and fixes the ordinary linear check
+mode; cleanup releases these restrictions. A parameter setter may report its
+normal rollback behavior, so tests check the retained native value as well
+as the direct numerical API's rejection code. A refusal may not leave partially added rows.
 
-Start both ports as class C. Sparse linear incidence recognition has a
-2000000-entry budget; candidate expression walks share 250000 visits and
-4096-bit rational limits. Detection and allowance production share a 0.1 s
-cap before admission. Stage changes are atomic. A cap does not prove class G:
-measure total and per-instance refusal cost before requesting a reclassification.
-For SCIP separation use an independent per-node budget: at most two useful
-passes, 4096 candidate visits and 512 offered cuts per pass; root at most
-64 useful passes. A persistent cursor prevents prefix starvation. There is
-no solve-wide cut-count cap. Native global separation limits still apply;
-log offered and applied cuts, stalled passes and exhaustion separately.
+Both ports are class C. Expression walks have 250000 visits, 512 sparse
+monomials, 4096-bit coefficients and 4096 generated product pairs per
+multiplication. Discopt interval differentiation additionally caps derivative
+storage at 2000000 entries. Detection and unloosened proposal construction
+share a 0.1 s cap before discopt admission. A separate 0.1 s certificate
+construction cap protects the admitted shadow. Unsupported deterministic
+requests refuse the multi-solve feature before capture. Its stages share one
+caller deadline: at most 40\% for a proposal, 15\% for optional original
+fixed-binary repair, 40\% for the bound shadow, and the remainder for original
+continuation. Refusal before admission leaves all arguments and route budgets
+unchanged, including their clock origin.
+
+SCIP capture and each producer callback have a 0.1 s / 250000-visit cap.
+F additionally has a cumulative 0.5 s producer cap per solve, including
+restarts. It makes at most two useful passes per nonroot node, 64 at a root,
+and offers at most 512 cuts per callback. A persistent cursor advances on
+refusal as well as success. Native cut selection still decides which offered
+rows enter the LP. These caps bound producer work, not downstream LP work;
+local on/off solves must detect the latter. Stage changes are atomic.
 
 \section{Implementation plan and required evidence}
 
@@ -663,8 +695,8 @@ Build one default-off feature with
 \texttt{presolving/onoffhull/enabled=TRUE}, marker \texttt{onoffhull}.
 Put recognition and certificate ownership in a new
 \texttt{src/scip/presol\_onoffhull.cpp} module, verified row construction in
-its private helper, and the companion separator in
-\texttt{src/scip/sepa\_onoffhull.cpp}. Register them in
+its private exact-arithmetic header, and a companion separator registered
+from that same implementation module. Register them in
 \texttt{scipdefplugins.c} and the build lists. Read nonlinear rows through
 \texttt{cons\_nonlinear.c} and retain their ownership; do not change its
 whole-constraint violation gates. Recognition runs once in the first FAST
@@ -677,21 +709,24 @@ first-round provenance. Nonstandard earlier transformations require their own
 proof or refusal. This hook collects literal syntax; it does not freeze the
 acceptance envelope before later presolve transformations.
 
-At every presolve exit, rebuild the current row/variable maps and acceptance
-implications before enabling any new support or compact-row publication.
-The first presolve call captures only; H installs its rows at presolve exit,
-using that current envelope, before INITLP. Its source constraints must still
-have the supported linear-handler flag semantics; an unsupported upgrade
+At the root NODEFOCUSED event in SOLVING, after all EXITPRE and INITSOL
+callbacks and before the initial root LP, rebuild the final row/variable maps
+and acceptance implications. The first presolve call captures only. Publish H
+rows and change source flags only at this solving-stage event; do not call
+flag setters from EXITPRESOLVE. F rebuilds current expression maps in each
+separator call. H source constraints must still have the supported
+linear-handler flag semantics; an unsupported upgrade
 refuses H on that block.
 On a restart, do not reinterpret canonicalized trees as original hull syntax
 or add a second compact representation. Reuse only a retained literal
 snapshot with an unchanged ownership certificate and a fresh presolved
 acceptance proof; otherwise refuse further feature work and restore the
-linear source relaxation flags. Already published rows retain their proved
+linear source relaxation flags only in PRESOLVING or SOLVING. Already published rows retain their proved
 validity only under their recorded parameter context. Restart, copying and
 parameter changes must honor that context or restore the source formulation
 before re-solving. Track generated rows through restart copies and remove
-any whose certificate no longer covers the new acceptance context; restoring
+any whose certificate no longer covers the new acceptance context in the
+first restarted presolve round, before propagation; restoring
 source flags alone does not repair an invalid old cut. If the transformed
 problem cannot be restored safely, rebuild the original formulation rather
 than continue with stale rows. Sub-SCIPs either receive a complete source/certificate map
@@ -701,7 +736,14 @@ For $H_{\rm lin}$ blocks, keep copies, links, aggregation and original linear
 term checks and enforcement. Add the tolerance-certified compact linear rows,
 then set only those source term rows to \texttt{initial=FALSE} and
 \texttt{separate=FALSE}; their \texttt{check} and \texttt{enforce} flags stay
-true. No nonlinear constraint gets this flag combination. SCIP requires an
+true. Added compact linear rows are relaxation-only: initial=TRUE,
+separate=TRUE, enforce=FALSE, check=FALSE, propagate=TRUE, local=FALSE,
+modifiable=FALSE, dynamic=FALSE and removable=FALSE. They do not join the
+acceptance predicate used by their own proof. Generated F cuts have unique
+onoffhull-prefixed names and tracked ownership; after restart conversion they
+are non-checked, non-enforced propagating linear constraints. The first
+restarted presolve callback removes every owned generated constraint, even
+when its old certificate might still hold, before it can tighten bounds. No nonlinear constraint gets the source flag combination. SCIP requires an
 enforced or separated nonlinear constraint to be initial, since INITLP builds
 the auxiliary variables needed by enforcement. Preserve every nonlinear
 source's native initial, separation, propagation, check and enforcement flags.
@@ -709,6 +751,15 @@ Apply F directly on all admitted nonlinear perspective rows, including clay
 and ball rows, independent of whether another linear block receives H.
 SCIP adds \emph{no compact rows or box rows on ball blocks}. There is no
 nonlinear check-only-source design in this topic.
+
+The F implementation requires an exact affine-plus-perspective identity in
+the final expression. It refuses nonzero higher-denominator remainders,
+nonperspective rational residuals and nonperspective logarithm coefficients.
+Although a box lower bound can pay such a residual mathematically, submitting
+those weak rows exposed wrong optima in the native hull-plus-compact
+regression. Such residual support is outside this implementation. No model
+name or coefficient-nearness test selects this refusal. Native capture of a
+written denominator is therefore only a conservative affected-set screen.
 
 The companion separator submits plain verified $s_w$ supports on each F
 row's own violation test. It does not require a normalized row or an
@@ -734,8 +785,11 @@ Build a default-off H-only action, \texttt{DISCOPT\_ONOFF\_HULL=1}, using the
 same marker. Put the transformation and lift map in a new
 \texttt{python/discopt/\_onoff\_hull.py} helper registered through
 \texttt{transformations.py}. Connect it at the existing pre-route feature
-dispatch in \texttt{solver.py}, using the same import-time inactive-path
-pattern as current main. Native source selection lives in
+dispatch in \texttt{Model.solve}, with availability frozen when the modeling
+module is imported. The ordinary solve retains the baseline frame layout:
+the step reuses an existing local and returns before recursive work. On
+refusal its elapsed gate time shifts the existing route clock origin, leaving
+the caller's original budgets intact. Native source selection lives in
 \texttt{solvers/nlp\_native.py}; perspective classification is in
 \texttt{\_relax/convexity/patterns.py} and \texttt{rules.py}.
 Run read-only sparse detection in a helper that returns before
@@ -773,14 +827,17 @@ rerouting them. Do not enable \texttt{DISCOPT\_PERSPECTIVE\_COMPOSITE} globally.
 The H port is justified separately by compact-model headroom.
 
 \paragraph{Measurement defects fixed before coding.}
-\texttt{applicable=1} means a complete native certificate survived validation.
+\texttt{applicable=1} means a fully validated F row or H representation
+survived the gate. In discopt it means the unloosened proposal model was
+constructed within budget; its bound shadow still requires a separate native
+acceptance certificate and an original-checked proposal.
 \texttt{acted=1} means an actual certified support was submitted or a compact
 representation was installed; a scan or a generated-but-refused cut is not
 an action. In plain-$T$ cut-only mode a submitted F support must set this flag. Emit exactly
 \texttt{[feature] name=onoffhull applicable=0|1 acted=0|1 seconds=<float>},
 ending the line after seconds. Extra counters go on a separate line. Test it
-through \texttt{bench.parse\_features}. A separate per-node budget prevents the
-old unrelated lifetime cut cap from silently ending the method in a large tree.
+through \texttt{bench.parse\_features}. Per-node counters and the explicit cumulative producer cap distinguish
+scheduling from exhausted work.
 The decision configuration is fixed before the run, not selected afterward.
 
 \paragraph{Tests.}
@@ -818,7 +875,11 @@ allowance must cover both; an unavailable map must refuse before publication.
 Changing \texttt{checkrelmaxabs} invalidates a certificate even when feastol
 is unchanged. Record the initial capture before nonlinear canonicalization,
 then test presolve exit, restart and sub-SCIP revalidation. Assert that no
-nonlinear source is ever non-initial or loses enforcement.
+nonlinear source is ever non-initial or loses enforcement. A debug build
+with stage checks must exercise root publication, refusal and restart. The
+phase-2 census reports every block's surviving handler types and variable
+status, including slay/flay upgrades and multi-aggregation refusals that may
+shrink the three completion opportunities.
 
 Include a wrong-answer regression for the hull-plus-compact construction
 on \texttt{p\_ball\_10b\_5p\_2d\_h}. A panel's bundled SCIP 10.0 reported
