@@ -1258,6 +1258,9 @@ extern "C" int ld_phase_bound(const LDPhaseInput *input, LDPhaseOutput *output) 
       ~Scope() { budget = old; }
    } scope(&state);
    try {
+      if (!(input->seconds > 0) || !std::isfinite(input->seconds) || !std::isfinite(input->probe_seconds) ||
+          input->probe_seconds < 0)
+         throw Refused();
       if (!input->certified_envelope || input->nblock < 1 || input->nblock > 4096 || input->nlink < 0 ||
           input->nlink > 6 || !input->blocks)
          throw Refused();
@@ -1282,6 +1285,8 @@ extern "C" int ld_phase_bound(const LDPhaseInput *input, LDPhaseOutput *output) 
       I total = constant;
       for (double l : lower)
          total = total + I(l);
+      if (!std::isfinite(total.l))
+         throw Refused();
       output->lower = total.l;
       output->status = LD_BOUND;
       state.admit(true);

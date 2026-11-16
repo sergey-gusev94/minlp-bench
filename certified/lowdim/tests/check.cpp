@@ -179,5 +179,8 @@ int main() {
    phase.certified_envelope = 1;
    assert(ld_phase_bound(&phase, &pr) == LD_BOUND);
    assert(pr.lower <= 5.8 && pr.lower > 5.79);
+   lambda[0] = 1e308;
+   side[0] = 1e308;
+   assert(ld_phase_bound(&phase, &pr) == LD_REFUSED);
    std::cout << "certified lowdim: all arithmetic and producer checks passed\n";
 }
