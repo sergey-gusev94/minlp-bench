@@ -8,16 +8,13 @@ that collection jointly. With single sourcing, capacity-feasible customer
 partitions eliminate the positions altogether. With split demand, a finite grid
 of median positions leaves transportation problems.
 
-This draft proposes one new topic with a common recognizer and three stages:
-cluster floors, a single-source partition search, and a split-demand grid search.
-The finite searches optimize a private lower model. They do not, by themselves,
-finish the original solver. Every published bound includes allowances for the
-host's accepted row and bound violations. A reconstructed stage-2 winner may supply a candidate after exact stored-row
-recovery and native original checks, as specified per solver below. No variable is fixed to a private winner, and
-no original row or bound is removed. The recommendation is to implement the
-floors and partition search in both solvers, then admit split grid work only
-within the same budget. Unconditional completion claims are withdrawn from the
-design: the expected benefit is dual-bound progress.
+The first build implements cluster floors and a single-source partition search
+with one common recognizer. The split-demand grid search below is a deferred
+strengthening. Partial certificates publish tolerance-paid floors and give dual
+progress. A complete single-source search can additionally finish within the
+host's objective-comparison precision when its certified lower enclosure and an
+exactly feasible, natively checked binary64 witness meet the exception below.
+No variable is fixed to a private winner, and no original row or bound is removed.
 
 This is distinct from facility Lagrangian bounds, whose local costs are concave
 square-root aggregates with opening or supplier choices, and from allocation
@@ -497,7 +494,8 @@ $W_c\ge\max_z\omega_c(z)$ first. Publish
 $L=\operatorname{down}(H^- - E^{\rm up}-E_{\rm obj}^{\rm up})$, or the
 appropriate $R^-$ or $V^-$ expression. The objective error includes summing the
 unit carriers and any native objective mapping. Rational oracle code in SCIP
-uses Boost multiprecision, since its optional GMP rational path is disabled.
+uses explicitly included header-only Boost.Multiprecision, since its optional
+GMP rational path is disabled. The build environment supplies these Boost headers.
 No external solver dependency or libm accuracy premise is needed.
 
 \subsection{Allowances from the working acceptance envelope}
@@ -513,13 +511,14 @@ A conservative implemented linear envelope is
 \[
  \eta_h=\frac{\tau}{1-\tau}\max\{1,S_h,B_h+E_h\}+E_h
 \]
-for relative checks, including the zero-side maximum-term option; for an
+for relative checks with \texttt{constraints/linear/checkrelmaxabs=FALSE}; for an
 absolute check use $\eta_h=\tau+E_h$. Here $E_h$ encloses native activity error
 and $\tau<1$ is the captured feasibility tolerance. This follows by bounding
 both the computed activity and every term used in the relative check by
 $B_h+E_h$, with an outward factor $1/(1-\tau)$. Nonlinear
 absolute checks use $\tau+E_h$ with their expression program's error bound.
-Unknown checks, upgraded handlers without an authenticated rule, or unavailable
+The first build refuses \texttt{checkrelmaxabs=TRUE}, whose separate fixed-noise
+acceptance branch is not covered by this formula. Unknown checks, upgraded handlers without an authenticated rule, or unavailable
 mappings refuse.
 
 Here is the pullback used for a premise side $r(x)\ge\ell$. If $x=Tu+t$ is the
@@ -553,32 +552,71 @@ Gcd-scaled and aggregated-row fixtures must verify the general pullback formula
 and verify refusal on such a nonidentity publication map. Once a certified row
 is installed it is an ordinary retained model constraint; no external root-bound
 callback or lifetime re-certification against later presolve representations is
-used.
+used. The proof covers acceptance against the premise rows as they stand when
+the floor is added. Later internal representation changes can widen acceptance
+and are outside that proof; a local A-set incumbent below the published paid
+floor counts as a wrong result.
 
 Discopt's source verifier bounds rows using their right-hand side and
 $\max_j|J_{ij}x_j|$, with a stricter distance cap. Its bound tolerance is
 $10^{-6}+10^{-4}|\mathrm{bound}|$. Enclose that scale over the accepted box and
 include evaluator error; ignoring a stricter cap only enlarges the safe allowance.
+The implementation bounds the derivative scale by four times the unreduced
+absolute-expression majorant for its degree-at-most-three programs, including
+the bounded derivative-evaluation error; it also adds the captured forward error.
+This is more conservative than the diagnostic row scales.
 Authenticate the actual source/working map and integer-snapping path before
 publication. Repeated affine entries refuse, and duplicate nonlinear monomials
 retain their actual evaluation error. Both solvers capture caller-changed
 tolerances or refuse.
 
+\subsection{Single-source completion within objective-comparison precision}
+
+A complete stage-2 scan certifies $m\le\mathrm{OPT}$ over every exactly feasible
+point, even when its private capacity set is enlarged: the enlargement only
+weakens the minimum. All floating lower values and objective transport are
+rounded outward as above. Reconstruct the winner as binary64 values first,
+interpret those values as exact rationals, and check every stored source row,
+bound and integrality condition exactly. Then run the native source check.
+Let $v$ enclose both its exact objective and the host's evaluated objective.
+The unpaid bound may be published only if
+\[
+ v-m\le\epsilon,\qquad
+ \epsilon=\min\{\epsilon_{\rm host}^{\rm abs},10^{-9}\},
+\]
+verified exactly or outward in the solver's objective units, including all
+transport error. Require the host's own objective-comparison predicate on the
+transported values as well. Refuse this route if an existing incumbent is below
+$m-\epsilon$. Never enlarge the caller's comparison epsilon. Publish $m$ only
+with the checked stored witness and report ``optimal within objective-comparison
+precision.'' This is the refined protocol exception; it does not apply to an
+incomplete search, a paid root floor, or a final-only partial bound. If any
+completion condition fails, retain the paid bound only.
+
+SCIP uses its actual numerical epsilon and checks \texttt{SCIPisEQ} after
+transport to its internal objective. Preparation starts on the identity map;
+the presolver's execution callback rechecks the incumbent and current objective
+scale and offset before publishing the unpaid bound. Discopt uses the resolved
+absolute gap tolerance and its native gap-comparison predicate. Both cap the
+exact enclosure at $10^{-9}$ in the original objective units.
+
 \section{Implementation plan}
 \subsection{Shared staging, budgets and refusal}
 
-Use feature name \texttt{location-allocation}. Provisional class G requires a
-bounded exact structural screen: at most 100000 distinct expression visits,
-20000 rows and 200000 stored references, with refusal before copying or expanding
-an over-budget object. The first build requires at least one complete opposite
-absolute-value pair. These are resource limits and a necessary structural motif,
-not a list of admitted names. No G cost claim is established until measured on
-all of \texttt{full}; use class C if the measured screen cost warrants it.
+Use feature name \texttt{location-allocation}, class C. The bounded exact
+structural capture allows at most 100000 charged expression visits, references and coefficient operations,
+4096 variables and 20000 rows, with refusal before copying or expanding
+an over-budget object. Absolute-value definitions need both unit half-rows or an authenticated
+exact-face omission. These are resource limits and a necessary structural motif,
+not a list of admitted names. The capture is followed by a budgeted certificate computation; no cheap-gate
+claim is made. Measure refusal cost on all of \texttt{full}.
 
 After full recognition, estimate storage and work with saturating counters
-before allocation. Cap private storage at 64 MiB and the entire admitted
-computation at the smaller of 5 seconds and one tenth of supplied remaining time.
-Stage caps remain 50 million, 500 million and 100 million work units. A unit is
+before allocation. Cap the estimated dense table storage at 48 MiB and packed partition entries
+at 16 MiB; bounded structural capture and exact-number overhead are separate.
+Cap the entire admitted computation at the smaller of 5 seconds and one tenth of supplied remaining time.
+The implemented stage caps are 50 million and 500 million work units; the
+deferred stage-3 design has a 100-million cap. A unit is
 one generated/scanned scalar entry, a nonnegative product-and-sum term, or one
 bounded recurrence add-and-compare; it is not an unbounded vector operation.
 Count generated submasks separately from their recurrence evaluations, and count
@@ -621,7 +659,7 @@ Additional counters belong on separate lines. Recognition alone is not activity.
 
 \subsection{SCIP}
 
-Plan \texttt{presol\_locationallocation.cpp} with switch
+Use \texttt{presol\_locationallocation.cpp} with switch
 \texttt{presolving/locationallocation/enabled=TRUE}, initially off. Use its
 presolve-initialization callback on the first run, validate the identity map and
 the working acceptance envelope above, and compute the private certificates
@@ -632,7 +670,7 @@ before any mutation. Then create the relaxation-only linear constraint
 Use the transformed copies of the carriers, scale coefficients and side by an
 exact positive power of two, and round the side outward. Verify the stored
 coefficients and side after construction. Set \texttt{initial=TRUE},
-\texttt{separate=TRUE}, \texttt{propagate=TRUE}, \texttt{check=FALSE},
+\texttt{separate=TRUE}, \texttt{propagate=FALSE}, \texttt{check=FALSE},
 \texttt{enforce=FALSE}, \texttt{local=FALSE}, \texttt{modifiable=FALSE},
 \texttt{dynamic=FALSE}, \texttt{removable=FALSE} and \texttt{stickingatnode=FALSE}.
 Do not add the constraint until every certificate and stored-row check passes.
@@ -653,12 +691,11 @@ reconstructed stage-2 candidate against original and current models, and submit
 it only on exact stored feasibility plus native acceptance. Failed candidate
 recovery does not invalidate the paid lower bound. Reserve validation and
 publication within the action deadline; skip candidate submission if its bounded
-check cannot fit. This design does not invoke
-the protocol's exact-bound exception: it has no complete optimum proof combined
-with an exactly feasible, natively checked witness as one certificate. Every
-published bound pays its allowance. The paid floor gives dual progress; it
-does not certify completion. A uniform floor below the incumbent by itself
-cuts off no node, though the LP row can affect relaxations and node selection.
+check cannot fit. The complete stage-2 route may use the precision exception
+above. Every other bound pays its allowance. A paid root or final-only floor
+gives dual progress and no completions under the tolerance contract. A uniform
+floor below the incumbent by itself cuts off no node, though the LP row can
+affect relaxations and node selection.
 
 SCIP's seven short single-source completions still impose an overhead risk.
 Measure time, bound and primal-dual integral separately; do not infer speed or
@@ -668,7 +705,7 @@ or integral and provides no measured benefit.
 
 \subsection{Discopt}
 
-Plan a private module \texttt{python/discopt/\_relax/location\_allocation.py},
+Use the private module \texttt{python/discopt/\_relax/location\_allocation.py},
 selected at import time by \texttt{DISCOPT\_LOCATION\_ALLOCATION=1}, initially off.
 Integrate its preparation into the existing outer ownership/preparation dispatch
 in \texttt{modeling/core.py}; do not wrap \texttt{solve\_model} or add a second
@@ -683,7 +720,8 @@ positive-cost tables and vectorized subset candidates from the start; the timed
 probe below tests that route. An optimized native loop is an alternative if
 production overhead fails the same budget, not a promise that exact Python
 integer enumeration will fit. No general root-pool reuse or route switch is
-enabled by this feature.
+enabled by this feature. Availability is an import-time snapshot: setting the
+switch after an unavailable import does not enable the module.
 
 Apply the same bound-floor mechanism to a per-solve working model: add
 $\sum_c v_c\ge L$ as an ordinary retained affine row after preparing and
@@ -692,14 +730,17 @@ original objective separately authoritative. Authenticate the working-row and
 integer-snapping map, and use the source checks on every candidate. The working
 copy must not cause an additional live ordinary-solve frame; construction and
 preparation return before the baseline solve starts. If a route cannot retain
-the row without losing that source or frame contract, refuse row installation
-and retain only an independently valid result bound via the existing result
-state. Handle missing/invalid host bounds and source-checked incumbents before
-taking a monotone maximum.
+the row without preserving that source or frame contract, refuse and leave all
+arguments and route budgets unchanged. Handle missing or invalid host bounds
+before taking the monotone maximum with a retained certified floor.
 
 Discopt \emph{does submit} a reconstructed stage-2 winner as an incumbent
-candidate, provided it satisfies all stored rows and bounds exactly and passes
-the native source check after conversion to its submitted binary64 values.
+candidate through \texttt{Model.solve(initial\_solution=...)}, provided its
+actual submitted binary64 values satisfy every stored row and bound exactly
+and pass the native source check. The exact and native checks run before
+\texttt{validate\_initial\_solution} can clamp or round those values. A caller
+supplied \texttt{initial\_solution}, warm start or incumbent callback makes
+this first feature build refuse before touching that input.
 If rounding creates a tolerance-band ambiguity, native checking fails, or its
 bounded validation cannot fit the remaining action budget, reject the candidate
 and retain only the certified paid bound. There is no winner
@@ -710,11 +751,9 @@ mechanism, not an established primal gain.
 A root row can improve the dual bound and the primal-dual integral; a final-only
 retained bound improves only the reported final proof. The progress metric may
 count a material final bound but does not credit a changed integral or search
-that did not happen, and its other conditions still apply. Neither route is a
-completion certificate here. The diagnostic losses exceed the targets' stopping
-gap, and this design supplies no certificate qualifying for the protocol's
-exact-bound exception. Report additional completions as zero in the benefit
-forecast, and measure any search changes separately.
+that did not happen, and its other conditions still apply. These paid routes give no completion under the tolerance contract. The
+separate complete stage-2 enclosure and checked witness can qualify for the
+precision exception above; optimal status is restricted to that route.
 
 \subsection{Validation required before a decision run}
 
@@ -758,8 +797,8 @@ identity. Discopt additionally pins the frozen-baseline frame fingerprint and
 compares switch-on, switch-off and main on \texttt{prob09}, \texttt{st\_e04},
 \texttt{ex9\_1\_1}, \texttt{ex9\_2\_2} and \texttt{pooling\_haverly1pq}.
 Run its full required suite with the switch on, accounting for the recorded
-baseline failures, and SCIP's feature tests. These are phase-2 requirements;
-no solver implementation or solver test result is claimed in this draft.
+baseline failures, and SCIP's feature tests. The phase-2 local-check memo records which native checks passed and their
+results; arithmetic probe timings below remain separate evidence.
 
 \section{Scope, evidence and recommendation}
 
@@ -799,12 +838,14 @@ these larger sets leaves the experimental minima unchanged; omitting them is
 nevertheless unsafe. Scenario enumeration gives 713, 44 and 4 minimal patterns.
 The single-source minima agree with the listed primal references to their printed
 precision. Complete rational reconstruction is a separate check of each winner;
-a floating scan plus one exact winner check is not an optimality certificate.
+an uncertified floating scan plus one exact winner check is not an optimality
+certificate. The complete outward-certified scan and exact submitted-value
+check can instead establish the precision exception.
 The three two-facility split computations likewise reproduce the references,
 with independently recomputed rational winning flows.
 
 A one-thread NumPy arithmetic probe on all twelve three- and four-facility
-models completes the full stage-1 tables and recurrences in 0.36--0.50 seconds
+models completes the full stage-1 tables and recurrences in 0.37--0.50 seconds
 for three facilities and 0.90--1.04 seconds for four, below the five-second
 ceiling. It counts 31355948 and 45704854 principal work units respectively.
 The single-source probe completes stage 2 on the four- and 44-pattern cases
@@ -820,15 +861,13 @@ oracles, including tied medians and zero weights. The evidence supports the
 NumPy floor route; it does not restore the discarded Python-integer runtime
 assumption or guarantee activation on every target.
 
-These observations support implementing the certified cluster floors and
-single-source partition lower bounds in both solvers. They do not support the
-notes' forecasts of two SCIP and seven discopt clear single-source gains under
-the unchanged numerical contract. Count zero guaranteed extra completions and
-expect material progress on eleven SCIP and sixteen discopt unfinished targets
-at 60 seconds if the complete floating certificate and native row installation
-fit their budgets. This is headroom, not an unconditional discopt runtime
-projection. No solver timing benefit, primal-dual integral ratio or final
-default decision has been measured.
+These observations support cluster floors and single-source partition bounds
+in both solvers. Under the refined precision exception, forecast about one
+additional SCIP completion (\texttt{sfacloc2\_4\_80}) and up to six in discopt,
+subject to the complete native certificate fitting its budget. The remaining
+case is tolerance-paid dual progress: eleven SCIP and sixteen discopt unfinished
+60-second targets have material bound headroom. These are forecasts, not measured
+solver speedups or a final default decision.
 The split search is a budgeted strengthening; the full four-facility grid sweep
 is deferred until its incremental bound gain justifies its cost. The initial
 progress case does not require it.
