@@ -1,0 +1,502 @@
+\section{What the method does and why it should help}
+
+A cycle cover through neighborhoods chooses an undirected edge set and a visit
+point in each region. Every visit point serves two selected edges. Bounding the
+edges separately loses the cost of serving both neighbors from the same point.
+This method bounds that cost, enumerates the remaining edge sets, and certifies
+their continuous location problems by a sum-of-norms dual. A bounded attempt can
+supply a lower bound without finishing the optimization.
+
+This is a new topic. Neither finite-fibers, which requires finite images or
+forced continuous lifts, nor polar-pair-cones, which concerns sine/cosine
+products, supplies this certificate. The factored-norm component belongs here
+because it exposes the same geometric objective and supplies inexpensive
+fallback relaxation rows. The unrelated big-M and one-hot parts of the source
+idea are outside this topic.
+
+The first version covers undirected degree-two models with private axis-aligned
+ellipsoidal neighborhoods and additional rows in edge binaries alone. It
+includes disconnected cycle covers whenever the original rows permit them.
+It does not infer missing connectivity constraints, recognize directed arcs,
+or interpret ordering or flow variables as a tour formulation. These restrictions
+bound the implementation while retaining the mathematical class actually tested.
+
+\section{Mathematics}
+
+\subsection{Model and structural gate}
+
+Let $G=(V,E)$ be a simple undirected graph. Each vertex owns a disjoint block
+$p_i\in\mathbb R^d$ of continuous variables with finite bounds $X_i$, and a row
+\[
+ q_i(p_i)=\sum_k(a_{ik}p_{ik}^2+b_{ik}p_{ik})\le h_i,
+ \qquad a_{ik}>0.
+\]
+Set $c_{ik}=-b_{ik}/(2a_{ik})$ and
+$R_i=h_i+\sum_k b_{ik}^2/(4a_{ik})$. Require $R_i>0$, and write
+\[
+ N_i=X_i\cap E_i,\qquad
+ E_i=\left\{p:\sum_k a_{ik}(p_k-c_{ik})^2\le R_i\right\}.
+\]
+An empty intersection is not an infeasibility certificate from this gate: the
+attempt refuses unless nonemptiness is witnessed. The first implementation
+requires $c_i\in X_i$, so an interior witness and a simple primal repair exist.
+Neighborhoods may intersect, and selected edge lengths may be zero.
+
+For each $e=\{i,j\}\in E$, there is one binary $y_e$, used in
+\[
+ \sum_{e\ni i}y_e=2\quad(i\in V),\qquad Ay\in[\ell,u],
+ \qquad \min\ C_0+\sum_{\{i,j\}\in E}y_{ij}\|p_i-p_j\|_2.
+ \tag{TN}
+\]
+The extra rows are optional. For the first gate their coefficients and finite
+sides are integral, with native rounding/acceptance margins smaller than one
+integer unit as specified below. This admits the observed subtour inequalities.
+There is no requirement that $G$ be complete. A vertex without two possible
+neighbors causes refusal, rather than a new infeasibility claim.
+
+The complete source objective and every row must be accounted for. A point
+block may occur only in its region, its bounds and the stated distance terms;
+a binary may occur only in the stated edge terms and binary rows. An objective
+epigraph with unit coefficient and a single checked defining inequality is
+allowed with an explicit allowance for that row. Other auxiliaries, foreign
+callbacks, modifiable premises, unrecognized live restrictions, repeated stored
+columns and unsupported presolve substitutions refuse the whole-model action.
+Products, explicit squares of differences, and expanded quadratics are accepted
+only after exact coefficient matching. No model name or particular dimension,
+coordinate, radius or objective value determines applicability. Work/storage
+limits can refuse otherwise eligible models.
+
+\subsection{Two-edge floors}
+
+Let $\mathcal H$ be the edge sets whose incidence vectors satisfy all binary
+rows. Each $H\in\mathcal H$ is a union of cycles of length at least three.
+Let $a_H(j),b_H(j)$ denote the neighbors of $j$, and define
+\[
+ V(H)=\min_{p_i\in N_i}\sum_{ij\in H}\|p_i-p_j\|_2,
+ \qquad \operatorname{OPT}=C_0+\min_{H\in\mathcal H}V(H).
+\]
+The identity follows by fixing all binaries; no continuous coupling remains
+except the edge lengths. For any compact convex sets $K_i\supseteq N_i$, put
+\[
+ \delta_{ij}=\min_{p\in K_i,q\in K_j}\|p-q\|_2,\qquad
+ \tau_j(i,k)=\min_{p\in K_j}\{d(p,K_i)+d(p,K_k)\}.
+\]
+The sets used in lower bounds may omit the boxes. This is a relaxation, not an
+assertion that the stored boxes exactly enclose the completed ellipsoid.
+
+\begin{proposition}
+For every feasible skeleton $H$,
+\[
+ V(H)\ge F_2(H):=\tfrac12\sum_j\tau_j(a_H(j),b_H(j))
+ \ge F_1(H):=\sum_{ij\in H}\delta_{ij}.
+\]
+\end{proposition}
+\begin{proof}
+Each selected edge has length at least its distance from either endpoint to
+the opposite region. Average these inequalities and sum: vertex $j$ contributes
+one half of the sum of its two distances. Minimize its point over $K_j$.
+For every $p\in K_j$, the two distances are respectively at least
+$\delta_{ij}$ and $\delta_{jk}$. Each edge appears at two endpoints, proving
+the second inequality. Compactness gives attainment, including zero distances.
+\end{proof}
+
+Write $\sigma_i(v)=\sup_{p\in K_i}v^\mathsf Tp$ and let $B$ be the closed unit ball.
+For any $u,w\in B$, valid lower certificates are
+\begin{align*}
+ \delta_{ij}&\ge-\sigma_i(-u)-\sigma_j(u),\\
+ \tau_j(i,k)&\ge-\sigma_j(-u-w)-\sigma_i(u)-\sigma_k(w).
+\end{align*}
+Indeed $\|x\|_2\ge u^\mathsf Tx$; minimize the resulting linear forms
+independently in their regions. Maximization over the unit balls attains equality
+by the minimax theorem for a continuous bilinear function on compact convex
+sets, or its equivalent form after minimizing the outer endpoints.
+An axis-aligned ellipsoid has
+\[
+ \sigma_i(v)=c_i^\mathsf Tv+
+ \sqrt{\sum_k (R_i/a_{ik})v_k^2}.
+\]
+For $K_i=E_i\cap X_i$, the minimum of the ellipsoid and box support functions
+is an upper bound on $\sigma_i$ and can replace it safely. Equality is not
+claimed for that replacement.
+
+A numerical optimizer only proposes directions. Certify their norms and
+support values independently. Store nonnegative lower bounds $\underline\delta$
+and set
+\[
+ \underline\tau_j(i,k)=\max\{0,\text{certified star value},
+             \underline\delta_{ij}+\underline\delta_{jk}\}.
+\]
+All terms are lower bounds. Fixed-point dyadic storage makes the final sum and
+the dominance relation exact; otherwise round the sum downward. Keep the
+original direction pairs separately: the maximum need not be attained by them.
+
+\subsection{Skeleton search and its certificate}
+
+A canonical search starts each cycle at the smallest uncovered vertex and
+keeps only the orientation with its second vertex smaller than its last.
+It closes cycles only at length at least three. Remaining vertices must form
+another such cycle or be empty. This represents every simple cycle cover
+exactly once. Every complete skeleton is checked against the original binary
+rows. Partial edges can prune a nonnegative upper row only when every completion
+violates its tolerance-enlarged side.
+
+A partial state consists of closed cycles, one path and unvisited vertices.
+The star term is fixed at closed vertices and interior path vertices. A path
+endpoint has one known neighbor, so minimize its star term over all remaining
+possible second neighbors. At each unvisited vertex minimize over all pairs
+from the unvisited vertices and the two path endpoints, excluding itself.
+At a one-vertex path there is one endpoint with neither neighbor known.
+An empty candidate set means no completion. Half the sum of fixed terms and
+these independent minima is a lower bound on every completion: every actual
+pair is among the pairs considered. Including pairs incompatible with other
+vertices merely weakens this bound. Sorted pair lists permit inexpensive
+updates without changing that argument.
+
+Given any real cutoff $c$, list all skeletons whose certified star floor is
+below $c$, allowing extra skeletons at numerical boundaries. Prune only with
+a certified lower partial bound at least $c$. If the list is complete and
+$L_H\le V(H)$ for every listed skeleton, then
+\[
+ L_*:=\min\{c,\min_{H\ \mathrm{listed}}L_H\}
+       \le\operatorname{OPT}-C_0. \tag{1}
+\]
+Unlisted feasible skeletons have floor at least $c$; listed ones have their
+individual lower bounds. The minimum of an empty list is $+\infty$.
+The cutoff need not be a reference value or even a feasible upper bound.
+
+Find an initial skeleton by a separate search minimizing the star floor,
+then attempt one location solve for a useful cutoff. That preliminary search
+also has a budget; its incumbent is useful without a proof of minimality.
+If it produces no usable point, use any independently checked supplied
+incumbent or a center-based feasible skeleton. Lower a running cutoff only
+from a checked point. Previously pruned nodes remain pruned under a smaller
+cutoff. No reference solution or model-specific ordering is used.
+
+If the skeleton search exhausts its budget, the first version publishes only
+\[
+ L_{\rm cheap}=\tfrac12\sum_j\min_{i\ne k}\underline\tau_j(i,k).
+\]
+It does not publish the minimum over visited leaves. This avoids maintaining a
+separate certified frontier. Once the skeleton list is complete, unfinished
+location solves retain their free dual bounds, so (1) still gives a useful
+partial result. Never infer infeasibility from a failed leaf solve.
+
+\subsection{Location dual and inexpensive leaf screening}
+
+Orient the edges of $H$ arbitrarily. For $u_e\in B$, let
+$g_i=\sum_{e\text{ out of }i}u_e-\sum_{e\text{ into }i}u_e$. Then
+\[
+ D_H(u)=-\sum_i\sigma_i(-g_i)\le V(H). \tag{2}
+\]
+Sum $\|p_i-p_j\|\ge u_{ij}^\mathsf T(p_i-p_j)$ and minimize each
+block to prove validity. For the chosen compact convex regions, maximizing
+(2) equals the location optimum over those regions, by bilinear minimax.
+No differentiability, positive edge length or constraint qualification is needed.
+Always evaluate the support formula; $\sum_i g_i^\mathsf Tp_i$ at an
+approximate primal point is not a lower certificate.
+
+For each vertex let $u_i^j$ be its star direction towards neighbor $j$ and set
+$\bar u_{ij}=(u_i^j-u_j^i)/2$. This is in $B$. The raw star certificates are
+sums of separate minima over each region; replacing those minima by the
+minimum of their sum can only increase the value. Regrouping gives
+$D_H(\bar u)\ge\tfrac12\sum_i T_i$, where $T_i$ are the raw star values.
+This comparison need not hold after taking the maximum in the stored star
+floor, so use $L_H=\max\{\underline F_2(H),\underline D_H(\bar u)\}$.
+
+Process leaves in increasing $L_H$, updating their lower certificates and a
+checked global upper bound. A dedicated projected primal/dual iteration suffices;
+no general NLP status is trusted. One possible primal objective is
+\[
+ \Phi_\mu(p)=\sum_{ij\in H}\sqrt{\|p_i-p_j\|^2+\mu^2},\quad\mu>0.
+\]
+At any point choose $u_{ij}=(p_i-p_j)/\sqrt{\|p_i-p_j\|^2+\mu^2}$.
+If the point is in the chosen regions and
+$\omega=\sum_i(g_i^\mathsf Tp_i+\sigma_i(-g_i))$, then
+\[
+ D_H(u)\le V_K(H)\le\sum_{ij\in H}\|p_i-p_j\|
+       \le D_H(u)+|H|\mu+\omega.
+\]
+Here $V_K$ uses those same regions. The last inequality follows from
+$t^2/\sqrt{t^2+\mu^2}\ge t-\mu$ and regrouping by vertices.
+At a minimizer of $\Phi_\mu$, blockwise first-order optimality gives $\omega=0$.
+Inexact iterates only affect tightness. The final implementation compares the
+actual certified upper/lower endpoints, including every other allowance;
+$|H|\mu$ alone is not a stopping certificate.
+
+\subsection{Factored-norm fallback}
+
+For $r_e=\|p_i-p_j\|_2$ with $g_e\le r_e\le G_e$ and $0\le y_e\le1$,
+the product epigraph coordinate $t_e\ge y_er_e$ satisfies
+\[
+ t_e\ge g_e y_e,\qquad
+ t_e\ge v^\mathsf T(p_i-p_j)-G_e(1-y_e)\quad(\|v\|\le1). \tag{3}
+\]
+The first inequality is multiplication of $r_e\ge g_e$ by $y_e$.
+For the second, $yr-[r-G(1-y)]=(1-y)(G-r)\ge0$, and
+$v^\mathsf T(p_i-p_j)\le r$. At $y=1$ all such supports give the convex
+norm epigraph, including its apex. Obtain $g_e$ from the same support certificates
+as the star floors and $G_e$ from outward bounds on coordinate differences.
+
+The gate certifies the exact polynomial identity
+$q_e=\sum_k(p_{ik}-p_{jk})^2$ from stored coefficients, even if squares
+were expanded. It does not reconstruct factors from an approximate eigenvalue
+test. This narrow factorization needs no general PSD completion, shift,
+image-space hull, or bare-norm mode. SCIP receives additive LP rows on native
+product carriers; source objective and region rows remain enforced. A separator
+claims no nonlinear enforcement method. Discopt already recognizes affine
+sum-of-squares norms, so it reuses that recognition and does not install a
+second generic norm handler.
+
+\section{Numerical contract}
+
+\subsection{Accepted neighborhoods, not just exact points}
+
+Read coefficients as exact rationals of the solver's stored binary64 data.
+For an accepted point let $\hat y$ denote the nearest binary and certify
+$|y_e-\hat y_e|\le\epsilon_e$. Do not assume a feasibility check snaps
+SCIP's values. If a degree row has native acceptance allowance $t_i$ and
+absolute floating-evaluation enclosure $e_i$, require
+\[
+ t_i+e_i+\sum_{e\ni i}\epsilon_e<1.
+\]
+Then its integer sum at $\hat y$ must equal two. For an extra integral row
+$a^\mathsf Ty\le b$, require
+$t+e+\sum_e|a_e|\epsilon_e<1$; an accepted point then has
+$a^\mathsf T\hat y\le b$. Apply the same argument to lower sides and
+equalities. Without this strict margin, refuse; evaluating only the rounded
+skeleton against the exact row is otherwise unsafe. Evaluate stored rows in
+their actual order, refuse duplicate columns, and include native relative
+scaling in $t$ rather than presuming all linear checks are absolute.
+
+Enclose every tolerance-accepted region by replacing $R_i$ by
+$R_i+t_i^{\rm region}+e_i^{\rm region}$ and using tolerance-expanded boxes.
+The evaluation error covers the original expanded quadratic and its linear
+terms, rather than only the completed square. Support arithmetic then uses
+these outer regions. Completing the square is exact rational arithmetic;
+an intermediate floating cancellation is never evidence of nonemptiness.
+
+Let $G_e$ bound the length over the expanded boxes. For every accepted point,
+\[
+ \sum_e y_er_e\ge\sum_e\hat y_er_e-\Gamma_y,
+ \qquad\Gamma_y=\sum_e\epsilon_eG_e. \tag{4}
+\]
+This follows termwise from $r_e\in[0,G_e]$, including negative near-zero
+binaries and values above one. If $\epsilon_e=0$ because the actual checked
+pipeline snaps binaries, certify that path; do not transfer the fact to other
+entry points or supplied incumbents. Add $\Gamma_f$, a bound on native
+objective evaluation and any epigraph-row acceptance error. Thus the published
+lower bound is $C_0+L_*-\Gamma_y-\Gamma_f$, with $L_*$ computed on outer regions.
+Using exact regions instead requires subtracting a proved dilation bound too.
+
+For concentric ellipsoids the Hausdorff expansion is at most
+$\Delta_i=r_i^{\max}(\sqrt{1+(t_i+e_i)/R_i}-1)$.
+A selected edge changes by at most $\Delta_i+\Delta_j$ under radial
+projection; degree two gives a total allowance $2\sum_i\Delta_i$.
+This proves the optional dilation adjustment and explains why row scaling
+can prevent a close even when the exact geometric problem is easy.
+
+For (3), extend the validity calculation to
+$y\in[-\epsilon_b,1+\epsilon_b]$. The first row needs an outward allowance
+$\epsilon_b(G_e-g_e)$, because its deficit is $y(r-g_e)$.
+The second needs $\epsilon_bG_e$, because its possible negative term is
+$(1-y)(G_e-r)$. Include carrier/native-expression error separately, or use
+these rows only in exact relaxation coordinates with an independently certified
+embedding. No premise-derived row is exported without its acceptance allowance.
+
+\subsection{Arithmetic, primal checks and publication}
+
+Proposed vectors are rounded to fixed dyadic components and checked by exact
+squared-norm sums. Shrink or discard those outside the unit ball. Support square
+roots are enclosed by integer square-root/rational comparisons; they do not rely
+on a libm accuracy claim. Use upward support endpoints and downward bound
+endpoints. Store floors on one dyadic grid whose integer accumulation fits the
+selected width, or use checked wider integers. Overflow, excessive rational
+operand length, nonfinite intermediates and failed native evaluation contracts
+refuse. The benchmark's SCIP build has no working GMP rational backend; use
+header-only multiprecision integers/rationals.
+
+Native source evaluation still needs its own error enclosure, including
+subnormal and domain behavior on the server platform. For these factored
+objectives and quadratic regions it can be implemented by an operation-by-operation
+interval interpreter with a proved elementary-operation contract. An unsupported
+power/square-root implementation, flush-to-zero mode or unverifiable native
+comparison refuses publication. Runtime probes alone do not prove a libm error
+bound. The exact support certificate does not remove this requirement.
+
+Construct a primal candidate inside the original, unexpanded sets. Start from
+an arbitrary leaf point, clip to its box, then contract towards its certified
+center until exact original region tests pass. Clipping decreases the diagonal
+quadratic distance when the center lies in the box; contraction gives positive
+slack. Recheck the actual rounded stored candidate, not the proposed displacement.
+Use an upward interval objective endpoint. Original and live native solution
+checks remain mandatory. A point satisfied exactly can be used; a violation
+beyond native tolerance rejects it; a residual that is only tolerance-feasible
+refuses its use as an exact primal witness. No certificate assumes clipping an
+outer-region point alone makes it feasible.
+
+Keep the upper endpoint $U$ and lower endpoint $L$ separate. Return a certified
+gap result only when $U-L$ satisfies the caller's actual absolute/relative
+stopping rule. With SCIP's zero relative-gap benchmark setting, a small positive
+gap is not permission to declare an exact optimum. Leave the model intact and
+publish the bound and checked incumbent. Do not fix variables to the point,
+replace $L$ by $U$, or claim infeasibility to manufacture a completion. A future
+SCIP gap finish is conditional on an explicitly requested nonzero native gap
+limit; the decision profile must measure those options as declared.
+Discopt can return its ordinary gap-certified result under its existing native
+gap rule, with the proved bound retained rather than the objective substituted.
+
+\section{Per-solver implementation plan}
+
+\subsection{Common work limits and refusal}
+
+The proposed default-off feature is class G, subject to measurement of its
+bounded entry gate. Scan the objective first for binary-times-norm terms before
+examining region rows. Cap the raw recognition at 16384 expression references
+and 4096 rows, exact operands at 4096 bits, and private feature storage at
+256 MiB. Complete ownership and native acceptance checks precede admission.
+Reserve arrays before filling them; a limit is a refusal, not an incomplete
+model. Count dimensions, triples and coefficient operations before allocation.
+
+After admission, allow at most $2^{24}$ skeleton states, $2^{22}$ support
+proposals/evaluations, 512 location attempts and 4096 iterations per attempt.
+Use at most half the remaining solve time and at most 30 seconds for geometric
+work, checking the deadline between bounded operations. These are resource
+limits, not model eligibility rules. All work is single-threaded. The smallest
+model's few-second discopt baseline makes cold imports and setup important:
+reuse a small native geometric kernel instead of importing a modeling package
+or NLP backend during a solve. No new optimization-library dependency is needed.
+
+Recognize and compute in private storage. Before admission, every refusal leaves
+model objects, caches, supplied points, callbacks, all arguments and all route
+budgets untouched; its measured detection time is not subtracted from the
+ordinary solve budget. After admission, an incomplete attempt can commit a valid
+bound/point/row batch and account for elapsed action time exactly once. If nothing
+is committed, restore the original budgets as well. A timed-out computation is
+never called a certificate. Bound publication, incumbent insertion and row
+insertion are the only actions counted by the marker.
+
+\subsection{SCIP}
+
+Use \texttt{presolving/neighborhoodtours/enabled=TRUE}, default false, with an
+owned helper in \texttt{presol\_neighborhoodtours.cpp} and a root LP separator
+for the optional norm supports. Recognition runs once on original constraints
+before destructive reductions; a simplified private view accepts both original
+squares and exact expanded forms. Capture source identities and verify transformed
+variables/constraints before publication. Do not keep expression pointers across
+canonicalization, restarts or handler-data destruction. Refuse active external
+restrictions the certificate cannot interpret, rather than relying on a closed
+list of plugin names.
+
+Publish $L$ with \texttt{SCIPupdateLocalDualbound} in original objective units
+exactly once; the baseline already handles its presolve conversion. Check and
+submit the reconstructed point with both original and live solution checks.
+A later root separator can add (3) on existing nonlinear product auxiliaries,
+without creating nonlinear rows or affecting NLP heuristics. If a required
+carrier is absent or aggregated, skip that support. Use native local/global flags
+according to the boxes used. Scale rows by exact powers of two, retain every
+certified coefficient, audit the stored row after insertion, and refuse a row
+whose assembly changes it. At most eight root rounds and 512 rows per round
+are allowed. This additive separator supplies no enforcement callbacks.
+
+The strong complete-location bound can be very useful even when the zero-gap
+native tree remains open. Whether it causes finishes is a Phase~2 experiment,
+not a mathematical consequence of an approximately closed location problem.
+
+\subsection{Discopt}
+
+Use \texttt{DISCOPT\_NEIGHBORHOOD\_TOURS=1}, default off. Put the implementation
+in \texttt{solvers/neighborhood\_tours.py}, with native search arithmetic in
+\texttt{discopt-core} if the measured Python search cost requires it. The prototype
+already motivates a compiled search for the largest target; do not add a generic
+MILP or NLP sub-solver. Reuse the existing affine-square norm classification.
+
+Integrate a returning pre-solve step in the existing ownership lifecycle in
+\texttt{modeling/core.py} and \texttt{\_solve\_features.py}. It must finish before
+ordinary recursive expression work starts. Direct \texttt{solve\_model} entry
+requires the same one-owner guard and original checks. Reuse the lifecycle's
+existing result/argument slots or call a helper which has returned before the
+ordinary call. Add no wrapper, local or live helper frame on the ordinary route.
+Pinned caller-chain fingerprints in \texttt{test\_solve\_frame\_layout.py}
+must remain equal to baseline for switch-off and switch-on refusal. Do not
+change benchmark worker frames or any unrelated solver defaults.
+
+A completed attempt returns the checked point, retained certified bound and
+native gap status. An incomplete admitted attempt may seed an incumbent and
+certified lower bound through the existing bound-consumer path, using the
+remaining budget once. A refusal returns the exact original argument objects
+and budgets. Scope caches and native search buffers to the owner so repeated,
+nested, exception and interrupted calls cannot retain a changed model.
+
+Both solvers emit exactly
+\begin{verbatim}
+[feature] name=neighborhoodtours applicable=<0|1> acted=<0|1> seconds=<float>
+\end{verbatim}
+with diagnostics on a separate line. Applicability means the complete structural
+and acceptance gate passed; activity requires an actual published action.
+
+\section{Evidence, scope and next tests}
+
+The independent source census scanned all 1609 models in the current full set.
+Exactly five have a direct binary-times-distance objective, and all five pass
+the remaining structural checks: \texttt{tspn05}, \texttt{tspn08},
+\texttt{tspn10}, \texttt{tspn12}, \texttt{tspn15}. Thus the proposed affected
+set is five per solver. It remains provisional until native recognition and
+its acceptance adapter are implemented. Four models have additional binary
+rows; none establishes full connectivity in general.
+
+Current epoch-three SCIP self-comparisons leave all five open at 60 and
+600 seconds. None is merely a zero-gap time-limit artifact: the smaller
+600-second gap is still about ten percent. Current discopt leaves four open
+at 60 seconds and three at 600 seconds; the small five-region instance solves
+in about four seconds, and the eight-region instance solves near 65 seconds.
+Current main results show the same headroom. No decision in the ledger already
+supplies these neighborhood certificates.
+
+A fresh numerical prototype, with no reference cutoff, obtains a cutoff by
+solving one minimum-star skeleton. The complete searches retain respectively
+3, 14, 49, 182 and 1579 skeletons. Free support duals reduce the location attempts
+to 2, 6, 7, 4 and 66. The independently evaluated free-dual lower bounds are
+approximately 187.78, 279.22, 219.08, 255.58 and 317.97. Brute enumeration on
+five and eight vertices agrees with the pruned search, including every listed
+edge set. These are structural/prototype results, not solver performance claims.
+
+The leaf primal points and support duals were checked separately with exact
+rational arithmetic on source binary64 coefficients and outward square-root
+endpoints. This closes the exact-source geometric problems to small numerical
+gaps. It does not certify a native solve: tolerance-enlarged regions, unsnapped
+binaries, source evaluation, result plumbing, gate cost and caller gap semantics
+still need their implementation tests. In particular, conservative binary
+allowances can exceed a nominal $10^{-6}$ relative location gap. A local SCIP~10
+original-source feasibility check accepts explicit near-integer perturbations
+with objective decreases of approximately $0.000316$, $0.000501$, $0.000851$
+and $0.001032$ on the four larger models, respectively, exceeding that closing
+rule. The degree rows retain sums of two and extra-row violations stay below
+$10^{-6}$. This check uses the installed local library, not a benchmark-fork
+solve; it establishes a concrete acceptance regression to reproduce in the
+implementation tests. Seven clear gains are therefore a hypothesis, not a
+justified Phase~1 forecast.
+
+Recommend implementing both solver features after the mathematics review.
+The credible minimum target is material dual progress on all five SCIP cases
+and on the three larger discopt cases. Discopt has four completion candidates
+at 60 seconds; SCIP has five potential completions whose zero-gap finish is
+unresolved. The test bed supports one family only. Larger graphs may exhaust
+the bounded search and retain only the cheap floor; no scalable finishing
+claim is made. Longer windows, fractional star-cut separation, directed arcs,
+flow filters and general quadratic-norm recovery are deferred.
+
+Required tests are: exact support/direction arithmetic and dilation bounds;
+overlapping, nested, coincident and thin regions; zero-length optimal edges;
+missing edges and disconnected cycle covers; brute-force skeleton equivalence
+including extra rows; interruptions before the first leaf and inside a cycle;
+nonfinite or absent leaf outputs; exact accepted-region and near-integer
+counterexamples; bound/row scaling, repeated columns and transformed objectives;
+original and live witness validation; and caller gap rules including SCIP gap
+zero. Native tests must show additive norm rows act on the intended carriers,
+that an inactive separator preserves nodes and LP iterations, and that markers
+parse with \texttt{bench.parse\_features}. Discopt also needs positional/keyword,
+nested/repeated/exception refusal identity, route-budget and pinned baseline
+frame tests, plus timing controls on \texttt{prob09}, \texttt{st\_e04},
+\texttt{ex9\_1\_1}, \texttt{ex9\_2\_2} and \texttt{pooling\_haverly1pq}.
+Before a decision run, perform complete 60-second on/off solves over all five,
+compare objectives and final proved bounds, and run the required solver suites.
