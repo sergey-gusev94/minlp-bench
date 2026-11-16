@@ -464,15 +464,31 @@ Aggregation also changes which variables and evaluation errors matter.
 
 At publication, read current checked global nonmodifiable native affine
 rows from \texttt{linear}, \texttt{varbound} and \texttt{setppc}, and current
-checked bounds. Varbound and setppc use the relative-side comparison without
-linear's activity clamp; use their actual native stored representations.
-Selector partitions and capacity implications upgraded to these handlers
-remain supported. Their acceptance contract must remain fixed
-for this transformed solve; unsupported dynamic premise changes refuse. Map the captured flow forms to active coordinates, $x=t+Tz$, and
+checked bounds. Keep the native handler type, including the setppc subtype,
+in every premise record. Refuse set-covering premises: their checker can stop
+at a partial sum of one and skip negative near-zero selectors. Packing and
+partitioning stop at the stored binary64 value of $1+2\,\texttt{feastol}$.
+Admit their full rows only when SCIP itself rejects that threshold against
+one; then a natively accepted check necessarily consumed every term.
+This also refuses tolerances so small that the threshold rounds to one.
+Varbound and the admitted setppc subtypes use the relative-side comparison
+without linear's activity clamp; use their actual stored representations.
+Partitions upgraded to set-partitioning and capacities upgraded to varbound
+remain supported. Covering rows may propose exact nominal geometry, but
+authorize no native certificate premise. At publication, require their actual checked native representations;
+unsupported mappings or acceptance settings refuse. Map the captured flow forms to active coordinates, $x=t+Tz$, and
 require each selector to have a certified fixed, unit or complemented binary
-mapping; otherwise refuse. Use a bounded incident-row closure in active
+mapping. Each nonfixed current selector must have explicit \texttt{BINARY} or
+\texttt{INTEGER} type and global bounds contained in $[0,1]$;
+\texttt{SCIPvarIsBinary} alone is insufficient because it also accepts
+continuous implied-integer variables whose integrality SCIP does not check.
+Otherwise refuse. Discopt likewise admits only explicit binary/integer
+native types with binary bounds. Use a bounded incident-row closure in active
 coordinates, with at most 64 columns in total, including the selectors and
-bounded nuisance columns, and write its current inequalities as
+bounded nuisance columns. Index the current rows once by active column;
+visit only incident rows per component. Three ordered closure passes preserve
+the full scan's row order: newly touched later rows enter the current pass,
+and earlier rows wait for the next pass. Write the current inequalities as
 \[
  Dz+Ey\le f.
 \]
@@ -528,10 +544,23 @@ snapshot/settings checks. Charge all restarts to the same lifetime work and
 output budgets. No stale certificate or cut can enter the next presolve run.
 SCIP normally promotes a local root row to global on entry to its separation
 store. The adapter restores the row's local flag immediately after admission
-and before the LP consumes it. The restart test checks the actual LP flags,
+and before the LP consumes it. The capture handler is registered with \texttt{needscons=TRUE} and owns no
+constraints. Its initialization callbacks still run, while the closed rowless
+inventories in partition-patterns, reflection-rescue, finite-fibers,
+integer-quadratic and binary-aliases do not refuse it. No allowlist patch is
+needed and no production event handler is registered. The separator uses the
+internal \texttt{SCIProwChgLocal}: the public interface has no local-flag
+setter after sepastore's unconditional root promotion. The public
+\texttt{SCIPmarkRowNotRemovableLocal} changes removability only.
+The restart test checks the actual LP flags,
 absence of earlier row identifiers, fresh certification and zero pool additions.
 Retaining source rows means this feature does not delete them; it does not
-make SCIP's original-space warning an authoritative incumbent check.
+make SCIP's original-space warning an authoritative incumbent check. SCIP can
+later delete a premise as globally redundant after further bound tightening;
+that row then stops being checked, and near-bound accepted values can violate
+its old tolerance. The certificate uses the checked presolved rows at
+publication time. A deleted row is never reused as a premise for a fresh
+certificate, including after a restart.
 
 Partial bounds and cuts pay all allowances. There is no optimum-and-exact-witness
 certificate here, so this feature cannot publish an unpaid exact objective
@@ -568,10 +597,19 @@ size afterwards. Support LPs use at most 4096 proposals per model and 500
 simplex iterations each, single threaded. Proposal failure cannot authorize
 any result. SCIP uses counted work and iteration limits only, with no
 wall-clock proposal slice; its solve deadline is a refuse-only safety stop
-that discards the unfinished current batch. Discopt uses the same counted cap
-and also respects the caller's remaining deadline. A native four-period probe
-needed about 3.02 million units to certify all 32 operating groups; the earlier
-two-million-unit cap refused it. Neither implementation uses an extra proposal
+that discards the unfinished current batch. Check the native stop flag at
+most every 256 charged units, explicitly between row copies, before each LP,
+and after each LP returns. A support LP inherits only the caller's remaining
+solve time, alongside its counted iteration limit. Reserve sparse matrix scans and
+load/storage work before allocation. Store and load only nonzero entries;
+exact residual repair visits those entries too. Retain one option LP at a time and free
+it before constructing the next. A shared cap of 1048576 scalar storage slots
+counts sparse rational entries and conservative numeric/native copies across
+all live proposal LPs; the bit cap bounds each rational. Every construction
+and support scan still consumes the same lifetime work budget. Discopt uses the same counted cap
+and also respects the caller's remaining deadline. The earlier native four-period certificate probe
+needed about 3.02 million units for all 32 operating groups; production also
+charges sparse LP preparation and residual scans against the same cap. Neither implementation uses an extra proposal
 wall-clock slice. The full native census below measures the resulting cost.
 
 All work is staged privately. Publish only after at least one component and
@@ -620,6 +658,12 @@ hot-frame locals, or retain a helper frame while an ordinary refused solve
 runs. Check the pinned \texttt{test\_option\_zonotopes.py} fingerprint against
 baseline, including stack size, cells and active chain depth. This requirement
 also applies when the switch is on but the gate refuses.
+
+A weak refusal set remembers failed preparation for each live model object,
+preventing repeated gates in the lift race. It retains no model and caches no
+successful certificate; editing a refused object may conservatively keep the
+refusal. An empty or unrecognized option drops only its own component; work
+and bit-limit refusals still abort preparation.
 
 On admission add the certified affine rows to a private same-variable model
 clone using the transformation API; clear stale source-NL/evaluator records
@@ -796,57 +840,89 @@ is below 0.00600, well below the multi-unit admission gaps. This conservative
 union is broader than the panel's $10^{-4}$-row-only probe (about 0.004
 weakening); neither number includes an unproved native transformation.
 Floating LP support proposals sometimes need a different exact basis;
-all returned identities and signs are checked exactly. Native NL census,
-current verifier capture and complete support-row checks remain Phase 2 gates.
+all returned identities and signs are checked exactly. These probes do not replace the native census and complete support-row checks
+below.
 
 \subsection{Native implementation checks}
 
-The native NL census recovers the same 32 structural positives for both
-solvers and supplies the affected files. It attempts all 1609 models.
+The refreshed native NL census recovers the same 32 structural positives for
+both solvers and supplies the affected files. It attempts all 1609 models.
 Discopt preparation is measured on every model. SCIP capture is measured on
 1599; five reader limitations, four reader/resource failures and one
-pre-capture safety stop leave explicit coverage gaps. These gaps are not
-absence proofs. Outside the structural set, standalone discopt preparation
-costs 255.248 seconds in total, with median 0.005531, 95th percentile 0.822681
-and maximum 13.363678 seconds. SCIP nominal capture costs 20.493 seconds
-on 1567 known outside cases, with median 0.000472, 95th percentile 0.057513
-and maximum 0.893882 seconds. Both remain class C. These local measurements
-are diagnostics rather than universal cost bounds or timing-gain claims.
+pre-capture safety stop leave ten unknown costs. A separate capture-only retry
+of \texttt{telecomsp\_nor\_sun}, with 16 GiB and one CPU, reads and transforms
+31926 variables and 21270 constraints and completes with zero components;
+1625446 of the four million units remain. This resolves that model's structural
+coverage gap, while the other failures remain distinct from absence proofs.
+See the affected-set notes for the probe and remaining limits.
 
-The common counted SCIP profile above completes all 32 root pairs. The
-feature submits rows on 31; \texttt{sepasequ\_complex} refuses its finite
-current-bound certificate. All 24 retrofit root upper bounds improve.
-For example, \texttt{rsyn0805m} changes from 1531.233 to 1318.859,
-\texttt{rsyn0830m04m} from 5449.337 to 2569.162, and
-\texttt{rsyn0840m04m} from 5472.380 to 2624.767.
-At the 500-node tree limit, \texttt{rsyn0805m} finishes in 226 versus 86
-nodes. Baseline reaches that limit on \texttt{rsyn0815m04m} and
-\texttt{rsyn0830m04m}; the feature finishes in 260 and 353 nodes.
-Both arms reach the limit on \texttt{rsyn0840m04m}, with final upper bounds
-4783.413 and 2615.907. The \texttt{super3t} root submits 43 rows without
-moving its bound. Both of its tree runs reach the external safety guard,
-including a separate 50-node probe, so no tree comparison is claimed there.
+Outside the structural set, standalone discopt preparation costs 161.736 seconds
+in total, with median 0.006065, 95th percentile 0.538400 and maximum 6.350541
+seconds. SCIP nominal capture costs 15.742 seconds on 1567 known outside cases,
+with median 0.000341, 95th percentile 0.045526 and maximum 0.568069 seconds.
+The counted root profile spends 10.483 seconds in capture and certification
+on A. Both remain class C. These are local cost diagnostics, not universal
+bounds or timing-gain claims. The SCIP census uses the same nominal capture
+code as the final indexed implementation; the final root checks additionally
+measure its current-row certification.
+
+The common counted SCIP profile above completes all 32 candidate root checks.
+The feature submits rows on 31; \texttt{sepasequ\_complex} refuses its finite
+current-bound certificate. All 24 retrofit root upper bounds improve against
+the fixed baseline root profile. For example, \texttt{rsyn0805m} changes from
+1531.233 to 1318.859, \texttt{rsyn0815m04m} from 5023.530 to 4225.194,
+\texttt{rsyn0830m04m} from 5449.337 to 2544.349, and
+\texttt{rsyn0840m04m} from 5472.380 to 2604.450.
+The same lifetime cap can stop after completed components; the last case
+publishes 154 rows before exhausting it. Unfinished components publish nothing.
+
+At the 500-node tree limit, \texttt{rsyn0805m} finishes in 226 versus 86 nodes.
+Both arms reach 500 nodes on \texttt{rsyn0815m04m}, with final upper bounds
+4382.513 and 3578.948. Baseline reaches 500 nodes on \texttt{rsyn0830m04m};
+the feature finishes in 379. The \texttt{super3t} root publishes 43 rows and
+leaves its bound at $-1$; no completed tree comparison is claimed there.
+Under benchmark defaults, expected SCIP activation is 30 of 32:
+\texttt{super3t}'s clique heuristic consumes the time limit before separation.
+That scheduling limit is separate from the structural gate.
 
 All 64 discopt local 60-second affected solves return without an error.
-The feature acts on 31; \texttt{cecil\_13} refuses an empty or unrecognized
-option after ordinary preprocessing. Discopt reports four versus sixteen
-optimal statuses, with no lost optimal status. On \texttt{rsyn0805m}, nodes
-change from 390 to seven; \texttt{rsyn0815m04m} changes from an unfinished
-1355-node search to an optimal status at 32 nodes. All completed local records
-pass the benchmark reference-value classifier. These observations support
-review and a decision run, rather than a performance decision.
+The feature acts on all 32 models. An empty option in one component now drops
+only that component; independent components survive, including those on
+\texttt{cecil\_13}. Discopt reports four versus sixteen optimal statuses,
+with no lost optimal status. On \texttt{rsyn0805m}, nodes change from 390
+to seven; \texttt{rsyn0815m04m} changes from an unfinished 1389-node search
+to an optimal status at 32 nodes. All 102 final root, tree and discopt records
+pass the benchmark reference-value classifier without a wrong or error class.
+These observations support review and a decision run, not a performance decision.
 
-The numerical, ownership, budget and import-snapshot regressions pass in both
-implementations. The native SCIP tests also cover current gcd-scaled rows,
-multiaggregation, valid ordinary copies and forced restart recertification.
-The discopt off-check matches baseline twice on six controls. Its active
-ordinary frame chain matches baseline on all five prescribed NLP controls;
+The committed SCIP regressions cover both counterexamples, explicit selector
+types, the covering-row boundary point at actual LP events, current gcd-scaled
+rows, multiaggregation, deadline and cumulative LP budgets, independent
+boundary-support LPs for every normal and alternative including the null one,
+and corrupted dual proposals. They also cover valid copies and forced restart
+recertification with local flags, fresh row identifiers and zero pool additions.
+Six targeted removals now fail: selector slabs, integrality payment, negative-dual
+clamping, relative row allowance, bound-box widening and null-option payment.
+Discopt's 41 focused regressions include corresponding boundary and null-option
+checks, exact dual corruption, component-local refusal, weak refusal-cache cleanup,
+admitted re-entry, budget accounting, import availability and frame layout.
+Targeted removals of its integrality tolerance, non-null/null payments, row floor
+and re-entry guard fail. This is targeted regression evidence, not an exhaustive
+mutation test claim.
+
+The discopt off-check matches baseline twice on six controls, and its active
+ordinary frame chain matches on all five prescribed NLP controls;
 \texttt{solve\_model} has 995 locals, 58 cells and stack size 22.
-SCIP matches status, objective, bound, nodes, and LP calls and iterations on
-its four off-check controls; three refused switch-on controls also match.
-The full discopt switch-on suite on the final build has 18908 passes,
-six saved baseline failures and no new failure. The 19 slow adversarial tests
-also pass. Both runs use four workers through the shared slot dispatcher.
+SCIP matches status, objective, bound, nodes and every LP category's calls and
+iterations on four off-check controls; three refused switch-on controls match too.
+A main-based SCIP build passes activation for partition-patterns on
+\texttt{sonet17v4}, reflection-rescue, finite-fibers, integer-quadratic and
+binary-aliases with this feature both off and on, without an allowlist patch.
+
+The full discopt switch-on suite has 18926 passes, six saved baseline failures
+and no new failure. All 19 slow adversarial tests pass. Both runs use four
+workers through the shared slot dispatcher. The final production files are
+byte-identical to that suite build; subsequent changes strengthen tests only.
 
 \paragraph{Scope limits.}
 Both solvers implement the two- and three-dimensional general path with equal
