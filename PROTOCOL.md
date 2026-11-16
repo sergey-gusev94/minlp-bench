@@ -28,7 +28,7 @@ in exact or outward-rounded arithmetic in the solver's own objective units, incl
 of m. The result is reported as optimal within that precision. The epsilon is never enlarged to
 make this work. The bound is published only together with the stored witness, after checking
 that the solver will close on it; otherwise only a paid bound is published. It refuses if the
-solver already holds an incumbent below m minus the tolerance.
+solver already holds an incumbent below m minus that epsilon.
 Partial bounds and derived cuts still pay their allowance or refuse.
 
 ## 1. Where things live
