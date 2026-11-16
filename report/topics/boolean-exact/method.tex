@@ -405,7 +405,11 @@ recover $u=r_u(a\mathbin{\oplus}\delta)\mathbin{\oplus}\delta$.
 Indeed the complement of any minimizing extension is a minimizing extension
 of the complemented boundary. This proves traceback even when the old
 pivot leaves and the remaining pivot changes. Sequential elimination
-applies the rule repeatedly when several coordinates leave. If $R$ is
+applies the rule repeatedly when several coordinates leave. The implementation
+stores their joint minimizing assignment for each surviving state, with
+lexicographic ties in the canonical orientation. This uses no more bits
+than the sequential trace bound below; complement every recovered leaving
+bit when the surviving pivot is one. If $R$ is
 empty, the last bit is a free global gauge: set it to zero and store no bit.
 A tie must not be broken independently toward zero in both orientations.
 This halves nonempty tables, extended assignment visits and trace storage,
@@ -420,17 +424,17 @@ Put $r_i=d_i-|A_i|$. Without the quotient the trace length of one pass is
 The connected graph has a nonempty frontier at every proper prefix.
 Consequently its quotient trace length is
 $L_{\rm flip}=(L_{\rm full}-1)/2$: each nonempty remaining table contributes
-half as many bits, and the single final gauge needs none. Let $L_1,L_2$
+half as many bits, and the single final gauge needs none. Let $\mathcal{L}^{(1)},\mathcal{L}^{(2)}$
 be the trace lengths that the two chosen passes would use, even though
 only pass one's trace is stored. Put $H(a)=2^a$ without the quotient and
 $H(0)=1$, $H(a)=2^{a-1}$ with it. Two fused buffers suffice, giving
 \[
- M=2eH(w_*)+\lceil L_1/8\rceil+R_{\rm meta}\le M_{\max},
+ M=2eH(w_*)+8\lceil\mathcal{L}^{(1)}/64\rceil+R_{\rm meta}\le M_{\max},
  \qquad w_*=\max(w_1,w_2).
 \]
 Here $e$ covers both passes' actual coefficient ranges. Materializing an
 extended table instead requires a new memory estimate and admission census.
-Pass two retains pass one's trace. Checked schedules, source data and all
+The first-pass trace can be freed after recovering its witness, before pass two. Checked schedules, source data and all
 other live feature allocations must fit the metadata allowance too.
 
 The memory policy reserves seven eighths of a worker's envelope for ordinary
@@ -445,11 +449,15 @@ allowance to metadata, $R_{\rm meta}=64$~MiB. Free expansion caches before
 allocating DP buffers, charge actual arena/buffer capacities and live source
 objects, and refuse if metadata exceeds that share. The reserve is an
 enforced allocation budget, not an assumed bound on Python object sizes.
+SCIP checks a conservative bound for its native containers. Discopt divides
+the reserve equally between Python and Rust: Python charges owned live
+containers with their actual runtime sizes, and Rust bounds its metadata
+before allocating tables.
 
 The work cap is also derived from this resource envelope. Require the
 \emph{virtual} sum of both trace sizes to satisfy
 \[
- L_1+L_2\le8(M_{\max}-R_{\rm meta})
+ \mathcal{L}^{(1)}+\mathcal{L}^{(2)}\le8(M_{\max}-R_{\rm meta})
 \]
 with memory measured in bytes on the right. This limits time spent by the
 value-only pass as well as the stored trace. To see its effect, let
@@ -457,17 +465,20 @@ $F_i=2^{d_i}$ and $n_i=2^{|A_i|}$ in the full recurrence. Eliminating $r_i$
 coordinates uses $F_i-n_i$ trace bits; since $F_i=2n_{i-1}$ and
 $n_0=n_N=1$, summing gives $\sum_iF_i=2L_{\rm full}$.
 In the quotient, the assignment count is $L_{\rm full}=2L_{\rm flip}+1$.
-Thus both passes visit at most $2(L_1+L_2)+2$ extended representatives.
+Thus both passes visit at most $2(\mathcal{L}^{(1)}+\mathcal{L}^{(2)})+2$ extended representatives.
 There are at most two incoming couplings and one field per step, so the
 charged work $W=\sum_i F_i^{\rm stored}(1+|P_i|)$ is bounded by
-$8(L_1+L_2)+8\le64(M_{\max}-R_{\rm meta})+8$.
+$8(\mathcal{L}^{(1)}+\mathcal{L}^{(2)})+8\le64(M_{\max}-R_{\rm meta})+8$.
 This replaces an independent fixed operation cap. Use checked, saturating
 counts before allocation; the wall deadline remains the enforceable CPU
 budget, since these units are not machine instructions.
 
 Charge at most 100000 expression references, 200000 generated or copied
-polynomial entries, 40000 stored terms, and two million total detector units,
-including graph traversals, fill edges, rational operations and copied data.
+polynomial entries and 40000 stored terms in each exact source capture.
+Bound each recognition pass by two million detector units, including graph
+traversals, fill edges, rational operations and copied data. Native
+certification repeats the bounded graph checks in SCIP; the Rust binding
+revalidates scopes and profiles with bounded source size and width.
 Limit expression depth to 128 and exact-number bit size to 512. Reject an
 unsupported operator even inside a term that cancels. Refuse a produced
 monomial of degree above two immediately; the route need not prove that
@@ -475,10 +486,14 @@ higher degrees would cancel. Charge all counts before doing the work.
 These are resource ceilings, not model-size classifiers.
 
 For SCIP, compare the proposed frontier only with its original-order
-interaction-window state width $w_{\rm window}=R_{\rm span}-1$, where
+interaction-window state upper bound $w_{\rm window}=R_{\rm span}-g-1$, where
 $R_{\rm span}$ is the largest inclusive span of a nonconstant support.
-This is a window dimension, not the original order's vertex-separation
-width. Defer sources owned by either enabled legacy exact route, including
+Here $g$ is the existing window recognizer's complement-quotient shift
+(zero when unavailable, otherwise one or two); evaluate that recognizer's
+exact symmetry test before subtracting it. For this connected quadratic
+source, $g=1$ exactly when all spin fields vanish, and $g=0$ otherwise;
+a second independent component flip is impossible. This is a window-state upper
+bound, not the original order's vertex-separation width. Defer sources owned by either enabled legacy exact route, including
 the window route's own complement quotient. Do not add a minimum-degree
 elimination comparison: SCIP has no such legacy route. Require strict
 improvement over the window width. For Discopt, require strict improvement
@@ -489,10 +504,10 @@ Initially a reduced nonzero-field source may conservatively refuse if a
 faithful comparison is unavailable. These comparisons protect attribution,
 not exactness. Keep static structural and resource admission independent
 of the solve time limit; later throughput or deadline refusal remains in A.
-At the first of one percent of the action's available time or two percent
-of first-pass estimated traffic, estimate the remaining two-pass cost from
-completed work and bytes. Continue only if the projected finish uses at
-most half the available time. Enforce a hard half-time action deadline
+At the first checkpoint reaching one percent of the original remaining time
+or two percent of first-pass representative visits, project the total
+two-pass time from completed visits and elapsed wall time. Continue only
+if that projection fits the half-time action budget. Enforce a hard half-time action deadline
 including traceback and checks, with stop checks at most every 4096 states.
 Aborting later still costs time; an early projection cannot guarantee future
 bandwidth. The deadline, not that projection, protects the ordinary solve's
@@ -514,15 +529,18 @@ bound $m$ for every exactly feasible point. Reconstruct a witness of exactly
 that value, evaluate every stored original row and objective exactly, require
 exact binary64 representability, and require the solver's native check of
 the original model to pass. This satisfies the complete-optimum exception
-in the protocol; the existing merged Boolean routes use the same contract.
-They are not defects. Immediately before publication, inspect stored
+in the protocol; the merged Discopt route already meets this contract because it runs before
+ordinary solving. The merged SCIP route shares submit-and-tighten behavior
+but lacks the incumbent and stored-witness guards; this extension adds both
+guards to its existing window route as well as the new level route. Immediately before publication, inspect stored
 incumbents in the same minimized objective units and refuse the whole
 attempt if any has objective below $m-\varepsilon_{\rm feas}$, where
 $\varepsilon_{\rm feas}$ is the solver's feasibility tolerance in those
 units. A failed exact or native witness check also refuses. No point,
 bound or result is committed until these tests pass.
 
-SCIP submits the checked exact witness and tightens the unit objective
+SCIP submits the checked exact witness and, only if SCIP stores it and
+the incumbent guard passes, tightens the unit objective
 carrier to $\gamma z\ge m$, using the appropriate lower or upper bound
 and the checked objective scale and offset mapping. The bound is exactly
 $m$, without a tolerance payment. It is valid for every exactly feasible
@@ -530,8 +548,9 @@ point and retains the exact witness, so ordinary zero-gap completion is
 possible. Discopt returns its complete zero-node result with the checked
 witness, objective and bound $m$, certified optimal status and zero gap,
 converted back to the original objective sense. It makes the same incumbent
-and witness checks. This explicitly adopts the merged routes' publication
-rule in each solver; no separate terminal API remains to be decided.
+and witness checks. Discopt runs before any ordinary incumbent exists.
+SCIP extends the merged submit-and-tighten pattern with the two required
+guards; no separate terminal API remains to be decided.
 
 \paragraph{Paid publication for an incomplete bound.}
 An interrupted DP publishes nothing in this initial implementation. A
@@ -721,7 +740,9 @@ Without symmetry, tables and trace use about 185, 417 and 916~MiB on
 \texttt{40}, \texttt{42} and \texttt{44}. The planned flip quotient gives
 about 156, 272 and 522~MiB \emph{including} the 64~MiB metadata allowance.
 Both the 1~GiB allocation cap and the resource-derived virtual-trace work
-cap admit them. The quotient still refuses 46--50 under these same caps;
+cap admit them. Admission of 44 depends on the zero-field quotient: without
+it the two-pass work cap refuses 44, including the same graph with a
+nonzero field. The quotient still refuses 46--50 under these same caps;
 46 needs about 1025~MiB including metadata, even before the work test.
 The two passes visit approximately $2.97\cdot10^9$, $6.72\cdot10^9$ and
 $1.48\cdot10^{10}$ extended representatives on 40, 42 and 44, about half
@@ -783,9 +804,12 @@ initially false revision parameter
 \texttt{presolving/\allowbreak booleanlowreach/\allowbreak levels}. A private level callback in
 \texttt{presol\_booleanlowreach.cpp} runs once after both existing exact
 Boolean callbacks have had their opportunity, before generic rewrites
-lose original/current row authority. A separate internal scheduling hook,
-if needed, must have a unique priority and preserve the projected order of
-all existing plugins; it is not a second campaign feature. Aggregate its
+lose original/current row authority. The private \texttt{booleanlowreachlevels} scheduling hook has priority
+99999999, below the existing exact presolvers at 100000000 and above
+generic rewrites. It preserves the projected order of existing plugins
+and skips after an existing exact route acts; it is not a second campaign
+feature. Reflection precedence uses its actual bound-change counter,
+not a variable-count shortcut. Aggregate its
 marker under \texttt{booleanlowreach}, with per-route counters separately.
 Do not alter the legacy window path's scheduling or resource budgets.
 
@@ -798,16 +822,18 @@ permitted. Recapture before the commit point. Disabled operation performs
 no scan, allocation or random draw. Outside the new source gate the
 existing behavior must be identical. For a complete certificate,
 check the original witness exactly and natively, refuse any stored incumbent
-below $m-\varepsilon_{\rm feas}$, submit the witness and tighten the
-carrier to exact $m$, just as the merged Boolean route does. Check objective
+below $m-\varepsilon_{\rm feas}$, submit the witness and require SCIP to store it before tightening the
+carrier to exact $m$. Add these same guards to the existing window route;
+its merged version supplies only the submit-and-tighten pattern. Check objective
 scale and offset conversion explicitly. Partial bounds alone require the
 live presolved acceptance pullback above; refuse a missing mapping.
 Keep all original rows and their checks.
 
-For the isolated revision comparison, use main in both arms and
-\texttt{presolving/\allowbreak booleanlowreach/\allowbreak levels=TRUE} only in the candidate;
-keep the legacy feature enabled and frustrated-cycles off in both.
-A later baseline comparison provides context but cannot replace this test.
+The phase-two candidate starts from the specified epoch-three baseline and
+contains the entire improved feature. Both Boolean switches default off;
+the candidate options enable the master and the level route. Frustrated-cycles
+remains off. An additional main-versus-revision comparison can distinguish
+the extension from the already merged window route.
 
 \paragraph{Discopt integration.}
 Retain \texttt{DISCOPT\_BOOLEAN\_EXACT} and the marker
@@ -834,10 +860,12 @@ $m-\varepsilon_{\rm feas}$. Failed exact/native witness checks refuse.
 An incomplete attempt returns no result; any later partial-bound path must
 publish only its independently proved, tolerance-paid endpoint.
 
-Compare current main against the same main plus
-\texttt{DISCOPT\_\allowbreak BOOLEAN\_\allowbreak EXACT\_\allowbreak LEVELS=1}, with the existing Boolean
-switch enabled and frustrated-cycles off. Both solvers begin from main
-because this revises an already merged capability.
+The phase-two candidate starts from the specified baseline and includes the
+entire improved Boolean feature. Both switches default off and their
+availability is captured at the first package import. A startup-disabled
+route cannot be enabled later; a startup-enabled route may be disabled
+without changing ordinary solve frames. The candidate options enable both
+switches. Frustrated-cycles remains off.
 
 \paragraph{Interaction with frustrated-cycles.}
 Both methods act on tournament objectives but solve different problems.
@@ -899,7 +927,9 @@ $E_{\rm fold}$ or refuse. Check a point slightly outside the bound too.
 Native accepted near-tolerance points must respect every \emph{paid} bound;
 a complete exact result instead needs its exact witness and incumbent guard.
 Test an incumbent below $m-\varepsilon_{\rm feas}$ and a failed original
-witness check, requiring transactional refusal in both solvers. Include
+witness check, requiring transactional refusal in both solvers. In SCIP,
+also reject tightening when the native submission does not store the
+witness; exercise both the existing window and new level routes. Include
 transformed AND/factorized products and relative linear acceptance, not
 only exact original binary points. For SCIP, test the gcd-scaled live row
 $x+2y=0$ against its source $2x+4y=0$, and an aggregated row with a
