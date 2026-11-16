@@ -35,4 +35,5 @@ LOWDIM_TEST_BUILD=~/agent-work/minlp/low-dimension-engine-lead-sol/native \
 The initial probe uses a 0.045 s deadline including adapter capture, reserving
 0.005 s for return and cleanup. Admitted searches use at most min(4 s, T/15),
 320 million primitive units, 65536 frontier cells, and bounded exact work.
-A partial cover remains private when the native publication contract is absent.
+Generic boxes receive the initial probe only; exp/sqrt-capable boxes may
+unlock the longer action tranche. A partial cover remains private when the native publication contract is absent.
