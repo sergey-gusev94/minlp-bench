@@ -40,6 +40,7 @@ unlock the longer action tranche. A partial cover remains private when the nativ
 
 The packed scalar-DAG entry point charges normalization to the same probe. It
 balances long sums before certification and preserves the exact-real expression.
-Capture time is included in the action ceiling. Discopt reserves 0.5 seconds
+Capture time is included in the action ceiling. SCIP reserves 0.005 seconds
+for witness publication and closure. Discopt reserves 0.5 seconds
 for native verification and publication. The phase producer uses only the
 initial min(1 s, T/60) tranche until its native progress premise is established.
