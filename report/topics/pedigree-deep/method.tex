@@ -374,13 +374,23 @@ original constraint checks incumbents, while these paid rows strengthen
 node LPs and allow ordinary SCIP tree closure at its zero gap setting.
 
 The admission profile is a lifetime contract, not a transient snapshot.
-SCIP additionally requires
-$\epsilon_-+\Gamma_q+\Delta < \min_k D_{kk}$ before constructing a private
-LP or changing the model. This scale-invariant usefulness policy compares
-the full allowance with the smallest positive innovation weight. In
-particular, it refuses when paying source products dropped by presolve
-would overwhelm that weight, rather than inserting weak rows and disabling
-restarts. Such a refusal changes no model or parameter.
+Before constructing a private LP or changing the model, SCIP checks whether
+the paid budget is redundant over the staged box. Let $\overline w_k$ be
+the outward-rounded epigraph upper bound above. The current native radius
+contains every unit selector in $[-e,1+e]$, so an upper bound on the budget
+left-hand side is
+\[
+ U_{\rm box}=\sum_{k\text{ nonunit}}\overline w_k+
+             (1+e)\sum_{k\text{ unit}}D_{kk}.
+\]
+The implementation sums these stored binary64 bounds and exact rational
+terms exactly, then rounds the sum upward to $\widehat U_{\rm box}$.
+It refuses only if
+$\widehat U_{\rm box}\le\theta+\epsilon_-+\Gamma_q+\Delta$.
+This proves that the budget cannot cut any point in the containing box.
+Otherwise the rows remain eligible, even if the total allowance exceeds
+one or more innovation weights. A redundancy refusal changes no model or
+parameter and leaves automatic restarts enabled.
 Unsupported aliases, unresolved multi-aggregations, lost definitions,
 relative checker modes, and arithmetic/export limits refuse. The final
 insertion boundary admits only the supported cleanup maps described above;
@@ -556,7 +566,8 @@ scaled Glover/weak-AND semantics, not the earlier PySCIPOpt snapshot.
 The reviewed frozen subsets had 1528/5706 new SCIP rows. The larger
 set left 294 rows, or 4.9\%, below the 6000-row ceiling. Production NL
 recognition and pricing need not select the same cells: the initial SCIP
-sets have 1508/5701 rows, and node pricing shares the remaining quota.
+seed-zero sets have 1508/5701 rows, and node pricing shares the remaining quota.
+The larger seed-one set has 5758 rows, leaving 242 (4.03\%) below the ceiling.
 Discopt's production sets include the objective definition and remain
 below 6000 new rows; the 8192-row backend ceiling also counts copied affine
 premises. Every emission checks the ceiling. Optional separation freezes
@@ -593,8 +604,11 @@ benefit at the 600~s profile; a never-acted 60~s screen does not establish
 structural refusal.
 The presolved certificate also depends on the seed. The independent seed-zero
 check pays $\Gamma_q\simeq0.046$ with negligible residual; seed shift 1 pays
-about $4.13$, including a $4.09$ residual. The usefulness rule now refuses
-that latter certificate before adding rows or disabling restarts. At 60~s,
+about $4.13$, including a $4.09$ residual. The aggregate-box redundancy
+test keeps both certificates: final NL presolve checks add 5701 rows on
+seed zero and 5758 on seed one. Both report \texttt{acted=1} and retain
+\texttt{presolving/maxrestarts=0} while the augmented model is active.
+These are admission checks, not completion claims. At 60~s,
 seed zero's augmented root LP can remain unfinished and show a worse dual
 bound than the base (about $-35929$ against $-10176$ in the review). Report
 this short-limit loss; sim2000 needs the 600~s step to assess progress.
@@ -641,7 +655,13 @@ removals fail their tests, including the independent exact-factor checks.
 Native Glover tests pin both allowance branches, inverse row-scaling units
 and accepted near-tolerance points. A stored incumbent refuses insertion
 without model or parameter changes. Copied stages remain inactive even
-with depth zero, and an excessive allowance refuses before augmentation.
+with depth zero. The budget-redundancy tests pin equality, source scaling
+and outward rounding at a sub-ulp boundary; a redundant budget refuses
+before augmentation. A 24-coordinate dyadic pedigree with its checked
+quota scaled by $2^{-20}$ retains useful rows despite an allowance above
+the smallest innovation. Its LP maximum selection count falls from
+10.9439 to 6.0264 with 181 paid rows. The regression also checks actual
+insertion, restart disabling and restoration.
 
 Discopt tests pin snapping before constraints and objective evaluation,
 fixed-coordinate objective refusal, copied-affine integer margins,
