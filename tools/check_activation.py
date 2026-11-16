@@ -72,6 +72,7 @@ DISCOPT_WITNESSES = {
     "log-space-monomials": ("cvxnonsep_nsig20", "logspace"),
     "mixfix": ("blend029", "mixfix"),
     "nuclear-root-bounds": ("nuclearvd", "nuclear-root-bounds"),
+    "onehot-transport-floor": ("qspp_0_10_0_1_10_1", "onehotfloor"),
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
     "pedigree-lifting": ("pedigree_ex485", "pedigree-lifting"),
     "pump-floors": ("waterno2_01", "pumpfloors"),

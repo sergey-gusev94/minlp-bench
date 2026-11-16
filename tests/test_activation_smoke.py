@@ -63,7 +63,7 @@ def test_current_on_witnesses_have_recorded_activation(solver):
     for name, instance, marker in selected:
         evidence = []
         for run in decisions[name]['runs'].split():
-            for path in (ROOT / 'report/data').glob(f'{solver}-{name}/{run}/instances.csv'):
+            for path in (ROOT / 'report/data').glob(f'{solver}-*/{run}/instances.csv'):
                 metadata = json.loads(path.with_name('run.json').read_text())
                 if metadata.get('feature') != marker:
                     continue
