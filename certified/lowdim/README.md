@@ -50,3 +50,8 @@ incidences and reserved allocations; SCIP includes bit-sensitive carrier work.
 The shared backend probe caps 200000 primitive units within the same wall
 ceiling. Discopt refuses hybrid builder arenas and deterministic mode; a
 bounded scalar preflight precedes Rust conversion.
+
+Discopt also caps expanded capture at 8192 scalar nodes and 16384 references,
+reserves conversion and tape allocations before native calls, and checks a
+0.03 s capture deadline within the shared probe. Resource refusal is allowed
+even on a mathematically eligible box.
