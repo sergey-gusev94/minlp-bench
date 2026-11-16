@@ -18,7 +18,12 @@ A feature that accepts or excludes points by testing rows must agree with the so
 feasibility tolerance. A row test has three outcomes: satisfied exactly, the point may be
 accepted; violated by more than the tolerance, the point may be excluded; anything in
 between, the whole attempt refuses and changes nothing. Exact tests on stored decimal data
-otherwise exclude points the solver accepts.
+otherwise exclude points the solver accepts. One exception: a feature that proves the optimum
+may publish the exact objective bound m without a tolerance allowance. It needs a checked
+certificate that every exactly feasible point has objective at least m, and a witness of value m
+that satisfies the stored rows exactly and passes the solver's own check of the original model.
+It refuses if the solver already holds an incumbent below m minus the tolerance. Partial bounds
+and derived cuts still pay their allowance or refuse.
 
 ## 1. Where things live
 
