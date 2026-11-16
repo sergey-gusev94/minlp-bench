@@ -10,8 +10,9 @@ supply a lower bound without finishing the optimization.
 This is a new topic. Neither finite-fibers, which requires finite images or
 forced continuous lifts, nor polar-pair-cones, which concerns sine/cosine
 products, supplies this certificate. The factored-norm component belongs here
-because it exposes the same geometric objective and supplies inexpensive
-fallback relaxation rows. The unrelated big-M and one-hot parts of the source
+because it exposes the same geometric objective. The native candidate uses
+the support certificates in its bounds; static norm rows remain a separate
+ablation and are excluded from the first candidate. The unrelated big-M and one-hot parts of the source
 idea are outside this topic.
 
 The first version covers undirected degree-two models with private axis-aligned
@@ -182,13 +183,18 @@ Unlisted feasible skeletons have floor at least $c$; listed ones have their
 individual lower bounds. The minimum of an empty list is $+\infty$.
 The cutoff need not be a reference value or even a feasible upper bound.
 
-Find an initial skeleton by a separate search minimizing the star floor,
-then attempt one location solve for a useful cutoff. That preliminary search
-also has a budget; its incumbent is useful without a proof of minimality.
-If it produces no usable point, use any independently checked supplied
-incumbent or a center-based feasible skeleton. Lower a running cutoff only
-from a checked point. Previously pruned nodes remain pruned under a smaller
-cutoff. No reference solution or model-specific ordering is used.
+The prototype uses a checked primal point to obtain a useful cutoff. The
+native candidate instead minimizes the certified quantity $L_H$ directly,
+with a running cutoff initialized to $+\infty$. Every completed feasible
+skeleton receives its free dual and a bounded projected-gradient refinement
+of that same location dual. The candidate certifies the final proposed edge
+directions in the unit balls and retains the larger certified bound. For
+any descendant $H$, the partial star bound is at most $\underline F_2(H)$,
+which is at most $L_H$. Pruning a partial bound at least the current best
+$L_H$ therefore preserves the minimum of the certified $L_H$ values. A
+complete search supplies $\min_H L_H\le\min_H V(H)$ without a primal cutoff,
+a nonlinear sub-solver, or a stored list of survivors. No reference objective
+or model-specific ordering enters the search.
 
 If the skeleton search exhausts its budget, the first version publishes only
 \[
@@ -316,6 +322,16 @@ not an invariant of the incumbent used by the tree's gap test. The targeted
 slack; other admission or reporting paths still need their own verified
 adapter or must refuse this feature. These values are native contracts to
 read and verify, not parameters for the feature to change.
+Also cover \texttt{verify\_point}, used by the native kernel for starting,
+priced candidate and final points. Its row band is the minimum of the
+$10^{-6}\max(1,|h|,\sum_j|J_jx_j|)$ scale band and the distance cap,
+including its cancellation floor; it checks bounds with
+$10^{-6}+10^{-4}|b|$ and integrality at $10^{-5}$. For each region use the
+maximum of all supported gates' bands, bounded over its accepted domain.
+These bands are derived on the actual checked pre-reformulation and factorable
+rows and pulled back to source coordinates. If an incumbent recheck cannot
+be built and the native path would keep that incumbent anyway, refuse the
+feature's action unless its adapter explicitly covers that fallback.
 
 Enclose every tolerance-accepted region by replacing $R_i$ by
 $R_i+t_i^{\rm region}+e_i^{\rm region}$ and using tolerance-expanded boxes.
@@ -324,7 +340,9 @@ terms, rather than only the completed square. Support arithmetic then uses
 these outer regions. Completing the square is exact rational arithmetic;
 an intermediate floating cancellation is never evidence of nonemptiness.
 
-Let $G_e$ bound the length over the expanded boxes. For every accepted point,
+Define $G_e$ once as an outward upper bound on $\|p_i-p_j\|_2$ over
+the row-tolerance-enlarged ellipsoids, with boxes omitted. Use that same
+definition in every product and binary allowance. For every accepted point,
 \[
  \sum_e y_er_e\ge\sum_e\hat y_er_e-\Gamma_y,
  \qquad\Gamma_y=\sum_e\epsilon_eG_e. \tag{4}
@@ -445,97 +463,121 @@ and 4096 rows, exact operands at 4096 bits, and private feature storage at
 Reserve arrays before filling them; a limit is a refusal, not an incomplete
 model. Count dimensions, triples and coefficient operations before allocation.
 
-After admission, allow at most $2^{24}$ skeleton states, $2^{22}$ support
-proposals/evaluations, 512 location attempts and 4096 iterations per attempt.
-Use at most half the remaining solve time and at most 30 seconds for geometric
-work, checking the deadline between bounded operations. These are resource
-limits, not model eligibility rules. All work is single-threaded. The smallest
-model's few-second discopt baseline makes cold imports and setup important:
-reuse a small native geometric kernel instead of importing a modeling package
-or NLP backend during a solve. No new optimization-library dependency is needed.
+After admission, allow at most $2^{24}$ skeleton states and $2^{22}$
+proposal evaluations. Each star has at most 320 projected-gradient iterations;
+each complete skeleton has at most 128 location-dual iterations. Backtracking
+has at most 40 steps per iteration. These optimizers propose directions only:
+all claimed supports and unit-ball tests use the independent certificate path.
+If generating all floors fails, refuse. An interrupted skeleton search returns
+only the complete cheap floor, never the minimum of visited leaves.
+All work is single-threaded. Both implementations use private native buffers
+and introduce no optimization-library dependency.
 
-Recognize and compute in private storage. Before admission, every refusal leaves
-model objects, caches, supplied points, callbacks, all arguments and all route
-budgets untouched; its measured detection time is not subtracted from the
-ordinary solve budget. After admission, an incomplete attempt can commit a valid
-bound/point/row batch and account for elapsed action time exactly once. If nothing
-is committed, restore the original budgets as well. A timed-out computation is
-never called a certificate. Bound publication, incumbent insertion and row
-insertion are the only actions counted by the marker.
+Before admission, recognition leaves model objects, caches, supplied points,
+callbacks, all arguments and route budgets untouched. The gate counts at most
+16,384 expression references, 65,536 polynomial operations and 4096 bits per
+exact rational. It permits at most 32 regions and 16 coordinates per region
+as storage limits; these are resource limits, not instance eligibility tests.
 
 \subsection{SCIP}
 
-Use \texttt{presolving/neighborhoodtours/enabled=TRUE}, default false, with an
-owned capture helper in \texttt{presol\_neighborhoodtours.cpp} and one root
-publication callback. Recognition captures original constraints before destructive
-reductions; a simplified private view accepts the concrete \texttt{.nl} and
-SCIP forms above. Cache mathematical data rather than expression pointers
-across canonicalization, restarts or handler-data destruction.
+Use \texttt{presolving/neighborhoodtours/enabled=TRUE}, default false.
+The implementation is \texttt{sepa\_neighborhoodtours.cpp} with an owned root
+node-focus event and a separator fallback. Neither callback submits an
+incumbent, a row, or a changed variable bound. The event lets the certificate
+run before expensive primal heuristics at the root.
 
-Do not publish the accepted-set bound during presolve. At the root in
-\texttt{SCIP\_STAGE\_SOLVING}, after the final presolve transformations and
-before the bound is used to reject nodes, recheck every source role and its
-live acceptance contract. The first version refuses an eliminated or aggregated
-source coordinate or binary unless it is a certified exact fixed value; it
-does not assign an original $10^{-6}$ integrality allowance to an affine lift
-of other variables. Recompute $\epsilon_e$, the integer-row margins, region
-allowances, length caps and $\Gamma_f$ for the final live representation.
-Each live accepted point lifted to source coordinates must satisfy the bands
-used in the certificate. Retained rows must still be checked with no looser
-source-space acceptance, or a proved pullback allowance must replace them.
-An unrecognized deletion, upgrade, rescaling, bound change or restriction
-refuses publication. Refuse unsupported external restrictions by their effect,
-rather than by a closed list of plugin names. Restarts require a new root
-recheck; no stale mapping or tolerance plan may be reused.
+Capture the complete live model at the root in \texttt{SCIP\_STAGE\_SOLVING},
+after final presolve. This avoids an original-to-presolved pullback: the
+private mathematical problem is reconstructed directly from the rows SCIP
+checks. Require every captured column to be active and fully accounted for;
+refuse unsupported eliminated, aggregated or fixed roles rather than invent
+a tolerance for a lift. Infer coordinate alignment from exact norm cross
+terms, since presolve may permute the coordinate order independently in each
+point block. Recompute the integer margins, region bands, length caps,
+binary allowances and epigraph evaluation allowance on this representation.
 
-The resulting $L$ bounds the external objective value of every supported
-\emph{transformed-problem} accepted point after lifting, with original checks
-covered too; it is not just a bound for exact source-feasible points.
-All allowances are in original objective units before the API call, including
-native epigraph acceptance. Publish with \texttt{SCIPupdateLocalDualbound}
-at the root exactly once for that checked representation, and let SCIP perform
-its ordinary internal objective scaling/offset conversion. Never scale
-$\Gamma_y$ or $\Gamma_f$ twice. Check and submit the reconstructed point
-with both original and live solution checks.
+Routine bound tightenings are harmless: the support certificates omit boxes,
+and the native evaluation envelope covers the current expanded box. A later
+tightening remains inside that envelope. The binary-row adapter models
+linear, knapsack, set-partitioning, set-packing, set-covering and logic-or
+checks, including negated binary columns. Refuse repeated underlying stored
+columns, nonintegral coefficients or sides, unsupported handlers, and local,
+modifiable, dynamic or removable premise rows. The integer margin includes
+native summation, comparison, negation and near-integer movement. Gcd-scaled
+rows are read in their final units; an unsupported aggregate refuses.
 
-The optional \texttt{presolving/neighborhoodtours/edgefloors} subparameter
-is initially false and permits only the static rows (3), at most one per edge
-in a single root pass. Use existing native nonlinear product auxiliaries;
-skip absent or aggregated carriers. No new nonlinear row, repeated separation,
-NLP row or enforcement callback is introduced. Scale by exact powers of two,
-retain certified coefficients and allowances, and audit the stored row after
-insertion. Compare this ablation with the certificate alone in Phase~2 and
-drop the static rows if no distinct benefit is measured or harm appears.
+The resulting certificate bounds every supported transformed-problem
+accepted point. The original-space final check is not used as a premise.
+SCIP's objective allowance includes its live epigraph row. Compute first in
+internal objective units, convert outward to external units, and verify the
+round trip before \texttt{SCIPupdateLocalDualbound}; the API performs its
+ordinary internal conversion once. No allowance is scaled twice.
 
-The strong complete-location bound can be very useful even when the zero-gap
-native tree remains open. Whether it causes finishes is a Phase~2 experiment,
-not a mathematical consequence of an approximately closed location problem.
+A published bound cannot be withdrawn if a later presolve restart changes
+its acceptance premises. The first candidate therefore sets
+\texttt{presolving/maxrestarts=0} only after successful publication, and
+restores the user's setting at solving-stage exit. Off and refused attempts
+do not change it. This search-policy cost belongs to the candidate's
+measurement. Publication has at most half the remaining native solve time
+and at most 30 seconds. The feature checks its deadline between bounded
+operations and publishes nothing after a solver stop.
+
+The candidate excludes static factored-norm rows: it implements the global
+certificate first, with no product-carrier dependency. Static rows (3) are
+the only proposed separator ablation; repeated separation and new nonlinear
+rows remain excluded. No benefit from that unimplemented ablation is claimed.
+The code panel and decision screen concern the certificate-only candidate.
 
 \subsection{Discopt}
 
-Use \texttt{DISCOPT\_NEIGHBORHOOD\_TOURS=1}, default off. Put the implementation
-in \texttt{solvers/neighborhood\_tours.py}, with native search arithmetic in
-\texttt{discopt-core} if the measured Python search cost requires it. The prototype
-already motivates a compiled search for the largest target; do not add a generic
-MILP or NLP sub-solver. Reuse the existing affine-square norm classification.
+Use \texttt{DISCOPT\_NEIGHBORHOOD\_TOURS=1}, default off. Availability is
+snapshotted at import time. A startup-off process cannot enable the feature
+later; a startup-on process may disable it between calls. The pure capture
+and native-acceptance adapter is in \texttt{solvers/neighborhood\_tours.py};
+\texttt{discopt-core} contains the geometric certificate/search kernel.
 
-Integrate a returning pre-solve step in the existing ownership lifecycle in
-\texttt{modeling/core.py} and \texttt{\_solve\_features.py}. It must finish before
-ordinary recursive expression work starts. Direct \texttt{solve\_model} entry
-requires the same one-owner guard and original checks. Reuse the lifecycle's
-existing result/argument slots or call a helper which has returned before the
-ordinary call. Add no wrapper, local or live helper frame on the ordinary route.
-Pinned caller-chain fingerprints in \texttt{test\_solve\_frame\_layout.py}
-must remain equal to baseline for switch-off and switch-on refusal. Do not
-change benchmark worker frames or any unrelated solver defaults.
+The existing ownership wrapper calls a returning prepare helper before the
+ordinary solve. It adds no wrapper, local, cell, or live helper frame on the
+ordinary path. Both inline and worker active chains are pinned to the
+baseline's fingerprint, including locals, cells, stack size and chain depth,
+with the switch off and with a structural refusal. Direct
+\texttt{solve\_model} entry uses the same one-owner lifecycle.
 
-An admitted attempt supplies a checked point and retained certified lower
-bound through the existing bound-consumer path, using the remaining budget
-once. The first version does not introduce a completion shortcut; any native
-gap status remains subject to the unresolved exact-integral, rechecked tree
-incumbent invariant above. A refusal returns the exact original argument objects
-and budgets. Scope caches and native search buffers to the owner so repeated,
-nested, exception and interrupted calls cannot retain a changed model.
+This first candidate retains an independent bound in the result after the
+ordinary solve, rather than passing a cutoff into its tree. It does not
+supply a point or force an optimal status. The native time limit and every
+route budget remain unchanged on every path, including an admitted attempt
+whose final source check fails. Reserving native time before the solve would
+make the keep-the-incumbent fallback impossible to refund without replaying
+that solve. Instead, geometric work is separately bounded preprocessing:
+at most five percent of the requested native time limit and at most three
+seconds, after the structural gate and a private evaluator preflight. Its
+elapsed time is reported separately and included in the solve's wall cost;
+this is extra cost, not a claim that all work fits inside the native limit.
+
+Derive each region band from the maximum of the targeted check and
+\texttt{verify\_point}. Include native Jacobian error before evaluating the
+latter's scale and distance bands: algebraically cancelled terms can still
+contribute derivative rounding. The adapter propagates absolute primitive
+errors through uncancelled operation magnitudes, including underflow floors
+through later products, and encloses the exact linear gradient of each
+quadratic. Bound guards include their floating-point comparison error.
+The source \texttt{TapeNLPEvaluator} must be buildable privately before
+admission; callbacks, unsupported evaluators and external routes refuse.
+A final reported point must pass \texttt{verify\_point} against a private
+copy of the source model. The ordinary keep-the-incumbent-on-exception
+fallback withholds this feature's bound, leaving the native result and its
+budgets unchanged. A native bound that is already stronger is retained.
+
+A newly retained bound carries its own validity and provenance through
+\texttt{SolveResult.\_set\_bound}; gap reporting uses the existing native
+formula. A native gap close against a conservative bound retaining all
+binary, region and evaluation allowances is valid and is not suppressed.
+The unresolved exact-integral incumbent invariant governs only removing
+$\Gamma_y$. This candidate neither removes it nor introduces a completion
+shortcut. Owner-scoped state is cleared after normal, nested and exceptional
+exits, and the source model is restored before result publication.
 
 Both solvers emit exactly
 \begin{verbatim}
@@ -550,8 +592,8 @@ The independent source census scanned all 1609 models in the current full set.
 Exactly five have a direct binary-times-distance objective, and all five pass
 the remaining structural checks: \texttt{tspn05}, \texttt{tspn08},
 \texttt{tspn10}, \texttt{tspn12}, \texttt{tspn15}. Thus the proposed affected
-set is five per solver. It remains provisional until native recognition and
-its acceptance adapter are implemented. Four models have additional binary
+set is five per solver. Both native adapters confirm these five admissions.
+Four models have additional binary
 rows; none establishes full connectivity in general.
 
 Current epoch-three SCIP self-comparisons leave all five open at 60 and
@@ -583,7 +625,7 @@ it is not a proof of exact equality to a rounded decimal. The optimal
 cycles would change the model. This is stronger evidence than the free-dual
 screening bounds. It does not certify a native solve: tolerance-enlarged regions,
 unsnapped binaries, source evaluation, result plumbing, gate cost and caller gap semantics
-still need their implementation tests. In particular, conservative binary
+require their own implementation checks. In particular, conservative binary
 allowances can exceed a nominal $10^{-6}$ relative location gap. A local SCIP~10
 original-source feasibility check accepts explicit near-integer perturbations
 with objective decreases of approximately $0.000316$, $0.000501$, $0.000851$
@@ -594,12 +636,18 @@ solve; it establishes a concrete acceptance regression to reproduce in the
 implementation tests. Seven clear gains are therefore a hypothesis, not a
 justified Phase~1 forecast.
 
-Using discopt's own $10^{-4}$ row and $10^{-5}$ integrality tolerances,
+Using discopt's targeted-check $10^{-4}$ row and $10^{-5}$ integrality tolerances,
 the ellipsoid-only dilation allowances are approximately
 0.003950, 0.007150, 0.008050, 0.010450 and 0.008700, and the binary allowances
 are 0.006497, 0.025598, 0.031420, 0.051673 and 0.072313. Length caps here use
 row-enlarged ellipsoids; no original box or unproved distance-cap contraction
 is used. Native evaluation errors remain additional implementation obligations.
+These are targeted-check proxies, not the final admission contract. Taking
+per-region maxima with the \texttt{verify\_point} scale/distance band raises
+the ellipsoid-only dilation proxies to about 0.00434, 0.00715, 0.00828,
+0.01045 and 0.01039. The implementation uses the full relative bound guards,
+native derivative errors and expression evaluation errors as well; native
+headroom must use its larger certified regions and length caps.
 The combined simple allowances already exceed $10^{-4}U$ on the four larger
 models. A smaller observed near-integer loss does not permit replacing a
 proved worst-case allowance.
@@ -608,11 +656,11 @@ After these solver-specific simple allowances, the free-dual proxies remain
 material on all five unfinished SCIP cases at both limits and the three larger
 discopt cases at both limits. The completed geometric bound proxy also makes
 \texttt{tspn08} material at 60 seconds, giving four discopt progress candidates
-there and three at 600 seconds. These are headroom comparisons, not measured
-candidate progress: final transformed acceptance and evaluation allowances
-must still be established. Recommend implementing both solver features after
-the mathematics re-check. The current plan forecasts bound progress only for
-discopt and makes no SCIP zero-gap completion claim. The test bed supports one
+there and three at 600 seconds. These are headroom comparisons. The native
+adapters now account for final transformed acceptance and evaluation
+allowances. Both features remain default off for the code panel. The
+candidate supplies bound progress and makes no SCIP zero-gap completion
+claim. The test bed supports one
 family only. Larger graphs may exhaust
 the bounded search and retain only the cheap floor; no scalable finishing
 claim is made. Longer windows, fractional star-cut separation, directed arcs,
@@ -622,19 +670,37 @@ Required tests are: exact support/direction arithmetic and the explicitly
 ellipsoid-only dilation route; the accepted narrow-box counterexamples that
 must refuse a box-aware dilation correction; overlapping, nested, coincident
 and thin regions; zero-length edges with radicand enclosures crossing zero;
-self-loops and parallel binaries in both orientations; missing edges and
+self-loops and parallel binaries in both orientations, using the four-region
+counterexample whose degree rows consistently include both parallel binaries;
+missing edges and
 disconnected cycle covers; brute-force skeleton equivalence
 including extra rows; interruptions before the first leaf and inside a cycle;
 nonfinite or absent leaf outputs; exact accepted-region and near-integer
 counterexamples; bound/row scaling, repeated columns and transformed objectives;
 original and live witness validation; and caller gap rules including SCIP gap
-zero. Native tests must show additive norm rows act on the intended carriers,
-that declining optional static rows preserves nodes and LP iterations, that
-root rechecks refuse post-capture aggregation or looser transformed checks,
-that discopt tree and reporting incumbents are distinguished, and that markers
+zero. The first candidate adds no norm rows. Its native tests check that
+unsupported aggregation refuses, upgraded premise handlers are modeled,
+restart settings are restored, discopt tree and reporting incumbents are
+distinguished, and markers
 parse with \texttt{bench.parse\_features}. Discopt also needs positional/keyword,
 nested/repeated/exception refusal identity, route-budget and pinned baseline
 frame tests, plus timing controls on \texttt{prob09}, \texttt{st\_e04},
 \texttt{ex9\_1\_1}, \texttt{ex9\_2\_2} and \texttt{pooling\_haverly1pq}.
-Before a decision run, perform complete 60-second on/off solves over all five,
-compare objectives and final proved bounds, and run the required solver suites.
+Local complete 60-second on/off solves cover all five. Their bounds respect
+the independent source certificates. Both implementations activate on all
+five in short activation checks; discopt retains a stronger ordinary bound
+on the smallest model in the full check. These checks support correctness
+and activity, not a timing claim or a decision recommendation. In the SCIP
+checks, improved bounds coexist with worse incumbents on four models; this
+tradeoff remains part of the candidate's measurement.
+
+The full-set discopt capture loads all 1609 models without error. Its measured
+gate times total 4.37 seconds, with maximum 0.184 seconds and 95th percentile
+0.0146 seconds. The SCIP probe measures 1599 gates, totaling 0.305 seconds,
+with maximum 0.0148 seconds and 95th percentile below 0.0005 seconds. Five
+further models refuse in the native reader before a gate exists; four hit
+the local setup time cap and one stops in native presolve before a result.
+These setup cases are exclusions from gate timing, not measured zero-cost
+gates. Both capture censuses admit exactly the declared five models. The
+local-check memo records commands, test results and setup exclusions; a
+server decision run must wait for a clean code panel.
