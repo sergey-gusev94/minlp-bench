@@ -12,8 +12,8 @@ This draft proposes one new topic with a common recognizer and three stages:
 cluster floors, a single-source partition search, and a split-demand grid search.
 The finite searches optimize a private lower model. They do not, by themselves,
 finish the original solver. Every published bound includes allowances for the
-host's accepted row and bound violations. A reconstructed candidate is submitted
-to the unchanged original checks. No variable is fixed to a private winner, and
+host's accepted row and bound violations. A reconstructed stage-2 winner may supply a candidate after exact stored-row
+recovery and native original checks, as specified per solver below. No variable is fixed to a private winner, and
 no original row or bound is removed. The recommendation is to implement the
 floors and partition search in both solvers, then admit split grid work only
 within the same budget. Unconditional completion claims are withdrawn from the
@@ -38,11 +38,18 @@ accepts the following complete structure, up to exact reversal of row signs:
  \sum_c q_c b_{ck}&\le Q,&q_c&>0.
 \end{align*}
 All boxes and capacities are identical across facilities and finite.
-The allocations have bounds $[0,1]$ and are either all continuous or all binary.
+The allocations have bounds $[0,1]$. Summed cost rows require all allocations
+to be continuous; per-facility cost rows require all allocations to be binary.
+The first build refuses binary allocations with summed cost rows. Its inactive
+products can be negative within integrality tolerance and are not covered by
+the active-facility error bound below. The variables $y,t,\delta,w,o,v$ are
+continuous, and these roles are distinct.
 A missing absolute-value half-row is allowed only at a box face: retain
 $t\ge y-L$ at $a=L$, or $t\ge U-y$ at $a=U$, with stored lower bound $t\ge0$.
-Both halves, when present, use exactly the same stored coordinate and unit
-coefficients. Zero half-rows are never sufficient.
+The face equality $a=L$ or $a=U$ is tested exactly on the stored binary64
+values, with no near-face threshold. Both halves, when present, use exactly
+the same stored coordinate and unit coefficients. Zero half-rows are never
+sufficient.
 
 Effective cost factors $\gamma_c>0$ include exact sums of duplicate monomial
 coefficients. The split form is
@@ -53,7 +60,9 @@ an equality instead of the cost inequality is allowed. The single-source form is
 \[
  o_{ck}\ge\gamma_c w_c b_{ck}\delta_{ck},\qquad v_c\ge o_{ck}\quad\hbox{for every }k.
 \]
-The single-source form requires binary allocations: its maximum over facilities
+These two forms determine stage routing: continuous summed costs use the split
+floor and transport stage; binary per-facility costs use the capacity floor
+and partition stage. The single-source form requires binary allocations: its maximum over facilities
 is not a sum for fractional allocations. A constant weight is also allowed.
 For each customer, the same weight and factor must occur in all its columns.
 Weights are either
@@ -69,14 +78,19 @@ The first build refuses fixed scenario columns rather than ignoring their bounds
 An optional zero-offset chain ordering all facility positions on one coordinate
 is allowed. All facility-indexed auxiliary bounds must be identical across
 facilities. All auxiliary bounds are finite; $t,\delta,o,v$ have lower bound zero,
-and the sum-form weight lower bound is at most $\kappa_c$.
+and the sum-form weight lower bound is at most $\kappa_c$. In the max form
+define $\kappa_c$ to be the stored lower bound of $w_c$. Identical boxes and
+auxiliary bounds are first-build restrictions that support the equality and
+completion statements; the lower-bound direction alone can admit wider classes.
 
 Recognition must establish a bijection, not just classify the rows present.
 Index customers by disjoint simplex rows and facilities by position blocks.
 For every $(c,k,d)$ require its absolute-value rows, for every $(c,k)$ its
 consistent distance, allocation and cost chain, for every $c$ its objective
 carrier and weight definition, and for every $k$ its complete capacity row.
-Require exactly the stated incidence and coefficient identities. Every required
+Explicitly test $a_c\in Y$, identical customer coordinates in all facility
+copies, and the same demand $q_c$ in every capacity row, using exact stored-value
+comparisons. Require exactly the stated incidence and coefficient identities. Every required
 object must exist, and every stored row, variable and objective term must be
 accounted for. Aliased roles, additional occurrences, repeated affine columns,
 unknown expressions and incomplete chains refuse. Polynomial coefficient
@@ -156,7 +170,8 @@ for each facility, so the grid claim applies also to split demand.
 
 Let $\mathcal Z$ be the feasible binary scenarios and $\mathcal M$ its
 inclusion-minimal elements. Every $z\in\mathcal Z$ dominates some
-$p\in\mathcal M$, since the set is finite. Both weight definitions are
+$p\in\mathcal M$, since $\mathcal Z$ is finite and nonempty. An empty scenario
+set causes refusal in this build. Both weight definitions are
 componentwise nondecreasing, so reducing to $\mathcal M$ preserves the minimum
 of the private lower model. This argument uses no false assertion that the
 implication rows are upward closed.
@@ -193,8 +208,25 @@ and $F_0(T)=+\infty$ otherwise, and for nonempty $T$ let
 \]
 Induction on $j$ proves the recurrence: the block containing the smallest
 remaining customer is unique in every unordered partition. The capacity test
-applies at every level. Total work is $O(2^n nm+K3^n)$, rather than a bound
-polynomial in the number of surviving partitions.
+applies at every level. Set $F_1=\phi$ (with forbidden blocks set to infinity),
+compute every subset only at levels $2,\ldots,K-1$, and compute only $T=C$
+at level $K$. For $K\ge2$ this evaluates exactly
+\[
+ C(n,K)=(K-2)\frac{3^n-1}{2}+2^{n-1}
+\]
+recurrence candidates, including forbidden ones before filtering. At $K=1$
+there is no recurrence. The identity
+$\sum_{T\ne\varnothing}2^{|T|-1}=(3^n-1)/2$ proves the count.
+For $n=15$, the counts for $K=2,3,4$ are 16384, 7190837 and 14365290.
+A float scheme evaluating every candidate coordinate, specified below, uses
+$O(mn^2 2^n+C(n,K))$ work. This replaces the earlier median-table cost estimate
+for the production scheme; the mathematical recurrence is unchanged.
+
+An optional scenario-aware intermediate floor is
+$\min_{p\in\mathcal M}H_K(\omega(p))$, or its capacitated single-source version.
+It is at least the base-weight floor by monotonicity. Use it only after complete
+pattern enumeration and complete evaluation of every pattern, within the same
+budget. It is not required for the initial benefit case.
 
 \subsection{Stage 2: single-source partitions}
 
@@ -241,7 +273,10 @@ Indeed, adding $\sum_k\beta_k(\sum_c f_{ck}-Q')\le0$ to a feasible cost and
 minimizing separately over each customer's supply gives this inequality.
 A floating transport routine may propose prices, but only independent rational
 or outward interval evaluation of this formula certifies a lower bound.
-A primal flow alone cannot certify a lower bound. For $K=2$ the flow reduces to
+A primal flow alone cannot certify a lower bound. Before enumerating scenarios,
+an optional cheap strengthening computes $\min_T V_T(\omega^0;Q_S)$ with base
+weights only. For $K=2$ this needs one fractional-knapsack pass over the grid,
+rather than one pass per scenario. For $K=2$ the flow reduces to
 fractional knapsack: send a total in
 $[\max(0,\sum_cq_c-Q'),\min(Q',\sum_cq_c)]$ to facility 1, sorting the incremental
 unit costs relative to facility 2. This also supplies exact proposal checks.
@@ -277,7 +312,8 @@ Require finite intervals for every evaluated variable. Define
 \]
 where $\beta^t$ bounds violation of the zero lower bound of $t$.
 Set $\widetilde y_k$ to the projection of the accepted position onto $Y$.
-For a two-row coordinate projection cannot increase distance to $a_c$.
+For a coordinate with both half-rows, projection onto $[L_d,U_d]$ cannot
+increase its distance to $a_{cd}$.
 At a face with one row, an outside position has projected distance zero and
 $t\ge-\beta^t$. Otherwise its retained row applies. Thus, in every case,
 \[
@@ -311,7 +347,21 @@ $1-2\epsilon$. Either would be rejected. Single-source simplex rows round to
 exactly one active facility if $\eta_{s,c}+K\epsilon<1$, because their rounded
 sum is an integer within distance less than one of 1. Failure of any strict
 margin refuses the scenario-dependent or single-source stage; a stage-1
-split-form floor can still use its independent weight-floor certificate.
+split-form floor can still use the following independent weight-floor certificate.
+Without rounding scenarios, let $\beta^z_j$ bound the negative part of $z_j$.
+For sum-form weights set
+\[
+ e_c^0=\gamma_c\left(\eta^w_c+\sum_j\alpha_{cj}\beta^z_j\right),
+\]
+and for max-form weights set $e_c^0=\gamma_c\beta^w_c$, where $\beta^w_c$
+bounds violation of the stored lower bound $\kappa_c$. Constant weights have
+$e_c^0=0$. Then $\widehat\omega_c\ge\omega_c^0-e_c^0$ independently of covering
+and implication rows. Use $e_c^0$ and $W_c=\omega_c^0$ in the stage-1 error
+formula, retaining the accepted upper bound $\Omega_c$. Require
+$\omega_c^0-e_c^0\ge0$. If that fails, including a zero base weight with a
+positive loss allowance, refuse the floor too. This fallback applies to the
+continuous summed-cost stage only; single sourcing still needs its rounded
+simplex certificate.
 
 \subsection{Bounds covering every band}
 
@@ -322,7 +372,7 @@ For single sourcing, define
               +\Omega_c(1+\epsilon)\sigma_c+\eta^C_c+\eta^L_c\}.
 \]
 \begin{proposition}\label{location-allocation:binary-bound}
-Every accepted single-source point has objective at least $R(Q_B)-E_B$.
+Every accepted binary per-facility-cost point has objective at least $R(Q_B)-E_B$.
 The same statement holds with $H_K^{\rm cap}(\omega^0;Q_B)$ in place of $R$.
 \end{proposition}
 \begin{proof}
@@ -382,50 +432,137 @@ excluded only above $Q_B$, never merely above $Q$. An empty private partition
 set or transport domain causes refusal in this build, not a host infeasibility
 claim. Overflow, NaN and $+\infty$ never enter a numeric minimum.
 
-\subsection{Arithmetic and native binding}
+\subsection{Certified floating minima}
 
-SCIP's benchmark build has no working rational arithmetic from its optional
-GMP path. Use header-only multiprecision integers and rationals. Discopt can use
-Python integers for exact dyadic data and its existing native extension for
-budgeted inner loops if Python measurements require it. Do not introduce a
-new external solver dependency for this topic.
+Stages 1--2 use binary64 arithmetic in production, with round-to-nearest and
+no unsafe reassociation. Exact rationals are test oracles, not the inner-loop
+arithmetic. Compute nonnegative lower enclosures $\omega_c^-$ of the effective
+weights, including coefficient collection and scenario sums, and lower
+enclosures of every $|a_{jd}-a_{cd}|$ by outward arithmetic. Enumerate every
+customer coordinate $a_{jd}$ in each coordinate direction when evaluating a
+block cost. Do not select one approximate weighted median and treat its cost
+as a certified minimum. The exact minimizing coordinate is among those tested,
+even if several weights or all weights are zero.
 
-Read stored binary64 values as dyadic rationals. A common power-of-two scale
-makes subset loads, weighted-median comparisons and cluster costs integer
-calculations, including products of summed coefficients. Refuse before any
-integer exceeds 4096 bits. Exact minima need no floating median-selection
-assumption. If a fast proposal uses floating costs, independently enclose every
-value capable of setting a minimum; exact-checking only its selected winner is
-insufficient. Transport prices and flows are checked independently. The published
-scalar is rounded downward after subtracting an upward enclosure of $E_B$ or
-$E_S$ and the objective evaluation error. Interval arithmetic includes underflow,
-subnormals and overflow, or refuses them. No libm accuracy premise is needed.
+For each candidate coordinate, sum its nonnegative terms
+$\omega_c^- d_{cjd}^-$ over the block; then take the minimum, sum over coordinates,
+and use the subset or partition minimum. A NumPy mask-matrix multiplication
+can evaluate many subsets together. Its ordinary dot-product reduction must
+obey the same error model as the scalar operations; no norm estimate or
+untrusted fast-math kernel replaces that requirement.
+Let $u=2^{-53}$, $r=2n+m+K+6$, and $ru\le1/4$. Compute an upward enclosure
+$\chi\ge2ru$ and a downward enclosure $f\le1-\chi$. If the floating result is
+$\widetilde H$, publish the private lower value
+\[
+ H^-=\max\{0,\operatorname{down}(f\widetilde H)\}.
+\]
+Use the same construction for $R^-$ and scenario-aware floors.
 
-SCIP linear rows use relative feasibility checks unless flagged absolute;
-nonlinear constraint checks use absolute residuals. Discopt's verifier bounds
-rows by a scale involving the right-hand side and $\max_j|J_{ij}x_j|$, with a
-further distance cap. Its bound tolerance is
-$10^{-6}+10^{-4}|\text{bound}|$, not the much smaller relative bound coefficient
-quoted in the split-demand note. A conservative adapter can ignore a stricter
-cap, enclose the scale over the accepted variable box, and add a certified
-expression-evaluation error. Repeated affine entries are refused; duplicate
-nonlinear monomials retain their evaluator error. Scaled premise rows divide
-the allowance by the same exact coefficient used to normalize the equation.
-Caller-changed tolerances must be captured or cause refusal.
+\begin{proposition}\label{location-allocation:float-minimum}
+The stated $H^-$ is at most the exact floor for the original weights and
+coordinates; the same holds for a complete stage-2 minimum.
+\end{proposition}
+\begin{proof}
+After downward preprocessing, each cost term is a product of two nonnegative
+lower inputs. Along any expression yielding a coordinate/block/partition cost,
+there are at most $r$ relative rounding factors, including the positive sums.
+Thus its floating value is at most $(1+\gamma_r)$ times its exact lower-input
+value, where $\gamma_r=ru/(1-ru)$. For a minimum, apply this inequality to an
+exact minimizer; taking a minimum cannot increase its upper-error factor.
+Induction gives the same property for each dynamic-programming state and the
+minimum over patterns. The exact lower-input minimum is no larger than the
+original-data minimum, since all candidate costs decrease and the original
+optimal grid coordinate is included. Finally
+$(1-2ru)(1+\gamma_r)\le1$. Downward evaluation of the last multiplication
+preserves the inequality.
+\end{proof}
 
-For SCIP, a bound derived from original rows is usable during transformed
-search only with a certificate connecting each used premise to a checked,
-active, global transformed row or exact aggregation, with bounded substitution
-error. An unchecked conflict or converted cut cannot supply such a premise.
-Expand products with multiple affine sum factors under the term budget.
-A root bound intended to survive a restart needs allowances valid for every
-subsequent representation, not just the current one. Phase 2 must either prove
-that lifetime certificate, or keep the result out of search and retain it only
-through a post-solve original-model certificate with an original-checked final
-point. A failed binding must leave the ordinary solve untouched. No claimed
-SCIP activation count presupposes that this remaining integration work succeeds.
-This draft deliberately omits cached node lists, dual fixings and restart-based
-cutoffs, whose safety and cost would add a second mechanism.
+Refuse nonfinite inputs/results, unsafe arithmetic modes, or nonzero subnormal
+and underflowing intermediates rather than apply a normal-range relative proof
+to them. Exact zero products are allowed. A zero floating minimum returns the exact lower bound zero. The number of
+recurrence candidates affects work, not the rounding depth $r$. Forbidden DP states are tagged and
+excluded from arithmetic; an all-forbidden final state refuses. For capacity
+membership use an outward lower enclosure of each load and an upward enclosure
+of $Q_B$: exclude a block only if its lower load exceeds $Q_B$. Uncertain blocks
+are included, which can only weaken the floor. Never discard them using a
+rounded nearest-load comparison. Stage 3 contains subtraction in its dual
+certificate and retains outward interval arithmetic, with exact rational test
+oracles and independent primal-flow checks.
+
+The implemented error formulas are exactly the displayed $E_B$ and $E_S$ with
+upward-enclosed $W_c,e_c,\Omega_c$ and row allowances. The earlier diagnostic
+used the conservative replacement $W_c=\Omega_c+e_c$; it is evidence only.
+If a runtime maximum also uses this replacement, it must certify
+$W_c\ge\max_z\omega_c(z)$ first. Publish
+$L=\operatorname{down}(H^- - E^{\rm up}-E_{\rm obj}^{\rm up})$, or the
+appropriate $R^-$ or $V^-$ expression. The objective error includes summing the
+unit carriers and any native objective mapping. Rational oracle code in SCIP
+uses Boost multiprecision, since its optional GMP rational path is disabled.
+No external solver dependency or libm accuracy premise is needed.
+
+\subsection{Allowances from the working acceptance envelope}
+
+SCIP accepts incumbents against working, presolved rows. Its final original-space
+check can warn without rejecting them. Therefore an allowance cannot be inferred
+from original rows and a nominal feasibility tolerance alone. At publication,
+read the actual checked, active, global premise rows, their sides and check modes,
+variable bounds, aggregations and the current tolerances. For a working affine
+row $h(u)=\sum_i a_i u_i$ with accepted $|u_i|\le M_i$, define
+$B_h=\sum_i|a_i|M_i$ outward and let $S_h$ be the largest absolute finite side.
+A conservative implemented linear envelope is
+\[
+ \eta_h=\frac{\tau}{1-\tau}\max\{1,S_h,B_h+E_h\}+E_h
+\]
+for relative checks, including the zero-side maximum-term option; for an
+absolute check use $\eta_h=\tau+E_h$. Here $E_h$ encloses native activity error
+and $\tau<1$ is the captured feasibility tolerance. This follows by bounding
+both the computed activity and every term used in the relative check by
+$B_h+E_h$, with an outward factor $1/(1-\tau)$. Nonlinear
+absolute checks use $\tau+E_h$ with their expression program's error bound.
+Unknown checks, upgraded handlers without an authenticated rule, or unavailable
+mappings refuse.
+
+Here is the pullback used for a premise side $r(x)\ge\ell$. If $x=Tu+t$ is the
+certified original-to-working map, establish
+\[
+ r(Tu+t)-\ell=\lambda\{h(u)-a\}+e(u),\qquad \lambda>0,
+ \quad e(u)\ge-\rho
+\]
+throughout the accepted working box, where $h(u)\ge a$ is a premise that the
+working checker enforces. If acceptance gives $h(u)-a\ge-\eta_h$, use
+\[
+ \eta_r=\lambda\eta_h+\rho.
+\]
+The residual $\rho$ includes rounded substitutions, sides and aggregation
+identities; equality premises need both sides. Variable-bound allowances are
+pulled back through the same map. This follows immediately by substituting the
+working inequality into the identity. For example, a working row
+$x+2y\ge0$ obtained from $2x+4y\ge0$ gives $\lambda=2$ and
+$\eta_r=2\eta_h$, not $\eta_h$. If $x=u+v$ is aggregated, substitute the identity
+before matching a partner and charge its residual; a deleted defining equation
+has zero residual only if its aggregation identity is certified.
+
+The first build publishes at presolve initialization, before reductions, and
+requires that the working model is a one-to-one copy of the recognized original
+model, with active carrier variables, unchanged objective and identical checked
+premises. The pullback then has $T=I$, $\lambda=1$ and $\rho=0$ except for native
+evaluation error. This is verified at runtime, not inferred from a callback name
+or priority. If another initialization callback has already changed that map,
+this first build refuses; it does not silently revert to original tolerances.
+Gcd-scaled and aggregated-row fixtures must verify the general pullback formula
+and verify refusal on such a nonidentity publication map. Once a certified row
+is installed it is an ordinary retained model constraint; no external root-bound
+callback or lifetime re-certification against later presolve representations is
+used.
+
+Discopt's source verifier bounds rows using their right-hand side and
+$\max_j|J_{ij}x_j|$, with a stricter distance cap. Its bound tolerance is
+$10^{-6}+10^{-4}|\mathrm{bound}|$. Enclose that scale over the accepted box and
+include evaluator error; ignoring a stricter cap only enlarges the safe allowance.
+Authenticate the actual source/working map and integer-snapping path before
+publication. Repeated affine entries refuse, and duplicate nonlinear monomials
+retain their actual evaluation error. Both solvers capture caller-changed
+tolerances or refuse.
 
 \section{Implementation plan}
 \subsection{Shared staging, budgets and refusal}
@@ -438,16 +575,37 @@ absolute-value pair. These are resource limits and a necessary structural motif,
 not a list of admitted names. No G cost claim is established until measured on
 all of \texttt{full}; use class C if the measured screen cost warrants it.
 
-After full recognition, estimate subset storage and operation counts with
-saturating integers before allocation. Cap private storage at 64 MiB, exact
-arithmetic at 4096 bits, and the entire admitted computation at the smaller of
-5 seconds and one tenth of the supplied remaining time. Stage 1 has at most
-50000000 counted integer operations; stage 2 at most 500000000; stage 3 at most
-100000000. Every generated term, recurrence candidate, DFS edge, dominance
-comparison and scanned coordinate is counted. A rejected allocation estimate
-must allocate nothing large. Check the deadline between bounded chunks. These
-are initial cost ceilings for measurement, not claims that the full searches
-fit them on the targets.
+After full recognition, estimate storage and work with saturating counters
+before allocation. Cap private storage at 64 MiB and the entire admitted
+computation at the smaller of 5 seconds and one tenth of supplied remaining time.
+Stage caps remain 50 million, 500 million and 100 million work units. A unit is
+one generated/scanned scalar entry, a nonnegative product-and-sum term, or one
+bounded recurrence add-and-compare; it is not an unbounded vector operation.
+Count generated submasks separately from their recurrence evaluations, and count
+DFS scans even when they generate no child. Include preprocessing, coefficient
+and weight construction, dominance comparisons and interval checks. Chunk NumPy
+work so it cannot hide an over-budget batch or deadline overrun.
+
+For the all-coordinate stage-1 scheme, dense cost evaluation takes
+$mn^2 2^n$ nonnegative terms and mask generation takes $n2^n$ entries, in addition
+to $C(n,K)$ submasks and $C(n,K)$ recurrence evaluations. At $n=15,m=2,K=4$
+these principal counts sum to 43967700. Counting load terms, coordinate
+minima, table writes and DP copies brings the probe to 45704854 units; native
+recognition, weight and interval work must also fit the 50-million cap. The recurrence alone is about
+43 million at $n=16,K=4$, but this dense all-coordinate implementation exceeds
+the overall cap there; at $n=16,K=3$ this table scheme also exceeds it.
+It must refuse or use a separately counted cheaper table scheme. At $n=17$,
+even one full intermediate recurrence level exceeds 50 million.
+Reach is determined by these work estimates and measured time, not a name or
+customer-count allowlist.
+
+A complete unpruned stage-3 two-facility scan on 713 patterns and 25425 multisets
+has 18128025 pairs and at least 271920375 customer-cost evaluations. It exceeds
+the 100-million cap; expect interruption unless certified screening removes most
+cells. Base-weight capacity floors and small-pattern scans may still fit.
+All budgets are initial ceilings for measurement, not claimed completion times.
+No 4096-bit arithmetic is used in stage-1/2 production inner loops; bounded exact
+oracles and any stage-3 exact proposal checks retain that bit limit.
 
 Compute and independently verify stage 1 before spending any stage-2 or stage-3
 budget. Keep complete certificates separately from partial search. An interrupted
@@ -463,32 +621,50 @@ Additional counters belong on separate lines. Recognition alone is not activity.
 
 \subsection{SCIP}
 
-Plan a dedicated \texttt{relax\_locationallocation.cpp} with switch
-\texttt{relaxing/locationallocation/enabled=TRUE}, initially default off.
-The nearby \texttt{relax\_facilitylagrangian.cpp} demonstrates original-row
-capture, private certificates and objective transformation, but does not certify
-the present tolerance allowances and should not be copied as a proof.
-Capture the original structure once, compute private floors in a helper, and
-publish only through a verified root relaxation callback after native binding.
-Translate the bound through objective scale and offsets explicitly.
-Do not register nonlinear enforcement methods or set general solver controls.
+Plan \texttt{presol\_locationallocation.cpp} with switch
+\texttt{presolving/locationallocation/enabled=TRUE}, initially off. Use its
+presolve-initialization callback on the first run, validate the identity map and
+the working acceptance envelope above, and compute the private certificates
+before any mutation. Then create the relaxation-only linear constraint
+\[
+ \sum_c v_c\ge L.
+\]
+Use the transformed copies of the carriers, scale coefficients and side by an
+exact positive power of two, and round the side outward. Verify the stored
+coefficients and side after construction. Set \texttt{initial=TRUE},
+\texttt{separate=TRUE}, \texttt{propagate=TRUE}, \texttt{check=FALSE},
+\texttt{enforce=FALSE}, \texttt{local=FALSE}, \texttt{modifiable=FALSE},
+\texttt{dynamic=FALSE}, \texttt{removable=FALSE} and \texttt{stickingatnode=FALSE}.
+Do not add the constraint until every certificate and stored-row check passes.
+No variable fixing, extra variable, root relaxator or nonlinear enforcement
+method is needed.
 
-The accepted bound can raise the root lower bound once. A final-only certificate
-is the safe fallback if transformed acceptance cannot be certified for the
-lifetime of search. It must not override an existing stronger host bound or
-change a completion status without a verified primal--dual stopping certificate.
-If an original objective row is added as a later implementation alternative,
-scale it by an exact power of two, keep it nonmodifiable, and include all
-premise allowances before adding it. The first version needs no such row and
-no new variable. Candidate submission checks both original and current models;
-a tolerance-band failure refuses that candidate. It does not justify fixing its
-positions or scenarios.
+The propositions prove that this row removes no point accepted by the checked
+working copy at publication. It is also valid for every exactly feasible
+original point. Thereafter the row belongs to the model; presolve and restarts
+carry it through their ordinary transformations, and its LP consequence appears
+in SCIP's root and final dual bounds. Non-removability prevents separation aging
+from discarding it; a later redundant-row deletion is harmless only when its
+bound is represented by the remaining model. Test the retained row or an
+implied equivalent after presolve and a forced restart.
 
-SCIP already solves seven single-source targets in a few to thirty seconds.
-Their main risk is overhead or changed node selection from a root bound, not
-mathematical weakness. Register progress and root-bound effects separately from
-completion and time effects. The partition and transport stages have to earn
-their cost; a cheaper certified floor remains useful if they stop.
+The caller's objective and all source checks remain authoritative. Check a
+reconstructed stage-2 candidate against original and current models, and submit
+it only on exact stored feasibility plus native acceptance. Failed candidate
+recovery does not invalidate the paid lower bound. Reserve validation and
+publication within the action deadline; skip candidate submission if its bounded
+check cannot fit. This design does not invoke
+the protocol's exact-bound exception: it has no complete optimum proof combined
+with an exactly feasible, natively checked witness as one certificate. Every
+published bound pays its allowance. The paid floor gives dual progress; it
+does not certify completion. A uniform floor below the incumbent by itself
+cuts off no node, though the LP row can affect relaxations and node selection.
+
+SCIP's seven short single-source completions still impose an overhead risk.
+Measure time, bound and primal-dual integral separately; do not infer speed or
+new completions from the row's presence. No final-only reporting fallback is
+planned. An external certificate alone does not change the harness's SCIP bound
+or integral and provides no measured benefit.
 
 \subsection{Discopt}
 
@@ -502,26 +678,52 @@ preparation returns before ordinary solve work starts. Add feature state to a
 helper object, not new locals or closure cells in ordinary hot entry frames.
 
 A refusal must reproduce the frozen baseline's complete active frame fingerprint
-(locals, cells, stack size and depth), including with the switch on, rather than
-merely match the previous main. No new general root-pool reuse or route selection
-is enabled. Retain a completed bound in the result by a monotone maximum, handling
-missing or invalid host bounds explicitly. A result bound below a checked
-incumbent is a progress certificate; it does not confer optimal status.
-A bounded native subset/partition loop is justified only if the exact Python
-implementation exceeds the action budget. The vectorized scratch timings do not
-establish that a Python exact implementation will fit it.
+(locals, cells, stack size and depth), including with the switch on. Use NumPy
+positive-cost tables and vectorized subset candidates from the start; the timed
+probe below tests that route. An optimized native loop is an alternative if
+production overhead fails the same budget, not a promise that exact Python
+integer enumeration will fit. No general root-pool reuse or route switch is
+enabled by this feature.
 
-An optional search consumer of the bound must use the same original-model
-acceptance certificate as result publication and be measured independently for
-node-selection harm. The first discopt implementation may retain the certificate
-only in the result. That improves the proved bound but establishes neither
-faster search nor additional completions; the evaluation must say so explicitly.
+Apply the same bound-floor mechanism to a per-solve working model: add
+$\sum_c v_c\ge L$ as an ordinary retained affine row after preparing and
+checking the certificate. Keep the user's source model, source evaluator and
+original objective separately authoritative. Authenticate the working-row and
+integer-snapping map, and use the source checks on every candidate. The working
+copy must not cause an additional live ordinary-solve frame; construction and
+preparation return before the baseline solve starts. If a route cannot retain
+the row without losing that source or frame contract, refuse row installation
+and retain only an independently valid result bound via the existing result
+state. Handle missing/invalid host bounds and source-checked incumbents before
+taking a monotone maximum.
+
+Discopt \emph{does submit} a reconstructed stage-2 winner as an incumbent
+candidate, provided it satisfies all stored rows and bounds exactly and passes
+the native source check after conversion to its submitted binary64 values.
+If rounding creates a tolerance-band ambiguity, native checking fails, or its
+bounded validation cannot fit the remaining action budget, reject the candidate
+and retain only the certified paid bound. There is no winner
+fixing or unconditional optimal status. This can give an incumbent on the seven
+saved single-source timeouts that lack one, but remains a measured candidate
+mechanism, not an established primal gain.
+
+A root row can improve the dual bound and the primal-dual integral; a final-only
+retained bound improves only the reported final proof. The progress metric may
+count a material final bound but does not credit a changed integral or search
+that did not happen, and its other conditions still apply. Neither route is a
+completion certificate here. The diagnostic losses exceed the targets' stopping
+gap, and this design supplies no certificate qualifying for the protocol's
+exact-bound exception. Report additional completions as zero in the benefit
+forecast, and measure any search changes separately.
 
 \subsection{Validation required before a decision run}
 
 Test the median lemma, subset recurrence, minimal-pattern coverage and partition
 minimum against brute force on small independently generated instances, including
-zero weights, coincident coordinates, unused facilities and duplicate sites.
+zero weights, a zero base weight with a positive weight-loss allowance
+(which must refuse), coincident coordinates, unused facilities and duplicate sites.
+Check certified floating minima against exact rational oracles near tied medians
+and zero costs; check subnormals, unsafe arithmetic modes and overflow refusal.
 For transport, compare exact two-facility fractional knapsack with enumerated
 basic flows and independently check each price certificate. Exercise interruption
 before any complete certificate and after stage 1; verify that uncovered branches
@@ -529,7 +731,10 @@ cannot increase the returned lower bound.
 
 Mutation tests must remove one required link, distance row, simplex, capacity or
 objective term, mismatch customer/facility indices, mix split and binary allocation,
-reuse roles, reverse an unsupported face row and add an extra occurrence.
+reuse roles, change one facility copy of a customer coordinate or demand,
+omit a half-row at a merely near-face coordinate, reverse an unsupported face
+row and add an extra occurrence. Mutate a summed-cost model to binary allocations
+and require refusal, including the negative inactive-product counterexample.
 Every mutation must refuse. Test duplicate monomials without halving their cost,
 repeated affine columns, infinite sides and bounds, subnormals and bit-budget
 exhaustion. Test exact-capacity boundaries and loads just above $Q$ but below
@@ -540,9 +745,11 @@ simplex totals, facility positions outside a face, negative distance auxiliaries
 and shortfalls in every weight/cost/link form. Verify the stated bound against
 the full original evaluator, not only its reduced expression. Include a weight
 upper bound below the forced equality by one ulp: no infeasibility or equivalence
-claim is allowed. Check original-to-transformed binding on the two-facility
-sum-weight models where both a weight and an allocation may be aggregated;
-force a restart and an unchecked conflicting partner to test refusal.
+claim is allowed. Verify the identity publication map, the factor-two allowance
+for a gcd-scaled row and the residual of an aggregated row; nonidentity maps
+must refuse this first build. Force a restart after successful installation
+and check that the paid bound row or its implied consequence remains in the LP.
+No final original-space warning substitutes for these tests.
 
 Before queueing, run full 60-second local on/off solves over all 18 targets,
 checking objectives, bounds, statuses, activity and crashes. Check refused models
@@ -596,13 +803,32 @@ a floating scan plus one exact winner check is not an optimality certificate.
 The three two-facility split computations likewise reproduce the references,
 with independently recomputed rational winning flows.
 
+A one-thread NumPy arithmetic probe on all twelve three- and four-facility
+models completes the full stage-1 tables and recurrences in 0.36--0.50 seconds
+for three facilities and 0.90--1.04 seconds for four, below the five-second
+ceiling. It counts 31355948 and 45704854 principal work units respectively.
+The single-source probe completes stage 2 on the four- and 44-pattern cases
+and on the four-facility 713-pattern case; combined stage-1/2 time is at most
+2.45 seconds. The three-facility 713-pattern case stops after 245 of 713
+patterns at its work cap, despite having time left, and retains only stage 1.
+Its best partial candidate supplies no global lower bound. These are local
+arithmetic measurements, not solver speed measurements: they exclude source
+recognition, certified native-envelope construction, row installation and
+candidate checking. Those steps must still fit the same production deadline.
+Random small-model checks compare the floating floor with exact rational
+oracles, including tied medians and zero weights. The evidence supports the
+NumPy floor route; it does not restore the discarded Python-integer runtime
+assumption or guarantee activation on every target.
+
 These observations support implementing the certified cluster floors and
 single-source partition lower bounds in both solvers. They do not support the
 notes' forecasts of two SCIP and seven discopt clear single-source gains under
 the unchanged numerical contract. Count zero guaranteed extra completions and
 expect material progress on eleven SCIP and sixteen discopt unfinished targets
-at 60 seconds if recognition and native binding succeed. No timing benefit,
-primal-dual integral ratio or final default decision has been measured.
+at 60 seconds if the complete floating certificate and native row installation
+fit their budgets. This is headroom, not an unconditional discopt runtime
+projection. No solver timing benefit, primal-dual integral ratio or final
+default decision has been measured.
 The split search is a budgeted strengthening; the full four-facility grid sweep
 is deferred until its incremental bound gain justifies its cost. The initial
 progress case does not require it.
