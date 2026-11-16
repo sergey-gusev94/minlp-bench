@@ -181,18 +181,27 @@ int main() {
    assert(jet.h[0][0].finite());
    // Linking-row payment is signed and includes every row. Missing native
    // envelope, including an unmapped gcd/aggregation, is a hard refusal.
-   t = {{LD_VAR, -1, -1, 0}, {LD_POW, 0, -1, 2}};
+   t = {
+       {LD_VAR, -1, -1, 0}, {LD_POW, 0, -1, 2}, {LD_CONST, -1, -1, -1}, {LD_MUL, 2, 0, 0}, {LD_ADD, 1, 3, 0}};
    lo = {-1};
    hi = {1};
-   LDInput block{t.data(), 2, 1, 1, lo.data(), hi.data(), nullptr, 0, 60, 1e-8, 0, -INFINITY, 0};
+   LDInput block{t.data(), 5, 1, 4, lo.data(), hi.data(), nullptr, 0, 60, 1e-8, 0, -INFINITY, 0};
    LDInput blocks[] = {block, block};
-   double lambda[] = {-2}, side[] = {3}, eta[] = {.1};
+   double lambda[] = {-1}, side[] = {1}, eta[] = {.1};
    LDPhaseInput phase{blocks, 2, 1, lambda, side, eta, 0, 60, 0};
    LDPhaseOutput pr{};
    assert(ld_phase_bound(&phase, &pr) == LD_REFUSED);
    phase.certified_envelope = 1;
-   assert(ld_phase_bound(&phase, &pr) == LD_BOUND);
-   assert(pr.lower <= 5.8 && pr.lower > 5.79);
+   for (int sign : {-1, 1}) {
+      t[2].value = sign;
+      lambda[0] = sign;
+      side[0] = -sign;
+      assert(ld_phase_bound(&phase, &pr) == LD_BOUND);
+      assert(pr.lower <= .4 && pr.lower > .39999);
+      // At the accepted edge sum(x)=+/-0.9, f=0.405. Omitting the
+      // linking-row allowance would incorrectly publish 0.5.
+      assert(pr.lower <= .405 && pr.lower + .1 > .405);
+   }
    lambda[0] = 1e308;
    side[0] = 1e308;
    assert(ld_phase_bound(&phase, &pr) == LD_REFUSED);
