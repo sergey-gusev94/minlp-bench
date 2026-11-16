@@ -483,9 +483,15 @@ as storage limits; these are resource limits, not instance eligibility tests.
 
 Use \texttt{presolving/neighborhoodtours/enabled=TRUE}, default false.
 The implementation is \texttt{sepa\_neighborhoodtours.cpp} with an owned root
-node-focus event and a separator fallback. Neither callback submits an
-incumbent, a row, or a changed variable bound. The event lets the certificate
-run before expensive primal heuristics at the root.
+node-exit event. The separator callback remains inert; it cannot publish
+during the root cut loop. The historical parameter path remains under
+\texttt{presolving/}, although the implementation uses an event and separator. Neither callback
+submits an incumbent, a row, or a changed variable bound. Publication occurs
+on \texttt{NODEBRANCHED} at the root, after its cut loop
+and primal heuristics, with an optimal solved LP. Since the children already
+exist, update both the root and every child before returning. Children thus
+receive the same checked lower bound and the open-node minimum reflects it
+immediately. The publication diagnostic records root LP iterations.
 
 Capture the complete live model at the root in \texttt{SCIP\_STAGE\_SOLVING},
 after final presolve. This avoids an original-to-presolved pullback: the
@@ -505,21 +511,30 @@ checks, including negated binary columns. Refuse repeated underlying stored
 columns, nonintegral coefficients or sides, unsupported handlers, and local,
 modifiable, dynamic or removable premise rows. The integer margin includes
 native summation, comparison, negation and near-integer movement. Gcd-scaled
-rows are read in their final units; an unsupported aggregate refuses.
+rows are read in their final units; an unsupported aggregate refuses. Read
+and check each handler's stored-entry count before allocating or converting
+coefficients. Implied-integral edge binaries refuse: they do not establish
+the integrality enforcement required for the near-integer allowance.
 
 The resulting certificate bounds every supported transformed-problem
 accepted point. The original-space final check is not used as a premise.
 SCIP's objective allowance includes its live epigraph row. Compute first in
 internal objective units, convert outward to external units, and verify the
 round trip before \texttt{SCIPupdateLocalDualbound}; the API performs its
-ordinary internal conversion once. No allowance is scaled twice.
+ordinary internal conversion once. No allowance is scaled twice. Refuse
+if a native incumbent is already below the proposed internal bound.
 
 A published bound cannot be withdrawn if a later presolve restart changes
 its acceptance premises. The first candidate therefore sets
 \texttt{presolving/maxrestarts=0} only after successful publication, and
 restores the user's setting at solving-stage exit. Off and refused attempts
-do not change it. This search-policy cost belongs to the candidate's
-measurement. Publication has at most half the remaining native solve time
+do not change it. The guard protects the acceptance premises. It does not
+explain the search collapse caused by publishing before root separation:
+a node bound far above its LP value can end separation early, suppress NLP
+diving and leave RENS with a weak LP. Root-exit publication preserves the
+root cut loop and root heuristics before installing the certificate. The
+complete search response still belongs to the candidate's measurement.
+Publication has at most half the remaining native solve time
 and at most 30 seconds. The feature checks its deadline between bounded
 operations and publishes nothing after a solver stop.
 
@@ -551,8 +566,12 @@ route budget remain unchanged on every path, including an admitted attempt
 whose final source check fails. Reserving native time before the solve would
 make the keep-the-incumbent fallback impossible to refund without replaying
 that solve. Instead, geometric work is separately bounded preprocessing:
-at most five percent of the requested native time limit and at most three
-seconds, after the structural gate and a private evaluator preflight. Its
+the deterministic node and evaluation budgets above govern the attempt.
+After the structural gate and private evaluator preflight, wall time is
+only a safety cap: the smaller of 30 seconds and half the remaining
+requested native limit, subtracting elapsed preparation time. The producer
+logs \texttt{wall\_stop=1} when this cap interrupts work, including an
+interruption during initial floors; counted-work exhaustion is distinct. Its
 elapsed time is reported separately and included in the solve's wall cost;
 this is extra cost, not a claim that all work fits inside the native limit.
 
@@ -568,7 +587,11 @@ admission; callbacks, unsupported evaluators and external routes refuse.
 A final reported point must pass \texttt{verify\_point} against a private
 copy of the source model. The ordinary keep-the-incumbent-on-exception
 fallback withholds this feature's bound, leaving the native result and its
-budgets unchanged. A native bound that is already stronger is retained.
+budgets unchanged. A native bound that is already stronger is retained. Both the pre-solve
+and post-solve helpers catch \texttt{Exception}: preparation refuses, and
+postprocessing preserves the ordinary result. Build the replacement metadata on a private shallow result copy and commit
+it only after every operation succeeds. Outward
+conversion that reaches infinity refuses on either endpoint.
 
 A newly retained bound carries its own validity and provenance through
 \texttt{SolveResult.\_set\_bound}; gap reporting uses the existing native
@@ -690,9 +713,10 @@ Local complete 60-second on/off solves cover all five. Their bounds respect
 the independent source certificates. Both implementations activate on all
 five in short activation checks; discopt retains a stronger ordinary bound
 on the smallest model in the full check. These checks support correctness
-and activity, not a timing claim or a decision recommendation. In the SCIP
-checks, improved bounds coexist with worse incumbents on four models; this
-tradeoff remains part of the candidate's measurement.
+and activity, not a timing claim or a decision recommendation. The SCIP publication timing is checked separately on all five models
+with three seeds, comparing nodes, incumbents and primal--dual integrals
+against the switch-off arm. These local diagnostics do not replace the
+server decision run.
 
 The full-set discopt capture loads all 1609 models without error. Its measured
 gate times total 4.37 seconds, with maximum 0.184 seconds and 95th percentile
