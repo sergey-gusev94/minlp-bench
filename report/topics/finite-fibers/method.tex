@@ -20,7 +20,8 @@ exceeds its limits.
 
 Let the model be minimized, after negating a maximization objective. Its objective
 and rows are sparse Laurent polynomials over a bounded set of integer and continuous
-variables. All coefficients are read as exact rationals.
+variables. All coefficients are read as exact rationals. Feasibility in the mathematical
+statements means exact satisfaction of these stored rows.
 
 \subsection{Private image decoders}
 
@@ -74,7 +75,7 @@ remains undetermined, the route refuses.
 \begin{theorem}\label{finite-fibers:lift}
 If every core assignment is either excluded by a constant equality violated by more
 than $\varepsilon_{\mathrm{feas}}$ or has a complete lift, the minimum over the lifted points that pass all original checks is
-the global minimum. If no such point exists, the feasible set is empty.
+the global minimum, provided at least one such point exists.
 \end{theorem}
 
 \begin{proof}
@@ -89,7 +90,7 @@ Termwise exact interval evaluation encloses a polynomial over a box. Even expone
 handled so that a box containing zero has lower power zero. A negative exponent on a
 box containing zero requires a refusal in the interval evaluation. If the enclosure of
 a row misses its required side by more than $\varepsilon_{\mathrm{feas}}$, no point of the box
-is feasible or accepted by the solver, so that box or a single value of a coordinate can
+is exactly feasible, so that box or a single value of a coordinate can
 be discarded. A smaller miss discards nothing, and the row tests at the points decide.
 Repeated-variable dependence makes
 the enclosure loose but never invalid. These reductions stay private to the
@@ -176,13 +177,22 @@ outcomes:
 \item violated by at most $\varepsilon_{\mathrm{feas}}$: the attempt refuses and produces no output.
 \end{enumerate}
 A larger margin only causes more refusals. Apart from this margin, no tolerance enters the
-optimality proof. If the attempt completes, no tested point had the third outcome, so the
-result is optimal, or the model infeasible, for the stored data and for every integral
-point of the box that the solver accepts. Such a point has exact integer coordinates and
-its continuous coordinates at their exact lift or carrier value. In SCIP, the claim does not cover a
-solver point whose continuous coordinates differ from those values within a tolerance.
+optimality proof. A completed search with a feasible winner proves the optimum for
+the exact stored-data model. Enumeration points have exact integer coordinates and
+continuous coordinates at their exact lift or carrier value. An empty search refuses:
+polynomial exclusions do not certify infeasibility under native evaluation. This does not prove
+that fixing the integer core preserves every point the numerical solver accepts:
+continuous coordinates and integer coordinates may differ from these exact values,
+and the original expression can suffer floating-point cancellation.
+SCIP therefore uses the protocol's exact-optimum exception for completion.
+The rational optimum supplies the certificate; its rounded witness must pass both
+native model checks and be stored before any fixing. Exact objective arithmetic
+checks that the witness and the outward-transported bound differ by at most the
+absolute objective epsilon, capped at $10^{-9}$, and that SCIP can close on the witness.
+Any stored solution below the certified optimum minus that epsilon makes the
+attempt refuse without fixings. No ulp allowance or relative gap enlarges this test.
 
-Discopt covers that case for feasibility by carrying the uncertainty through completed columns. A
+Discopt also carries uncertainty through completed columns for its row tests. A
 continuous column solved exactly from an equality gets a radius, the distance the solver's value can
 lie from the exact one: the row's margin, carried through the radii of earlier columns and divided by
 the column's coefficient. Row and bound tests add the radius to their margin, so such a point refuses
@@ -197,8 +207,12 @@ covers rounding in the completed columns, not the full width of the solver's tol
 The bridge to floating point is separate. Integer coordinates must be
 exact binary64 values. SCIP checks the rounded full point with its own original and
 current feasibility checks. Discopt requires every coordinate, including lifts, to be
-exactly representable, verifies the point with the original evaluator, and rounds its
-primal and dual values outward.
+exactly representable and verifies the point with the original evaluator. Its reported
+primal value is the native objective of that checked witness; its certificate bound is
+rounded outward. In minimized objective units, exact rational comparisons require the
+native value to differ from both the exact optimum and the transported bound by at most
+$10^{-9}$. Relative and ulp allowances do not apply. The reported gap uses the actual
+native primal value and transported bound.
 
 \section{Implementation}
 
@@ -213,10 +227,10 @@ signed decoders are supported. The routes run in the order monomial tables, row-
 quadratic fiber, generic enumeration. It then checks that the current model still holds
 the same rows, a proportional objective, no cliques or implications, and that the point
 passes native checks on both models. The action fixes the integer coordinates only and
-leaves continuous lifts to the constraint handlers. A complete search with no exactly
-feasible point reports infeasibility. This implementation tests rows exactly on stored
-values, so its result can differ from the solver's own tolerance-based feasibility on
-decimal data.
+leaves continuous lifts to the constraint handlers. These fixings complete an exact
+optimum proof within the absolute objective epsilon; they do not preserve the whole
+numerical acceptance region. A complete search with no exactly feasible point refuses
+and leaves the ordinary solver to decide feasibility; it publishes no infeasibility certificate.
 
 \textbf{Discopt.} The method is a hook in \texttt{solve\_\allowbreak model} before solver dispatch,
 in \texttt{discopt.\allowbreak solvers.\allowbreak finite\_\allowbreak fibers}, enabled by \texttt{DISCOPT\_\allowbreak FINITE\_\allowbreak FIBERS=1}.
@@ -228,6 +242,9 @@ coordinates and 16 variables. It uses the constrained analytic fiber of
 Theorem~\ref{finite-fibers:quadfiber} when no continuous variable remains, and otherwise
 equality lifts. The action returns an original-model optimal result with zero nodes.
 Any failure, including an empty search, returns to the ordinary solve and claims nothing.
+This hook runs before the search tree and incumbent pool exist. A supplied initial
+point is a warm start, not a stored incumbent, so no incumbent-pool guard is needed
+at this entry. The absolute native-witness objective check still applies.
 
 The row test of Section~\ref{finite-fibers:contract} uses Discopt's actual tolerances. The solver accepts
 a row at a point within $10^{-4}$ times the larger of 1, the row's constant side and the size of its gradient term $|Jx|$, and it counts a coordinate as integral within $10^{-5}$. The margin is twice the sum of that tolerance and how far the row can move when each coordinate shifts by $10^{-5}$. Radii of completed columns join that shift. A point that holds exactly is accepted, a point that misses by more than the
