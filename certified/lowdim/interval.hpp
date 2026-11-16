@@ -1,0 +1,255 @@
+#ifndef MINLP_LOWDIM_INTERVAL_HPP
+#define MINLP_LOWDIM_INTERVAL_HPP
+#include <algorithm>
+#include <array>
+#include <boost/multiprecision/cpp_int.hpp>
+#include <cfenv>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+namespace lowdim {
+using Q = boost::multiprecision::cpp_rational;
+struct Refused {};
+struct Interrupted {};
+struct Budget {
+   using Clock = std::chrono::steady_clock;
+   Clock::time_point start = Clock::now();
+   double limit = .05, maximum = 4;
+   std::uint64_t ops = 0, exact = 0, nextcheck = 0, cap = 200000;
+   double elapsed() const {
+      return std::chrono::duration<double>(Clock::now() - start).count();
+   }
+   void tick(std::uint64_t n = 1) {
+      ops += n;
+      if (ops > cap)
+         throw Interrupted();
+      if (ops >= nextcheck) {
+         nextcheck = ops + 64;
+         if (elapsed() >= limit)
+            throw Interrupted();
+      }
+   }
+   void admit(bool useful) {
+      if (!useful)
+         return;
+      limit = std::min(1.0, maximum / 4);
+      cap = 320000000;
+   }
+   void extend() {
+      limit = maximum;
+   }
+   void charge(const Q &q) {
+      auto n = numerator(q), d = denominator(q);
+      auto bits = [](auto x) {
+         if (x < 0)
+            x = -x;
+         return x == 0 ? 1u : boost::multiprecision::msb(x) + 1;
+      };
+      unsigned b = std::max(bits(n), bits(d));
+      if (b > 4096)
+         throw Refused();
+      exact += 1 + (b + 63) / 64;
+      if (exact > 500000)
+         throw Interrupted();
+      tick();
+   }
+};
+inline thread_local Budget *budget = nullptr;
+inline void tick(unsigned n = 1) {
+   if (budget)
+      budget->tick(n);
+}
+inline double down(double x) {
+   return std::nextafter(x, -std::numeric_limits<double>::infinity());
+}
+inline double up(double x) {
+   return std::nextafter(x, std::numeric_limits<double>::infinity());
+}
+struct I {
+   double l = 0, h = 0;
+   I() = default;
+   I(double x) : l(x), h(x) {
+      if (std::isnan(x))
+         throw Refused();
+   }
+   I(double a, double b) : l(a), h(b) {
+      if (std::isnan(a) || std::isnan(b) || a > b)
+         throw Refused();
+   }
+   bool finite() const {
+      return std::isfinite(l) && std::isfinite(h);
+   }
+   double mag() const {
+      return std::max(std::abs(l), std::abs(h));
+   }
+};
+inline I rational(const Q &q) {
+   if (budget)
+      budget->charge(q);
+   double x = q.convert_to<double>();
+   if (!std::isfinite(x))
+      throw Refused();
+   double l = x, h = x;
+   if (Q(x) > q)
+      l = down(x);
+   if (Q(x) < q)
+      h = up(x);
+   return I(l, h);
+}
+inline I operator-(I a) {
+   return I(-a.h, -a.l);
+}
+inline I operator+(I a, I b) {
+   tick();
+   if (a.l == 0 && a.h == 0)
+      return b;
+   if (b.l == 0 && b.h == 0)
+      return a;
+   double l = down(a.l + b.l), h = up(a.h + b.h);
+   if (a.l >= 0 && b.l >= 0)
+      l = std::max(0., l);
+   if (a.h <= 0 && b.h <= 0)
+      h = std::min(0., h);
+   return I(l, h);
+}
+inline I operator-(I a, I b) {
+   return a + -b;
+}
+inline I operator*(I a, I b) {
+   tick(2);
+   if ((a.l == 0 && a.h == 0) || (b.l == 0 && b.h == 0))
+      return I(0);
+   std::array<double, 4> z = {a.l * b.l, a.l * b.h, a.h * b.l, a.h * b.h};
+   for (double v : z)
+      if (std::isnan(v))
+         throw Refused();
+   double l = down(*std::min_element(z.begin(), z.end())), h = up(*std::max_element(z.begin(), z.end()));
+   if ((a.l >= 0 && b.l >= 0) || (a.h <= 0 && b.h <= 0))
+      l = std::max(0., l);
+   if ((a.l >= 0 && b.h <= 0) || (a.h <= 0 && b.l >= 0))
+      h = std::min(0., h);
+   return I(l, h);
+}
+inline I operator/(I a, I b) {
+   tick(4);
+   if (b.l <= 0 && b.h >= 0)
+      throw Refused();
+   return a * I(down(1 / b.h), up(1 / b.l));
+}
+inline I hull(I a, I b) {
+   return I(std::min(a.l, b.l), std::max(a.h, b.h));
+}
+inline I square(I a) {
+   tick(2);
+   double l = a.l <= 0 && a.h >= 0 ? 0 : std::max(0., down(std::min(a.l * a.l, a.h * a.h)));
+   return I(l, up(std::max(a.l * a.l, a.h * a.h)));
+}
+inline I power(I a, int n) {
+   if (n < 0)
+      return I(1) / power(a, -n);
+   if (n == 0)
+      return I(1);
+   if (n == 2)
+      return square(a);
+   I y(1);
+   while (n) {
+      if (n & 1)
+         y = y * a;
+      n >>= 1;
+      if (n)
+         a = a * a;
+   }
+   return y;
+}
+/* IEEE 754 square root, with outward endpoint neighbours. Entry validates
+ * IEEE binary64, nearest rounding and gradual underflow. No transcendental
+ * library accuracy is assumed by the exp/log enclosures below. */
+inline I root(I a) {
+   tick(10);
+   if (a.l < 0)
+      throw Refused();
+   return I(a.l == 0 ? 0 : std::max(0., down(std::sqrt(a.l))), up(std::sqrt(a.h)));
+}
+inline I exp_point(double x) {
+   if (!std::isfinite(x) || std::abs(x) > 2048)
+      throw Refused();
+   int k = 0;
+   while (std::ldexp(std::abs(x), -k) > .125)
+      ++k;
+   /* 18! < 2^53, so every factorial in this table is an exact double.
+    * Neighbouring quotients enclose 1/j!. Horner evaluation uses 18 multiplies
+    * and additions. The uniform tail 2*(1/8)^19/19! is below 2^-112. */
+   if (x == 0)
+      return I(1);
+   static const std::array<I, 19> coefficients = []() {
+      std::array<I, 19> c{};
+      double fact = 1;
+      c[0] = c[1] = I(1);
+      for (int j = 2; j <= 18; ++j) {
+         fact *= j;
+         double v = 1 / fact;
+         c[j] = I(down(v), up(v));
+      }
+      return c;
+   }();
+   tick(20 + k);
+   I t(std::ldexp(x, -k)), y = coefficients[18];
+   for (int j = 17; j >= 0; --j)
+      y = y * t + coefficients[j];
+   double tail = std::ldexp(1., -112);
+   y = I(std::max(0., down(y.l - tail)), up(y.h + tail));
+   for (int j = 0; j < k; ++j)
+      y = square(y);
+   return y;
+}
+inline I exp(I a) {
+   I l = exp_point(a.l), h = exp_point(a.h);
+   return I(l.l, h.h);
+}
+inline I log_mantissa(I m) {
+   I z = (m - I(1)) / (m + I(1));
+   z.l = std::max(0., z.l);
+   I z2 = square(z), term = z, total = z;
+   for (int j = 1; j <= 32; ++j) {
+      term = term * z2;
+      total = total + term / I(2 * j + 1);
+   }
+   I tail = I(2) * power(I(z.h), 67) / (I(67) * (I(1) - square(I(z.h))));
+   I v = I(2) * total;
+   return I(v.l, up(v.h + tail.h));
+}
+inline I log_point(double x) {
+   if (!(x > 0) || !std::isfinite(x))
+      throw Refused();
+   int k;
+   double m = std::frexp(x, &k) * 2;
+   --k;
+   I v = log_mantissa(I(m));
+   return v + I(k) * log_mantissa(I(2));
+}
+inline I log(I a) {
+   I l = log_point(a.l), h = log_point(a.h);
+   return I(l.l, h.h);
+}
+inline I abs(I a) {
+   return I(a.l <= 0 && a.h >= 0 ? 0 : std::min(std::abs(a.l), std::abs(a.h)), a.mag());
+}
+inline I tanh_point(double x) {
+   if (x >= 20)
+      return I(1 - std::ldexp(1., -53), 1);
+   if (x <= -20)
+      return I(-1, -1 + std::ldexp(1., -53));
+   I e = exp_point(2 * x);
+   return (e - I(1)) / (e + I(1));
+}
+inline I tanh(I a) {
+   I l = tanh_point(a.l), h = tanh_point(a.h);
+   return I(l.l, h.h);
+}
+inline double midpoint(I a) {
+   return std::min(a.h, std::max(a.l, a.l / 2 + a.h / 2));
+}
+} // namespace lowdim
+#endif

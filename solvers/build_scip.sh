@@ -6,6 +6,7 @@
 # readline are not used.
 set -euo pipefail
 src_git=$1 sha=$2 prefix=$3 soplex=$4 papilo=$5
+here=$(cd "$(dirname "$0")" && pwd)
 deps=${BENCH_HOME:-$HOME/minlp-bench-data}/conda/scip-deps
 source "$(conda info --base)/etc/profile.d/conda.sh"
 conda activate "$deps"
@@ -15,6 +16,6 @@ git --git-dir="$src_git" archive "$sha" | tar -x -C "$prefix/src"
 cmake -S "$prefix/src" -B "$prefix/build" -DCMAKE_BUILD_TYPE=Release \
     -DSOPLEX_DIR="$soplex/lib/cmake/soplex" -DIPOPT=ON -DIPOPT_DIR="$deps" \
     -DPAPILO=ON -DPAPILO_DIR="$papilo/lib/cmake/papilo" \
-    -DZIMPL=OFF -DGMP=OFF -DMPFR=OFF -DREADLINE=OFF -DTPI=none
+    -DLOWDIM_SOURCE="$here/../certified/lowdim" -DZIMPL=OFF -DGMP=OFF -DMPFR=OFF -DREADLINE=OFF -DTPI=none
 cmake --build "$prefix/build" --target scip -j 16
 "$prefix/build/bin/scip" -v

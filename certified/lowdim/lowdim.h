@@ -1,0 +1,59 @@
+/* Shared certified low-dimensional minimization. C ABI; no solver objects. */
+#ifndef MINLP_CERTIFIED_LOWDIM_H
+#define MINLP_CERTIFIED_LOWDIM_H
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum LDOpcode { LD_CONST, LD_VAR, LD_ADD, LD_MUL, LD_DIV, LD_POW, LD_EXP, LD_LOG, LD_SQRT, LD_ABS, LD_TANH };
+/* Binary operations use a,b; unary operations use a; CONST/VAR/POW use value.
+ * Every reference must precede its node. POW has a constant integral exponent. */
+struct LDNode {
+   int op, a, b;
+   double value;
+};
+struct LDRow {
+   int root;
+   double lhs, rhs;
+};
+struct LDInput {
+   const struct LDNode *nodes;
+   int nnode, nvar, objective;
+   const double *lo, *hi;
+   const struct LDRow *rows;
+   int nrow;
+   double seconds, absolute_gap, relative_gap;
+   double old_lower;
+   double probe_seconds; /* capture time already spent; 0.045 s deadline plus cleanup reserve */
+};
+enum LDStatus { LD_REFUSED, LD_BOUND, LD_GAP };
+struct LDOutput {
+   int status, dimension, nonlinear_definitions, radial_terms;
+   double lower, upper, seconds;
+   unsigned long long operations, cells;
+   /* The caller supplies nvar doubles. Unwritten on refusal. */
+   double *point;
+};
+/* No errors escape the ABI. Refusal has no model or argument side effects. */
+int ld_minimize(const struct LDInput *, struct LDOutput *);
+const char *ld_version(void);
+/* Independent blocks already contain f_i + lambda^T h_i. Every linking row
+ * is represented by lambda_j*(sum h_ij - side_j), with a PROVED native-safe
+ * absolute residual allowance. A missing contract (certified_envelope==0)
+ * refuses. This interface cannot certify an envelope supplied by a caller. */
+struct LDPhaseInput {
+   const struct LDInput *blocks;
+   int nblock, nlink;
+   const double *multiplier, *side, *allowance;
+   int certified_envelope;
+   double seconds, probe_seconds;
+};
+struct LDPhaseOutput {
+   int status;
+   double lower, seconds;
+};
+int ld_phase_bound(const struct LDPhaseInput *, struct LDPhaseOutput *);
+#ifdef __cplusplus
+}
+#endif
+#endif

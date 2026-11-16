@@ -66,11 +66,12 @@ PAPILO_REF = "v3.0.2"  # the PaPILO release bundled with SCIP 10.1.0
 # Files that define each build. Together with the pinned refs (for SCIP) and the
 # resolved conda environment in DEPS_LOCK (DISCOPT_DEPS_LOCK for discopt) they
 # make up the build recipe, whose hash names build directories.
+LOWDIM_SOURCES = ["certified/lowdim/lowdim.h", "certified/lowdim/lowdim.cpp", "certified/lowdim/interval.hpp"]
 RECIPES = {
-    "discopt": ["solvers/build_discopt.sh", "solvers/toolchain.env", "solvers/discopt-constraints.txt"],
+    "discopt": ["solvers/build_discopt.sh", "solvers/toolchain.env", "solvers/discopt-constraints.txt"] + LOWDIM_SOURCES,
     "soplex": ["solvers/build_soplex.sh"],
     "papilo": ["solvers/build_papilo.sh"],
-    "scip": ["solvers/build_scip.sh", "solvers/build_soplex.sh", "solvers/build_papilo.sh"],
+    "scip": ["solvers/build_scip.sh", "solvers/build_soplex.sh", "solvers/build_papilo.sh"] + LOWDIM_SOURCES,
 }
 DEPS_LOCK = HOME / "conda/scip-deps.lock"  # written by env/setup.sh
 DISCOPT_DEPS_LOCK = HOME / "conda/discopt-deps.lock"  # written by env/setup.sh
@@ -173,12 +174,15 @@ def recipe(solver):
     h = hashlib.sha256(f"{SOPLEX_REF} {PAPILO_REF}".encode() if solver == "scip" else b"")
     for f in RECIPES[solver]:
         h.update(f.encode() + b"\0" + (ROOT / f).read_bytes())
-    lock = DISCOPT_DEPS_LOCK if solver == "discopt" else DEPS_LOCK
-    if not lock.exists():
-        sys.exit(f"{lock} is missing; run env/setup.sh (the Setup workflow)")
-    # Only the package lines: the header names the conda version.
-    h.update(b"".join(line for line in lock.read_bytes().splitlines(keepends=True)
-                      if not line.startswith((b"#", b"@"))))
+    locks = [DISCOPT_DEPS_LOCK, DEPS_LOCK] if solver == "discopt" else [DEPS_LOCK]
+    for lock in locks:
+        if not lock.exists():
+            sys.exit(f"{lock} is missing; run env/setup.sh (the Setup workflow)")
+        # discopt's proof library also consumes SCIP's header-only Boost.
+        # Only the package lines: the header names the conda version.
+        h.update(lock.name.encode() + b"\0")
+        h.update(b"".join(line for line in lock.read_bytes().splitlines(keepends=True)
+                          if not line.startswith((b"#", b"@"))))
     return h.hexdigest()[:12]
 
 

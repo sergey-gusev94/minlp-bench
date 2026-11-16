@@ -8,8 +8,12 @@ whole-objective bounds after explicit elimination, and Lagrangian bounds for
 separable blocks. The engine supplies bounds and checked candidate points.
 The ordinary solver retains its feasibility checks and requested gap. Partial
 bounds pay native acceptance allowances. The protocol's exact-bound exception
-requires a proved optimum attained by an exactly feasible, natively checked
-witness; a small interval gap does not meet that condition.
+requires a checked lower bound over all exactly feasible points and a rational
+witness satisfying the stored rows exactly. Its binary64 rounding must pass
+the native original-model check, with the outward-verified witness value $v$
+within $\min(\epsilon_{\rm obj},10^{-9})$ of the transported bound $m$ in
+solver objective units. Publish $m$ only with the stored witness, after checking
+that the solver will close on it; otherwise only a paid bound is allowed.
 
 Implement the engine in stages in both solvers. Start with the box engine and
 already reduced objectives, then constant-pivot definitions, then the separable
@@ -127,7 +131,8 @@ an exact-model upper bound. In a lifted model the proved real decoder can
 supply that witness; its rounded native reconstruction is a separate point.
 A native tolerance check alone does not prove exact feasibility or the upper
 inequality for the exact model. The exact-bound exception additionally requires
-an attaining exactly feasible witness that passes the native check. No finite lower bound,
+an exactly feasible rational witness whose rounded native point passes the
+check and whose verified objective gap meets the stated absolute epsilon. No finite lower bound,
 empty domain, or successful target test by itself proves a primal point exists.
 
 \subsection{A complete-cover invariant}
@@ -150,8 +155,8 @@ have infimum at least the threshold at pruning, and hence at least the current
 smaller threshold. Taking the minimum proves the lower-bound invariant even
 if the threshold was uncertified or too small. An already used threshold cannot
 later be raised without restoring the discarded cover; retain its running minimum.
-An empty frontier without an attaining exactly feasible witness is not an exact
-optimality certificate. An internal error refuses the current publication unless
+An empty frontier without an exactly feasible witness and the verified
+objective-gap and native-closure checks is not a precision-optimal certificate. An internal error refuses the current publication unless
 an earlier complete certificate is independently retained.
 
 Choose a binary64 centre $c\in B$ and use
@@ -194,15 +199,17 @@ within normalized minimization units, round downward. Conversion to a native
 maximization upper bound reverses the endpoint and rounds upward.
 Nonsmooth or unresolved derivative boxes keep the natural bound.
 
-The box quadratic is minimized by enumerating at most $3^d$ faces in exact
-rational arithmetic on the dyadic proposal data. Include vertices and each
-feasible stationary point on a face with nonsingular free Hessian. This list
-contains a minimizer: if the smallest face containing a minimizer has a singular
-free Hessian, stationarity and a null direction let the minimizer move to a
+The box quadratic is bounded by enumerating at most $3^d$ faces.
+Include vertices and enclosures of feasible stationary points on every face
+whose free Hessian system can be solved by verified interval elimination.
+This list contains a minimizer: if the smallest face containing a minimizer has
+a singular free Hessian, stationarity and a null direction let it move to a
 smaller face with constant quadratic value. Repeat to a nonsingular face or a
-vertex. The exact minimum is rounded downward once. A bit or work limit skips
-this refinement and uses another valid lower bound; it never drops an
-uncertified stationary case while claiming exact minimization.
+vertex. If a face solve is singular or unresolved, retain the natural interval
+lower bound over the whole face. This fallback covers every missing stationary
+point. Take the minimum of all retained lower endpoints and round every final
+operation outward; this is a verified lower bound, not a claim to compute the
+exact quadratic minimum.
 
 \subsection{Radial expressions at their centres}
 
@@ -236,8 +243,12 @@ Taylor remainder $M\|\rho\|_2^3/6$, plus the separately enclosed centre-Hessian
 error. On a cell containing a radial centre, use this $M$ remainder for the
 radial terms; do not obtain their interval Hessian by AD through the square root.
 The thin centre jet uses the displayed limiting formula if its exact squared
-radius is zero, and the finite off-centre formula otherwise, with a certified
-positive radius. If that thin evaluation cannot be certified, keep a natural
+radius is zero. Off-centre, form the second Hessian term as
+$e^{-ar}(C\,vv^T/r+D\,vv^T)$, $v=W^T(Wx+e)$, rather than first forming $C/r$.
+With $M=W^TW$, $|v_iv_j|/r\le\min(|v_i|\sqrt{M_{jj}},|v_j|\sqrt{M_{ii}})$;
+intersect a divided enclosure with this finite bound, or use the bound directly
+when the radius interval touches zero. This prevents an artificial interval-width
+blow-up and is valid at the centre by the continuous zero limit. If that thin evaluation cannot be certified, keep a natural
 bound. Away from centres an interval Hessian may also supply $E_H$; taking the
 smaller of two proved remainder bounds is valid. These Hessian and $M$ claims
 apply to the exact squared-distance tape, not a residual-perturbed distance.
@@ -394,14 +405,22 @@ and an ordinary published search bound must satisfy
 A harness wrong-result tolerance is not a feasibility or optimality tolerance.
 In particular, proving that excluded points improve by less than the harness
 tolerance does not license fixing every variable or returning a zero-gap status.
-There is exactly the protocol's separate exception: an unpaid exact bound $m$
-requires a checked proof $f(x)\ge m$ for every exactly feasible point and an
-attaining witness of value $m$ satisfying the stored rows and bounds exactly,
-plus the native original-model check. The exception refuses if the solver
-already holds an incumbent below $m$ minus the protocol tolerance. A finite
-interval gap $[L,U]$ with $L<U$, an approximate stationary point, and an
-approximately feasible lift do not establish this exception. Partial bounds
-and all derived cuts continue to pay allowances.
+There is exactly the refined protocol's separate exception. The certificate
+must prove $f(x)\ge m$ for every exactly feasible point. Its witness is a rational
+point satisfying the stored rows and bounds exactly; the solver stores its
+binary64 rounding, which must pass the native original-model check. Verify
+\[
+ \operatorname{RU}(v-m)\le\min(\epsilon_{\rm obj},10^{-9})
+\]
+exactly or outward, including objective scaling, offsets and bound transport.
+The epsilon is never enlarged. An interval certificate with $L<U$ qualifies
+when its verified rational witness meets this absolute gap; exact attainment
+of $m$ is unnecessary. The native adapter publishes the unpaid bound only
+together with the stored witness and after verifying the actual cutoff/closure
+predicate. It refuses the exception when an existing incumbent is below $m$
+minus the protocol tolerance. If native storage, rounding or closure fails,
+only a separately certified paid bound may be published; partial bounds and
+all derived cuts continue to pay their allowance.
 
 Each adapter must derive its acceptance envelope from the actual predicate,
 stored row evaluation order, bounds, objective scaling and all relevant
@@ -426,7 +445,9 @@ segments. The original full objective, including eliminated linear objective
 columns, enters that correction.
 
 For SCIP, $S_{\rm acc}$ describes the transformed constraints and domains
-actually checked at publication time. Original rows are read for structure,
+actually checked at publication time. Include LP and relaxation solutions
+accepted after enforcement without a full recheck, and original-space solutions
+transferred after presolve through \texttt{misc/transorigsols}. Original rows are read for structure,
 not used as the numerical acceptance predicate. The final original-space check
 only warns; it does not reject an incumbent already accepted during solving.
 Gcd scaling, aggregation, multi-aggregation and bound changes must therefore be
@@ -709,24 +730,34 @@ allocating a large expansion. Keep a DAG rather than substituted tree copies.
 $0.05$ seconds, 200000 primitive-operation units and 64 MiB of private storage.
 Check deadlines between chunks of at most 64 primitive operations. Exact work
 has an independent bit-sensitive charge and a 4096-bit operand ceiling.
-For operands with $b$ and $c$ bits, addition charges $1+\lceil\max(b,c)/64\rceil$ units and multiplication or division charges the product of the two rounded-up limb counts; gcd iterations and every conversion are charged separately. A unit-price count of arbitrary rational operations is insufficient.
+Exact coefficient and polynomial results are charged by their numerator and
+denominator bit lengths; conversions are charged separately. No input can
+create an unbounded operand: 4096 bits is a hard refusal limit. The library
+charges each stored rational result by $1+\lceil b/64\rceil$ and caps the total
+at 500000; the wall deadline also covers the bounded-size internal gcd work.
 \item An admitted, useful complete bound unlocks at most
 $\min(1\text{ s},T/60)$ total initial action time. Further refinement, still
-within a single total cap of $\min(4\text{ s},T/15)$, requires a published
-improvement that removes at least one tenth of the then-known finite gap.
-Without a finite incumbent, allow the initial tranche only. Stop an unproductive
+within a single total cap of $\min(4\text{ s},T/15)$, requires an improvement of the complete internal cover that removes at least
+one tenth of the then-known finite certified gap.
+A certified objective upper enclosure at a feasible point supplies that gap.
+For the exact-optimum route, the first finite complete cover admits the initial
+tranche, while the candidate unpaid bound remains private until the complete
+witness and native closure checks succeed. Stop an unproductive
 tranche; no unchanged multiplier is certified again.
 \item Total refinement also stops at 65536 leaves, 128 MiB private memory,
-ten million interval primitive operations, or 500000 bit-sensitive exact-work units. The first
+320 million interval primitive operations, or 500000 bit-sensitive exact-work units. The first
 active limit wins. Reserving publication and cleanup work is mandatory.
 \end{itemize}
 
 The first probe may establish a finite bound when none existed. A useful bound
-must improve the maintained certified host bound; finding a plausible witness
+must improve the maintained certified cover bound; finding a plausible witness
 or merely recognizing a template does not unlock further spending. If a
 complete certificate cannot be prepared within the initial ceiling, the local
 throughput evidence must justify revising the common budget before measurement.
-The remedy is not a family-specific exception.
+The common operation cap is revised to 320 million from the measured
+throughput of the proof arithmetic. The exact-optimum attempt is admitted by
+a finite full cover, with a certified upper point enclosure before extension;
+this staging applies to every admitted expression, not a model family.
 
 Before admission, refusal leaves arguments, time\_limit, route budgets, model,
 variable order, caches, random state and solver parameters unchanged. Real wall
@@ -887,28 +918,85 @@ reason above. An unpaid bound on the exact reduced problem does not remove
 these obligations. The large static radial probe gain remains useful as
 potential dual progress after the mapped allowances are paid.
 
-No new completion is forecast from the first interval-only engine. The
-protocol's exact-bound exception is attainable on some simple admitted
-models: for example, the literal row-free \texttt{rbrock} objective
-$100(y-x^2)^2+(1-x)^2$ has the exact lower bound zero and the binary64 witness
-$(x,y)=(1,1)$. In SCIP the tight native carrier $z=0$ is also exactly feasible.
-The original native check and the incumbent-below-bound guard are still required.
-This model already finishes quickly and supplies a contract test, not new gain.
+The refined exception makes all seven row-free reduced kriging models,
+\texttt{red010} through \texttt{red500}, eligible for SCIP closure at its zero
+relative gap. These seven, including the two earlier tolerance tails, are the
+main SCIP completion opportunity. The engine must certify an absolute gap no
+larger than $\min(\epsilon_{\rm obj},10^{-9})$ within its shared budget. A
+binary64 free-input point is rational and lies in the exact box. Set its rational
+native carrier to an upward certified bound on the stored nonlinear expression;
+this satisfies the carrier inequality exactly. Include that carrier and every
+objective coefficient/offset in the witness value, then check original native
+feasibility, witness storage, the incumbent guard and native closure before
+publishing the unpaid bound. Measure this path on all seven models in Phase 2;
+source eligibility is not evidence that the target fits the time budget.
 
-The four reduced radial models unfinished on discopt main have no eliminated
-row residuals, making them the natural later completion candidates. However,
-our box search proves an interval gap, not that a witness attains its exact
-lower bound. No exact-optimum certificate or attaining native carrier witness
-has been established for any of those four. They are not credited with the
-exception merely because the pre-reader model has no rows. Developing such an
-attainment proof would be a later scope change; neither approximate stationarity
-nor interval widths below the requested gap proves exact equality. Ordinary
-paid-bound termination must continue to obey the host's requested gap, but it
-is not asserted here as a new completion result.
+The literal \texttt{rbrock} sum of squares still supplies an inexpensive exact
+regression at $(1,1)$ with carrier zero. The Gibbs models remain outside the
+initial benefit forecast. They may later use the exception with rational
+witnesses satisfying their linear balances and a certified absolute gap, since
+the exact positive box avoids the accepted-face singularity. Their witness
+construction and throughput are not part of the initial completion forecast.
 
-Thus the first testable benefit target is at least three materially better
-unfinished bounds, with early publication and the required integral improvement.
-The three block-only source candidates add later structural headroom only after
-their joint-range and domain proofs. Failure to establish any required native
-allowance, sign premise or acceptance map causes refusal of that publication,
-not a weaker certification contract.
+Discopt needs ordinary requested-gap termination on its four reduced models,
+not SCIP's exception. Its certified route must cover the relevant bound-expanded
+box and validate the returned witness and objective; it may then stop using
+discopt's ordinary absolute/relative gap test. The lifted and network targets
+remain bound-progress-only. The three block-only candidates add later headroom
+only after their joint-range and domain proofs. Any missing native allowance,
+sign premise or acceptance map causes refusal of that publication.
+
+\subsection{Phase 2 implementation boundary}
+
+The first native route is the row-free box route. SCIP recognizes and normalizes
+its objective carrier before ordinary presolvers change rows; it leaves the
+original row installed. The exact-optimum exception is its only publication
+path. Discopt solves a fresh representation and widens physical boxes to cover
+its native bound allowance, then uses ordinary absolute or relative termination.
+The seven reduced radial SCIP targets are measured at an absolute gap below
+$10^{-9}$; discopt's four unfinished reduced targets need its ordinary gap.
+The five Gibbs targets remain outside the initial benefit and may become
+eligible after their native domain contract is proved.
+
+The common library also implements constant-pivot source elimination and
+independent phase-block bounds with signed linking-row payment. The native
+adapters do not currently assert the missing acceptance contracts for lifted
+transcendental definitions or phase models. They refuse these native routes;
+unit activation of a source-model producer is not counted as a solver gain.
+A presolved gcd-scaled or aggregated premise row is refused unless mapped
+back with a proved error envelope. Variable pivots and KAN recovery remain
+later work; this is staging, not a mathematical obstruction.
+
+For the radial Taylor refinement the implementation uses a sharper global
+third-derivative norm bound. Write $b=a^2/3+\delta$ and $C=a(a^2-3b)$,
+$D=a^2b$. For a general radial term, differentiating
+$H=P I+P' r uu^T$ gives the safe bound $5|C|+7|D|/a$.
+For the base $b=a^2/3$, put $x=ar$, $A=a^3/3$. Then
+$k'''=A x(3-x)e^{-x}$ and $P'=Axe^{-x}$, so
+$|k'''|\le A$ and $|P'|\le A/2$.
+For $0\le x\le3$, $e^x\ge1+x+x^2/2\ge x(3-x)$;
+for $x\ge3$, $e^x\ge x^2/2+x^3/6\ge x(x-3)$.
+For a unit direction $v$, set $s=(u^Tv)^2$, $\alpha=k'''$,
+$\beta=P'$. The squared norm of the third tensor applied twice to $v$ is
+\[
+ \beta^2+2\beta(\alpha+\beta)s+
+ (\alpha^2-2\alpha\beta-3\beta^2)s^2.
+\]
+This is convex in $\alpha$, so it suffices to check $\alpha=\pm A$.
+At those endpoints its difference from $A^2$ factors as
+$(1-s)[A^2-\beta^2+(A^2-2\alpha\beta-3\beta^2)s]\ge0$
+when $|\beta|\le A/2$. Thus the Hessian is Lipschitz with constant $A$.
+The perturbation $\delta r^2e^{-ar}$ has $C=-3a\delta$,
+$D=a^2\delta$ and costs at most $22a|\delta|$. With the affine pullback,
+use
+\[
+ M_3=\sum_k |w_k|\,\|W_k\|_2^3
+       (a_k^3/3+22a_k|b_k-a_k^2/3|),
+ \qquad \|W_k\|_2\le\sqrt{\operatorname{tr}(W_k^TW_k)}.
+\]
+The cubic Taylor error is $M_3\|\rho\|_2^3/6$ plus the enclosed
+centre-Hessian rounding error. The proof uses the literal rounded coefficients;
+$C$ is not set to zero. Interval evaluation of the finite $vv^T/r$ factor
+keeps centre-containing cells bounded. Exact LDL decomposition expresses the
+stored nonnegative quadratic as weighted squares before point evaluation,
+avoiding cancellation at centres.
