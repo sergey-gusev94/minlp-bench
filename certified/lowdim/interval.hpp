@@ -92,10 +92,25 @@ inline I rational(const Q &q) {
    if (!std::isfinite(x))
       throw Refused();
    double l = x, h = x;
-   if (Q(x) > q)
-      l = down(x);
-   if (Q(x) < q)
-      h = up(x);
+   // Do not assume Boost's rational-to-double conversion is correctly rounded.
+   // Exact comparisons, including every subsequent neighbour, establish both
+   // endpoints. A poor conversion refuses rather than using an empirical ULP pad.
+   for (int j = 0; Q(l) > q; ++j) {
+      if (j == 16)
+         throw Refused();
+      tick();
+      l = down(l);
+      if (!std::isfinite(l))
+         throw Refused();
+   }
+   for (int j = 0; Q(h) < q; ++j) {
+      if (j == 16)
+         throw Refused();
+      tick();
+      h = up(h);
+      if (!std::isfinite(h))
+         throw Refused();
+   }
    return I(l, h);
 }
 inline I operator-(I a) {
@@ -143,6 +158,8 @@ inline I hull(I a, I b) {
 }
 inline I square(I a) {
    tick(2);
+   if (a.l == 0 && a.h == 0)
+      return I(0);
    double l = a.l <= 0 && a.h >= 0 ? 0 : std::max(0., down(std::min(a.l * a.l, a.h * a.h)));
    return I(l, up(std::max(a.l * a.l, a.h * a.h)));
 }
@@ -168,6 +185,8 @@ inline I power(I a, int n) {
  * library accuracy is assumed by the exp/log enclosures below. */
 inline I root(I a) {
    tick(10);
+   if (a.l == 0 && a.h == 0)
+      return I(0);
    if (a.l < 0)
       throw Refused();
    return I(a.l == 0 ? 0 : std::max(0., down(std::sqrt(a.l))), up(std::sqrt(a.h)));

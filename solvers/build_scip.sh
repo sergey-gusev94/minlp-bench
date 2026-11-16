@@ -17,5 +17,5 @@ cmake -S "$prefix/src" -B "$prefix/build" -DCMAKE_BUILD_TYPE=Release \
     -DSOPLEX_DIR="$soplex/lib/cmake/soplex" -DIPOPT=ON -DIPOPT_DIR="$deps" \
     -DPAPILO=ON -DPAPILO_DIR="$papilo/lib/cmake/papilo" \
     -DLOWDIM_SOURCE="$here/../certified/lowdim" -DZIMPL=OFF -DGMP=OFF -DMPFR=OFF -DREADLINE=OFF -DTPI=none
-cmake --build "$prefix/build" --target scip -j 16
+cmake --build "$prefix/build" --target scip -j "${CMAKE_BUILD_PARALLEL_LEVEL:-16}"
 "$prefix/build/bin/scip" -v

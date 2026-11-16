@@ -2,9 +2,7 @@
 #include <cassert>
 #include <iostream>
 using namespace lowdim;
-static bool contains(I a, Q x) {
-   return Q(a.l) <= x && x <= Q(a.h);
-}
+static bool contains(I a, Q x) { return Q(a.l) <= x && x <= Q(a.h); }
 static LDOutput run(std::vector<LDNode> &tape, int root, std::vector<double> &lo, std::vector<double> &hi,
                     std::vector<double> &point, std::vector<LDRow> rows = {}) {
    LDInput in{tape.data(),
@@ -44,6 +42,12 @@ int main() {
    I z = (I(2) - I(1)) / (I(2) + I(1));
    assert(z.l <= 1. / 3 && z.h >= 1. / 3);
    assert(root(I(0, 1)).l == 0);
+   Budget exponent_budget;
+   budget = &exponent_budget;
+   exp(I(-1024));
+   budget = nullptr;
+   assert(exponent_budget.ops >= 13); // exponent range reduction is charged
+
    // Natural, mean-value and Taylor bounds, including indefinite and singular
    // face systems. Unresolved faces retain a lower bound rather than vanish.
    Vec g{};
@@ -63,6 +67,30 @@ int main() {
    refused.point = point.data();
    ld_minimize(&in, &refused);
    assert(refused.status == LD_REFUSED && point[0] == 99);
+   // A host number cannot become a pruning incumbent. old_lower controls
+   // admission only, even when it is inconsistent with this source problem.
+   in.old_lower = 100;
+   in.probe_seconds = 0;
+   ld_minimize(&in, &refused);
+   assert(refused.lower <= 0 && refused.upper >= 0);
+   // An actual cover/upper crossing is a failed certificate, never clamped.
+   Program broken;
+   broken.d = 1;
+   broken.root = 1;
+   broken.nodes = t;
+   broken.box = {I(-1, 1)};
+   Search crossing(broken);
+   crossing.U = 0;
+   Cell bad;
+   bad.box[0] = I(-1, 1);
+   bad.lower = 1;
+   bool failed = false;
+   try {
+      crossing.bound(bad);
+   } catch (const std::logic_error &) {
+      failed = true;
+   }
+   assert(failed);
    // Constant-pivot core elimination is separate from native acceptance.
    // y=2*x, objective (y-1)^2; bounded decoder ensures an actual upper witness.
    t = {{LD_VAR, -1, -1, 0}, {LD_VAR, -1, -1, 1},    {LD_CONST, -1, -1, -2}, {LD_MUL, 2, 0, 0},
@@ -93,6 +121,13 @@ int main() {
    assert(stored.l > 0);
    I difference = K(stored) - K(q);
    assert(abs(difference).h <= (L * I(std::abs(p))).h + 1e-13);
+   bool negative_refused = false;
+   try {
+      K(I(-1e-10));
+   } catch (const Refused &) {
+      negative_refused = true;
+   }
+   assert(negative_refused);
    assert(Q(a.l) * Q(a.l) - 3 * Q(b.l) != 0); // rounded coefficients must stay literal
    // The radial Hessian enclosure remains finite on a cell containing a centre.
    Program radial;

@@ -1069,6 +1069,11 @@ Program prepare(const LDInput &in) {
          n.a = self(self, n.a, level + 1);
       if (n.op == LD_ADD || n.op == LD_MUL || n.op == LD_DIV)
          n.b = self(self, n.b, level + 1);
+      if (n.op == LD_MUL && n.a == n.b) {
+         n.op = LD_POW;
+         n.b = -1;
+         n.value = 2;
+      }
       if ((n.op == LD_ADD || n.op == LD_MUL) && n.a > n.b)
          std::swap(n.a, n.b);
       std::uint64_t bits;
@@ -1139,7 +1144,16 @@ extern "C" int ld_minimize(const LDInput *input, LDOutput *output) {
       s.remember(s.best);
       s.heap.push(first);
       committed = true;
-      state.admit(first.lower > input->old_lower);
+      bool hasexp = false, hasroot = false;
+      for (const auto &node : p.nodes) {
+         hasexp |= node.op == LD_EXP;
+         hasroot |= node.op == LD_SQRT;
+      }
+      // Only the radial-capable class receives the expensive action tranche.
+      // Generic boxes still get the same certified probe and cheap closure.
+      bool expensive = hasexp && hasroot;
+      if (expensive)
+         state.admit(first.lower > input->old_lower);
       if (first.lower > input->old_lower)
          s.f.prepare();
       auto initial_point = s.best;
@@ -1150,7 +1164,7 @@ extern "C" int ld_minimize(const LDInput *input, LDOutput *output) {
       s.heap.pop();
       s.heap.push(refined);
       first = refined;
-      if (std::isfinite(input->old_lower) && std::isfinite(s.U) &&
+      if (expensive && std::isfinite(input->old_lower) && std::isfinite(s.U) &&
           first.lower - input->old_lower >= .1 * (s.U - input->old_lower))
          state.extend();
       double initial = first.lower, last_polish = std::numeric_limits<double>::infinity();
@@ -1173,7 +1187,7 @@ extern "C" int ld_minimize(const LDInput *input, LDOutput *output) {
             last_polish = s.U;
             continue;
          }
-         if (std::isfinite(s.U) && lower - initial >= .1 * (s.U - initial))
+         if (expensive && std::isfinite(s.U) && lower - initial >= .1 * (s.U - initial))
             state.extend();
          auto parent = s.heap.top();
          if (parent.lower >= s.U) {
