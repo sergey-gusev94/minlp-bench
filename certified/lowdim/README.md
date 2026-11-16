@@ -44,3 +44,9 @@ Capture time is included in the action ceiling. SCIP reserves 0.005 seconds
 for witness publication and closure. Discopt reserves 0.5 seconds
 for native verification and publication. The phase producer uses only the
 initial min(1 s, T/60) tranche until its native progress premise is established.
+
+Native host capture separately caps 500000 logical work units for visits,
+incidences and reserved allocations; SCIP includes bit-sensitive carrier work.
+The shared backend probe caps 200000 primitive units within the same wall
+ceiling. Discopt refuses hybrid builder arenas and deterministic mode; a
+bounded scalar preflight precedes Rust conversion.
