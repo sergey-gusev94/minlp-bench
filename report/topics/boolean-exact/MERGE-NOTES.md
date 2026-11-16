@@ -1,4 +1,4 @@
-# Main adaptation after the baseline decision
+# Main adaptation after the incremental decision
 
 The solver branches keep their frozen-baseline ancestry. The decision run now uses the final candidate commit for both arms, with the inherited Boolean route on and only the level switch differing; it does not compare the whole feature against baseline. After an on or off (available) decision, adapt on each solver's main and measure the adaptation with main as base under PROTOCOL section 6. This plan describes that later integration; it does not claim it has happened.
 
@@ -16,6 +16,7 @@ For discopt:
 - Discopt #81 already checks the inherited route's native objective but returns gap zero. Keep the candidate's shared `_native_objective` implementation, used by both routes, and remove the duplicate inline implementation from main. Report the checked native value and actual relative gap, zero only when value and bound coincide. Update main's #81 expectations and retain both routes' absolute-epsilon and cancellation tests. This gap convention is part of the semantic adaptation and its measurement.
 - Put exact DP before frustrated-cycles preparation and other route-budget changes. Completion bypasses preparation; refusal preserves the original arguments and budgets. Test all four switch combinations on admitted, refused and nonmatching models.
 - Re-pin inline and worker frame fixtures to main, reconcile the two existing fixtures, and repeat the five ordinary-path timing controls against main. Run default-environment checks and the full switch-on suite.
+- Reconcile the budget-inventory entries with the final helper paths and expressions. Keep the 270 s cap visible in the bounded-carve inventory and keep the abort backstop's remaining wall-clock dependence in the residual slice count.
 
 For the main-based measurement:
 
