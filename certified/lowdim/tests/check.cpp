@@ -80,6 +80,20 @@ int main() {
    refused.point = point.data();
    ld_minimize(&in, &refused);
    assert(refused.status == LD_REFUSED && point[0] == 99);
+   // Unsupported floating-point modes refuse without touching the point.
+   in.probe_seconds = 0;
+   int rounding = std::fegetround();
+   std::fesetround(FE_UPWARD);
+   ld_minimize(&in, &refused);
+   std::fesetround(rounding);
+   assert(refused.status == LD_REFUSED && point[0] == 99);
+#if defined(__SSE2__)
+   auto control = _mm_getcsr();
+   _mm_setcsr(control | (1u << 15) | (1u << 6));
+   ld_minimize(&in, &refused);
+   _mm_setcsr(control);
+   assert(refused.status == LD_REFUSED && point[0] == 99);
+#endif
    // A host number cannot become a pruning incumbent. old_lower controls
    // admission only, even when it is inconsistent with this source problem.
    in.old_lower = 100;
