@@ -518,8 +518,9 @@ A conservative implemented linear envelope is
 \[
  \eta_h=\frac{\tau}{1-\tau}\max\{1,S_h,B_h+E_h\}+E_h
 \]
-for relative checks with \texttt{constraints/linear/checkrelmaxabs=FALSE}; for an
-absolute check use $\eta_h=\tau+E_h$. Here $E_h$ encloses native activity error
+for relative checks with \texttt{constraints/linear/checkrelmaxabs=FALSE} and
+the row's \texttt{checkabsolute} flag off. Rows with that flag on refuse: their
+absolute test includes an additional comparison epsilon. Here $E_h$ encloses native activity error
 and $\tau<1$ is the captured feasibility tolerance. This follows by bounding
 both the computed activity and every term used in the relative check by
 $B_h+E_h$, with an outward factor $1/(1-\tau)$. Nonlinear
@@ -621,8 +622,10 @@ not a list of admitted names. The capture is followed by a budgeted certificate 
 claim is made. Measure refusal cost on all of \texttt{full}.
 
 After full recognition, estimate storage and work with saturating counters
-before allocation. Cap the estimated dense table storage at 48 MiB and packed partition entries
-at 16 MiB; bounded structural capture and exact-number overhead are separate.
+before allocation. Cap the estimated dense table storage at 48 MiB and peak
+partition storage at 16 MiB. The latter includes container headers, spare
+capacity, integer objects and packing/gather arrays, rather than just packed
+entries. Bounded structural capture and exact-number overhead are separate.
 Cap the entire admitted computation at the smaller of 5 seconds and one tenth of supplied remaining time.
 The implemented stage caps are 50 million and 500 million work units; the
 deferred stage-3 design has a 100-million cap. A unit is
@@ -735,16 +738,25 @@ switch after an unavailable import does not enable the module. The optional
 wall-clock search refuses API, environment and ambient deterministic modes
 before spending any route budget.
 
-Apply the same bound-floor mechanism to a per-solve working model: add
-$\sum_c v_c\ge L$ as an ordinary retained affine row after preparing and
-checking the certificate. Keep the user's source model, source evaluator and
-original objective separately authoritative. Authenticate the working-row and
-integer-snapping map, and use the source checks on every candidate. The working
-copy must not cause an additional live ordinary-solve frame; construction and
-preparation return before the baseline solve starts. If a route cannot retain
-the row without preserving that source or frame contract, refuse and leave all
-arguments and route budgets unchanged. Handle missing or invalid host bounds
-before taking the monotone maximum with a retained certified floor.
+For the paid route, solve the caller's model without adding or replacing rows.
+After the ordinary solve, take the monotone maximum of a valid host bound and
+the certified floor; replace a missing or invalid host bound by that floor.
+Preparation returns before the baseline solve starts and adds no live ordinary
+solve frame. A failed post-solve source or floor check withdraws this feature's
+bound and returns the ordinary result unchanged. Unexpected preparation
+exceptions give a separate \texttt{internal-error} refusal and restore the
+original arguments, budgets and solve-depth context. Complete coordinate
+incidence is checked explicitly, so malformed incidence gives a structural
+refusal rather than relying on that exception boundary.
+
+Adding a retained affine floor to a copy of the model gave no additional final
+bound in the ten local paid-route solves and lost an incumbent on
+\texttt{sfacloc1\_4\_80}. The final-only route avoids that search perturbation;
+the added row is omitted unless later measurements establish a gain.
+The cold gate sweep outside the affected set measured 0.877 seconds maximum
+and 0.363 seconds at the 95th percentile, including native-validation imports.
+The feature remains class C. Non-algebraic rows now refuse before that import;
+the measured cold costs remain the applicable evidence until remeasured.
 
 Discopt \emph{does submit} a reconstructed stage-2 winner as an incumbent
 candidate through \texttt{Model.solve(initial\_solution=...)}, provided its
@@ -880,12 +892,20 @@ subject to the complete native certificate fitting its budget. The remaining
 case is tolerance-paid dual progress: eleven SCIP and sixteen discopt unfinished
 60-second targets have material bound headroom. These are forecasts, not measured
 solver speedups or a final default decision.
-The 60-second local discopt check exposes a primal cost on
-\texttt{sfacloc1\_4\_80}: switch off finds an incumbent of 11.2243943,
-whereas switch on finds none, while the bound improves from approximately zero
-to 5.1625947. The retained floor can change the ordinary primal search. Keep
-this model in the affected set and weigh the lost incumbent alongside the dual
-improvement in the protocol's progress and integral assessment. Stronger bounds
+The discarded discopt row exposed a primal cost on
+\texttt{sfacloc1\_4\_80}: switch off found an incumbent of 11.2243943,
+whereas switch on found none, while the bound improved from approximately zero
+to 5.1625947. A controlled check found the same loss with the row in either the
+source model or its copy; the copy alone retained an incumbent. This motivates
+the final-only paid route above. The model stays in the affected set.
+
+Local SCIP seed checks show that its retained paid row can also change search
+in both directions. On \texttt{sfacloc2\_2\_80}, seeds 0--2 take
+18.2, 36.6 and 49.4 seconds with the switch off, against 29.7, 48.8 seconds and
+the 60-second limit with it on. On \texttt{sfacloc2\_3\_80}, the on arm
+finishes at seeds 0, 2 and 3, while the baseline times out at seeds 0, 1 and 2;
+no paired baseline result is available at seed 3. Keep both models in the
+affected set and weigh these costs and gains in the decision. Stronger bounds
 alone do not establish an overall improvement or support a default recommendation.
 The split search is a budgeted strengthening; the full four-facility grid sweep
 is deferred until its incremental bound gain justifies its cost. The initial
