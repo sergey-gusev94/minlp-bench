@@ -11,8 +11,8 @@ measurement. A separate general separable-dual engine is unnecessary here.
 There is also a small revision worth making to the existing SCIP feature:
 restrict its default action to conditional capacity rows. That revision can
 recover the demonstrated perspective gains without applying the cuts to plain
-models. It is an extension of \texttt{shared-service-perspective}, with its own
-revision measurement; it is not evidence for the new station engine. Discopt's
+models. It is an extension of \texttt{shared-service-perspective}, declared as
+\texttt{shared-service-conditional} with its own affected set and measurement; it is not evidence for the new station engine. Discopt's
 existing feature should keep its current gate. Neither proposal changes a
 default before measurement.
 
@@ -57,7 +57,9 @@ The objective is
 The signs of $a,b,c_0$ are unrestricted. Utilizations have zero objective
 coefficient. Every row and variable must have exactly this ownership: station
 variables occur only in their station's rows, and assignments additionally
-occur in their own item equality. Every row must be classified. Extra
+occur in their own item equality. Every row must be classified. After station construction, each item row must
+contain exactly its own assignment columns, one per station, and no mode
+selector or other column. Counting classified rows and columns is insufficient. Extra
 couplings, nonlinear objectives, fixed binaries, unrecognized variable maps,
 mutable coefficients and unsupported acceptance routes refuse. The first
 adapter admits binary-valued integer columns with bounds exactly $[0,1]$.
@@ -226,7 +228,10 @@ binary64 values. SCIP may canonicalize its allocation or representation;
 the original coordinates must still match exactly. Recheck that stored
 point against the original model. Read its actual native objective with
 \texttt{SCIPgetSolTransObj}; include that value in $v^+$ after insertion.
-A duplicate or rejected submission refuses this route. Then check both native comparisons on stored values:
+A duplicate or rejected submission refuses this route. Repeat the incumbent
+guard after storage. Immediately before publication require
+\texttt{SCIPgetBestSol(scip) == storedwitness}; an exactly tied or slightly
+cheaper different configuration also refuses. Then check both native comparisons on stored values:
 \texttt{SCIPisGE(mminus, storedvalue)} and
 \texttt{SCIPisGE(mminus, SCIPgetCutoffbound(scip))}. Publish the unpaid
 bound only after both precision and native closure checks succeed. The
@@ -241,8 +246,9 @@ LP-based primal heuristics. SCIP's BEFORENODE heuristics have already run,
 so the guard can still refuse. Log every guard refusal separately: native
 SCIP incumbents lie about $0.05$--$0.12$ below the exact optimum on several
 models. The rational validator also checks exact integrality of every
-noncontinuous source column and every finite source bound, using SCIP's
-live infinity threshold. Count a retained native witness as an action
+noncontinuous source column and every finite original source bound, using
+\texttt{SCIPvarGetLbOriginal}/\texttt{UbOriginal} and SCIP's live infinity threshold.
+Presolve-tightened bounds do not replace the captured model bounds. Count a retained native witness as an action
 even if a later closure check refuses, and report exact finishes separately.
 Release the captured source plan before ordinary search resumes and include
 that cleanup in feature time. No variable bounds, source rows or objective
@@ -434,7 +440,15 @@ For example, checking $x+2y=0$ with tolerance $\epsilon$ permits
 residual $2\epsilon$ on the source $2x+4y=0$. Retain an exact affine map
 and bound its evaluation error for aggregated variables; if that map or
 the current premise cannot be certified, refuse paid publication.
-Revalidate after restarts and further transformations. The exact-optimum
+The initial separator accepts only direct active-column maps and complete
+current rows under exact positive proportionality. It qualifies their actual
+stored programs, including every packing column. It snapshots the full ordered
+program and every column status, type and bound. Before each insertion or
+cached-row replay, including after a restart, it refuses a changed program,
+aggregation, widened bound or increased epsilon. Bound tightening preserves
+the certified outer envelope. Revalidation shares the original work and clock
+budget. An unavailable aggregation map refuses; checking only selected mode
+columns is insufficient. The exact-optimum
 route instead proves the original mathematical model and still requires
 the native witness and objective checks above.
 
@@ -563,14 +577,16 @@ Implement bound progress only in discopt. The separation screen below uses its
 actual nonzero integrality margin; a complete proof that every incumbent
 and cutoff route snaps and rechecks binaries has not been established.
 No completion forecast may assume it. Compare the paid bound with main's
-already strengthened bound, not the old baseline's gap. Five unfinished
-perspective models exceed the screen's 0.5\% relative-bound-improvement
-cutoff over main.
+already strengthened bound, not the old baseline's gap. The revised screen exceeds its 0.5\% relative-bound-improvement cutoff on
+three unfinished perspective models against the saved Phase 1 main reference.
+The fresh main-based experiment below is the incremental check.
 Keep the existing broad perspective separator enabled. Place the oracle in a private
 \texttt{\_relax/shared\_service\_models.py} module, selected by
 \texttt{DISCOPT\_SHARED\_SERVICE\_MODELS=1}, initially default off.
-Replace the existing ownership wrapper at import time, keeping its baseline
-frame allocation. Preparation helpers return before ordinary recursive work. Reuse the source recognizer and original verifier contracts, not a
+Add a station step to main's existing \texttt{\_solve\_features} dispatcher,
+in both of its ownership bodies, before the broad perspective step. Preserve
+main's default-on features, source restoration and pinned frame allocation.
+Preparation helpers return before ordinary recursive work. Reuse the source recognizer and original verifier contracts, not a
 new wrapper around \texttt{Model.solve} or \texttt{solve\_model}.
 The helper returns before the ordinary solve starts. Switch-off and
 gate-refusal paths preserve baseline's complete active-frame fingerprint,
@@ -609,7 +625,15 @@ The budget is sensitive to this start: independent review probes of
 \texttt{sssd20-08} needed about 0.43 million nodes from a greedy cover
 but 5.0 million from big-M duals, beyond the two-million cap. These are
 proposal-kernel measurements, not a bound on certification cost. Keep the
-cap and refuse incomplete proofs. A separate setup cap of two million units charges scans, pattern copies and sparse LP construction before allocation or backend work. Source parsing and numerical qualification retain their smaller fixed limits. Native pricing setup is included in its deadline. Use cooperative deadlines of 2 seconds in SCIP and 5 seconds in discopt.
+cap and refuse incomplete proofs. A separate setup cap of two million units charges scans, pattern copies and sparse LP construction before allocation or backend work. Source parsing and numerical qualification retain their smaller fixed limits. Support construction, coefficient terms, integer-string conversions and
+recursive numerical evaluation check the budget inside their loops. Proposal
+simplex iterations consume the remaining setup allowance; both backends receive
+that deterministic iteration cap as well as a clock limit. Native pricing setup
+is included in its deadline. Use the same cooperative deadline of 2 seconds in
+both solvers, capped by the caller's remaining time. Optional backend availability
+is snapshotted without importing SciPy or the native backend; actual imports
+occur inside timed preparation. The activity marker includes the owner's
+module-import interval; the remaining deadline is not charged for it twice.
 Measure the complete feature time, including discovery, proof, native
 publication and cleanup; a native call or cleanup can overrun the deadline.
 Check the SCIP deadline immediately before storing the native witness.
@@ -736,8 +760,9 @@ these snapshots only. Live paid publication must rederive the envelope
 and refuse an unavailable aggregation or row map.
 
 The discopt screen uses the actual nonzero integrality margin $10^{-5}$,
-bound margins $10^{-6}+10^{-4}|b|$, and row allowance
-$10^{-6}\max(1,|\mathrm{rhs}|,\max_i|J_ix_i|)$. Dropping its stricter
+bound margins $10^{-6}+10^{-4}|b|$, and an outward maximum of
+the ordinary absolute row allowance $10^{-4}$ and the final verifier
+allowance $10^{-6}\max(1,|\mathrm{rhs}|,\max_i|J_ix_i|)$. Dropping its stricter
 distance cap gives an outer envelope. No all-route snapping claim is made.
 Service ceilings follow from the candidate cost plus one and the worst
 binary/service-bound objective contributions; they are not the candidate's
@@ -756,18 +781,26 @@ The paid competitor margin is negative on \texttt{sssd15-06},
 SCIP forms. The other nine are separated by this envelope. This changes
 neither the no-fixing contract nor the exact-optimum-bound route: a complete
 exact proof can close without tolerance separation between configurations.
-In discopt only three plain and two conditional profiles separate, and all
-26 paid LP gaps exceed $10^{-4}$. A completion forecast based on snapping
+In discopt no profile separates after including the ordinary absolute row
+allowance. The 26 paid LP relative gaps range from $9.29\,10^{-4}$ to
+$1.33\,10^{-3}$, all above $10^{-4}$. A completion forecast based on snapping
 or these paid bounds is unsupported.
 
-There is still a discopt progress route over current main: the paid bound
-improves the relative dual gap materially on
-\path{sssd12-05persp}, \path{sssd16-07persp},
-\path{sssd20-08persp}, \path{sssd22-08persp} and
-\path{sssd25-08persp}, by about 0.0055--0.0092 of the reference value. These five exceed the
-0.5\% screen cutoff; smaller improvements are not counted as targets.
-These are potential bound improvements, not measured candidate results.
-They justify a bounded progress-only port; they do not imply more finishes.
+The revised numerical screen forecasts bound progress over the saved Phase 1
+main reference on \path{sssd20-08persp}, \path{sssd22-08persp} and
+\path{sssd25-08persp}. These exceed the 0.5\% screen cutoff; smaller
+improvements are not targets. They are potential improvements, not measured
+candidate results. Main-based off/on measurements keep the broad perspective
+feature enabled in both arms. Earlier baseline comparisons credit much of the
+parent's benefit and are historical evidence only.
+
+The fresh 60-second local comparison completes 13 models with the station step
+off and 10 with it on. It gains no completion and loses three, including one
+clear loss. Two unfinished perspective models show material bound progress:
+\path{sssd12-05persp} and \path{sssd20-08persp}. The other two screen targets
+refuse at the two-second budget. These local timings support no server
+decision, but they do not support enabling the discopt step by default.
+No configuration is fixed, and no paid bound is used as an exact-optimum claim.
 The warm-start numerical pricing pass uses at most 656880 nodes among the
 thirteen datasets. That is not a bound on exact-arithmetic certification
 or on the complete producer's search cost.
@@ -805,7 +838,12 @@ unsupported constraints, mutation after a saved solve method, nesting,
 exceptions and restarts. Test that rejected attempts leave model, arguments
 and budgets unchanged. Discopt's pinned baseline frame-layout test and
 baseline/off/on timing controls on the five specified NLP-heavy models are
-mandatory. SCIP off and rejected-on controls must reproduce nodes and LP
+mandatory. SCIP publication fault tests must fail when the rounded native check, either
+native objective enclosure, stored-coordinate lookup/recheck, post-storage
+guard, best-witness identity or either closure comparison is removed. Test
+corrupted certificate rows, original bounds and objectives. Include the
+aggregated packing cancellation and multi-station absolute-tolerance cases.
+SCIP off and rejected-on controls must reproduce nodes and LP
 iterations in a timing-independent solve.
 
 For the gate revision, compare the retained perspective rows with the broad
@@ -816,3 +854,9 @@ bounds; a changed completion is not evidence if its bound is weaker through
 a tolerance change. Follow the protocol's local suites, full outside-set
 identity/cost checks and queued decision process. No server experiment,
 solver implementation or default change belongs to Phase~1.
+
+\paragraph{Local validation limits.}
+The Phase 2 delta memo indexes the final builds, main-based discopt measurement
+and local checks. SCIP's two-second deadline is cooperative: native work and
+cleanup can overrun slightly, and slower cores can turn near-deadline exact
+closures into refusals. Local timings do not establish a server decision.
