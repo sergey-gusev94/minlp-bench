@@ -19,11 +19,17 @@ feasibility tolerance. A row test has three outcomes: satisfied exactly, the poi
 accepted; violated by more than the tolerance, the point may be excluded; anything in
 between, the whole attempt refuses and changes nothing. Exact tests on stored decimal data
 otherwise exclude points the solver accepts. One exception: a feature that proves the optimum
-may publish the exact objective bound m without a tolerance allowance. It needs a checked
-certificate that every exactly feasible point has objective at least m, and a witness of value m
-that satisfies the stored rows exactly and passes the solver's own check of the original model.
-It refuses if the solver already holds an incumbent below m minus the tolerance. Partial bounds
-and derived cuts still pay their allowance or refuse.
+may publish an objective bound m without a tolerance allowance. It needs a checked certificate
+that every exactly feasible point has objective at least m, and a witness: a rational point that
+satisfies the stored rows exactly, whose binary64 rounding (the point the solver stores) passes the
+solver's own check of the original model, with value v such
+that v - m is at most the solver's absolute objective-comparison epsilon (at most 1e-9), verified
+in exact or outward-rounded arithmetic in the solver's own objective units, including the transport
+of m. The result is reported as optimal within that precision. The epsilon is never enlarged to
+make this work. The bound is published only together with the stored witness, after checking
+that the solver will close on it; otherwise only a paid bound is published. It refuses if the
+solver already holds an incumbent below m minus the tolerance.
+Partial bounds and derived cuts still pay their allowance or refuse.
 
 ## 1. Where things live
 
