@@ -29,14 +29,18 @@ solution methods}, European Journal of Operational Research 268 (2018),
 \section{Mathematics}
 \subsection{Source model and structural gate}
 
-After negating maximization, the complete objective is
+The mathematics negates maximization. The first plugins keep their simpler
+minimization-only gate; a future maximization implementation must publish
+$-(\lceil L\rceil-E)$ in original space, not $\lceil L\rceil-E$.
+The complete minimized objective is
 \begin{equation}\label{onehot-transport-floor:objective-v2}
  f(x)=c+\sum_v e_vx_v+\sum_{u<v}q_{uv}x_ux_v,\qquad x\in\{0,1\}^{V}.
 \end{equation}
 Here $q_{vu}=q_{uv}$ and $q_{vv}=0$ are notation for full product coefficients,
 not Hessian entries. Missing products cost zero. The first version requires
 integral stored coefficients, constants, row coefficients and finite sides.
-Binary variables and integer variables with bounds $[0,1]$ are supported.
+Binary and integer variables are supported only when their original bounds
+are exactly $[0,1]$. Fixed or narrower domains refuse this first route.
 Squares, foreign nonlinear terms, nonlinear side rows and other continuous
 variables refuse, except for one objective carrier. A carrier must occur only
 in its private epigraph/equality row for $f$ and as the unit linear objective;
@@ -118,7 +122,8 @@ remain in the other variables' transports. Their fractional use is a valid
 relaxation. There is no sparse fill-in or invented coefficient.
 
 For each conditioned $v$ and inequality component require exactly
-$q_{v,(k,l)}=\alpha_k+\beta_kd_l$ on \emph{every original cell}.
+$q_{v,(k,l)}=\alpha_k+\beta_kd_l$ on \emph{every original cell of the remaining items}: remove item $i$
+from its component before this test, and retain all items of other components.
 Choose a reference bin, subtract its entry in each row, take one nonzero
 row of differences as $d$, determine each $\beta_k$ from one nonzero
 coordinate, and verify every cell. If all differences vanish, use
@@ -142,9 +147,11 @@ The nonnegative-capacity and total-supply conditions are necessary and
 sufficient for feasibility on a complete grid. Negative factors are allowed;
 the dummy must occupy its sorted position among them.
 \end{proof}
-An empty remaining component contributes zero. Negative residual capacity,
-insufficient capacity or an empty private master refuses, unless impossibility
-of that conditioning is separately proved. Missing cells, outside options,
+An empty remaining component contributes zero, provided its residual
+capacities are nonnegative. A negative residual capacity or insufficient
+total capacity already proves that the conditioned option is impossible:
+omit it from the private master. Refuse only for an empty master, structural
+failure, or failure to certify the calculation. Missing cells, outside options,
 bin-dependent weights and non-rank-one inequality costs refuse. Omitting an
 overweight cell inside another conditioning's greedy transport is forbidden.
 
@@ -193,6 +200,11 @@ which is at least its shortest-path minimum. Every feasible path is a leaf of
 finite prefix enumeration; a pruned subtree cannot improve $U$. Integer leaf
 values justify the ceiling. No sign condition is used.
 \end{proof}
+Here $U$ is the exact integer source value of a complete path evaluated and
+checked by this search. A native solver incumbent is only a proposal until
+its binary path and source value are checked exactly; its tolerance-accepted
+carrier value never sets $U$.
+
 Precomputation takes $O(|V|(|V|+|N|))$ time and $O(|V||N|)$ storage.
 Update $A$ in $O(|V|)$ per extension; each bound takes one DAG pass. Order
 children by bounds, and evaluate the bound-minimizing completion as a checked
@@ -218,18 +230,34 @@ The original route requires a complete pair-only objective
 \[
  f(x)=\sum_{\{g,h\}\in E}\sum_{a,b}(m_{gh}+w_{gh}|a-b|)x_{ga}x_{hb},\quad w_{gh}>0,
 \]
-with a verified common label order and connected group graph. Let
+with a verified common label order and connected group graph. Recognition may
+propose orders, but must then check every stored cross-block cell exactly
+against $m_{gh}+w_{gh}|a-b|$, check $w_{gh}>0$, and verify the same order
+(up to a propagated reversal) at every occurrence of a group. Missing or
+inconsistent cells refuse. No unary or within-group terms are allowed in this
+route. Let
 $M=\sum_E m_{gh}$. A capacity family with total weight $W$ and capacity at
-most $C>0$ forces $q=\lceil W/C\rceil$ distinct labels. A spanning tree with
-bottleneck $\lambda$ gives $f\ge M+\lambda(q-1)$.
+most $C>0$ forces $p=\lceil W/C\rceil$ distinct labels. Such a family has one row for
+every common label, the same nonempty group set, and the same positive group
+weights across those rows, each capacity at most $C$. A spanning tree with
+bottleneck $\lambda$ gives $f\ge M+\lambda(p-1)$.
 \begin{proof}
 Selected labels give $f=M+\sum_Ew_{gh}|\ell_g-\ell_h|$. Summing occupied
-capacity rows yields $W\le kC$. At every integer threshold strictly between
-the smallest and largest label the tree crosses a nontrivial cut, contributing
-at least $\lambda$. There are at least $k-1\ge q-1$ thresholds.
+capacity rows yields $W\le kC$, where $k$ is the number of distinct
+selected labels. For each integer threshold
+$\min_g\ell_g\le t<\max_g\ell_g$, the cut $\{g:\ell_g>t\}$ is nontrivial
+and the tree crosses it, contributing at least $\lambda$. There are exactly
+$\max_g\ell_g-\min_g\ell_g\ge k-1\ge p-1$ thresholds.
 \end{proof}
-Retain the original exact label verification, robust capacity checks, work
-limits and numerical weakening. Use a maximum-bottleneck spanning tree.
+Use a maximum-bottleneck spanning tree. The new scalar consumer applies the
+row-rounding and objective weakening contract below to this separate exact
+certificate as well. SCIP also retains the earlier presolver's direct span
+route: it checks $W(1-p\varepsilon)>(p-1)(C+2\varepsilon\max(1,C))$ for
+$p>1$, and subtracts $5\varepsilon(S+|M+\lambda(p-1)|+1)$, followed by a
+step downward, where $S$ is its absolute source pair-coefficient sum. Its
+bounded expression grammar, checked global rows, exact label verification and
+counted work limits remain required; the conditional extension does not widen
+that route's gate.
 The revision takes the maximum of separately weakened bounds, never their sum.
 
 \section{Numerical contract}
@@ -259,7 +287,9 @@ separately. This is a strict, outward-certified comparison.
 
 For SCIP's relative linear check an envelope includes
 $\varepsilon\max(1,|b|)/(1-\varepsilon)$ and, for its zero-side maximum-term
-acceptance branch, $\varepsilon\max(1,\max_v|a_v|(1+\delta))$. Take the maximum
+acceptance branch, $\varepsilon\max(1,\max_v|a_v|(1+\delta))$.
+When \texttt{checkrelmaxabs} is enabled, also include the noise acceptance
+$10^{-15}\max(1,\max_v|a_v|(1+\delta))$ for nonzero sides too. Take the maximum
 of all applicable branches, plus evaluation error. The inspected nonlinear
 carrier check uses absolute residual; verify its actual setting. Discopt's
 inspected primal checker requires absolute residual at most $10^{-4}$ and
@@ -276,6 +306,15 @@ Every accepted original objective is at least $\lceil L\rceil-E$.
 Compute $E$ upward and publish that difference downward. Ceiling comes before
 weakening. Include within-item products discarded by the exact oracle. There
 is no $\sum|g_v|$ allowance because no minorant row is installed.
+
+For a SCIP carrier expression whose native error is at most
+$\gamma(S+|z|)$, avoid assuming an a-priori finite bound on $z$. Put
+$a=\lceil L\rceil-E_{\rm perturb}-\tau_z$ and solve the error inequality:
+a valid published bound is $a-\gamma(S+|a|)/(1-\gamma)$. The source walk
+requires one unit carrier occurrence. Direct-objective discopt has no carrier
+term; it uses one full ulp per operation to cover every IEEE rounding direction.
+The spare operations in the error budget also dominate the total possible
+underflow error for these bounded integer sum/product programs.
 
 Evaluation error comes from the actual operation graph, not merely its
 collected polynomial. A conservative screen for these sum/product programs is
@@ -299,14 +338,20 @@ original and transformed tolerance-feasible sets. The proved scalar contract
 is for the original model. Any transformed incumbent below it must be
 rechecked against original rows and objective before completion can be claimed;
 inconsistent publication refuses rather than silently clipping a contradiction.
+A later native incumbent below the retained scalar is reported and counted
+separately, source-rechecked, and receives no completion-gain credit. The
+exact bound remains valid; transformed acceptance may admit an artefact that
+the original contract excludes. On a completed search compare external-space
+values, allowing one conversion ulp, so internal bound conversion alone
+cannot cause an inconsistency refusal.
 
 A completed DAG search has a different certificate: the exact optimum and an
 exact feasible attainer. SCIP must check it with both \texttt{SCIPcheckSol}
 and \texttt{SCIPcheckSolOrig}, store it, verify an incumbent of that original
 value exists, then publish the exact bound. No objective-integrality promise
-is made for an epigraph carrier. If the scalar API cannot close the root, the
-established checked-attainer then exact-carrier-bound route is permitted only
-for completed searches. Discopt independently verifies the point, source
+is made for an epigraph carrier. After storing the checked attainer and scalar, the completed exact proof
+permits a presolve cutoff: no path improves the incumbent. Partial certificates
+never take this completion route and never tighten the carrier. Discopt independently verifies the point, source
 objective and every original row, then returns matching objective and bound.
 An accepted near-feasible point cannot replace the exact attainer.
 
@@ -421,16 +466,16 @@ one process/thread, including OSiL input. This supports six possible new
 60-second completions per solver, not six measured clear gains. All completion
 evidence comes from one synthetic DAG family. No grid completion is predicted.
 
-\section{Implementation plan}
+\section{Solver integration}
 
 \paragraph{SCIP.}
 Revise \texttt{src/scip/presol\_onehotfloor.c}, placing exact conditional
 arithmetic and DAG search in a cohesive C++ implementation/helper. Retain
 plugin \texttt{onehotfloor} and master parameter
 \texttt{presolving/\allowbreak onehotfloor/\allowbreak enabled}.
-Add a default-off \texttt{presolving/\allowbreak onehotfloor/\allowbreak conditioned}
-parameter on the main-based revision, leaving the existing span route as the
-reference. Candidate options set both true. Read original rows before presolve
+The baseline-based implementation uses this single default-off switch for
+both routes. Candidate options set it true; the complete earlier span route
+is included in the branch. Read original rows before presolve
 transformations and check ownership/current bounds before publication. Compare
 the revision against current main with its other feature defaults unchanged.
 Keep the existing span fallback and its complete contract. Report one feature
@@ -455,13 +500,13 @@ keeps the incumbent, recomputes gap and runs ordinary certificate-withholding
 checks. Handle absent/nonfinite/invalid native bounds, contradictions, early
 errors and repeated solves without leaking a certificate across models. A
 bound alone never upgrades an error to optimal. Complete DAG search can return
-before ordinary solving. Partial search falls back with its scalar and checked
-incumbent. Enable no general cut-pool or other solver behavior as a side effect.
+before ordinary solving. Partial search falls back with its scalar; its private path incumbent is
+not injected into the ordinary solve. Enable no general cut-pool or other solver behavior as a side effect.
 
 \paragraph{Class and budgets.}
 Class C: extraction or exact search can cost seconds even without a completion;
 a counted budget alone does not establish class G outside-set cost. Cheap
-domain/affine-row screens precede quadratic extraction. Proposed ceilings:
+domain/affine-row screens precede quadratic extraction. Resource ceilings:
 eight million visited source nodes/entries, twenty million exact oracle
 operations, 512-bit rational intermediates, and $10^8$ DAG arc relaxations
 including precomputation. Check allocations against remaining work before
@@ -509,13 +554,18 @@ only the saved baseline failures allowed.
 \end{enumerate}
 
 \paragraph{Recommendation and overlap.}
-Implement in both solvers after the math panel. Do not count the existing SCIP
+Use the same certificate construction in both solvers. Do not count the existing SCIP
 span floor again. One-hot RLT overlaps on door/assignment models: take maxima
 and measure against main, not the sum of historical gains. Both door bounds
 in the specified main remain below this certificate; an older isolated RLT arm
 is not the current comparison. Binary aliases must follow the original DAG
 attempt. The cardinality-core and semi-assignment routes receive no completion
 credit here. Split optimization, general min-cost flow, sparse grids, node-local
-assignment floors, path side-row search and continuous-definition substitution
+assignment floors, a bin-capacity transport master over $g$, path side-row
+search and continuous-definition substitution
 are deferred until data justify their contracts. No currently available Phase 1
 memo establishes a direct overlap with this first structural set.
+
+A bin-capacity master is a valid stronger relaxation than the product of
+item simplices, but requires an additional certified transport optimization.
+It is deferred; the current evidence already justifies the simpler master.
