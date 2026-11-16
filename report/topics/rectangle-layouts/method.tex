@@ -1,18 +1,20 @@
 \section{Scope and proposed capability}
 
-This is an unmeasured design for placing fixed-size rectangles with separable
+This method places fixed-size rectangles with separable
 location costs and Manhattan connection costs. A small search chooses a relative
 position for conflicting pairs. Every partial choice leaves two independent
 convex problems, one per axis. Independently checked dual values bound the
-unfinished search. Splitting location costs among pairs supplies a second bound
-that prices separations before the search chooses them.
+unfinished search. Splitting location costs among pairs supplies a further bound
+that can price separations before the search chooses them; this extension is
+deferred in the first implementation.
 
 The proposed topic is new. On/off hull forms change the representation of a
 disjunction; this method searches its geometric alternatives. Zero-slack
 dissection layouts instead use area equalities and variable dimensions. Neither
 is an earlier version of this capability. Existing finite-fiber methods require
 a finite core with forced continuous lifts; the continuous coordinates here
-remain optimization variables. No solver implementation or decision run exists.
+remain optimization variables. The first implementation uses complete exact-data
+certificates only. No server decision run exists.
 
 \section{Model and structural gate}
 
@@ -224,48 +226,36 @@ infeasibility justifies closing it there. The canonical cover in each domain
 uses that domain's separation constants, including its vertical overlap band.
 Thus an exact search cannot silently remove newly feasible relaxed layouts.
 
-\subsection{Complete exact-optimum certificate}
+\subsection{Certificate within objective-comparison precision}
 
-The protocol's exact-bound exception applies only after an independent
-checker establishes both of the following:
-\begin{enumerate}
- \item A finite branch cover contains every exactly feasible point of the
-       stored model. Every terminal piece has a verified lower bound at least
-       $m$, or a verified exact infeasibility certificate. Covering children,
-       inherited bounds and every earlier prune are included in the check.
- \item A witness $w^*$ has objective exactly $m$, satisfies every stored row,
-       bound and integrality condition exactly, and passes SCIP's
-       original-model check. The native representation and objective pricing
-       are checked as well; a merely tolerance-feasible replacement is not
-       this witness.
-\end{enumerate}
-The first condition gives $f(w)\ge m$ for every exactly feasible $w$; the
-second gives $\mathrm{OPT}\le f(w^*)=m$. Therefore
-$\mathrm{OPT}=m$. Only this result can publish $m$ without paying the
-acceptance allowance. A small floating gap, agreement with a reference value,
-or completion of an approximate search establishes neither condition.
+The refined protocol exception permits a certified lower bound $m\le\mathrm{OPT}$
+and an exactly feasible double witness with exact stored-model value $v$, rather
+than requiring a representable exact optimizer. An independent checker must
+verify a complete exact-data branch cover, every terminal lower bound or
+infeasibility certificate, and all stored rows, bounds and integrality of the
+actual double witness in rational arithmetic. The witness must also pass SCIP's
+original-model and current native checks. Approximate search and active sets
+are proposals only; rational KKT verification or outward dual evaluation owns
+the lower bounds. An unresolved terminal piece remains in the proof frontier.
 
-Use floating search and active sets only as proposals. Reconstruct rational
-KKT candidates on competitive terminal pieces, solve their candidate active
-linear systems with bounded rational elimination, and verify all primal
-inequalities, multiplier signs, L1 subgradient domains and complementarity.
-Equivalently check that the exact scalar minima in
-\eqref{rectangle:axisdual} equal the proposed primal values. This gives
-exact leaf duals even when outward floating evaluation has a small residual.
-Other pieces may use outward-rounded dual bounds if they already exceed $m$.
-If a leaf lower bound is below $m$, refine it or retain it as unresolved;
-do not promote a relative-gap prune into an exact proof. A rational witness
-must also meet the native-check requirement after representation; inability
-to do so refuses this output, even if a rational optimizer is known.
-
-Before publication re-read SCIP's incumbent and compare it with $m$ in the
-owning objective space. Refuse the unpaid output if it lies below
-$m-\epsilon_{\rm obj}$, where $\epsilon_{\rm obj}$ is SCIP's actual
-objective-comparison tolerance transported to original units, not the
-benchmark's reference-comparison tolerance. Never delete or raise that
-incumbent. On any missing certificate, witness failure, contradiction or
-interruption, only the separately verified paid frontier remains eligible
-for publication.
+Transport the lower bound downward and the witness value upward through SCIP's
+actual objective offset and scale, using exact or outward-rounded arithmetic.
+In transformed objective units require
+\[
+ 0\le v_{\rm up}-m_{\rm down}
+       \le\min\{\texttt{numerics/epsilon},10^{-9}\}.
+\]
+Verify this enclosure and SCIP's own comparison predicate on the actual
+transported bound and repriced incumbent. Never enlarge epsilon. Re-read any
+existing incumbent and refuse if it lies below $m$ minus the owning tolerance.
+On success report ``optimal within objective-comparison precision'', retaining
+the honest bound and objective. A nonrepresentable optimizer is harmless if a
+nearby exactly feasible double point meets these tests. Construct that point
+by rounding connected active-difference blocks together, lifting binaries and
+copies exactly, and rounding distance/epigraph auxiliaries upward. Check the
+rational stored model on those double coordinates, not on a different rational
+optimizer. Failure, interruption or a wider gap permits only an independently
+paid partial bound; it never authorizes unpaid partial publication or fixing.
 
 \section{Objective-share pair bounds}
 
@@ -338,6 +328,8 @@ acceptance frontier.
 
 \subsection{Acceptance relaxation}
 
+The following envelope is the contract for paid partial outputs. The first
+adapters do not claim to establish it and leave paid publication disabled.
 Preserve every original row and the original objective check. For each stored
 source row $a^Tw\le b$, certify a number $T_r$ such that every point
 accepted by that solver satisfies the exact inequality
@@ -486,8 +478,10 @@ interval endpoint. Exact pair checks must never floor a small coefficient.
 
 Clip proposed multipliers to their exact domains. Nonfinite multipliers or
 an overflow refuse that certificate; a nonfinite computed bound becomes
-$-\infty$, never a cutoff. Rational size limits are checked before an
-operation. Exhaustion retains the previous valid bound. Subnormal handling,
+$-\infty$, never a cutoff. Rational size and work are checked at bounded accumulation checkpoints
+before a value is admitted to a certificate. Reconstruction can form larger
+intermediate values within a dimension-bounded pass. Exhaustion retains the
+previous valid bound. Subnormal handling,
 round-to-nearest operations without contraction, and outward rounding are
 verified on the server platform as well as locally. Unsupported arithmetic
 refuses before publishing anything.
@@ -580,228 +574,182 @@ progress alone also cannot meet the protocol's three-instance progress route.
 The two possible completions justify the tightly bounded exact experiment;
 they are conditional, not a speed forecast.
 
-\section{Implementation plan and tests}
+\section{Implementation and local verification}
 
-\subsection{Budgets and affected set}
+\subsection{Checked convex proposals and terminal pieces}
 
-Proposed class G, conditional on a bounded recognizer and measured gate cost.
-The initial raw caps are 4096 variables, 8192 rows and 32768 stored matrix or
-expression entries; every scan, including duplicates and unsuccessful matching,
-is charged before allocation. At most 16 coordinates per axis, 120 groups and
-120 attraction pairs per axis are admitted. Limit exact operands to 16384 bits.
-Use indexed incidence and a 200000-operation recognition allowance rather
-than scans of candidate row combinations. Exceeding any cap refuses.
-The census includes all fourteen within these caps; it conservatively rejects
-large input files before expansion. No family identifier enters recognition.
-Declare A as models passing the full structural recognizer, independently of
-whether the search finishes; both source-census sets have size fourteen.
-Acceptance-rule or callback refusals still need reporting as nonactions on A.
+The native coordinate engine proposes primal coordinates and multipliers;
+it has no proof authority. Every proposed dual is clipped to its exact domain
+and independently evaluated with rational arithmetic on the stored binary64
+data. Exact synchronous difference-constraint rounds certify empty pieces.
+A failed proposal, arithmetic exhaustion or interrupted branch returns unknown.
+The active parent remains represented until all covering children have been
+inserted. The final minimum includes every unresolved terminal bound and the
+incumbent's own piece. Only a complete cover can enter the precision route.
 
-The initial search allows 4096 processed maps, one million dual coordinate
-updates, 100000 polygon certificates, 65536 retained nodes and 64 MiB of
-feature state. These are untuned work safeguards, shared across instances.
-Eight sweeps are a warm-started node allowance: inherit connection and row
-multipliers from the parent, initialize only new rows to zero, and reuse
-unchanged axis problems. Cold roots and competitive terminal pieces may use
-up to 32 sweeps, with all extra work charged to the same global limits.
-An unfinished leaf retains its bound. Exact KKT recovery and independent
-proof replay are also charged; the eight-sweep estimate is not a certificate
-of their accuracy. Pair ascent is capped at 128 root sweeps;
-at later nodes perform at most one warm-started sweep using the restricted
-alternatives. All work shares the global counters. First use a deterministic
-largest normalized-overlap rule with index tie breaking, not costly strong
-branching. Best-first processing uses inherited bounds and deterministic ties.
-Discopt retains the two-second emergency ceiling. SCIP instead has a
-five-millisecond total feature-work ceiling, including recognition, search,
-paid-bound construction, witness checks and exact-proof verification. Check
-its deadline before every bounded arithmetic batch and native check; reserve
-the measured worst-case cost of the final native check before starting it.
-If that reserve is unavailable, retain the paid result or refuse. Do not
-start an opaque QP/NLP solve or an uninterruptible proof pass. Stop at the
-first exhausted time, work or memory counter, retaining the in-process node.
+For a competitive terminal piece, use the proposed active bounds, difference
+rows and L1 ties to build connected blocks with exact offsets. Write each
+coordinate as $p_i=t_b+o_i$ and minimize the resulting block quadratics in
+rational arithmetic. This produces a candidate, not a certificate. Recover
+multipliers by a bounded rational transshipment calculation: tied attraction
+edges have flow in $[-w,w]$, tight difference rows have nonnegative flow, and
+active coordinate bounds have the appropriate signed flow to a fixed root.
+Non-tied L1 edges use their exact sign. Independently evaluate the scalar dual
+again and require equality with the exactly feasible primal objective. Weak
+duality then certifies the convex piece, even with dependent tight rows.
+Failure retains its previous checked bound.
 
-The SCIP ceiling is a generic overhead safeguard, not an instance selector.
-Across the twelve stored baseline completions it permits at most 0.060 seconds
-of feature work in total; at the fastest completion of 0.77 seconds, the
-additive ceiling is 0.65\%. The shifted finished-pair time-ratio ceiling,
-computed from their stored times with this additive cost, is below 1.002.
-Thus an unsuccessful attempt cannot add the previous two-second delay to a
-fast solve. These are budget calculations, not timing measurements. Timer
-granularity, pre-emption and the last bounded operation can overshoot a
-deadline; the measured adapter must keep total overhead within this envelope
-on all twelve in full local solves, or lower its admission cap/skip the
-attempt. Recognition-only refusal has the same cap. Do not increase the
-SCIP ceiling to rescue a target. Whether the compiled exact proof fits it
-remains an admission test; the Python prototype establishes no such timing.
+Round each active-offset block on a common binary lattice, preserving its
+exact differences when representable. Anchored blocks keep their exact bound.
+Check every box and selected difference again; failure refuses. Lift selected
+binaries to zero or one, selected copies to their coordinate, inactive copies
+to zero, and distance/epigraph auxiliaries upward. The final rational check
+uses these actual double coordinates in every stored source row, not the
+unrounded rational optimizer. An outward lower-bound transport, the exact
+witness value and native repricing must all fit the epsilon enclosure above.
 
-\subsection{SCIP}
+\subsection{Gate, budget and affected set}
 
-Add \texttt{presol\_rectanglelayouts.cpp}, one first-round presolver behind
-\path{presolving/rectanglelayouts/enabled=FALSE}. Decode the original problem
-using the reader's epigraph convention; gate current/original correspondence,
-model generation, cancellation and compatible solve state before any action.
-Refuse active pricing, decomposition, unsupported callbacks and exact solving
-mode until supported, using semantic checks rather than a closed plugin list.
-Register no relaxator and claim no nonlinear-handler enforcement.
+Declare class G, conditional on the full-set gate measurements. A is the set
+passing the complete structural recognizer, independently of search success.
+The source census has fourteen models. The recognizers classify every source
+row, variable, objective term and copy. They use no names or reference values.
+SCIP admits at most 4096 variables, 8192 rows, 32768 stored linear entries and
+32768 expression visits, with expression depth at most 64. Discopt uses an
+iterative expression walk, depth at most 4096, 200000 capture visits and at most
+32 MiB of stored polynomial terms. Binary expression sums from a reader need
+not have shallow trees. Unsupported expression types and non-algebraic rows
+refuse. Polynomial expansion is limited to 4096 terms and degree two.
+Both admit at most sixteen coordinates per axis, 120 four-way groups,
+240 attraction edges and 240 current difference rows.
 
-The core is a self-contained C++ dual-coordinate engine with outward
-certificates and bounded Boost rationals. After verifying a complete exact
-cover, an attaining stored-row-exact witness and its native original/current
-checks, apply the incumbent contradiction guard above and publish the
-downward representation of $m$ without an acceptance allowance. Submit that
-witness and verify that the published lower bound and native cutoff meet
-SCIP's actual pruning comparison. Otherwise claim no completion. An exact
-rational optimum with a failed native representation/check is not success.
-If any exact-proof condition fails, publish only an improved paid bound from
-the separately retained acceptance frontier. Both paths use
-\texttt{SCIPupdateLocalDualbound}, whose public contract permits presolving
-and takes original objective units. This avoids an approximate dual reduction
-and a new global relaxation scheduler. The epoch-3 objective-space fix is
-required; do not transform the bound twice. Verify that the bound persists
-through the pseudo-objective update and root initialization. If a root event
-is needed to preserve it, subscribe only after admission and only for that
-solve; inactive models must have no event subscription. An unverified handover
-blocks implementation acceptance. Keep all original rows. This first version
-adds no global objective row and fixes no integer domain.
+The search allows 512 convex product-of-axis subproblem calls, 4096 processed
+maps and one million coordinate updates. These are general resource guards,
+not instance selectors. A root proposal uses at most 32 sweeps; a child inherits
+its parent's multipliers and uses eight sweeps; a competitive terminal piece
+may refine for 128 sweeps. All refinements share the same counters. Exact
+certificate accumulations are checked at 8192 bits in SCIP and 16384 bits in
+Discopt, with one million counted arithmetic/work checkpoints. The QP count also bounds retained
+frontier state. The implementation omits pair-price ascent and node-level
+propagation; neither was needed for the panel's 62/278-QP examples.
 
-For the paid path, original capture alone does not certify the acceptance rule of a presolved
-problem. Aggregated equalities, upgraded links, tightened coefficients and
-row scaling can change that rule. Before publishing a persistent bound, the
-adapter must establish either that every supported eventual incumbent path
-checks the retained source rows under the covered acceptance rules, or a
-certificate that the actual transformed checks imply the chosen source
-envelope, including subsequent permitted transformations. Current variable
-counts alone are insufficient. If neither implication can be established,
-refuse before admission; do not publish a bound and hope a later map check
-will succeed. Establishing this implication on the fourteen models is a
-phase-2 prerequisite, and the source census does not establish it. The complete
-exact path instead uses the protocol's exact-bound exception and its two
-checked certificates; it must not inherit this paid path's allowance.
+SCIP has an approximately one-second feature-work backstop, including source
+capture, search, exact checks and the remaining root-publication work. Discopt
+has two seconds, also bounded by the caller's time limit. Check deadlines in
+bounded inner batches. Native check and scheduler overshoot remain measurable
+costs, not a hard real-time guarantee. The 512-call count is sized against the
+panel's 1.4--2 ms per axis-QP anchor, with the wall backstop covering differences
+between an axis call and the combined product call. It is not fitted to slay.
+A successful attempt can speed up an already-completed model. A failed attempt
+pays the bounded cost; models outside A pay only recognition. Local phase-2
+checks measure the twelve existing SCIP completions and failed-attempt budget
+shares at both 60 and 600 seconds. Server paired runs still decide benefit.
 
-Do not add a node-level pair-floor propagator or cutoff-based fixing in this
-version. The panel's small-tree evidence warrants testing complete exact
-certification first. A later in-tree feature would need its own local-fixing
-and allowance contract and evidence that this simpler route is insufficient.
+\subsection{SCIP adapter}
 
-\subsection{Discopt}
+The switch is \path{presolving/rectanglelayouts/enabled=FALSE}. A first-round
+presolver captures the original reader epigraph and runs the exact search.
+It refuses subsolves, exact solving mode, reoptimization, active pricing and
+Benders decomposition. It registers no relaxator or nonlinear enforcement.
+Off means no capture and no event subscription.
 
-Use a Rust engine in \texttt{crates/discopt-core}, a small binding in
-\texttt{crates/discopt-python}, and a source decoder/checker in
-\texttt{python/discopt/solvers/rectangle\_layouts.py}, behind
-\texttt{DISCOPT\_RECTANGLE\_LAYOUTS=0}. Integrate through the existing
-\texttt{\_try\_finite\_proof\_entries} completed stage in
-\texttt{python/discopt/solver.py}; add no locals, cells, decorators or active
-caller frames to \texttt{solve\_model} or \texttt{Model.solve}.
-Read the switch at import through the existing feature-lifetime mechanism.
-An explicitly chosen engine, decomposition or unsupported callback refuses.
-
-The slay source models have affine constraints and a positive diagonal
-quadratic objective. A bounded dispatch-only probe of all fourteen baseline
-models, together with inspection of main's unchanged routing predicate,
-confirms the default route: convex-MINLP auto-routing to
-\texttt{mip-nlp/lp\_nlp\_bb}, with a HiGHS master. It precedes the
-specialized MIQP tree and native spatial kernel. Its convergence check is
-\texttt{oa.py::\_compute\_gap}, delegated to
-\texttt{solvers/\_gap.py::optimality\_gap}; it closes on
+A completed proof is held privately until the first focused root node, where
+SCIP's objective scale and offset are final. Before publication, recapture and
+compare every stored source row, objective, domain and variable identity;
+matching counts alone are insufficient. Transport the external lower bound
+outward until its actual native internal image is no larger than the exact
+internal image of the proved bound. With $s>0$, use the single exact map
 \[
- U-L\le\epsilon_{\rm abs}\quad\hbox{or}\quad
- \frac{U-L}{\max(|U|,|L|,\epsilon_{\rm den})}\le\epsilon_{\rm rel},
+ I(t)=(t-C_{\rm orig})/s-C_{\rm trans}.
 \]
-with defaults $\epsilon_{\rm abs}=10^{-6}$,
-$\epsilon_{\rm rel}=10^{-4}$ and $\epsilon_{\rm den}=10^{-10}$,
-the correct-side guard and final repricing. An explicit absolute-gap option
-declines the auto-route and must retain its owning route's actual predicate;
-the specialized MIQP fallback also has a relative-or-absolute check.
-The spatial kernel's absolute interpretation of its gap option is not the
-default slay route. Reject explicitly requested unsupported routes.
+Check $\min(\texttt{numerics/epsilon},10^{-9})$ in these transformed units,
+including both exact witness pricing and SCIP's cached native objective.
+Refuse a contradictory incumbent. Run the native original-model check, submit
+the exact double witness through the full current-model check, and require it
+to be stored. Re-read the actual incumbent, verify its enclosure and SCIP's own
+comparison predicate, then call \texttt{SCIPupdateLocalDualbound} once in
+original objective units. Subscribe only for an admitted pending proof and
+clear all state at solve/transform exit. Keep every original row and domain.
+Report ``optimal within objective-comparison precision'' with honest endpoints.
 
-On a certified gap satisfying that actual relative or absolute gap
-contract, return a checked result with its honest objective and lower bound;
-never replace the bound by the incumbent value. On an admitted partial result,
-carry its checked point through the existing warm-start validation and its
-paid lower bound through a feature-owned context to
-\texttt{solvers/oa.py::solve\_lp\_nlp\_bb}. Add one objective-floor
-row to the relaxation master, using its existing objective coefficients,
-offset and epigraph lift: $c_{\rm master}^Tz\ge L_{\rm paid}-C_{\rm master}$.
-Scale the row by an exact power of two and weaken numerical transfer outward.
-This is a paid row on the relaxation master, not a new nonconvex row in the
-source model. Preserve it on master restarts and keep source incumbent checks.
-If ordinary solving falls back to the specialized B\&B tree, use a
-feature-owned tree seed there, following
-\texttt{\_relax/frustrated\_cycles\_entry.py} and
-\texttt{PyTreeManager.seed\_root\_bound}. Seed in internal objective units
-once. Do not enable the general root-cut-pool switch. If an owning route has
-no safe seed interface, refuse that route before starting the search rather
-than losing a partial proof after consuming its time. Session lifetime and
-cleanup must cover repeated and nested solves; stale model generations cannot
-reuse a proof. All helper frames return before ordinary recursive work.
+SCIP gains completions only through this certified route. A paid root bound
+would otherwise give dual progress, not zero-gap completion. The first adapter
+refuses that paid output: it does not establish the required implication from
+presolved acceptance checks to the source acceptance envelope. An incomplete
+exact search therefore submits no bound or point. This is narrower than the
+reviewed paid-output design; it avoids asserting an unproved allowance.
+The acceptance formulas above remain the contract for any later paid output.
+The optional node-local bound from binary fixings, cutoff fixing and pair ascent stay deferred.
 
-Both solvers emit the parser-compatible marker
+\subsection{Discopt adapter and reviewed route}
+
+Use a Rust floating proposal engine in \texttt{crates/discopt-core}, a small
+Python binding and an independent exact source decoder/checker in
+\texttt{python/discopt/solvers/rectangle\_layouts.py}. The switch is
+\texttt{DISCOPT\_RECTANGLE\_LAYOUTS=0}. Snapshot availability at initial
+package import, before lazy solver import: startup-off cannot be enabled later;
+startup-on can be disabled and re-enabled. Unsupported explicit engines,
+decomposition, callbacks and supplied starts refuse. Builder objectives and an
+explicit JAX feasibility backend are unsupported by this first adapter.
+
+Preparation returns before ordinary recursive work and before the ordinary
+route's clocks start. It reuses an existing local in \texttt{solve\_model};
+there is no new local, cell, wrapper or active caller frame in either hot solve
+entry. On refusal every argument, source model, warm start and route budget is
+unchanged. The pinned baseline worker and inline caller-chain fixtures are used
+unchanged, with the feature both off and refusing.
+
+The reviewed default route is unchanged. All fourteen source models dispatch
+to \texttt{mip-nlp/lp\_nlp\_bb}, with a HiGHS master. Its gap predicate closes
+on an absolute difference at most $10^{-6}$ or a relative difference at most
+$10^{-4}$, using denominator $\max(|U|,|L|,10^{-10})$ by default. This is not
+the spatial kernel's absolute interpretation. An explicit absolute-gap option
+retains its owning route's predicate. The completed preparation checks the
+owning value comparison, native original feasibility and final objective
+repricing, and returns the honest bound and objective. Run the native tape
+check on a private cache-free model clone with the same stored algebra and
+column order. This prevents a late refusal from creating or reordering source
+evaluator and representation caches. The first implementation
+requires the stronger exact epsilon enclosure, including the native price,
+before returning an optimal result. It reports ``optimal within
+objective-comparison precision''.
+
+The reviewed paid partial route would add an outward-scaled objective-floor
+row to the LP/NLP-BB master, retain it on restarts, and seed only a supported
+fallback tree. It must first establish the union of native source acceptance
+paths and the conversion above. That adapter is not implemented or enabled
+in this first version; partial work refuses before ordinary solving and leaves
+its budgets untouched. No source objective-floor row or general root-pool
+switch is added. Complete exact certificates do not depend on that route.
+
+Both solvers emit the harness-compatible marker
 \texttt{[feature] name=rectanglelayouts applicable=0 acted=0 seconds=0.000000},
-with actual values substituted. The line ends after seconds. Other counters,
-acceptance allowances, objective conversion and exhaustion reasons go on
-separate diagnostic lines. Action means a submitted accepted incumbent, a
-published improved lower bound, or a certified terminal result.
-Record exact-certificate acceptance, unpaid publication, paid publication and
-incumbent submission separately so completion gains are attributable to the
-certified route rather than to an incumbent alone.
+with actual values and nothing after seconds. Search counts and certificate
+publication/submission diagnostics use separate lines. Incumbent-only activity
+is not credited as a completion benefit.
 
-\subsection{Required verification}
+\subsection{Local verification}
 
-Mathematical tests must compare certified axis and polygon bounds with exact
-rational optima, not just coarse grid upper bounds. Include boundary stationary
-points, zero-width boxes, empty and segment polygons, huge offsets, zero
-attraction weights, tiny curvature, nearly tight cycles, synchronous graph
-rounds, residual prices, an objective constant and unreliable proposals.
-Include the vertex example $u^2+20u+v^2+20v$ on $[0,38]^2$ with $v-u\ge5$:
-the true pair minimum is 125 and the price $\nu=30$ certifies it.
+The unit checks cover exact dual and active-face recovery at a box vertex
+(minimum 125), touching and infeasible difference graphs, a non-dyadic optimum,
+common-block double rounding, epsilon enclosure and outward transport, malformed
+native proposals, renamed/reordered source models, implied copy caps and rejected
+copy bounds, unsupported extra rows, bounded deep expression sums and interruption.
+A near-tolerance point passes the native checker but fails the exact witness
+check. Native SCIP tests include a complete layout with an objective constant
+and a repeated solve after switching the feature off. Discopt tests cover
+refusal without argument/model/budget changes, fresh-process availability
+snapshots, direct/lazy imports and the pinned baseline frame chain.
 
-Test source-model decoding under renamed variables and reordered rows,
-the hull-implied tighter boxes, negative copy lower bounds, a copy shared by
-two owners, unequal alternative caps, extra cross-axis rows, repeated stored
-columns, infinite sides, objective terms on copies or binaries and changed
-epigraph coefficients. Compare source and runtime decoding on all fourteen.
-Exercise every source acceptance allowance using points just inside and just
-outside the native tolerance, including fractional binary endpoints,
-accumulated inactive-copy residuals and a cycle that is infeasible exactly
-but feasible within tolerance. A forbidden exact cutoff must refuse or retain
-the relaxed node. Test objective conversion with large auxiliaries.
-Include the exact two-term link $q-2^{50}z\le0$ at
-$z=1$, $q=2^{50}+1$ and feastol $10^{-17}$: its violation one is
-accepted by the independent maximum-term noise allowance. Include accepted
-binary bounds wide enough to round to $-1$ or $2$ and require refusal of the
-exactly-one premise. Check that changing $\kappa,E_0$ converts each raw
-paid bound exactly once, including inherited and final frontier values.
-
-Search tests interrupt between and during children, inject failed dual and
-primal solves, reject a leaf lift and exhaust rational work. The frontier
-must still bound a known exact optimum, and failure must not masquerade as
-infeasibility. Pruning must not use a merely tolerance-feasible incumbent.
-Check partial-result adoption, nested cleanup, changed model generations,
-bound/objective disagreement and missing-bound paths.
-Exact-output tests must independently replay the complete branch cover,
-reject an outward leaf bound just below $m$, reject a missing terminal piece,
-and verify a rational KKT leaf with active L1 ties and dependent rows. Reject
-a witness violating a stored row only within native tolerance, a failed
-native representation, and a pre-existing incumbent below
-$m-\epsilon_{\rm obj}$. The paid frontier must survive all these failures.
-Test cold versus inherited dual starts and retention after eight sweeps;
-verify the 32-sweep refinement also respects the whole-call ceiling.
-For Discopt test the LP/NLP-BB master floor on every restart and its transfer
-to the fallback tree, plus final repricing and the actual relative gap rule.
-
-Before a decision run, do complete 60-second switch-on/off solves over A,
-not only root smokes; run timing-independent off checks and inactive checks.
-Discopt must pass the unchanged pinned frame-chain fixture
-\texttt{python/tests/test\_solve\_frame\_layout.py}, feature-lifetime tests,
-route-budget tests and its full switch-on suite against the saved baseline
-failure list. Compare inactive timings on \texttt{prob09}, \texttt{st\_e04},
-\texttt{ex9\_1\_1}, \texttt{ex9\_2\_2} and
-\texttt{pooling\_haverly1pq}. SCIP must preserve nodes and LP iterations
-outside A and whenever no action occurs. Parse the actual marker with the
-benchmark parser. All solver experiments use one thread and explicit
-memory/time limits through the local run wrappers; no server run belongs to
-this design phase.
+Phase 2 also runs complete 60-second on/off solves over A, timing-independent
+baseline/off identity checks, switch-on rejection outside A, the full-set gate
+census and Discopt's full switch-on suite against the saved baseline failure
+list. Inactive timing checks include \texttt{prob09}, \texttt{st\_e04},
+\texttt{ex9\_1\_1}, \texttt{ex9\_2\_2} and \texttt{pooling\_haverly1pq}.
+SCIP identity compares nodes and LP iterations, not elapsed time. Actual activity
+markers are parsed with \texttt{bench.parse\_features}. Local jobs use the
+resource wrappers, four workers at most and explicit memory/time limits.
+No server run or measured benefit is claimed by these local checks.
 
 \section{Interactions and unresolved questions}
 
@@ -818,11 +766,13 @@ under area/packing equalities. Share only stable primitives: affine
 four-way decoding, source-row allowances, difference-constraint feasibility,
 frontier accounting and reconstruction where their contracts match. The
 convex quadratic axis oracle here cannot replace a variable-width or
-area-coupled dissection oracle. Its completed phase-1 memo recommends deferring
-implementation until a useful bound over its full accepted set is established.
-This design agrees with its rejection of near-optimal fixing and partial exact-only
-floors. Its zero-slack topology argument is not used here: the relaxed fixed
-separations retain a finite four-way cover directly.
+area-coupled dissection oracle. Its revised design implements Discopt only, using a tolerance-relaxed
+packing search and a different convex LP oracle; its structural set is disjoint
+from this topic. This design agrees with its rejection of near-optimal fixing
+and partial exact-only floors. Its area argument is not used here: fixed
+separations retain a finite four-way cover directly. Keep private implementations
+until the source-domain and certificate interfaces agree; the quadratic axis
+oracle cannot be shared with the variable-width area oracle.
 
 Additional single-axis difference rows need no new bounding theory, but the
 first recognizer refuses them to keep source ownership simple. Unequal
@@ -833,12 +783,12 @@ oracle and are excluded. Global position-coupled pair cuts are a possible
 later output of the pair dual; the first version uses private floors and
 the checked lower-bound interface, avoiding another derived-row adapter.
 
-The panel prototype reduces the concern about approximate search size on nine
-and ten objects; exact certification cost and dual accuracy within the small
-compiled budget remain open. SCIP can gain completions only from a complete
+Local complete certificates on all fourteen targets confirm that the small
+search can also certify its bounds. Server timing, cost and interactions remain
+unmeasured. SCIP can gain completions only from a complete
 checked optimum and witness; paid partial bounds provide dual progress only.
 The unpaid route can refuse on native witness representation or a pre-existing
-better tolerance incumbent. The paid path still needs its transformed-check
-implication, and Discopt partial-proof adoption needs end-to-end tests on the
-confirmed LP/NLP-BB route and its fallback. Finally, only one benchmark family exercises this capability.
+better tolerance incumbent. Paid publication remains disabled: the SCIP transformed-check implication
+and Discopt partial-proof adoption still require their own implementation and
+end-to-end tests on the confirmed routes. Finally, only one benchmark family exercises this capability.
 These are phase-2 admission tests, not evidence for a measured benefit.
