@@ -43,6 +43,7 @@ Solver bugs found in the work are reported upstream:
 | SCIP | [#284](https://github.com/scipopt/scip/issues/284) | in `baseline`: candidate objectives are recomputed from solution values before admission; the frustrated-cycle implementation retains its gated repricing |
 | SCIP | [#285](https://github.com/scipopt/scip/issues/285) | in `baseline`: repeated variables created parallel symmetry-graph edges, causing a sassy+nauty crash or a nauty wrong optimum; multiplicities and signed squares are now preserved |
 | SCIP | [#286](https://github.com/scipopt/scip/issues/286) | not fixed: `SCIPtreeBranchVar` fixes a continuous variable whose domain is small only in relative terms, yielding a suboptimal certificate; the frustrated-cycle implementation refuses the tested large-offset regime |
+| SCIP | [#301](https://github.com/scipopt/scip/issues/301) | proposed in the deep-pedigree revision: initialize repair sub-SCIP depth so subproblem guards work; the baseline is unchanged |
 | SCIP | [#291](https://github.com/scipopt/scip/issues/291) | in `baseline`: reverse propagation recognizes odd exponents above the range of a 32-bit integer, avoiding false infeasibility |
 | SCIP | [#294](https://github.com/scipopt/scip/issues/294) | in `baseline`: equal-priority plugins retain inclusion order, including after statistics, priority changes and copying |
 | SCIP | [#246](https://github.com/scipopt/scip/issues/246), [#247](https://github.com/scipopt/scip/issues/247) | none: performance only |
