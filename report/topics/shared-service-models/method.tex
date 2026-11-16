@@ -201,14 +201,35 @@ In SCIP this guard uses the native absolute objective-comparison tolerance
 in the mapped objective units, not a relative feasibility allowance
 multiplied by $|m|$.
 
-Map $m$ to the native objective space with an outward lower enclosure.
-Let the host's stopping test decide closure; do not round the bound up to
-an incumbent or replace SCIP's zero gap limit by a relative gap. A witness
-whose native objective and the outward bound do not close under that test
-gives no immediate completion. This route changes no variable bounds,
-source rows or objective offsets. Its SCIP benefit is an exact bound that
-closes the tree, rather than a substituted continuous subproblem. A failed
-exact route may retain an independently certified, tolerance-paid bound.
+Map $m$ to the native objective space with an outward lower enclosure
+$m^-$. In those same units keep an exact or outward upper enclosure $v^+$
+of the rational witness objective, its rounded-coordinate objective and
+SCIP's stored objective. Explicitly verify
+\[
+ v^+-m^-\le\min\{\texttt{numerics/epsilon},10^{-9}\}.
+\]
+The feature never enlarges epsilon. Equal binary64 objective values alone
+do not establish this inequality: at $m=2^{30}+1/3$, outward transport
+loses about $7.95\,10^{-8}$ even though the nearest objective equals the
+lower bound. A configured epsilon above $10^{-9}$ does not remove the cap;
+an epsilon below it tightens the requirement.
+
+In the same root callback, run the incumbent guard, submit and natively
+check the rounded representation of the exactly feasible rational witness,
+and check SCIP's own comparison on the stored values:
+\texttt{SCIPisGE(mminus, SCIPgetCutoffbound(scip))}. Publish the unpaid
+bound only after both precision and native closure checks succeed. The
+callback must immediately close the tree; it must never leave this bound
+published while search continues. Otherwise refuse this route and retain
+only an independently tolerance-paid bound. The result is optimal within
+the verified absolute precision. The initial SCIP adapter has no paid
+presolved-row fallback, so a refusal publishes no bound.
+
+Schedule the positive-priority root relaxation before the root LP and its
+LP-based primal heuristics. SCIP's BEFORENODE heuristics have already run,
+so the guard can still refuse. Log every guard refusal separately: native
+SCIP incumbents lie about $0.05$--$0.12$ below the exact optimum on several
+models. No variable bounds, source rows or objective offsets change.
 
 \subsection{Paid publication}
 
@@ -436,8 +457,11 @@ The restriction gives up plain-model gains. The \texttt{sssd15-08} baseline
 reference is 85.7 seconds and its enabled time is 13.9 seconds; the latter
 run's contemporaneous paired base is 75.6 seconds. Other plain speedups
 include \texttt{sssd20-08}, about 63.7 to 57.3 seconds in the paired run.
-At 60 seconds only \texttt{sssd25-04persp} gains a new completion;
-\texttt{sssd08-04persp} already finishes and speeds up. The other three
+At 60 seconds the broad feature also completes plain \texttt{sssd15-08}
+and \texttt{sssd20-08} in 13.49 and 55.5 seconds, and loses the plain
+\texttt{sssd18-08} completion: $+3/-1$ overall. The restricted gate is
+expected to give $+1/0$, keeping the new \texttt{sssd25-04persp}
+completion. \texttt{sssd08-04persp} already finishes and speeds up. The other three
 perspective gains at 600 seconds take about 79--115 seconds enabled, so
 a 60-second revision screen cannot demonstrate those completions.
 
@@ -506,9 +530,11 @@ Use the existing partition-pattern presolver's ownership scheme, with a
 private station oracle for continuous recourse. A root relaxation
 callback owns bound publication and the original/current objective map.
 Its primary completion action is the exact-optimum-bound route with a
-checked exact proof, exact witness, native checks and incumbent guard.
-Partial bounds use the paid presolved-row envelope; they provide progress,
-not zero-gap completion. No binary is fixed or substituted by this feature.
+checked exact proof, rational witness, native rounding checks, transported
+precision certificate and incumbent guard. Store the witness and publish
+only after native closure is verified in that same callback. The initial
+adapter refuses without a bound when this route fails; a future paid
+fallback would need the live presolved-row envelope. No binary is fixed or substituted by this feature.
 Refuse unsupported witness/objective maps and unsupported paid premise maps.
 Restarts must reuse a certified result or
 rederive it without reopening the budget. Skip nested solver copies.
@@ -519,12 +545,13 @@ actual nonzero integrality margin; a complete proof that every incumbent
 and cutoff route snaps and rechecks binaries has not been established.
 No completion forecast may assume it. Compare the paid bound with main's
 already strengthened bound, not the old baseline's gap. Five unfinished
-perspective models still have material bound headroom in this screen.
+perspective models exceed the screen's 0.5\% relative-bound-improvement
+cutoff over main.
 Keep the existing broad perspective separator enabled. Place the oracle in a private
 \texttt{\_relax/shared\_service\_models.py} module, selected by
 \texttt{DISCOPT\_SHARED\_SERVICE\_MODELS=1}, initially default off.
-Prepare before the existing ownership wrapper enters ordinary recursive
-work. Reuse the source recognizer and original verifier contracts, not a
+Replace the existing ownership wrapper at import time, keeping its baseline
+frame allocation. Preparation helpers return before ordinary recursive work. Reuse the source recognizer and original verifier contracts, not a
 new wrapper around \texttt{Model.solve} or \texttt{solve\_model}.
 The helper returns before the ordinary solve starts. Switch-off and
 gate-refusal paths preserve baseline's complete active-frame fingerprint,
@@ -544,7 +571,7 @@ Class G discovery is capacity-first, then sparse item/load incidence,
 then complete ownership checking. Cap it at 100000 expression visits and
 200000 coefficient/join operations, matching the existing capacity parser;
 cap numerical qualification at 20000 visits. Exhaustion discards the private
-plan. Cache only within one solve. Search has at most 256 pricing sweeps,
+plan. Cache only within one solve. Search has at most 128 pricing sweeps,
 two million total pricing/threshold/cover nodes and 100000 retained patterns,
 with a 256 MiB private-storage cap. Reserve a quarter of the node budget
 for final certification. Stop proposals after 16 sweeps without improvement
@@ -557,8 +584,10 @@ The budget is sensitive to this start: independent review probes of
 \texttt{sssd20-08} needed about 0.43 million nodes from a greedy cover
 but 5.0 million from big-M duals, beyond the two-million cap. These are
 proposal-kernel measurements, not a bound on certification cost. Keep the
-cap and refuse incomplete proofs. Use a safety deadline of at most 2 seconds in SCIP
-and 5 seconds in discopt, also bounded by remaining caller time. These are
+cap and refuse incomplete proofs. Use cooperative deadlines of 2 seconds in SCIP and 5 seconds in discopt.
+Measure the complete feature time, including discovery, proof, native
+publication and cleanup; a native call or cleanup can overrun the deadline.
+An expired SCIP attempt publishes no bound. Each deadline is bounded by remaining caller time. These are
 effort caps, not eligibility by dimension or data. An interrupted price
 retains its paid frontier certificate; an interrupted list never permits
 an exact-optimum claim.
@@ -570,6 +599,25 @@ The named SCIP plugin and the discopt marker
 total feature seconds. Extra counts of modes, pricing nodes, exhausted
 budgets and exact finishes go on separate lines. The marker line ends
 immediately after \texttt{seconds=<float>}.
+
+\paragraph{Initial paid pricing adapter.}
+Discopt prices the convex minorant
+\[
+ \widehat v(D)=\max\{\ell-\delta_s,
+       c(D-R)_+/(K\alpha-(D-R)_+)-\delta_s\}
+\]
+on $D<K\alpha+R$. It is below the stronger piecewise service bound above,
+including its zero band, so its tangents are valid on the whole pricing
+node. The subtraction on its positive branch is a deliberate weakening
+for this convex pricing implementation. Closed stations qualify only when
+their complete relaxed load band is below every positive item demand.
+Ignoring finite active-load/service ceilings further weakens the relaxation.
+A native arbitrary-integer search checks exact leaf costs and support
+comparisons. On interruption it returns the minimum of all checked leaves
+and every open frontier bound. Floating master prices and heuristic
+patterns have no certification role. The original source objective is
+scaled by an exact power of two for the retained floor; coefficient
+conversion, source-objective error and row evaluation are paid outward.
 
 \section{Separation evidence and decision checks}
 
@@ -652,7 +700,8 @@ There is still a discopt progress route over current main: the paid bound
 improves the relative dual gap materially on
 \path{sssd12-05persp}, \path{sssd16-07persp},
 \path{sssd20-08persp}, \path{sssd22-08persp} and
-\path{sssd25-08persp}, by about 0.0055--0.0092 of the reference value.
+\path{sssd25-08persp}, by about 0.0055--0.0092 of the reference value. These five exceed the
+0.5\% screen cutoff; smaller improvements are not counted as targets.
 These are potential bound improvements, not measured candidate results.
 They justify a bounded progress-only port; they do not imply more finishes.
 The warm-start numerical pricing pass uses at most 656880 nodes among the
