@@ -100,7 +100,7 @@ def carrier_and_presolve_checks():
             'rbrock_exact_witness': [1, 1, 0]}
 
 
-def log_and_link_checks():
+def log_and_pruning_checks():
     # The quotient z must be enclosed even when its nearest float is smaller.
     for numerator in range(9, 17):
         m = Fraction(numerator, 8)
@@ -125,21 +125,14 @@ def log_and_link_checks():
         answer = dec(m).ln()
         assert dec(lower) <= answer <= dec(upper)
 
-    # Ranged linking 1<=x<=2 becomes x<=2 and -x<=-1.
-    # For f=-x, multiplier (1,0) gives m=0 and bound -2-eta.
-    eta = Fraction(1, 10**6)
-    lower = -2 - eta
-    for x in (1 - eta, Fraction(3, 2), 2 + eta):
-        assert x <= 2 + eta and -x <= -1 + eta
-        assert lower <= -x
     # An arbitrary pruning threshold gives only a lower bound, not an upper.
     threshold, exact_minimum = Fraction(1), Fraction(2)
     assert threshold <= exact_minimum
     assert not exact_minimum <= threshold
-    return {'log_quotient': str(z), 'ranged_link_lower': str(lower)}
+    return {'log_quotient': str(z)}
 
 
 if __name__ == '__main__':
     print(json.dumps({'radial': radial_checks(),
                       'carrier_and_presolve': carrier_and_presolve_checks(),
-                      'log_and_link': log_and_link_checks()}, indent=2))
+                      'log_and_pruning': log_and_pruning_checks()}, indent=2))

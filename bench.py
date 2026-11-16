@@ -66,12 +66,11 @@ PAPILO_REF = "v3.0.2"  # the PaPILO release bundled with SCIP 10.1.0
 # Files that define each build. Together with the pinned refs (for SCIP) and the
 # resolved conda environment in DEPS_LOCK (DISCOPT_DEPS_LOCK for discopt) they
 # make up the build recipe, whose hash names build directories.
-LOWDIM_SOURCES = ["certified/lowdim/lowdim.h", "certified/lowdim/lowdim.cpp", "certified/lowdim/interval.hpp"]
 RECIPES = {
-    "discopt": ["solvers/build_discopt.sh", "solvers/toolchain.env", "solvers/discopt-constraints.txt"] + LOWDIM_SOURCES,
+    "discopt": ["solvers/build_discopt.sh", "solvers/toolchain.env", "solvers/discopt-constraints.txt"],
     "soplex": ["solvers/build_soplex.sh"],
     "papilo": ["solvers/build_papilo.sh"],
-    "scip": ["solvers/build_scip.sh", "solvers/build_soplex.sh", "solvers/build_papilo.sh"] + LOWDIM_SOURCES,
+    "scip": ["solvers/build_scip.sh", "solvers/build_soplex.sh", "solvers/build_papilo.sh"],
 }
 DEPS_LOCK = HOME / "conda/scip-deps.lock"  # written by env/setup.sh
 DISCOPT_DEPS_LOCK = HOME / "conda/discopt-deps.lock"  # written by env/setup.sh
@@ -174,15 +173,12 @@ def recipe(solver):
     h = hashlib.sha256(f"{SOPLEX_REF} {PAPILO_REF}".encode() if solver == "scip" else b"")
     for f in RECIPES[solver]:
         h.update(f.encode() + b"\0" + (ROOT / f).read_bytes())
-    locks = [DISCOPT_DEPS_LOCK, DEPS_LOCK] if solver == "discopt" else [DEPS_LOCK]
-    for lock in locks:
-        if not lock.exists():
-            sys.exit(f"{lock} is missing; run env/setup.sh (the Setup workflow)")
-        # discopt's proof library also consumes SCIP's header-only Boost.
-        # Only the package lines: the header names the conda version.
-        h.update(lock.name.encode() + b"\0")
-        h.update(b"".join(line for line in lock.read_bytes().splitlines(keepends=True)
-                          if not line.startswith((b"#", b"@"))))
+    lock = DISCOPT_DEPS_LOCK if solver == "discopt" else DEPS_LOCK
+    if not lock.exists():
+        sys.exit(f"{lock} is missing; run env/setup.sh (the Setup workflow)")
+    # Only the package lines: the header names the conda version.
+    h.update(b"".join(line for line in lock.read_bytes().splitlines(keepends=True)
+                      if not line.startswith((b"#", b"@"))))
     return h.hexdigest()[:12]
 
 
@@ -268,6 +264,7 @@ def solve(task, run):
     else:
         rec.update(parse_scip(text))
     rec["features"] = parse_features(text)
+    rec["wrong_result"] = any(f.get("below_bound_incumbents", 0) > 0 for f in rec["features"].values())
     if rec["status"] is None or rec["status"] == "error":
         rec["output_tail"] = text[-3000:]
     return rec
@@ -284,6 +281,13 @@ def parse_features(text):
         f["applicable"] |= int(applicable)
         f["acted"] |= int(did_act)
         f["seconds"] += float(seconds)
+    # Audits are complete marker lines too. A positive cumulative counter is a
+    # correctness failure regardless of the solver's final status or reference.
+    for count in re.findall(r"^\[onehotfloor\] below_bound_incumbents=(\d+)\b[^\n]*$",
+                            text.rpartition("\n")[0], re.M):
+        if int(count) > 0:
+            f = features.setdefault("onehotfloor", {"applicable": 0, "acted": 0, "seconds": 0.0})
+            f["below_bound_incumbents"] = max(f.get("below_bound_incumbents", 0), int(count))
     return features
 
 
@@ -540,6 +544,9 @@ def classify(rec, ref):
     status it printed before the kill). Without a status it is an error only
     if it was not killed.
     """
+    if rec.get("wrong_result") or any(f.get("below_bound_incumbents", 0) > 0
+                                      for f in (rec.get("features") or {}).values()):
+        return "wrong"
     st = rec.get("status")
     killed = bool(rec.get("killed"))
     if st == "error" or (st is None and not killed):

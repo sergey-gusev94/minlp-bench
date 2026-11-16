@@ -32,15 +32,6 @@ ln -sf "$libstdcxx" "$prefix/static-libs/"
 export RUSTFLAGS="-L native=$prefix/static-libs"
 
 git --git-dir="$src_git" archive "$sha" | tar -x -C "$prefix/src"
-# Compile exactly the same proof source as SCIP. Boost is header-only; the
-# setup script installs both dependency environments on the benchmark machine.
-proof="$here/../certified/lowdim"
-boost=${LOWDIM_BOOST_INCLUDE:-${BENCH_HOME:-$HOME/minlp-bench-data}/conda/scip-deps/include}
-if [[ -f "$prefix/src/python/discopt/solvers/lowdim.py" ]]; then
-    "$CXX" -std=c++17 -O2 -ffp-contract=off -fno-fast-math -fPIC -shared \
-        -static-libstdc++ -static-libgcc -I"$boost" "$proof/lowdim.cpp" \
-        -o "$prefix/src/python/discopt/solvers/_lowdim_native.so"
-fi
 uv venv --quiet --python "$PYTHON_VERSION" "$prefix/venv"
 py="$prefix/venv/bin/python"
 uv pip install --quiet --python "$py" -c "$here/discopt-constraints.txt" maturin
