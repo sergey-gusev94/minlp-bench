@@ -63,6 +63,7 @@ DISCOPT_WITNESSES = {
     "composite": ("ex14_1_8", "composite"),
     "diagonal-attainment": ("nvs09", "diagonal-attainment"),
     "dual-gap-budgets": ("st_miqp1", "dual-gap-budgets"),
+    "dissection-layouts": ("fo9_ar3_1", "dissection-layouts"),
     "facility-lagrangian": ("supplychainp1_020306", "facility-lagrangian"),
     "finite-fibers": ("gear", "finite-fibers"),
     "fractional-homogenization": ("csched1a", "fractional-homogenization"),
