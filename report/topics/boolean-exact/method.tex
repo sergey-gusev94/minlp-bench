@@ -493,6 +493,10 @@ unsupported operators even inside a term that cancels. Native certification
 repeats bounded graph checks in SCIP; the Rust binding revalidates scopes
 and profiles with bounded source size and width. These are resource
 ceilings, not model-size classifiers.
+Discopt refuses more than one row at the level entry before any scan or
+snapshot. The inherited route reserves row-validation work before scanning.
+Snapshot containers and bound copies are charged before allocation, and
+component searches charge scans and poll deadlines within their loops.
 
 For SCIP, compare the proposed frontier only with its original-order
 interaction-window state upper bound $w_{\rm window}=R_{\rm span}-g-1$, where
@@ -534,32 +538,51 @@ run establishes recognition cost. Counted work is not a subsecond guarantee.
 
 \paragraph{Complete-result publication.}
 A complete DP proof, including both passes and all input checks, proves a
-bound $m$ for every exactly feasible point. Reconstruct a witness of exactly
-that value, evaluate every stored original row and objective exactly, require
-exact binary64 representability, and require the solver's native check of
-the original model to pass. This satisfies the complete-optimum exception
-in the protocol; the merged Discopt route already meets this contract because it runs before
-ordinary solving. The merged SCIP route shares submit-and-tighten behavior
-but lacks the incumbent and stored-witness guards; this extension adds both
-guards to its existing window route as well as the new level route. Immediately before publication, inspect stored
-incumbents in the same minimized objective units and refuse the whole
-attempt if any has objective below $m-\varepsilon_{\rm feas}$, where
-$\varepsilon_{\rm feas}$ is the solver's feasibility tolerance in those
-units. A failed exact or native witness check also refuses. No point,
-bound or result is committed until these tests pass.
+bound $m$ for every exactly feasible point, in minimized objective units.
+Reconstruct a rational witness of exactly that value, evaluate every stored
+original row and objective exactly, require exact binary64 representability,
+and require the native check of the rounded witness to pass. Let $v$ be its
+native objective after transport to the same minimized units. Before
+committing, verify
+\[
+ v-m\le\varepsilon_{\rm obj},\qquad
+ 0<\varepsilon_{\rm obj}\le 10^{-9},
+\]
+using exact or outward-rounded arithmetic for both $v$ and the transported
+$m$. There is no relative or ulp allowance. Refuse if a stored incumbent
+lies below $m-\varepsilon_{\rm obj}$; apply that lower guard to the new
+native witness too. A failed exact or native check refuses. The result is
+optimal within this absolute precision; the reported objective is the native
+witness value, and the reported bound is the proved $m$, each converted back
+to the original sense. Report their actual gap, zero only when they coincide.
+These checks also protect algebraically null terms whose binary64 evaluation
+loses low bits: exact Boolean folding alone does not certify a native objective.
 
-SCIP submits the checked exact witness and, only if SCIP stores it and
-the incumbent guard passes, tightens the unit objective
-carrier to $\gamma z\ge m$, using the appropriate lower or upper bound
-and the checked objective scale and offset mapping. The bound is exactly
-$m$, without a tolerance payment. It is valid for every exactly feasible
-point and retains the exact witness, so ordinary zero-gap completion is
-possible. Discopt returns its complete zero-node result with the checked
-witness, objective and bound $m$, certified optimal status and zero gap,
-converted back to the original objective sense. It makes the same incumbent
-and witness checks. Discopt runs before any ordinary incumbent exists.
-SCIP extends the merged submit-and-tighten pattern with the two required
-guards; no separate terminal API remains to be decided.
+SCIP uses $\min(\texttt{SCIPepsilon},10^{-9})$ for
+$\varepsilon_{\rm obj}$, not its feasibility tolerance. Compare stored
+incumbents before witness construction and again after submission. Submit
+only after exact checks on current and original rows and both native checks.
+Tighten the unit carrier to $\gamma z\ge m$ only if SCIP stores the witness
+and the final incumbent guard passes. Offsets must be zero, transport scale
+one, and the sole objective coefficient $\gamma\in\{-1,1\}$; the exact
+binary64 value $z=\gamma m$ then has native transported objective exactly
+$m$. The adapter also checks that objective explicitly. The unpaid bound
+is valid for every exactly feasible point and retains its attaining witness,
+so ordinary zero-gap completion is possible. If an identical optimal point
+is already stored and SCIP declines the duplicate, the route conservatively
+refuses tightening. The merged SCIP route supplies only the submit-and-tighten
+pattern; this extension adds the incumbent, stored-witness and native-value
+guards to its existing window route as well as the new level route.
+
+Discopt runs before an ordinary incumbent exists and refuses supplied initial
+points, warm starts and callbacks. It therefore has no pre-existing incumbent
+to inspect. Both its inherited and level routes check the native objective
+against $m$ using exact binary64 rationals, with absolute
+$\varepsilon_{\rm obj}=10^{-9}$, before returning the checked witness,
+native objective, exact bound and certified optimal status at zero nodes.
+This extension adds that native-value comparison to both routes; the earlier
+native feasibility check alone was insufficient. No point, bound or result
+is committed before all applicable checks pass.
 
 \paragraph{Paid publication for an incomplete bound.}
 An interrupted DP publishes nothing in this initial implementation. A
@@ -794,8 +817,11 @@ publication rule, the SCIP 60~s working forecast is nine gains on 24--40,
 plus speed on 18--22. With compiled kernels in both solvers, Discopt's
 corresponding working forecast is ten on 22--40, plus speed on 18--20.
 These forecasts assume both passes, traceback, original checks and the
-incumbent safeguard finish inside the action's half-time deadline. They
-are not measured gains or guaranteed floors.
+incumbent safeguard finish inside the action's half-time deadline. Admission
+also depends on elapsed wall time and measured throughput. A local sports40
+solve took about 26~s against a 30~s action deadline; competition under the
+server's 24-worker profile may make sports38--40 refuse too. These are
+conditional targets, not measured gains or guaranteed floors.
 
 Available unloaded scalar-step measurements imply roughly 8--11~s
 on 40, 19--25~s on 42 and 41--55~s on 44 without symmetry. The quotient
@@ -835,7 +861,7 @@ permitted. Recapture before the commit point. Disabled operation performs
 no scan, allocation or random draw. Outside the new source gate the
 existing behavior must be identical. For a complete certificate,
 check the original witness exactly and natively, refuse any stored incumbent
-below $m-\varepsilon_{\rm feas}$, submit the witness and require SCIP to store it before tightening the
+below $m-\varepsilon_{\rm obj}$, submit the witness and require SCIP to store it before tightening the
 carrier to exact $m$. Add these same guards to the existing window route;
 its merged version supplies only the submit-and-tighten pattern. Check objective
 scale and offset conversion explicitly. Partial bounds alone require the
@@ -867,9 +893,10 @@ or the worker's baseline-pinned caller chain. If the attempt refuses,
 resume the original function with exactly its original arguments and
 route budgets. Enable no cut pool, MILP route or other feature as a side
 effect. A complete DP certificate
-returns objective and bound $m$ with the checked exact witness, certified
-optimal status and zero nodes, after refusing any incumbent below
-$m-\varepsilon_{\rm feas}$. Failed exact/native witness checks refuse.
+returns the native witness objective and exact bound $m$, converted to the
+original sense, with certified optimal status within the absolute objective
+epsilon and zero nodes. Exact/native witness and native-value checks must
+pass; it runs before any ordinary incumbent exists.
 An incomplete attempt returns no result; any later partial-bound path must
 publish only its independently proved, tolerance-paid endpoint.
 
@@ -939,8 +966,14 @@ source value is near $-10^{-3}$, so its paid bound must include
 $E_{\rm fold}$ or refuse. Check a point slightly outside the bound too.
 Native accepted near-tolerance points must respect every \emph{paid} bound;
 a complete exact result instead needs its exact witness and incumbent guard.
-Test an incumbent below $m-\varepsilon_{\rm feas}$ and a failed original
-witness check, requiring transactional refusal in both solvers. In SCIP,
+Test the absolute objective-epsilon boundary with exact binary64 rationals,
+and a cube-null cancelling square that changes the native witness objective.
+Require refusal in both Discopt routes and through the public entry; when
+the discrepancy is within epsilon, report the native value consistently.
+In SCIP test an incumbent between $m-\varepsilon_{\rm feas}$ and
+$m-\varepsilon_{\rm obj}$, where $\varepsilon_{\rm feas}$ denotes
+its larger row-feasibility tolerance, and require refusal. A failed original
+witness check must refuse in both solvers. In SCIP,
 also reject tightening when the native submission does not store the
 witness; exercise both the existing window and new level routes. Include
 transformed AND/factorized products and relative linear acceptance, not
@@ -948,7 +981,10 @@ only exact original binary points. For SCIP, test the gcd-scaled live row
 $x+2y=0$ against its source $2x+4y=0$, and an aggregated row with a
 nonzero surviving defining residual. Verify the pulled-back sum of native
 allowances and refusal after a required live witness is deleted.
-\item Abort at detection, allocation, either pass, traceback, exact source
+\item Refuse a virtual enormous row list before visits or snapshots; pin
+row visits and allocation, rather than a timing threshold. Pin precharged
+snapshot storage and deadline/work checks inside component searches.
+Abort at detection, allocation, either pass, traceback, exact source
 check and publication. Snapshot arguments, model ownership, callback state,
 route budgets and random state; require them unchanged on every refusal.
 Test the shared absolute deadline without refunding elapsed time.
