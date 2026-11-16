@@ -48,6 +48,19 @@ int main() {
    budget = nullptr;
    assert(exponent_budget.ops >= 13); // exponent range reduction is charged
 
+   // Exact powers cannot grow uncharged through many oversized operands.
+   Budget exact_budget;
+   budget = &exact_budget;
+   Program too_large;
+   too_large.nodes = {{LD_CONST, -1, -1, 1e300}, {LD_POW, 0, -1, 32}};
+   bool bit_refused = false;
+   try {
+      too_large.exact(1);
+   } catch (const Refused &) {
+      bit_refused = true;
+   }
+   budget = nullptr;
+   assert(bit_refused && exact_budget.elapsed() < .05);
    // Natural, mean-value and Taylor bounds, including indefinite and singular
    // face systems. Unresolved faces retain a lower bound rather than vanish.
    Vec g{};

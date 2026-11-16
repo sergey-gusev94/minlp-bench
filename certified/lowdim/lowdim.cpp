@@ -91,8 +91,11 @@ struct Program {
             x = 1 / x;
             k = -k;
          }
-         for (int j = 0; j < k; ++j)
+         for (int j = 0; j < k; ++j) {
             v *= x;
+            if (budget)
+               budget->charge(v);
+         }
          break;
       }
       default:
@@ -869,9 +872,7 @@ struct Search {
       c.serial = serial++;
       return c;
    }
-   double lower() const {
-      return heap.empty() ? U : std::min(U, heap.top().lower);
-   }
+   double lower() const { return heap.empty() ? U : std::min(U, heap.top().lower); }
 };
 void validate(const LDInput &in) {
    if (in.nvar < 0 || in.nvar > 4096 || in.nnode <= 0 || in.nnode > 50000 || in.nrow < 0 || in.nrow > 4096 ||
@@ -1098,9 +1099,7 @@ Program prepare(const LDInput &in) {
    return p;
 }
 } // namespace lowdim
-extern "C" const char *ld_version(void) {
-   return "lowdim-1";
-}
+extern "C" const char *ld_version(void) { return "lowdim-1"; }
 extern "C" int ld_minimize(const LDInput *input, LDOutput *output) {
    using namespace lowdim;
    if (!input || !output)
@@ -1116,12 +1115,8 @@ extern "C" int ld_minimize(const LDInput *input, LDOutput *output) {
    state.limit = std::min(std::max(0., .045 - input->probe_seconds), state.maximum);
    struct Scope {
       Budget *old;
-      Scope(Budget *b) : old(budget) {
-         budget = b;
-      }
-      ~Scope() {
-         budget = old;
-      }
+      Scope(Budget *b) : old(budget) { budget = b; }
+      ~Scope() { budget = old; }
    } scope(&state);
    std::unique_ptr<Program> program;
    std::unique_ptr<Search> search;
@@ -1259,12 +1254,8 @@ extern "C" int ld_phase_bound(const LDPhaseInput *input, LDPhaseOutput *output) 
    state.limit = std::min(state.maximum, std::max(0., .045 - input->probe_seconds));
    struct Scope {
       Budget *old;
-      Scope(Budget *b) : old(budget) {
-         budget = b;
-      }
-      ~Scope() {
-         budget = old;
-      }
+      Scope(Budget *b) : old(budget) { budget = b; }
+      ~Scope() { budget = old; }
    } scope(&state);
    try {
       if (!input->certified_envelope || input->nblock < 1 || input->nblock > 4096 || input->nlink < 0 ||

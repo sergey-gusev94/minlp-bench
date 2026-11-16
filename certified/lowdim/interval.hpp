@@ -18,9 +18,7 @@ struct Budget {
    Clock::time_point start = Clock::now();
    double limit = .05, maximum = 4;
    std::uint64_t ops = 0, exact = 0, nextcheck = 0, cap = 200000;
-   double elapsed() const {
-      return std::chrono::duration<double>(Clock::now() - start).count();
-   }
+   double elapsed() const { return std::chrono::duration<double>(Clock::now() - start).count(); }
    void tick(std::uint64_t n = 1) {
       ops += n;
       if (ops > cap)
@@ -37,9 +35,7 @@ struct Budget {
       limit = std::min(1.0, maximum / 4);
       cap = 320000000;
    }
-   void extend() {
-      limit = maximum;
-   }
+   void extend() { limit = maximum; }
    void charge(const Q &q) {
       auto n = numerator(q), d = denominator(q);
       auto bits = [](auto x) {
@@ -50,10 +46,11 @@ struct Budget {
       unsigned b = std::max(bits(n), bits(d));
       if (b > 4096)
          throw Refused();
-      exact += 1 + (b + 63) / 64;
+      unsigned limbs = (b + 63) / 64;
+      exact += 1 + limbs;
       if (exact > 500000)
          throw Interrupted();
-      tick();
+      tick(1 + limbs * limbs);
    }
 };
 inline thread_local Budget *budget = nullptr;
@@ -61,12 +58,8 @@ inline void tick(unsigned n = 1) {
    if (budget)
       budget->tick(n);
 }
-inline double down(double x) {
-   return std::nextafter(x, -std::numeric_limits<double>::infinity());
-}
-inline double up(double x) {
-   return std::nextafter(x, std::numeric_limits<double>::infinity());
-}
+inline double down(double x) { return std::nextafter(x, -std::numeric_limits<double>::infinity()); }
+inline double up(double x) { return std::nextafter(x, std::numeric_limits<double>::infinity()); }
 struct I {
    double l = 0, h = 0;
    I() = default;
@@ -78,12 +71,8 @@ struct I {
       if (std::isnan(a) || std::isnan(b) || a > b)
          throw Refused();
    }
-   bool finite() const {
-      return std::isfinite(l) && std::isfinite(h);
-   }
-   double mag() const {
-      return std::max(std::abs(l), std::abs(h));
-   }
+   bool finite() const { return std::isfinite(l) && std::isfinite(h); }
+   double mag() const { return std::max(std::abs(l), std::abs(h)); }
 };
 inline I rational(const Q &q) {
    if (budget)
@@ -113,9 +102,7 @@ inline I rational(const Q &q) {
    }
    return I(l, h);
 }
-inline I operator-(I a) {
-   return I(-a.h, -a.l);
-}
+inline I operator-(I a) { return I(-a.h, -a.l); }
 inline I operator+(I a, I b) {
    tick();
    if (a.l == 0 && a.h == 0)
@@ -129,9 +116,7 @@ inline I operator+(I a, I b) {
       h = std::min(0., h);
    return I(l, h);
 }
-inline I operator-(I a, I b) {
-   return a + -b;
-}
+inline I operator-(I a, I b) { return a + -b; }
 inline I operator*(I a, I b) {
    tick(2);
    if ((a.l == 0 && a.h == 0) || (b.l == 0 && b.h == 0))
@@ -153,9 +138,7 @@ inline I operator/(I a, I b) {
       throw Refused();
    return a * I(down(1 / b.h), up(1 / b.l));
 }
-inline I hull(I a, I b) {
-   return I(std::min(a.l, b.l), std::max(a.h, b.h));
-}
+inline I hull(I a, I b) { return I(std::min(a.l, b.l), std::max(a.h, b.h)); }
 inline I square(I a) {
    tick(2);
    if (a.l == 0 && a.h == 0)
@@ -252,9 +235,7 @@ inline I log(I a) {
    I l = log_point(a.l), h = log_point(a.h);
    return I(l.l, h.h);
 }
-inline I abs(I a) {
-   return I(a.l <= 0 && a.h >= 0 ? 0 : std::min(std::abs(a.l), std::abs(a.h)), a.mag());
-}
+inline I abs(I a) { return I(a.l <= 0 && a.h >= 0 ? 0 : std::min(std::abs(a.l), std::abs(a.h)), a.mag()); }
 inline I tanh_point(double x) {
    if (x >= 20)
       return I(1 - std::ldexp(1., -53), 1);
@@ -267,8 +248,6 @@ inline I tanh(I a) {
    I l = tanh_point(a.l), h = tanh_point(a.h);
    return I(l.l, h.h);
 }
-inline double midpoint(I a) {
-   return std::min(a.h, std::max(a.l, a.l / 2 + a.h / 2));
-}
+inline double midpoint(I a) { return std::min(a.h, std::max(a.l, a.l / 2 + a.h / 2)); }
 } // namespace lowdim
 #endif
