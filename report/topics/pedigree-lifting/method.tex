@@ -7,8 +7,11 @@ the integers. The new variables are continuous; the original selections are
 the only integer variables. A small joint hull also uses the integrality of a
 selection that occurs with coefficient two in its own aggregate.
 
-The proposed capability is integer-square lifting of complete two-generation
-pedigree relationship rows. Its underlying mathematics is more general:
+The merged capability is integer-square lifting of complete two-generation
+pedigree relationship rows. The proposed revision adds a dual-bound oracle
+for deeper pedigrees with rounded coefficients; its separate mathematical
+and numerical contract is given below. The earlier decisions concern the
+merged two-generation route. Its underlying mathematics is more general:
 a hidden integer sum of squares, with nonnegative weights and a diagonal
 correction over binaries. Weighted incidence Gram matrices, squared loads
 and signed integer measurements can have such certificates, but this feature
@@ -154,7 +157,10 @@ normalize with exact rational division and certify
 $4A_{SS}/\lambda$ instead. A common positive diagonal proposes $\lambda$;
 division must not round data onto the required grid. A coancestry matrix
 $A/2$ and exactly scaled load Gram matrices therefore qualify. Rounded
-relationship data can fail even when biologically derived from a pedigree.
+relationship data can fail this exact certificate even when biologically
+derived from a pedigree. The deep stage below instead pays an explicit
+coefficient-error allowance; it does not assert an exact identity for the
+stored rounded matrix.
 Explicit integer squared forms can supply $E$ without parent recovery.
 
 \subsection{The hull in founder and child-count coordinates}
@@ -309,6 +315,13 @@ $f\max(1,|b_{\rm raw}|)/((1-f)\lambda)$, about $2.1\cdot10^{-4}$
 on the unscaled second ex485 model at $f=10^{-6}$, or refuse an
 uncertified rule. Test all \texttt{violscale} settings against the native
 and final checks.
+
+The original-check argument above does not certify SCIP's presolved
+acceptance set. During solving, incumbents are checked against the
+presolved constraints; the final original-space check can only warn.
+For the new deep stage, the mapped presolved envelope below is mandatory.
+An unchanged original-row pointer, or the original value of feastol,
+cannot replace that certificate.
 
 \paragraph{Stored rows and backend incumbents.}
 Scale each new row by an exact power of two so its largest coefficient
@@ -500,7 +513,7 @@ with budget side $B+\Delta$.
 Capture precedes the nonlinear handler's binary-square simplification
 and binary-product reformulation. Keep the original quadratic constraint
 unchanged, including its normal product presolve, enforcement and checks.
-The switch is \texttt{presolving/pedigreelift/enabled=TRUE}, default off,
+The switch is \texttt{presolving/pedigreelift/enabled=TRUE}, default on,
 with marker \texttt{pedigreelift}. The reference design needs no custom
 constraint handler, solution mapping or mid-solve fallback.
 
@@ -571,7 +584,7 @@ it has replaced. Do not enable replacement before those cases and its
 final-check fallback are tested.
 
 \paragraph{Discopt.}
-Use \texttt{DISCOPT\_PEDIGREE\_LIFTING=1}, default off, with marker
+Use \texttt{DISCOPT\_PEDIGREE\_LIFTING=1}, default on, with marker
 name \texttt{pedigree-lifting}. Place capture, certification and row
 construction in a dedicated transformation next to
 \texttt{\_relax/binary\_multilinear\_reform.py}, before its flat
@@ -665,10 +678,10 @@ these safe actions. Test both sides of any eventual threshold.
 A shadow variant earns a separate run only for an additional local benefit.
 
 \paragraph{Extensions and required checks.}
-The general certificate covers deeper rational factorizations, but no
-deep-pedigree recognizer, approximate factor, latent-parent inference,
-alternate-factor search, parent--subset product cuts, or budget-coupled
-cut family is proposed now. They add cost without resolving a demonstrated
+The deep stage below adds certified recognition of a rounded deep-pedigree
+matrix. Latent-parent inference, unrestricted alternate-factor search,
+parent--subset product cuts and budget-coupled cut families remain excluded.
+They add cost without resolving a demonstrated
 weakness of the small MILP. Parent--subset cuts can strengthen points
 that the joint count hull misses; omitting them makes no product-relaxation
 dominance claim. Integer chords and sparse pedigree factorizations are
@@ -696,3 +709,423 @@ compare original and lifted optima. Run full 60-second on/off solves over
 the whole affected set before declaring ready, and the required off-check,
 outside identity checks, marker parsing and solver test suites. Root-only
 prototypes cannot establish these integration properties.
+
+\section{Proposed deep-pedigree revision}
+
+The deep stage extends this feature, under the same switches, after the
+legacy two-generation stage refuses. Its initial purpose is a certified
+dual bound in both solvers. It leaves original constraints and incumbent
+checking in place and supplies no primal point. The relaxed MILP can admit
+an original-infeasible selection, so an optimal relaxed MILP result is
+not an original-model completion.
+
+\subsection{Rounded coefficients and a valid lattice relaxation}
+
+Let $A_s$ denote the symmetric matrix of exact stored binary64 coefficients:
+an off-diagonal polynomial coefficient is divided by two. Let $S$ be
+binary selections and let the other captured coordinates be fixed at zero.
+Propose a dyadic matrix $A_e$ and certify it exactly as described below.
+Put $E=A_s-A_e$. On the binary box define
+\[
+ \epsilon_- =\sum_{i,j\in S}\max(0,-E_{ij}),\qquad
+ \epsilon_+ =\sum_{i,j\in S}\max(0,E_{ij}).
+\]
+These sums include both off-diagonal symmetric entries. Equivalently,
+use each stored off-diagonal polynomial coefficient once with its full
+weight. Compute the sums as exact rationals, including coefficient
+combination and normalization errors, and convert upper endpoints outward.
+No premise such as cardinality is needed.
+
+\begin{proposition}\label{pedigree-lifting:rounded}
+For every binary selection $r$ with fixed coordinates zero,
+$-\epsilon_-\le r^{\mathsf T}Er\le\epsilon_+$.
+Consequently a feasible stored row $r^{\mathsf T}A_sr\le\theta$ implies
+$r^{\mathsf T}A_er\le\theta+\epsilon_-$.
+Conversely $r^{\mathsf T}A_er\le\theta-\epsilon_+$ implies the stored row.
+\end{proposition}
+\begin{proof}
+Each product $r_ir_j$ belongs to $[0,1]$. Bound each signed summand
+separately, then sum. The two implications follow by adding or
+subtracting $r^{\mathsf T}Er$.
+\end{proof}
+
+Thus rounding is legitimate for a relaxation when its error is paid.
+It is not an exact certificate for $A_s$. In particular, do not apply
+the two-generation parity floor to $\theta+\epsilon_-$, and do not
+replace the original row's feasibility test by the lifted budget.
+The symmetric sum $\epsilon_-+\epsilon_+$ is also safe, but weaker.
+
+Let $P$ be acyclic, with two distinct parents of coefficient $1/2$ per
+nonfounder and zero rows for founders. In a topological order, set
+$N=I-P$ and $T=N^{-1}$. The exact certificate is
+\begin{equation}\label{pedigree-lifting:deepcert}
+ N A_e N^{\mathsf T}=D,\qquad D\text{ diagonal},\quad D_{kk}>0.
+\end{equation}
+It implies $A_e=TDT^{\mathsf T}$. Each aggregate
+$y_k=(T^{\mathsf T}r)_k$ lies on a rational lattice.
+Compute $T$ by the ancestor recurrence
+$T_{i,:}=e_i^{\mathsf T}+\tfrac12(T_{p,:}+T_{q,:})$, with the
+founder row $e_i^{\mathsf T}$. Clear each column's exact denominator:
+$z_k=d_ky_k\in\mathbb Z$. Finite box bounds give $L_k\le z_k\le U_k$.
+The rows
+\[
+ w_k\ge {D_{kk}\over d_k^2}
+       \bigl((2j+1)z_k-j(j+1)\bigr),\quad j\in J_k,
+ \qquad \sum_kw_k\le\theta+\epsilon_-
+\]
+are a valid relaxation for any subset
+$J_k\subseteq\{L_k,\ldots,U_k-1\}$.
+Every individual chord underestimates the square at integer $z_k$,
+so setting $w_k=D_{kk}y_k^2$ extends every feasible selection. All cells
+give the complete lattice-square relaxation; a subset only weakens it.
+A coordinate consisting of a single unit binary is exactly $D_{kk}r_i$
+and needs no epigraph. Signed generic aggregates have the same chord
+proof, but this recognizer admits the nonnegative pedigree recurrence.
+
+\subsection{Recognition without dense elimination}
+
+Capture the full row, including fixed-zero ancestors, before substitution
+or binary-square simplification. Require binary or fixed-zero domains, a
+linear objective, finite upper side and nonnegative captured quadratic
+coefficients with positive explicit diagonals. The first adapter uses a
+whole binary/fixed-zero model. Other nonlinear rows may be ignored by the
+bound oracle; unsupported affine premises are omitted unless certified.
+These are structural restrictions, not model-name or dimension selectors.
+
+A positive minimum diagonal proposes a common scale $\lambda$. After exact
+normalization, round to the bounded grid $2^{-12}\mathbb Z$, then remove
+common powers of two. This is a proposal only: there is no assumption
+that the source numbers were literally rounded to a particular decimal
+precision. The exact residual above pays every discrepancy. Reject
+unsupported arithmetic, missing ancestors or failed certificates. The
+measured matrices coincide with rounding to $2^{-10}\mathbb Z$;
+the finer proposed grid reconstructs the same matrices.
+
+Recover leaves first from the current principal submatrix indexed by $R$.
+For a leaf $i$ with parents $p,q\in R\setminus\{i\}$,
+\[
+ 2(A_e)_{ij}=(A_e)_{pj}+(A_e)_{qj}\quad(j\in R\setminus\{i\}),
+ \qquad (A_e)_{ii}=\lambda+\tfrac12(A_e)_{pq}.
+\]
+Candidate parents must satisfy $2(A_e)_{ip}\ge(A_e)_{pp}$, since all
+relationship entries are nonnegative. Build these candidate lists in one
+matrix pass. Filter pairs with the diagonal identity and a deterministic
+modular row fingerprint, then check every remaining row entry exactly.
+Fingerprints only reject; collisions cannot authorize a parent pair.
+An isolated row of diagonal $\lambda$ is a founder. Delete a found leaf,
+update the remaining row fingerprints, and reconsider its parents. A
+true leaf deletion can make only its direct parents into new leaves.
+Scan all individuals initially. Refuse if the bounded queue empties
+before all individuals are removed; no completeness claim for ambiguous
+or incomplete pedigrees is needed for soundness.
+
+Reverse the deletion order to obtain an ancestor-first order. Parent
+pointers always point to a remaining individual at deletion, so the order
+is acyclic. Independently verify~\eqref{pedigree-lifting:deepcert}, including
+all zero entries. Each row of $N$ has at most three terms, so a certificate
+entry uses at most nine entries of $A_e$, rather than a dense inverse or
+cubic LDL search. Positive diagonal $D$ proves the required factorization
+regardless of the proposed parent labels. Exact recurrence then proves
+all aggregate coefficients and denominators. Refuse an exceeded bit,
+work, storage or denominator bound before constructing solver state.
+Use compact integer matrix and scaled-aggregate arrays, stream coefficient
+error sums, and check the sparse certificate without a second dense
+Schur-complement matrix. Charge all owned arrays, proof records and LP
+storage against the memory ceiling.
+
+The deep budgets are separate from the unchanged legacy route:
+1000000 captured quadratic terms, 8000000 expression visits, 2000000
+candidate pairs, 64000000 integer/table work units, 256-bit exact numbers,
+128~MiB staged matrix storage, aggregate denominator at most $2^{10}$,
+6000 total oracle rows and 1000000 stored nonzeros. Count normalization,
+fingerprint updates, certificate entries and recurrence additions, not
+only successful pairs. The grid and denominator ceilings bound arithmetic
+and construction; they are not empirical instance selectors.
+
+\subsection{Bounded separation and an exact dual certificate}
+
+Use a private continuous LP, leaving the ordinary solver's matrix intact.
+SCIP uses its existing LPI backend (SoPlex in the benchmark build); discopt
+uses its existing HiGHS interface. Neither route needs a sub-solver copy
+of the original problem or a new dependency.
+Substitute $y_k=(T^{\mathsf T}x)_k$ directly in each chord. The measured
+sparsity fits the nonzero ceiling, so no aggregate-defining rows or
+protected aggregate columns are needed for this stage. Keep finite
+$0\le w_k\le D_{kk}\max(|L_k|,|U_k|)^2/d_k^2$ for certification.
+Retain certified original affine rows, the binary box and the relaxed
+quadratic budget. Initially add only the first and last cell per nonleaf
+aggregate. At an LP solution, the strongest missing chord is its current
+integer cell, clipped to the box endpoints. Compute its violation, sort
+positive violations, and add at most one new cell per aggregate, within
+the total row/nonzero ceiling. Warm-start the LP after each round.
+
+Stop at 32 rounds, 50000 accumulated simplex iterations (including any
+semantic-allocation LP), the row/nonzero
+ceiling or the admitted wall-clock grant, whichever comes first. A
+separation stop is not a proof of convergence. It needs no such proof:
+a verified dual of any constructed subset still yields a valid bound.
+An interrupted backend iterate is only a multiplier proposal.
+
+For completeness, write the oracle as $\ell\le Ax\le u$,
+$L\le x\le U$ with objective $c^{\mathsf T}x+c_0$.
+Choose any rational signed row multipliers $\pi$: a positive multiplier
+uses a finite lower side and a negative one a finite upper side. Set an
+unsupported-sign multiplier to zero. Put $v=c-A^{\mathsf T}\pi$ and
+\begin{equation}\label{pedigree-lifting:boxdual}
+ B(\pi)=c_0+\sum_{\pi_i>0}\pi_i\ell_i+
+       \sum_{\pi_i<0}\pi_i u_i+
+       \sum_j\min(v_jL_j,v_jU_j).
+\end{equation}
+For every oracle-feasible point, multiply its row sides by $\pi$, then
+minimize the residual linear expression over its finite box. This proves
+$c^{\mathsf T}x+c_0\ge B(\pi)$ without a stationarity or optimality
+assumption. Re-evaluate in exact rational arithmetic from the proposed
+multipliers and the actual exported coefficients, compensating any export
+discrepancy by its finite-box extremum. Dual signs, infinite sides,
+nonfinite values, underflow, dropped coefficients and objective offsets
+must be checked. Scale rows by exact powers of two. Round only the final
+certified endpoint downward. No floating LP status is itself a certificate.
+
+\subsection{Native acceptance and publication}
+
+The exact-model certificate alone is insufficient for a partial bound
+in SCIP. At publication, construct an envelope from the actual active,
+checked presolved constraints, their current sides and coefficients,
+variable substitutions, native feasibility rules and LP checks. Let $z$
+be an accepted presolved point, $r$ its rounded original selections, and
+$e_i$ certified radii. The adapter must establish
+\begin{align*}
+ r^{\mathsf T}A_sr&\le\theta+\Gamma_q,\\
+ a_i^{\mathsf T}r&\le b_i+\Gamma_i^+,
+ \quad a_i^{\mathsf T}r\ge b_i-\Gamma_i^-,\\
+ f_{\rm native}(z)&\ge c^{\mathsf T}r+c_0-\Gamma_f.
+\end{align*}
+All charges include exact substitution discrepancies and forward
+floating evaluation error. They are computed at publication, not inferred
+from the captured original row's feastol.
+
+For a stored presolved linear side $g(z)\le b$ with relative check
+$f<1$, a containing absolute slack is
+$f\max(1,|b|)/(1-f)$ plus its evaluator error. If that row represents
+$\sigma(a^{\mathsf T}z-b_0)$, map this slack back by $1/|\sigma|$
+and pay the finite-box discrepancy of the stored coefficients and side.
+Handle negation by swapping sides. Include both LP and handler acceptance;
+refuse unsupported relative-max-activity checks or certify their larger
+box-based slack. Repeated stored columns, an infinite equality side or
+an unsupported alias cannot be assumed harmless. In particular,
+$2x+4y=0$ scaled to $x+2y=0$ pays twice the native slack in source units.
+The same rule applies after an affine aggregation.
+
+The adapter accounts for the binary-product transformation, not only the
+remaining budget row. For an AND resultant, native operator and LP-row
+checks give a finite distance from the product of rounded operands; charge
+its coefficient times that distance. For a positive Glover block
+$w=x\sum_j a_jy_j$, $0\le\sum_j a_jy_j\le U$, read its surviving bound
+and defining rows. Let $\tau_0$ bound the mapped error in $w-Ux\le0$,
+let $\tau_l,\tau_u$ bound its two mapped load-link sides, and let
+$\tau_b$ bound the lower bound excursion of $w$. The deviations from the
+rounded product are bounded by
+\[
+ \delta_0=\max(Ue_x+\tau_0,\tau_b),\qquad
+ \delta_1=\max(\tau_l,Ue_x+\tau_u)+\sum_j|a_j|e_j.
+\]
+At rounded $x=0$ use $\delta_0$; at rounded $x=1$ use $\delta_1$.
+A safe uniform payment is their maximum. This follows directly from the
+native sides and comparison with the rounded load. General signed blocks
+need the corresponding four-sided proof or refusal.
+
+Replace these auxiliary columns by their product semantics in the native
+budget and certify, exactly, that the resulting polynomial dominates the
+source binary row up to a finite residual. Coefficient rounding is paid,
+not snapped away. Positive affine mass may dominate missing positive
+binary products because $r_ir_j\le r_i,r_j$. A proposed allocation of that
+mass is accepted only after exact nonnegative-capacity verification.
+Otherwise pay the uncovered positive residual. Sum the budget slack,
+auxiliary deviations, binary-column radii and semantic residual to obtain
+$\Gamma_q$. Lost or changed defining rows are reconstructed from surviving
+premises or finite boxes; if the required envelope cannot be obtained,
+refuse publication. Capturing Glover provenance must not depend on another
+feature being enabled.
+
+Original cardinality and ordering rows are kept exactly only when their
+mapped presolved allowances and rounding radii prove the same integer
+row for $r$. For unit/integer rows a strict total drift below one supplies
+this implication. Otherwise use the explicit $\Gamma_i^\pm$ or drop that
+row's multiplier and re-evaluate~\eqref{pedigree-lifting:boxdual}.
+A source-row test uses the protocol's three outcomes: exactly satisfied,
+violated beyond native tolerance, or refusal in the intermediate region.
+
+Let $\pi_q\le0$ be the lifted budget multiplier. The paid bound is
+\begin{equation}\label{pedigree-lifting:deeppaid}
+ B_{\rm native}=B(\pi)-|\pi_q|\Gamma_q
+ -\sum_{\pi_i<0}|\pi_i|\Gamma_i^+
+ -\sum_{\pi_i>0}|\pi_i|\Gamma_i^--\Gamma_f.
+\end{equation}
+Indeed the rounded accepted point obeys the oracle with those enlarged
+sides, and multiplying the enlarged sides gives exactly these charges.
+There is no need to resolve the LP after paying them. This route requires
+no near-integral extension of all square auxiliaries and no lattice-budget
+parity argument. Fixed-zero ancestors are charged if their actual native
+substitution permits excursions; exact fixed substitutions have zero radius.
+
+For discopt, use its actual original-model final-check and route acceptance
+rules to derive the same envelopes, including all premise row evaluation
+and objective readback. Do not transfer SCIP's tolerances. For a supported discopt acceptance profile, let $a$ be its actual
+absolute row tolerance and let $e_i$ cover its actual integrality or
+fixed-bound window. The default inspected verifier uses $a=10^{-6}$,
+integer window $10^{-5}$ and fixed-zero bound window $10^{-6}$.
+Integer snapping can reduce $e_i$ on a proved path; the first conservative
+adapter can retain the full windows. Let $b_i$ bound the absolute accepted
+coordinate, and let $G_j\ge2\sum_i|(A_s)_{ij}|b_i$ enclose its Jacobian
+column contribution. The verifier's scale rule is contained by
+\[
+ \tau_q=a\max(1,|\theta|,\max_j G_jb_j)
+\]
+plus certified Jacobian evaluation error. Its distance/cancellation caps
+can only tighten this bound and are not used to reduce the allowance.
+If $\beta_q$ bounds original expression evaluation error, a safe charge is
+\[
+ \Gamma_q=\tau_q+\beta_q+
+ 2\sum_i e_i\sum_{j\in S}|(A_s)_{ij}|+
+ \sum_{ij}|(A_s)_{ij}|e_ie_j.
+\]
+Expand $q_s(y)-q_s(r)$ to prove it, including fixed ancestors. An affine
+row pays its row/Jacobian acceptance, evaluator error and
+$\sum_i|a_i|e_i$; the objective pays $\sum_i|c_i|e_i$ and its evaluator
+error. Read configured tolerances and require the original-model check
+on every relied-on path; an unsupported route refuses.
+An independent
+bound may be retained even when the ordinary tree's own bound is invalid;
+it does not validate that tree's discarded bound or any incumbent.
+
+\subsection{Integration and the exact-bound exception}
+
+Keep the legacy route and its budgets unchanged. In SCIP, the same feature
+owns staged capture, parent certificate and LP state. A guarded
+post-handler presolver stage, after binary-product reformulation and before
+expensive probing, obtains the current native envelope and publishes a
+paid bound. This avoids waiting for the original large root LP.
+\texttt{SCIPupdateLocalLowerbound} supports both presolving and presolved
+stages as well as solving; convert objective scale/offset outward and do
+not round an internal integral-objective bound upward. Preserve existing
+plugin order on switch-off, legacy-success and rejected paths.
+No nonlinear enforcement method is claimed and no original row is removed.
+
+Record the premise/parameter version used for publication. Revalidate
+before reuse after presolve changes, restart or copying; do not carry a
+cached snapshot into an uncertified problem. A retained SCIP floor cannot
+simply be withdrawn, so Phase~2 must prove its persistence or restrict
+publication to an admitted lifecycle. This is an explicit code-panel
+obligation. Native checks are not replaced by an original-space warning.
+
+Discopt uses a returning pre-step owned by
+\texttt{\_relax/pedigree\_lifting.py} and a small exact-certificate helper.
+Stage state in its existing solve scope, return before ordinary recursive
+work, then seed the existing tree-root-bound mechanism through a returning
+helper and retain the independently certified result bound. Add no wrapper
+or locals to ordinary solve frames. Rejected models retain baseline's
+frame fingerprint, capacities and call depth. No general cut-pool behavior
+is enabled. Use an admission grant of at most 15~s, additionally limited
+by the caller's remaining wall time; check deterministic work and backend
+limits between chunks. A published attempt is charged once. Any refusal
+leaves model data, arguments, route budgets and time-limit values unchanged.
+Never transfer an oracle primal selection as an incumbent.
+
+The bound-only path does not declare optimality merely because a relaxed
+MILP finishes, a numerical gap is small, or a reference objective is known.
+An unpaid SCIP objective bound $m$ is permitted only under the protocol's
+exception: a checked proof that every exactly feasible original point has
+objective at least $m$, and an independently supplied witness of exact
+stored-model value $m$ which is exactly feasible and passes native checking.
+Reject this exception if SCIP already has an incumbent below $m$ minus
+tolerance. A numerical HiGHS MIP dual bound is not that proof. A possible
+future producer is a complete verified branch-cover certificate with every
+leaf/pruning bound recomputed as an exact rational dual, using only
+certified cuts. The witness comes from the ordinary solver or another
+source and is checked afresh. No such optimum proof is claimed here.
+The restricted side $\theta-\epsilon_+$ can produce feasible candidates,
+but neither supplies a dual bound for the original optimum nor removes
+the requirement to check every original row. Parent--subset rows remain
+excluded from this revision.
+
+\subsection{Remeasured reach, evidence and required tests}
+
+A fresh full-file screen visits all 1609 OSiL models without assuming the
+stored rounded matrix is PSD. Its necessary whole-model domain, objective,
+flat nonnegative upper-row and diagonal conditions leave the ten pedigree
+models. Eight are already handled by the unchanged legacy stage. Exact
+parent certificates and the deep oracle admit the remaining two:
+\texttt{pedigree\_sim400} and \texttt{pedigree\_sim2000}. Thus the
+incremental structural affected set has two expected members per solver;
+any additional model passing the same full gate belongs to it. Solver-native
+publication guards still require activation checks before declaring A.
+
+Independent recognition checks only 1439 and 10541 candidate pairs. The
+largest candidate lists have 9 and 12 entries, and the exact transformed
+matrix checks use 600000 and 15200000 table operations. All residuals are
+zero; the deepest ancestry has five edges and aggregate denominators are
+at most 32. Recognition takes roughly 0.1 and 3~s in the Python probes,
+including their exact integer verification, rather than cubic elimination.
+These timings are diagnostics, not a universal runtime promise.
+
+The exact symmetric perturbation sums are approximately 0.001481790000017
+and 0.013724900000237. Paying only the negative part improves them to
+0.000701220000008 and 0.007046150000162. The actual rational sums,
+not these decimal summaries, supply the budget sides.
+Separated probes converge in 8 and 9 LP solves, with 1256 and 4674
+secants. Direct substitution gives 1357 and 5468 total oracle rows,
+including the original affine rows and lifted budget, and 47475 and
+336933 nonzeros. Accumulated simplex iteration counts are 1061 and 3636,
+also below the proposed ceiling. Both fit the existing 6000-row and one-million-nonzero
+ceilings. Their complete cell sets would require 9450 and 63000 secants
+before removing binary leaves. Exhausting the construction budget earlier
+would retain the latest verified weaker bound.
+
+Exact rational dual re-evaluation certifies ideal stored-model lower
+bounds $-2589.517785273604$ and $-9821.714396157052$ (rounded downward).
+They close about 98.3\% and 99.9\% of the interval between current SCIP
+main's 60~s bound and MINLPLib's best known primal values; no proof that
+those primal values are optimal is assumed. Both improve the library's
+recorded dual values. Successful bounded probes take less than one and nine seconds including
+capture and exact dual verification, locally with one thread.
+
+Native-presolve snapshot probes also expose the required AND and Glover
+contracts. Their estimated row/rounding charges are 0.00434 and 0.04586,
+with objective charges 0.00648 and 0.03593. Applying the budget multipliers
+gives estimates near $-2589.549$ and $-9821.817$. These are not certified
+campaign publication values: the larger snapshot was taken during a
+limited upstream presolve, and the production adapter must check the
+actual main's active rows, evaluator arithmetic and lifecycle at publication.
+The exact ideal LP certificates must not be described as native completion
+certificates.
+
+Both targets remain unfinished in both solvers at 60 and 600~s. Current
+SCIP main bounds are about $-2664.081$ and $-10175.911$; discopt's are
+$-2620.53$ and absent. This supports implementing the revision in both
+solvers for dual progress, subject to the native contract. With only two
+new unfinished targets the protocol's automatic three-instance progress
+route cannot by itself recommend on. A later default-on decision needs a
+qualifying completion/speed result or an explicit policy decision. Do not
+add unaffected instances to manufacture a third progress target.
+
+Phase~2 tests must cover scaled and permuted deep pedigrees, inbreeding,
+fixed ancestors, different selectable generations, both signs of coefficient
+error, exact versus rounded inputs, sparse zero entries, failed parent
+proposals, fingerprint collisions, denominator/bit/work/storage refusal,
+and staged nonmutation. Compare every integer point of small models with
+the relaxed and restricted sides. Check stopped separation and violated
+missing cells: a verified subset dual remains valid without convergence.
+Pin wrong dual signs, infinite sides, export discrepancies and objective
+scale/offset errors with exact arithmetic.
+
+Native tests must include gcd-scaled and aggregated rows, AND/LP-check
+paths, positive Glover factors with rescaled or removed defining rows,
+integer cardinality/ordering margins, changed tolerance parameters and
+publication after presolve changes/restarts. Reject unsupported maps.
+Completion tests must reject a relaxed infeasible point, a witness which
+is only tolerance-feasible, an unchecked or nonoptimal witness, an
+unverified numerical MIP bound, and an incumbent below the proposed exact
+optimum. Preserve the legacy eight-model activation/search behavior,
+SCIP switch-off and rejected-model identity, and discopt's baseline frame
+fingerprint and untouched refusal budgets. Full affected-set solves and
+the required solver checks precede any decision run.
