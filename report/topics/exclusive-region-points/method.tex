@@ -13,13 +13,13 @@ separately minimized pair distances let that point move differently for every
 partner. SCIP uses only the cheap pair-floor stage for dual-bound progress. A tolerance-paid
 root bound cannot prune or finish its zero-gap solves, so no conic leaf work,
 completion or speed gain is planned there. Discopt may refine its floor with
-joint certificates within the remaining budget; a finish requires its native gap
-rule and independently checked incumbent.
+joint certificates within the remaining budget. Both implementations publish
+progress only and leave completion to the ordinary solver.
 This is one new topic: pair floors, joint floors and convex leaf certification
 are stages of one method, with one switch in each solver.
 
 The initial implementation should target proved dual progress in both solvers.
-SCIP completions are outside this topic. Discopt completions are conditional. In particular, an exact-model leaf certificate can
+Feature completions are outside this implementation. An exact-model leaf certificate can
 exclude points accepted within feasibility tolerance. The design below enlarges
 regions and weakens objective floors before publication. It does not infer an
 exact finish from a percentage of a reference objective.
@@ -65,10 +65,8 @@ A copy bound may provide a link side, with its own bound allowance.
 For lower bounds, object-specific implied regions may be replaced by a common
 outer region $C_a$ containing their union. A box used for that region must likewise
 contain every object's implied position box (or be omitted). Additional source rows may be ignored
-for a bound. For the candidate construction, require that the remaining rows are
-only the grid, the distance epigraphs, and disjoint sorting chains, and that the
-objects are interchangeable after those chains are removed. This stronger check
-uses a bijective row/variable map with exact stored coefficients, not a hash alone.
+for a bound. This implementation constructs no candidates, so it needs no
+interchangeability or canonical-labeling assumption.
 No probing-derived exclusion is used.
 
 The mathematical affected set $A$ consists of structural matches with at least
@@ -231,6 +229,22 @@ is about 21.6 before allowances, or 52\% of the nominal value.
 Write $\phi(u)=\sum_k w_k|u_k|$. All certificates below use outer sets and
 outward arithmetic. A solver status or a numerical minimizer is never itself a
 lower-bound certificate.
+
+\paragraph{Native componentwise check.}
+The implemented discopt allowance evaluates each stored component separately,
+instead of charging the uniform geometric transfer loss in the preceding
+screen. It retains the same raw/snapped acceptance union and all binary terms.
+Against the recorded current 60-second baseline, its banked cheap bounds project
+material progress on 22 of 24 unfinished cases; the two exceptions are
+\texttt{15b\_5p\_2d\_m} and \texttt{20b\_5p\_2d\_m}. The budgeted joint
+refinement projects progress on all 24. In particular, the hull
+\texttt{30b\_5p\_2d\_h} has cheap/joint bounds about 0.0322/0.0537.
+A complete local 60-second on/off comparison publishes stronger bounds on all
+24 unfinished cases and preserves the two existing finishes. No publication
+contradiction occurs; reported feature time is at most 2.881 seconds.
+These are local correctness/activation checks, not a server decision or a
+completion claim. The conservative 20/24 cheap-stage and 23/24 full-work screen
+remains a separate calculation with looser uniform losses.
 
 \subsection{Pair and joint certificates}
 
@@ -399,33 +413,56 @@ that off-state perspective residuals vanish. A center enclosure contributes its
 worst Euclidean displacement; all displayed upper quantities round upward.
 Position boxes used in support certificates also expand by their bound allowances.
 
-For SCIP, compute allowances at publication from the checked presolved rows,
-not from original-row tolerances. Represent each needed original residual as
-$F_r=\sum_j\lambda_jG_j+R_r$ in active variables, where the $G_j$ are finite
-presolved row sides or bound residuals, inequality multipliers are nonnegative,
-and equality multipliers may have either sign. If accepted presolved rows give
-$G_j\le\nu_j$, then
-\[
- V_r=\sum_j|\lambda_j|\nu_j+\sup R_r+e_r^{\rm eval}
-\]
-is a source-side allowance. Use the appropriate two signed certificates for an
-equality. Exact affine substitution includes fixed, aggregated and negated
-variables; any reconstruction or coefficient-rounding discrepancy stays in
-$R_r$ and is bounded over finite active-variable boxes. A missing mapping,
-unsupported nonlinear change, repeated stored column, nonfinite side or
-unbounded remainder refuses publication. No tiny term is discarded.
+SCIP recognizes the structure directly in the checked, active, global presolved
+rows at root publication. Its source coordinates are the current active variables.
+This makes the premise map the identity in that space: it does not carry an
+original-row tolerance through an unproved presolve transformation. A constraint
+that still refers to an inactive or aggregated variable refuses. Rows that
+presolve has already rewritten in active variables may be recognized normally.
+Thus $2x+4y=0\mapsto x+2y=0$ uses the latter row's scale; a removed or
+unrecognized aggregate premise cannot silently supply the old equality.
+Repeated stored linear columns, unsupported expressions, nonfinite sides,
+relative-largest-term linear checking, pricing and reoptimization refuse.
 
-For a checked linear side $b_j$, ordinary relative feasibility gives
-$\nu_j=\epsilon\max\{1,|b_j|\}/(1-\epsilon)$ plus evaluation error.
-Nonlinear checks have absolute allowance \texttt{numerics/feastol} in their
-presolved scale. Read current handler settings and refuse unsupported scaling.
-For example, presolve's $2x+4y=0\mapsto x+2y=0$ requires twice the live row's
-allowance; an aggregated equality requires a substitution certificate rather
-than a surviving-row pointer. Compute radii and epigraph corrections only after
-this audit. A restart must audit again before any new publication, against the
-same fixed allowance ceiling used by a previously published certificate; growing
-slacks cannot justify retaining an invalid stronger bound. If that ceiling cannot
-be certified for supported restarts, refuse that mode before publication.
+Let $u=2^{-50}$ and $\tau=2^{-128}$, an outward floor larger than binary64
+subnormal roundoff. For a live linear side $b_j$, set
+\[
+ \widehat\epsilon=\frac{\epsilon+\tau}{1-u},\qquad
+ A(b_j)=\frac{\widehat\epsilon\max(1,|b_j|)+2u|b_j|+\tau}
+                    {1-\widehat\epsilon-u}.
+\]
+Use $A(b_j)$ plus forward row-evaluation error. This also pays for rounding
+in the native residual subtraction and relative division. Bounds use their own
+finite side in the same formula. Nonlinear checks have absolute allowance
+\texttt{numerics/feastol} in their presolved scale, plus evaluation and final
+residual-subtraction error.
+The recognizer also handles a presolved expression $F(q,z)\le b$ whose exact
+selected slice is
+\[
+ F(q,1)-b=a\bigl(\|q-c\|_2^2-r^2\bigr),\qquad a>0.
+\]
+An interval derivative bound $D\ge\sup|\partial F/\partial z|$, on the expanded
+finite box with $z\in[1-\eta,1+\eta]$, and a forward evaluation allowance $e$
+give $\|q-c\|_2^2\le r^2+(\epsilon+e+\rho+\eta D)/a$ by the mean value theorem,
+where $\rho=u(\sup|F|+e+|b|)+\tau$ pays for the final residual subtraction.
+The polynomial selected slice and the derivative enclosure are checked
+independently. This supports the expanded presolved hull form without relying on
+its original expression spelling. Exactly matching expressions and boxes after
+variable renaming share a certificate; an exact string identity includes every
+coefficient, operation, bound and variable role. Hash equality alone is unused.
+Hull aggregation and off-copy leakage are then paid as above. If presolve
+removes an epigraph sign using an ordering chain, its missing sign is recovered
+only from the live chain's summed acceptance allowance and the carrier's lower
+bound allowance. Distinct carriers and the complete pair graph remain required.
+
+A paid bound cannot be carried into a newly scaled acceptance set on restart.
+After a positive certificate passes the incumbent check and improves the root,
+the feature saves \texttt{presolving/maxrestarts}, sets it to zero for this
+admitted solve, and restores it at solve teardown. A conflicting fixed parameter
+refuses before publication. A caller-forced restart after publication fails
+explicitly before another presolve uses the bound. Refusals and the disabled
+path do not change this setting. This is a restriction of the admitted route,
+not a restart strategy or a node-local bound feature.
 For discopt, the bound covers the union of points that can supply internal
 incumbents/cutoffs under the absolute source-row gate and
 \texttt{validation.feasibility.verify\_point}. The latter uses row sides and
@@ -434,19 +471,27 @@ its link consequences, and take a conservative maximum allowance. First bound
 link violations (their gradients are constant), then copy coordinates, then
 perspective derivatives. A single unconditioned box containing arbitrary off
 copies makes denominator derivatives needlessly large and may erase the gain. The uniform majorant is
-$\nu_r=\max\{10^{-4},10^{-6}\max(1,|b_r|,\sup_{x,j}|J_{rj}(x)x_j|)\}$
-plus evaluation error. The current variable envelope uses
-$e_j^{\rm lower}=10^{-6}+10^{-4}|\ell_j|$,
-$e_j^{\rm upper}=10^{-6}+10^{-4}|u_j|$ and $\eta=10^{-5}$;
-read these constants from the pinned implementation and refuse incompatible settings.
+$S_r=\max(1,|b_r|,\sup_{x,j}|J_{rj}(x)x_j|)$. Let $a$, $r$, $t$ and
+$\eta$ be the exact dyadic values of the pinned native binary64 constants
+\texttt{1e-6}, \texttt{1e-4}, \texttt{1e-4} and \texttt{1e-5}, respectively.
+With derivative error $e_J$ and forward value error $e_F$, use
+\[
+ \nu_r=\max\{t,a(S_r+e_J)\}(1+u)+e_F+\tau,\qquad
+ E(b)=\frac{(a+r|b|)(1+u)^2+2u|b|+4\tau}{1-u}.
+\]
+The variable envelope is $[\ell_j-E(\ell_j),u_j+E(u_j)]$. These formulas
+also pay for the native threshold construction and residual comparison.
+Read the reporting tolerance globals and refuse changes from the pinned values;
+custom acceptance options refuse before preparation.
 The verifier checks bounds, snaps binaries, and then checks rows, but not every
 internal admission path does so. For example, the baseline spatial
 \texttt{\_inject\_incumbent} funnel checks the box and accepts its caller's
 near-integral point without a mandatory snap. Internal row-only gates also exist.
-Consequently this implementation keeps $\eta=10^{-5}$ and the union allowance;
-it does not infer snapping from the final reporting check. The projected floor
-on \texttt{30b\_5p\_2d\_h} remains about 0.0041 with full joint work and
-is not one of the 23 potential material improvements. A snapped-only design
+Consequently this implementation keeps the exact native value of $\eta$ and the union allowance;
+it does not infer snapping from the final reporting check. The conservative uniform-loss projection
+on \texttt{30b\_5p\_2d\_h} is about 0.0041 with full joint work and
+is not one of its 23 projected material improvements. The componentwise native
+envelope may be tighter; this does not license dropping binary-tolerance terms. A snapped-only design
 would require a separate admission-path proof and fresh projections, and is not
 assumed here.
 For the hull body $F$, simplify derivatives symbolically before interval evaluation:
@@ -456,7 +501,34 @@ These identities bound the Jacobian terms on linked binary sectors without
 inverting a denominator at an arbitrary large off-copy. Source-bound sides use
 their own allowances; do not scale a zero lower bound by a large upper bound.
 Do not infer them from the user-visible gap tolerance. Hull denominator positivity
-must also hold on the expanded box. Failure to bound an expression refuses.
+must also hold on the expanded box. Failure to bound an expression refuses. The first discopt adapter
+requires nonnegative copies with zero declared lower bounds and complete upper
+links; it refuses more general two-sided copy boxes even when the mathematical
+construction above would apply.
+
+The verifier's Jacobian is itself rounded. For each captured scalar expression,
+propagate a forward value error and a derivative-error channel. The unsigned
+weighted derivative norm $\sum_j|\partial F/\partial x_j|\sup|x_j|$ removes
+cancellation and bounds all derivative paths. Product and quotient rules propagate
+primal-value errors into this norm; a conservative $\gamma_{32N}$ factor pays
+for local derivative arithmetic, reverse accumulation and the final $J_{rj}x_j$
+product, where $N$ bounds captured references and arithmetic work. Add only this
+error channel to the sharper symbolic Jacobian scale, then pay the source-value
+error separately. Exact renamed-expression and box identities may reuse these
+enclosures. Denominator separation, operand-size or arithmetic-count failure
+refuses. The admitted operators are addition, subtraction, multiplication,
+division, negation and integer squares; no finite-difference derivative is used.
+
+Both solvers also pay for objective evaluation. Discopt retains the stored
+objective expression when exact polynomial expansion combines coefficients, and
+bounds its forward error over the accepted box. Thus large cancelled terms
+cannot disappear from the error allowance. SCIP pays a standard
+$\gamma_{2N+8}$ linear-objective summation bound over its current finite boxes
+before objective conversion. All these error bounds use a generous binary64
+roundoff factor $2^{-50}$ and an outward floor at least as large as subnormal roundoff. The admitted platform is x86-64
+with glibc 2.34 or 2.39 and current round-to-nearest mode; both implementations
+check the live floating environment. Square-root certificates use exact integer
+arithmetic and have no libm premise. Other floating/library assumptions refuse.
 
 SCIP's certificate scope is the original-space image of its audited presolved
 acceptance set. Discopt's is the explicit union of internal and reported
@@ -480,36 +552,36 @@ rounding assumptions, overflow, NaN, or an exhausted arithmetic budget refuse.
 No coefficient is silently dropped as small. The eventual implementation must
 run on the benchmark's EL9 platform, as well as locally.
 
-A candidate is a full original-model point with exact binary assignments. Sort
-only under the checked interchangeability/chain condition; reconstruct copies
-and carriers, then evaluate every original row, bound, integrality condition and
-objective in its original form. Exactly satisfied interval tests may accept;
-violations beyond native allowance reject that point; an unresolved intermediate
-case refuses the proposed candidate as a proof witness. A separate untrusted proposal
-may still go through the native original checker, which alone decides admission.
-Native original and live checks must also
-pass. A rejected point does not invalidate an independent lower bound and never
-proves leaf infeasibility. The original objective is recomputed, not trusted from
-the leaf solver or a reference file. Keep original rows and objective checks.
+The implementation constructs no candidates and uses no convex backend. Discopt
+proposes joint multipliers with 64 projected supergradient steps per visited
+leaf. Floating arithmetic only selects a proposal; its clipped multipliers,
+support functions and full set cover are re-evaluated exactly/outward. The cheap
+certificate is banked first and survives an interrupted refinement. Neither
+implementation upgrades a native status to optimal or supplies a proof witness.
 
-Publish $\beta=b+\min(\hbox{cover records})-E_f$, rounded down in original objective
-units. A certified incumbent $U$ is rounded upward. If $\beta>U$ outside conversion
-roundoff, refuse publication and report a contract failure; never cap $\beta$ at $U$. Termination uses the
-native gap predicate with its actual requested tolerances. SCIP's zero relative
-gap setting has an absolute comparison in transformed objective units; account
-for objective scaling before calling its bound interface, and round down again
-in the transformed objective before installing the node bound. The feature does not
-replace this comparison by $10^{-4}$. Discopt returns optimal only after its
-existing gap recertification and original exit gate pass. A high bound with no
-incumbent remains a bound-only result, with objective and gap absent.
-Both solvers check every later admitted best solution against the published
-floor. A lower objective triggers a contract-failure diagnostic and counter,
-disables further feature action and prevents crediting a feature finish. SCIP
-uses a best-solution event, and discopt checks its admission/result paths. An
-already installed native bound cannot be retracted by this guard: any such
-event fails correctness validation and must be fixed before merging. Never hide
-it by capping the bound. Add tests with an initially compatible incumbent and
-a later live-accepted point outside the publication envelope.
+Publish $\beta=b+\min(\hbox{cover records})-E_f$, rounded down. Refuse publication
+if it exceeds an existing incumbent; never cap it at that incumbent. SCIP
+converts its exact current-variable objective through the live scale and offsets,
+rounds the transformed bound downward, and checks the reported retransform
+against the exact original-unit bound before installing it. The bound is paid;
+there is no planned SCIP completion or pruning benefit at zero relative gap.
+
+Discopt prepares the certificate before ordinary search and publishes only on
+return from the existing original reporting check. It never installs the floor
+in the search tree or an incumbent cutoff. A returned incumbent must satisfy a
+whole branch of the original acceptance union (raw or binary-snapped, never a
+per-row mixture), and its objective is independently repriced. It preserves any
+stronger valid ordinary bound, leaves a missing objective/gap absent, records
+bound validity/provenance, and never changes a time-limited solve to optimal.
+
+SCIP checks every later best-solution event against the published bound.
+Discopt checks each return through its solve-owned publication scope, including
+a later return after a prior publication; a new solve has a fresh scope. Since
+publication follows search, no later ordinary incumbent arrives during that
+scope. A lower objective produces an explicit contract-failure diagnostic and
+disables further feature action. An installed native bound cannot be retracted
+by this guard: any natural contradiction fails correctness validation. It is
+never hidden by capping or used to claim a feature finish.
 
 Stored hull rows have positive exact-dyadic off residuals on every test-bed hull
 model. Together with nonnegative copies and exact zero links, these can make the
@@ -519,52 +591,50 @@ serves bounds for original tolerance-accepted points; candidates still pass the
 original checker. This distinction also prevents advertising near-optimal
 exact-model certificates as tolerance-safe SCIP completions.
 
-\section{Implementation plan}
+\section{Implementation}
 
-\textbf{SCIP.} Add a separate
-\texttt{presol\_exclusive\_regions.cpp} source recognizer and certificate owner,
-with switch \texttt{presolving/exclusiveregions/enabled=FALSE}. Capture before
-presolve, as the existing finite-search presolvers do, without making reductions.
-A named root-only propagator runs only the pair-floor stage after the presolved
-acceptance audit. It publishes through the native node-bound interface in solving
-stage, with outward original-to-transformed conversion. It reports no nonlinear enforcement capability.
-Do not run a conic leaf stage or generate SCIP candidates. The expected outcome
-is reported dual-bound progress only: no completion, pruning or speed gain on A.
-Node-local bounds are a possible later extension, not part of this topic. Do not add a
-second search inside each node, replace rows, change another feature's switch,
-or install a restart. Presolved premise mappings and fixed allowance ceilings must cover each
-supported restart; otherwise refuse before publication. There are no node caches.
-Pricing, dynamically added model constraints or unsupported solve modes refuse.
+\textbf{SCIP.} \texttt{prop\_exclusiveregions.cpp} owns a named root-only
+propagator and best-solution event; \texttt{exclusive\_regions.hpp} owns the exact
+certificate operations. The switch is
+\texttt{presolving/exclusiveregions/enabled=FALSE}. Capture and audit happen in
+current presolved coordinates, immediately before the root LP. Only the cheap
+pair stage runs. Copies/sub-SCIPs, probing and unsupported solve modes skip it.
+Finite nonlinear lower sides are negated exactly; a two-sided band contributes
+its convex ball side. It makes no row replacements, candidates, node caches or nonlinear enforcement
+claims. The single-tree restriction above protects the acceptance contract.
 
-\textbf{Discopt.} Put the source recognizer, subset engine and certificate
-checker in \texttt{discopt.solvers.exclusive\_regions}, selected by
-\texttt{DISCOPT\_\allowbreak EXCLUSIVE\_\allowbreak REGION\_\allowbreak POINTS=1} before import, default off.
-Use the existing \texttt{\_try\_finite\_proof\_entries(entry)} stage in
-\texttt{solver.py}, next to grid-counts. Complete the new work in that helper
-before it returns to ordinary recursive work. Do not add a wrapper, decorator, live local, cell, operand-stack
-slot or caller frame to \texttt{Model.solve}/\texttt{solve\_model}. The existing
-\texttt{docs/dev/solve-frame-layout.md} and pinned live-frame tests own that
-contract. Reject callbacks, pricing-like dynamic constraints and custom options
-that the route cannot honor. Use the loaded NLP backend to propose leaf points
-and multipliers. A leaf has linear distance epigraphs and convex quadratic ball
-rows; its row and box multipliers propose $s$ and $\mu$. Clip and check those
-proposals independently. Do not introduce a new dependency for leaf certification.
-Keep bound validity/provenance through result construction. A fallback uses the
-existing solve-scoped bound rail only after its source contract is established;
-it must preserve a missing incumbent and any stronger valid ordinary bound.
+\textbf{Discopt.} \texttt{discopt.solvers.exclusive\_regions} owns capture,
+allowances, subset coverage, optional joint proposals and reporting. Availability
+is selected by \texttt{DISCOPT\_\allowbreak EXCLUSIVE\_\allowbreak REGION\_\allowbreak POINTS=1}
+before import, default off. The existing model-ownership wrapper invokes its
+preparation and return helpers; the ordinary solve starts after preparation has
+returned. The existing wrapper's locals, cells and operand-stack size, every
+other entry wrapper, and both underlying solve frames equal the frozen baseline.
+No new wrapper or ordinary solve local is added. Direct lower-level entry,
+nested subproblems, callbacks, custom solvers, warm starts and unsupported
+options refuse. The admitted options are only time/node/thread limits,
+determinism and objective-gap settings, with original incumbent verification
+enabled. Custom acceptance tolerances refuse before certificate work. Native
+original rows remain authoritative. There is no new backend or dependency.
 
 \paragraph{Budgets and refusal.}
 Both implementations are provisionally class C: a full expression pass is needed
 for recognition, and no gate-cost measurement yet justifies class G.
 Use at most one million captured expression references, 20000 variables or rows,
-4096-bit exact operands, and 64 MiB of private certificate/search storage. These
+a 4096-bit guard on captured and expanded coefficients, bounded expression/polynomial storage and a 16 MiB
+pair-storage accounting limit. Discopt also caps cumulative polynomial storage
+accounting at 48 MiB. These are accounting limits rather than a strict heap-byte
+claim; local solver processes have a separate 5 GiB address-space limit. These
 are work limits, not definitions of mathematical applicability. Check a monotonic
 deadline between bounded work chunks. SCIP gives source capture, the presolved audit and pair-floor work a combined
-$\min(0.1\,\mathrm{s},0.01T)$ ceiling, one attempt per solve. It runs no leaf
+$\min(0.5\,\mathrm{s},0.01T)$ ceiling, one attempt per solve. It runs no leaf
 backend and bounds expensive arithmetic/search by the same deadline. At most
 10000 subset expansions are allowed there. Discopt allocates at most
 $\min(5\,\mathrm{s},0.1T)$ to its full admitted route at solve limit $T$,
-with one leaf proposal at a time, at most 4096 frontier entries and 100000 subset expansions. A full
+with one leaf proposal at a time, at most 4096 frontier entries and 100000 subset expansions.
+Preparation uses at most 80\% of that allocation; 20\% is reserved for original
+incumbent verification on return. The admitted route charges preparation plus
+that reserve once to the ordinary time limit; a refused gate leaves it untouched. A full
 frontier stops before removing coverage. First bank the cheap pair floor. Discopt may improve it with joint ascent or
 convex leaf proposals in the remaining time, while preserving the cover; SCIP
 stops after its cheap floor. Discopt's stages share one budget. The deliverable
@@ -573,8 +643,9 @@ Change these engineering caps only on measured work cost, not per instance.
 
 Gate refusal returns before ordinary solve work and leaves the input model,
 arguments, route budgets, solver parameters, random state, bounds and incumbent
-untouched. Failed admitted work also makes no partial model edit or budget debit;
-only an independently completed certificate may be published. Elapsed wall time
+untouched. Only a completed preparation certificate admits the route. Its ordinary solve
+may then pay the reserved budget even if final publication refuses; no partial
+model edit occurs. Only an independently completed certificate may publish. Elapsed wall time
 cannot be refunded. Reuse the caller's original deadline; do not repeatedly
 subtract gate time or shrink the supplied \texttt{time\_limit} on refusal.
 When off, read only the switch. Emit the parser-compatible marker
@@ -629,9 +700,47 @@ activity markers with the benchmark parser. Check activation under combined main
 defaults. Queue no server decision run before the phase-2 code panel.
 
 The first implementation should be judged on valid dual progress and its cost.
-SCIP is evaluated for dual progress only. A discopt finisher is credited only
-when the full cover, numerical allowances, checked incumbent and native gap
-predicate establish it. If safe certificate losses
-prevent closure, retain the bound and report the limit; do not add a specialized
+Both solvers are evaluated for dual progress only. The optional discopt joint
+stage strengthens the bound within budget; it is not a finisher. Retain the paid
+bound and ordinary status, and do not add a specialized
 Newton solver or an optimum-preserving restriction without new evidence that
 its benefit justifies the additional numerical contract.
+
+\paragraph{Local implementation checks.}
+The affected set conservatively contains all 26 original-structure census
+candidates in each solver. Discopt recognizes all 26. SCIP recognizes 21
+presolved models; five already-finished models lose a required grid or carrier
+premise during presolve and refuse. All 16 unfinished SCIP models activate.
+The native discopt envelope retains all binary-tolerance terms. Its cheap
+floor projects material progress on 22 of the 24 unfinished recorded baseline
+instances; joint refinement projects progress on all 24. This is distinct from
+the earlier uniform-envelope projection of 20 and 23, respectively.
+A local 60-second comparison over all 26 discopt instances strengthens the bound
+on all 24 unfinished models, preserves both finishes, and finds no publication
+contradiction. Its largest feature marker is 1.55 seconds. A final-wheel replay
+of all 26 certificates takes at most 1.48 seconds per certificate. These local
+measurements establish activation and bounded cost, not a server gain decision.
+
+The 23 discopt feature tests pass, including acceptance-comparison endpoints,
+objective cancellation, interruption coverage, changed tolerance settings,
+publication contradictions, import lifecycle and pinned baseline entry frames.
+All 19024 tests selected by the project's normal markers are covered by the
+resumed switch-on suite, excluding the nine recorded baseline failures. The
+extension-location diagnostic is checked against the built final wheel, because
+source overlays deliberately load the baseline native extension from another
+package directory. No additional failures are waived.
+
+The SCIP native check exercises exact dyadic arithmetic, a tolerance-accepted
+point outside the exact selected ball, gcd-scaled presolved rows, refusal of
+unmapped aggregates and dynamic premises, lower-only ball sides, objective
+weights and offsets, transformed rounding, restart restoration, and a deliberately
+injected later incumbent below the published bound. That injected contradiction
+must produce an explicit solve error. Both implementations refuse empty or
+nonfinite covers rather than publish an infeasibility claim.
+
+\paragraph{Main compatibility.}
+The current main version of reflection-rescue uses a closed event-handler list.
+Merging this feature must also admit \texttt{exclusiveregions} there: its event
+only audits later best solutions against a root bound and cannot act during the
+reflection presolver's source proof. The main integration check includes this
+compatibility entry. It is separate from the baseline feature measurement.
