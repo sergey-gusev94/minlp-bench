@@ -29,7 +29,8 @@ sys.path.insert(0, str(ROOT))
 from bench import DATA, discopt_invocation, feature_columns, parse_features, parse_scip  # noqa: E402
 from tools.metrics import fnum, latest_decisions, tol  # noqa: E402
 
-# Witnesses were active in their recorded decision runs. They are checked with
+# Witnesses come from recorded decision runs; tests document the historical
+# location-allocation activity gap. Current checks require fresh action with
 # main defaults. Pre-emption requires an explicit, checked exception below.
 WITNESSES = {
     "binary-aliases": ("ising2_5-300_5555", "binaryaliases"),
@@ -41,6 +42,7 @@ WITNESSES = {
     "integer-energy": ("ball_mk4_10", "integerenergy"),
     "integer-quadratic": ("nvs10", "integerquadratic"),
     "log-space-monomials": ("cvxnonsep_nsig20", "logspace"),
+    "location-allocation": ("sfacloc2_4_80", "location-allocation"),
     "low-dimension-engine": ("kriging_peaks-red010", "low-dimension-engine"),
     "neighborhood-tours": ("tspn10", "neighborhoodtours"),
     "nuclear-root-bounds": ("nuclearva", "nuclear"),
