@@ -76,6 +76,7 @@ DISCOPT_WITNESSES = {
     "nuclear-root-bounds": ("nuclearvd", "nuclear-root-bounds"),
     "onehot-transport-floor": ("qspp_0_10_0_1_10_1", "onehotfloor"),
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
+    "pedigree-deep": ("pedigree_sim400", "pedigree-deep"),
     "pedigree-lifting": ("pedigree_ex485", "pedigree-lifting"),
     "pump-floors": ("waterno2_01", "pumpfloors"),
     "rectangle-layouts": ("slay05h", "rectanglelayouts"),
