@@ -42,6 +42,7 @@ WITNESSES = {
     "integer-quadratic": ("nvs10", "integerquadratic"),
     "log-space-monomials": ("cvxnonsep_nsig20", "logspace"),
     "low-dimension-engine": ("kriging_peaks-red010", "low-dimension-engine"),
+    "neighborhood-tours": ("tspn10", "neighborhoodtours"),
     "nuclear-root-bounds": ("nuclearva", "nuclear"),
     "onehot-rlt": ("color_lab3_3x0", "onehot-rlt"),
     "onehot-transport-floor": ("crossdock_15x7", "onehotfloor"),
