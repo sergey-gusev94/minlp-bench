@@ -81,11 +81,18 @@ def current_runs(row, runs):
     Runs at one limit combine as `split_same_limit` says, and the run.json is that of the largest.
     It also holds `merged`, the runs combined, largest first, and `repeats`, both as (run id, run.json, rows).
     """
-    name = f"{row['solver']}-{row['name']}"
     by_limit = {}
     for run_id in row["runs"].split():
-        if (name, run_id) in runs:
-            run, rows = runs[name, run_id]
+        # Revisions may use a new collection directory while retaining their
+        # ledger feature name. Older metadata leaves the solver implicit in
+        # the collection prefix; newer metadata records it directly.
+        matches = [data for (collection, stored_id), data in runs.items()
+                   if stored_id == run_id
+                   and data[0].get("solver", collection.split("-", 1)[0]) == row["solver"]]
+        if len(matches) > 1:
+            raise ValueError(f"duplicate collected run: {row['solver']} {run_id}")
+        if matches:
+            run, rows = matches[0]
             if run["arms"]["cand"]["sha"].startswith(row["commit"]):
                 by_limit.setdefault(float(run["time_limit"]), []).append((run_id, run, rows))
     found = {}
