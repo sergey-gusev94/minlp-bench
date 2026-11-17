@@ -1,179 +1,592 @@
 \section{What the method does and why it should help}
 
-The method targets binary models in which each of several groups chooses one integer
-label, the objective consists only of pair costs that grow with the distance
-$|\ell_g-\ell_h|$ between labels, and capacity rows limit how many items can share a
-label. Crossdock door assignment is the motivating case. Capacity forces the groups
-to spread over several labels, and a connected objective then pays for that spread.
-A continuous relaxation does not see this, because fractional labels can stay equal
-in every pair.
+\textbf{Conditioned-assignment revision.} Discopt is decided on after its
+full-corpus comparison. The SCIP revision awaits its seed-repeat investigation;
+the earlier SCIP span publisher remains withdrawn. The mathematics and
+structural gates below describe the revised capability.
 
-The method computes this integer lower bound on the objective in exact arithmetic and
-adds it to the relaxation as one global linear row. A tighter relaxation bound should
-allow more pruning. The row is dense, so each node LP also becomes more expensive. The
-method provides no primal point and no optimality claim by itself.
+A binary quadratic objective can pay little in a continuous relaxation even
+when its assignment or path constraints force substantial integer pair costs.
+Conditioning on a selected option exposes costs that other choices must pay.
+The method splits each pair equally between its endpoints, bounds these
+conditional costs, and minimizes the resulting linear objective. For a directed
+acyclic graph (DAG), the same calculation bounds every path prefix and supports
+complete exact search. The first revision publishes scalar bounds and checked
+complete paths, with no dense minorant row and no assignment search.
+
+This extends \texttt{onehot-transport-floor} and retains its feature identifiers.
+Discopt retains the capacity/span certificate and takes the maximum of
+independently certified bounds. SCIP removes the earlier span publisher,
+whose row acceptance and source-program error allowances were unsafe.
+\href{https://github.com/sergey-gusev94/scip-dev/pull/77}{SCIP PR~77} independently withdraws that earlier default-on publisher from main, leaving its switch off and inert; the conditioned revision needs a new decision run. Conditioning does not dominate the span certificate mathematically.
+They share the original binary quadratic model, one-of groups, capacities and
+scalar-bound consumer. One extended capability avoids two overlapping floor
+features on the same door-assignment structure. DAG completion is a second
+consumer of the conditioned bound, with distinct activity counters. The
+mathematics is of Gilmore--Lawler type, not a claim of a new assignment bound.
+For prior quadratic-path bounding and exact search, see Rostami et al.,
+\emph{The quadratic shortest path problem: complexity, approximability, and
+solution methods}, European Journal of Operational Research 268 (2018),
+473--485, \href{https://doi.org/10.1016/j.ejor.2018.01.054}{doi:10.1016/j.ejor.2018.01.054}.
 
 \section{Mathematics}
+\subsection{Source model and structural gate}
 
-\subsection{Assumptions}
-
-Let $G$ be a finite collection of disjoint one-of groups: binary variables $x_{ga}$ with
-$\sum_{a=0}^{r-1}x_{ga}=1$, covering all variables of the model. Group $g$ thus chooses an
-integer label $\ell_g\in\{0,\dots,r-1\}$. All other rows are affine and stay in the model. The
-\emph{complete} minimized objective is
-\begin{equation}\label{onehot-transport-floor:eq:objective}
- F(x)=\sum_{\{g,h\}\in E}\sum_{a,b=0}^{r-1}\bigl(m_{gh}+w_{gh}|a-b|\bigr)x_{ga}x_{hb},
- \qquad w_{gh}>0,
+The mathematics negates maximization. The first plugins keep their simpler
+minimization-only gate; a future maximization implementation must publish
+$-(\lceil L\rceil-E)$ in original space, not $\lceil L\rceil-E$.
+The complete minimized objective is
+\begin{equation}\label{onehot-transport-floor:objective-v2}
+ f(x)=c+\sum_v e_vx_v+\sum_{u<v}q_{uv}x_ux_v,\qquad x\in\{0,1\}^{V}.
 \end{equation}
-over an edge set $E$ of the groups, with no constant, unary or other terms.
+Here $q_{vu}=q_{uv}$ and $q_{vv}=0$ are notation for full product coefficients,
+not Hessian entries. Missing products cost zero. The first version requires
+integral stored coefficients, constants, row coefficients and finite sides.
+Binary and integer variables are supported only when their original bounds
+are exactly $[0,1]$. Fixed or narrower domains refuse this first route.
+Squares, foreign nonlinear terms, nonlinear side rows and other continuous
+variables refuse, except for one objective carrier. A carrier must occur only
+in its private epigraph/equality row for $f$ and as the unit linear objective;
+check its orientation, finite sides, offset, scale and bounds. The original
+rows and objective remain the source of all primal checks.
 
-\begin{lemma}\label{onehot-transport-floor:lem:value}
-At every integer feasible point,
-\[
- F(x)=L+\sum_{\{g,h\}\in E}w_{gh}|\ell_g-\ell_h|,\qquad L=\sum_{\{g,h\}\in E}m_{gh}.
-\]
-\end{lemma}
-
-\begin{proof}
-Exactly one product $x_{ga}x_{hb}$ in each block equals one, namely $a=\ell_g$, $b=\ell_h$.
-\end{proof}
-
-The identity relies on owning the whole objective. A floor derived from part of the
-objective would not bound $F$.
-
-\subsection{Capacity forces span}
-
-A \emph{capacity family} is a nonempty set $S\subseteq G$ with positive weights $p_g$ and
-original rows
-\[
- \sum_{g\in S}p_gx_{ga}\le C_a,\qquad a=0,\dots,r-1,\quad 0<C_a\le C.
-\]
-
-\begin{lemma}\label{onehot-transport-floor:lem:span}
-At every integer feasible point, the groups in $S$ occupy at least
-$q=\lceil W/C\rceil$ distinct labels, where $W=\sum_{g\in S}p_g$. Hence the largest and the
-smallest label over all groups differ by at least $q-1$.
-\end{lemma}
-
-\begin{proof}
-If $S$ occupies $k$ labels, summing the rows of those labels gives $W\le kC$. Distinct integer
-labels differ by at least $k-1\ge q-1$ between the largest and the smallest.
-\end{proof}
-
-With no capacity family, take $q=1$.
-
-\subsection{The floor}
-
-\begin{theorem}\label{onehot-transport-floor:thm:floor}
-Assume $(G,E)$ is connected, let $T\subseteq E$ be a spanning tree and let
-$\lambda=\min_{e\in T}w_e$. Then every integer feasible point satisfies
-\[
- F(x)\ge L+\lambda(q-1).
-\]
-\end{theorem}
-
-\begin{proof}
-For integer labels the coarea identity holds:
-\[
- |\ell_g-\ell_h|=\sum_{t=0}^{r-2}\bigl|\mathbf 1_{\ell_g>t}-\mathbf 1_{\ell_h>t}\bigr|,
-\]
-because exactly the thresholds between the two labels contribute one. Substituting in
-Lemma~\ref{onehot-transport-floor:lem:value} and exchanging the sums gives
-\[
- F(x)-L=\sum_{t=0}^{r-2}\ \sum_{\{g,h\}\in E}w_{gh}\bigl|\mathbf 1_{\ell_g>t}-\mathbf 1_{\ell_h>t}\bigr|.
-\]
-Let $t$ be a threshold with $\min_g\ell_g\le t<\max_g\ell_g$. Both sides of the cut
-$\{g:\ell_g>t\}$ are nonempty, so $T$ crosses it, and the inner sum is at least $\lambda$ because all
-weights are positive. There are $\max_g\ell_g-\min_g\ell_g\ge q-1$ such thresholds by
-Lemma~\ref{onehot-transport-floor:lem:span}.
-\end{proof}
-
-Further rows only shrink the feasible set, so the bound stays valid with all of them present. It needs
-tree connectivity and edge weights, not an optimal tree. The method picks a tree that maximizes
-$\lambda$.
-
-\paragraph{Lifted row.}
-The solver's relaxation represents each product by a carrier, $y_{ij}=x_ix_j$, with objective $c^{\mathsf T}y$.
-Every integer feasible point lifts to a point with these exact products, where
-$c^{\mathsf T}y=F(x)$. Hence the row
-\[
- -c^{\mathsf T}y\le-\underline f
-\]
-is globally valid for integer feasible points whenever $\underline f\le L+\lambda(q-1)$.
-
-\paragraph{An integer-only bound.}
-The term $\lambda(q-1)$ comes from integrality. Take uniform labels $x_{ga}=1/r$ and couple each pair on the
-diagonal. Every pair block then has value $m_{gh}$, so whenever the uniform point satisfies the affine rows, a
-transport relaxation has value $L$. When $q\ge2$, the bound is not implied by such a relaxation and cuts off this point.
-
-\paragraph{Example.}
-The MINLPLib instance \texttt{crossdock\_15x7} has 210 binary variables, 44 rows and 2793 pair terms, forming
-30 groups with 7 labels each and 57 blocks of 49 terms. Exact recognition gives $L=12992$. Each of two capacity
-families has $W=1624$ and $C=302$, so $q=6$. A spanning tree has $\lambda=20$. Therefore $F(x)\ge12992+20\cdot5=13092$,
-while the uniform diagonal point above has value $12992$.
-
-\subsection{Recognition}
-
+Two mathematical structures are admitted; names and family dimensions are
+irrelevant to recognition.
 \begin{enumerate}
-\item Collect the objective exactly as a polynomial, and require only products of two variables from different
-groups. Collect the affine rows.
-\item Each block between two groups must be complete and square. To propose an order on a group's labels, compare
-the rows of one incident block, take the two most distant rows as ends, and sort by distance from one end. This
-proposal is only a guess.
-\item Accept a block if, under the proposed orders or with one reversed, every entry equals exactly
-$m+w|a-b|$ with $m$ the block minimum and $w>0$.
-\item Propagate reversals along the edges. An inconsistent cycle or a disconnected graph refuses. Reversing the
-labels of both groups in a block does not change $|a-b|$, so consistent reversals give one global labeling for
-which \eqref{onehot-transport-floor:eq:objective} holds.
-\item In the global labeling, collect capacity families: positive rows with one variable per group and one label,
-with the same group weights across all $r$ labels. If several rows match a label, use the smallest side. If
-$\lceil W/C\rceil>r$, refuse without any infeasibility claim. Take the largest $q$.
-\item Take a maximum-bottleneck spanning tree by sorting the edges by decreasing weight.
+\item \emph{Complete assignment grids.} Disjoint unit equalities
+$\sum_{v\in I_k}x_v=1$ cover the binaries. Every option belongs to exactly one
+positive bin row, with at most one option of each item in that row. Every
+item--bin incidence component $(K,L)$ has exactly one original variable
+$x_{kl}$ for each $(k,l)\in K\times L$, and every option of each item in $K$
+is one of these cells. Bin rows are
+\[
+ \sum_{k\in K}r_kx_{kl}\le C_l,\qquad r_k>0,
+\]
+with item weight independent of the bin. Alternatively, a component is a
+complete square unit assignment: $r_k=C_l=1$, all bin rows equalities, and
+$|K|=|L|$. Mixed equality/inequality components refuse. Other affine rows may
+be ignored for the bound but remain in the model. Inequality components must
+pass the exact conditional rank-one test below. Assignment components use an
+exact assignment oracle without a rank restriction.
+\item \emph{Whole-model DAG flows.} Each binary column has exactly one $+1$
+and one $-1$ in flow equalities containing no other columns. Sides are zero
+except for a source of side $+1$ and a sink of side $-1$. A consistent global
+sign reversal is allowed. The directed incidence graph must be acyclic.
+Completion requires that every noncarrier row is a flow row. Cyclic graphs,
+extra path side rows and arbitrary row-sign searches are deferred.
 \end{enumerate}
-The label-order proposals take $O(|G|r^3)$ exact operations, the block checks $O(|E|r^2)$ and reversal propagation
-$O(|G||E|)$.
+Do not drop a redundant bin: its options must not become options outside the
+remaining bins and then be silently forced elsewhere. Any option outside the
+component bins refuses this route. A deterministic proposal for a one-of cover
+is verified fully; a failed proposal can only refuse.
 
-\subsection{Numerical contract}
+\subsection{Conditioned bound}
 
-\begin{itemize}
-\item Stored binary64 coefficients are read as exact rationals. All recognition and the floor are exact.
-\item The solver's actual objective carrier is expanded and compared exactly with the recognized polynomial. It must
-consist of direct products of original variables, with sense sign $+1$ and offset zero.
-\item The right side $\underline f$ is the exact floor rounded down to binary64, with a further step down if needed,
-and the stored row is read back and compared. So $\underline f$ never exceeds the exact floor.
-\item Discopt accepts a row violated by the larger of an absolute $10^{-4}$ and $10^{-6}$ times the row's scale, and
-counts a coordinate within $10^{-5}$ of an integer as integral. A capacity count is used only if every label set it excludes
-misses a capacity row by more than $2\bigl(10^{-4}+10^{-6}(1+c+W)+10^{-5}W\bigr)$, for capacity $c$ and total weight $W$;
-otherwise the attempt refuses.
-\item LP solves that use this row keep their ordinary floating-point tolerances and safe-dual calculations. The row is
-exact as stated, but this does not make the solver's final bound an exact certificate.
-\end{itemize}
+Let $X$ contain the binary points satisfying the recognized rows. For each $v$,
+let $P_v$ contain $\{x\in X:x_v=1\}$ and certify
+\[
+ T_v\le\min_{y\in P_v}\sum_{w\ne v}q_{vw}y_w,\qquad
+ g_v=e_v+\tfrac12T_v.
+\]
+Infeasible conditionings are either proved impossible and omitted from a
+private master, or cause refusal. No infinite coefficient or public fixing is
+produced.
+\begin{theorem}\label{onehot-transport-floor:conditioned}
+For $x\in X$, $f(x)\ge c+\sum_vg_vx_v$. Thus for any $Q\supseteq X$,
+$L=c+\min_{x\in Q}\sum_vg_vx_v$ is a lower bound on $\min_X f$.
+\end{theorem}
+\begin{proof}
+Every pair appears twice in
+$\frac12\sum_vx_v\sum_{w\ne v}q_{vw}x_w$. For selected $v$, $x$ is feasible
+for the conditioning, so the inner sum is at least $T_v$. Unselected $v$
+contributes zero. Summation and minimization over a superset prove the claims.
+Neither nonnegative costs nor integral conditioning relaxations are required.
+\end{proof}
+For grids, the product of item simplices gives
+$L=c+\sum_k\min_{v\in I_k}g_v$, omitting only options proved impossible.
+Unit assignment components permit the stronger assignment master. If a master
+is empty, refuse rather than publish infinity or declare infeasibility.
+Within-item products vanish at one-of points and may be omitted from the
+oracle, but remain in the original objective error allowance. Integral source
+data permit the exact-point bound $\lceil L\rceil$.
 
-\section{Implementation}
+\subsection{Transportation on complete original grids}
 
-\paragraph{SCIP.} The presolver \texttt{onehotfloor} is switched on by
-\texttt{presolving/\allowbreak onehotfloor/\allowbreak enabled}. It runs once per solve, in the first
-presolving round and before the other presolvers, and reads the original model. That model must minimize one
-variable $z$ with objective coefficient one, zero offset and unit scale, subject to one nonlinear row $F(x)-z\leq0$.
-Every other variable must be binary, or integer with bounds $[0,1]$, at most 512 of them, and every other row must be
-linear, checked and global, with at most 257 rows in all. The exactly-one rows must be disjoint, of one size of at most
-64 labels, and cover all binaries. The objective row is expanded from its value, variable, sum and product nodes.
-All coefficients must be integers of magnitude at most $2^{53}$, and arithmetic is exact in 64-bit integers. A product
-absent from a block counts as a zero entry. A capacity family's span is used only if it also holds at every point that
-SCIP accepts within its feasibility tolerance $\varepsilon$; otherwise the attempt refuses. Work is capped at
-$2{,}000{,}000$ counted units, with no clock, so the gate is deterministic. On success the presolver raises the global
-lower bound of $z$ to the floor less $5\varepsilon(S+|\underline f|+1)$, rounded down, where $S$ is the sum of the
-absolute pair coefficients. This margin covers near-integer binaries and the objective row's tolerance, so every point
-SCIP accepts keeps satisfying the bound. A bound above the upper bound of $z$ changes nothing. With no capacity family
-the bound rests on $L$ alone.
+Condition on $v=(i,j)$. Remove item $i$ and reduce bin $j$'s capacity by $r_i$
+in the appropriate component; denote remaining capacities by $b_l$. Minimize
+\begin{equation}\label{onehot-transport-floor:transport-v2}
+ \sum_{k,l}\frac{q_{v,(k,l)}}{r_k}u_{kl},\quad
+ \sum_lu_{kl}=r_k,\quad\sum_ku_{kl}\le b_l,\quad u\ge0.
+\end{equation}
+Every binary completion embeds as $u_{kl}=r_kx_{kl}$. Fractional splitting
+therefore gives a lower bound. A selected option with $r_i>C_j$ is privately
+impossible. All original cells, including individually overweight cells,
+remain in the other variables' transports. Their fractional use is a valid
+relaxation. There is no sparse fill-in or invented coefficient.
+
+For each conditioned $v$ and inequality component require exactly
+$q_{v,(k,l)}=\alpha_k+\beta_kd_l$ on \emph{every original cell of the remaining items}: remove item $i$
+from its component before this test, and retain all items of other components.
+Choose a reference bin, subtract its entry in each row, take one nonzero
+row of differences as $d$, determine each $\beta_k$ from one nonzero
+coordinate, and verify every cell. If all differences vanish, use
+$\beta=d=0$. This is an exact rational test; no approximate rank calculation
+is a premise. The complete grid supplies every reference and pivot cell.
+
+\begin{proposition}\label{onehot-transport-floor:nw-v2}
+Suppose $b_l\ge0$ and $\sum_kr_k\le\sum_lb_l$. Add a dummy row of supply
+$\sum_lb_l-\sum_kr_k$ and slope zero. Sort rows by decreasing
+$a_k=\beta_k/r_k$ and bins by increasing $d_l$, then fill them in order.
+The transport value is this rank-one cost plus $\sum_k\alpha_k$.
+\end{proposition}
+\begin{proof}
+The item equations make the row-offset cost constant. The dummy balances the
+problem at zero cost. For sorted rows and bins,
+$(a_k-a_{k'})(d_l-d_{l'})\le0$. Moving crossing flow to the corresponding
+uncrossed cells preserves supplies and capacities and does not increase cost.
+One can therefore fill the first row and bin to their common minimum and
+induct after exhausting one of them. Completeness makes every exchange valid.
+The nonnegative-capacity and total-supply conditions are necessary and
+sufficient for feasibility on a complete grid. Negative factors are allowed;
+the dummy must occupy its sorted position among them.
+\end{proof}
+An empty remaining component contributes zero, provided its residual
+capacities are nonnegative. A negative residual capacity or insufficient
+total capacity already proves that the conditioned option is impossible:
+omit it from the private master. Refuse only for an empty master, structural
+failure, or failure to certify the calculation. Missing cells, outside options,
+bin-dependent weights and non-rank-one inequality costs refuse. Omitting an
+overweight cell inside another conditioning's greedy transport is forbidden.
+
+For unit equality components solve the conditioned assignment problem after
+removing its selected row and column. Use exact Hungarian arithmetic and
+certify dual potentials $p_k+h_l\le C_{kl}$ and equality of primal and
+dual totals. Conditional costs are integers. Master costs are exact rationals
+in general; doubled integers suffice when the whole structure is one unit
+assignment grid. Certify each component master before summing them.
+This handles asymmetric pair data. A returned matching without a checked dual
+is an upper bound, never a certified lower bound.
+
+\subsection{DAG bounds and exact prefix search}
+
+Binary unit flows on a DAG are single source--sink paths: integral flow
+decomposition gives paths and cycles, acyclicity excludes cycles, and unit
+supply leaves one path. A residual positive circulation would also contradict
+a topological first positive arc. For arc $h$ define shortest paths under the
+signed arc weights $q_{h,\cdot}$:
+\[
+ D_h(a)=\operatorname{SP}_{q_h}(a,\operatorname{tail}h),\qquad
+ E_h=\operatorname{SP}_{q_h}(\operatorname{head}h,t).
+\]
+The before/after pieces through $h$ cannot intersect without a cycle, so
+$T_h=D_h(s)+E_h$ is the exact conditional cost. The root master is
+$c+\operatorname{SP}_g(s,t)$. Unreachable arcs are excluded privately; an
+unreachable sink causes refusal, not a new infeasibility claim.
+
+For prefix $\pi$ ending at $a$, set $A_h(\pi)=\sum_{j\in\pi}q_{jh}$ and let
+$f(\pi)$ include $c$ and only unary and pair terms inside the prefix. Define
+\begin{equation}\label{onehot-transport-floor:prefix-v2}
+ G_h^\pi=e_h+A_h(\pi)+\tfrac12(D_h(a)+E_h),\qquad
+ B(\pi)=f(\pi)+\operatorname{SP}_{G^\pi}(a,t).
+\end{equation}
+\begin{theorem}\label{onehot-transport-floor:path-v2}
+Every completion $S$ satisfies $f(\pi\cup S)\ge B(\pi)$. Complete prefix
+search, pruning when $\lceil B(\pi)\rceil\ge U$ for incumbent integer value
+$U$, proves the minimum when its frontier is empty.
+\end{theorem}
+\begin{proof}
+Expand the completion value into $f(\pi)$, completion unary costs, interactions
+with the prefix, and half of every selected completion arc's interactions
+inside $S$. For each $h\in S$, the latter interactions are at least
+$D_h(a)+E_h$. Summing bounds the value by the cost of $S$ under $G^\pi$,
+which is at least its shortest-path minimum. Every feasible path is a leaf of
+finite prefix enumeration; a pruned subtree cannot improve $U$. Integer leaf
+values justify the ceiling. No sign condition is used.
+\end{proof}
+Here $U$ is the exact integer source value of a complete path evaluated and
+checked by this search. A native solver incumbent is only a proposal until
+its binary path and source value are checked exactly; its tolerance-accepted
+carrier value never sets $U$.
+
+Precomputation takes $O(|V|(|V|+|N|))$ time and $O(|V||N|)$ storage.
+Update $A$ in $O(|V|)$ per extension; each bound takes one DAG pass. Order
+children by bounds, and evaluate the bound-minimizing completion as a checked
+incumbent proposal. Unreachable distances are flags, never integer sentinels
+that enter additions.
+
+For doubled fixed-width arithmetic let $S_e=\sum|e_v|$ and
+$S_q=\sum_{u<v}|q_{uv}|$. Require, in arbitrary-precision arithmetic,
+\[
+ H=2|c|+4S_e+8S_q+2<2^{62}.
+\]
+Indeed $|2f(\pi)|\le2|c|+2S_e+2S_q$. Any partial DP path adds at most
+$2S_e$ in unary costs, $4S_q$ in doubled prefix interactions (an unordered pair
+can occur twice), and $2S_q$ in summed conditional path costs. Thus even an
+unmasked DP and its partial sums stay below $H-2$ in absolute value.
+Accumulators and preprocessing distances have smaller bounds; the extra two
+units cover the comparison $B_2\ge2U-1$. Python integers are an equally valid
+first implementation. Exact search uses no tolerance.
+
+\subsection{Discopt capacity/span certificate}
+
+The original route requires a complete pair-only objective
+\[
+ f(x)=\sum_{\{g,h\}\in E}\sum_{a,b}(m_{gh}+w_{gh}|a-b|)x_{ga}x_{hb},\quad w_{gh}>0,
+\]
+with a verified common label order and connected group graph. Recognition may
+propose orders, but must then check every stored cross-block cell exactly
+against $m_{gh}+w_{gh}|a-b|$, check $w_{gh}>0$, and verify the same order
+(up to a propagated reversal) at every occurrence of a group. Missing or
+inconsistent cells refuse. No unary or within-group terms are allowed in this
+route. Let
+$M=\sum_E m_{gh}$. A capacity family with total weight $W$ and capacity at
+most $C>0$ forces $p=\lceil W/C\rceil$ distinct labels. Such a family has one row for
+every common label, the same nonempty group set, and the same positive group
+weights across those rows, each capacity at most $C$. A spanning tree with
+bottleneck $\lambda$ gives $f\ge M+\lambda(p-1)$.
+\begin{proof}
+Selected labels give $f=M+\sum_Ew_{gh}|\ell_g-\ell_h|$. Summing occupied
+capacity rows yields $W\le kC$, where $k$ is the number of distinct
+selected labels. For each integer threshold
+$\min_g\ell_g\le t<\max_g\ell_g$, the cut $\{g:\ell_g>t\}$ is nontrivial
+and the tree crosses it, contributing at least $\lambda$. There are exactly
+$\max_g\ell_g-\min_g\ell_g\ge k-1\ge p-1$ thresholds.
+\end{proof}
+Discopt uses a maximum-bottleneck spanning tree and applies the same
+row-rounding and audited source-objective weakening as its conditioned
+certificate. SCIP does not publish this certificate in the revision. Its
+former publisher both bypassed numerical refusals and discarded native
+cancellation error when merging coefficients; it is removed rather than
+retained as a fallback. The earlier measured decision for SCIP PR~37 remains
+a historical result, not evidence for the unsafe publisher's general validity.
+The revision takes the maximum of separately weakened bounds, never their sum.
+
+\section{Numerical contract}
+
+Stored binary64 coefficients mean exact dyadic values. The integer restriction
+is exact, never rounding a nearby coefficient. Expand repeated source terms
+exactly and check every intermediate. SCIP's benchmark has no usable
+GMP-backed \texttt{scip::Rational}; use Boost.Multiprecision integers/rationals.
+Discopt needs an exact integer source walk or an exactness-certified Rust
+extractor: current rounded merged quadratic triplets are not sufficient.
+Check the full-product convention independently. Budget, bit-length,
+nonfinite arithmetic or source-audit failures refuse atomically.
+
+Let a native-accepted point $\widetilde x$ be within $\delta$ of a binary
+point $x$, including bound tolerance. For every original integral premise row
+$a^Tx\mathrel{\le,=}b$, let $\tau_r$ bound its allowed residual and
+$\eta_r$ its floating evaluation error on $[-\delta,1+\delta]^V$. Require
+\begin{equation}\label{onehot-transport-floor:round-v2}
+ \tau_r+\eta_r+\delta\|a\|_1<1.
+\end{equation}
+Then an accepted point rounds to an exactly satisfied premise: an integer
+violation of at least one contradicts this inequality. This also protects
+private omission of an overweight selected option. Norms use the original
+full rows. Duplicate columns, unchecked/local/modifiable rows, infinite
+equalities and unsupported affine expression programs refuse unless certified
+separately. This is a strict, outward-certified comparison.
+
+For SCIP's relative linear check an envelope includes
+$\varepsilon\max(1,|b|)/(1-\varepsilon)$ and, for its zero-side maximum-term
+acceptance branch, $\varepsilon\max(1,\max_v|a_v|(1+\delta))$.
+When \texttt{checkrelmaxabs} is enabled, also include the noise acceptance
+$10^{-15}\max(1,\max_v|a_v|(1+\delta))$ for nonzero sides too. Take the maximum
+of all applicable branches, plus evaluation error. The inspected nonlinear
+carrier check uses absolute residual; verify its actual setting. Discopt's
+inspected primal checker requires absolute residual at most $10^{-4}$ and
+integrality distance at most $10^{-5}$, with an extra distance check that only
+narrows acceptance. Production code must read or verify the actual tolerances.
+
+Let $\eta_f$ bound native objective evaluation error and $\tau_z$ the carrier
+residual allowance (zero for direct objectives). Since
+$|\widetilde x_u\widetilde x_v-x_ux_v|\le2\delta+\delta^2$, define
+\[
+ E=\delta\sum_v|e_v|+(2\delta+\delta^2)\sum_{u<v}|q_{uv}|+\eta_f+\tau_z.
+\]
+Every accepted original objective is at least $\lceil L\rceil-E$.
+Compute $E$ upward and publish that difference downward. Ceiling comes before
+weakening. Include within-item products discarded by the exact oracle. There
+is no $\sum|g_v|$ allowance because no minorant row is installed.
+
+For a SCIP carrier expression whose native error is at most
+$\gamma(S+|z|)$, avoid assuming an a-priori finite bound on $z$. Put
+$a=\lceil L\rceil-E_{\rm perturb}-\tau_z$ and solve the error inequality:
+a valid published bound is $a-\gamma(S+|a|)/(1-\gamma)$. The source walk
+requires one unit carrier occurrence: its native path uses only unit sum
+coefficients and products by literal $\pm1$. A collected coefficient of $-1$
+after cancellation does not suffice. SCIP checks this condition
+before publication. Direct-objective discopt has no carrier
+term; it uses one full ulp per operation to cover every IEEE rounding direction.
+The spare operations in the error budget also dominate the total possible
+underflow error for these bounded integer sum/product programs.
+
+Evaluation error comes from the actual operation graph, not merely its
+collected polynomial. A conservative screen for these sum/product programs is
+$\gamma_K S$, with $u=2^{-53}$, $\gamma_K=Ku/(1-Ku)$, $K$ bounding native
+rounding operations and $S$ the expanded absolute monomial magnitude on the
+box. Require finite normal arithmetic or an outward error that also covers
+underflow. Headroom below uses $K=8m+16$ for $m$ written monomials; this is not
+a substitute for production graph auditing. At exact binary leaves, direct
+integer monomial programs evaluate exactly if every absolute intermediate sum
+is below $2^{53}$; verify this before using a completion's exact integer value
+as the native objective.
+
+The first conditional route adds no transformed minorant constraint and does
+not tighten a carrier bound for a partial certificate. SCIP can publish the
+scalar via \texttt{SCIPupdateLocalDualbound} in presolving: its inspected API
+explicitly takes a bound for the original problem and stores the presolve dual
+bound. Root inheritance and persistence must pass local tests. This avoids the
+notes' unsupported assertion that \texttt{check=FALSE} repairs tolerance
+amplification in a transformed minorant. It does not assert equality of the
+original and transformed tolerance-feasible sets. The proved scalar contract
+is for the original model. Any transformed incumbent below it must be
+rechecked against original rows and objective before completion can be claimed;
+inconsistent publication refuses rather than silently clipping a contradiction.
+A later native incumbent below the retained scalar is reported and counted
+separately and source-rechecked. The harness parses a positive \texttt{below\_bound\_incumbents} counter as a wrong result, irrespective of solver status or reference bounds; thus it receives no completion credit. The
+exact bound remains valid; transformed acceptance may admit an artefact that
+the original contract excludes. All incumbent comparisons use the published
+original objective value directly, before internal bound conversion, and refuse
+any strictly lower incumbent. There is no scale-dependent ulp allowance: one
+ulp can exceed the absolute objective epsilon. Equal external values do not
+refuse because an internal conversion rounded a bound upward.
+
+A checked attainer remains temporary until the incumbent-consistency test has passed; only then may it enter the solution store. A completed DAG search has a different certificate: the exact optimum and an
+exact feasible attainer. SCIP must check it with both \texttt{SCIPcheckSol}
+and \texttt{SCIPcheckSolOrig}, store it, verify an incumbent of that original
+value is the actual best incumbent after storage, then publish the exact bound.
+Storage of a worse witness in the solution pool does not authorize completion;
+a new lower incumbent at that point refuses publication. If no best incumbent
+at the witness value exists, retain only the paid bound. No objective-integrality promise
+is made for an epigraph carrier. After storing the checked attainer and scalar, the completed exact proof
+permits a presolve cutoff: no path improves the incumbent. Partial certificates
+never take this completion route and never tighten the carrier. Discopt independently verifies the point, source
+objective and every original row, then returns matching objective and bound.
+An accepted near-feasible point cannot replace the exact attainer.
+
+A stopped search gives only its independently certified root bound less the
+allowance and a separately checked incumbent, never optimality/infeasibility.
+A tested row has three outcomes: exact satisfaction may accept; certified
+violation beyond native tolerance may exclude; the intermediate region refuses.
+No epsilon comparison makes an uncertain exact-data mismatch a premise.
+All work stays private until admission. Refusal preserves variables, rows,
+arguments, time limits and route reserves. Charge admitted time once, report
+gate time even on refusal, and clear solve-local certificates on every exit.
+
+\section{Census and measured headroom}
+
+The scan starts from all 1609 entries in \texttt{sets/full.txt}. Metadata finds
+83 all-binary models with affine rows and quadratic objectives. Actual OSiL
+supports, sides and domains were checked, including an uncapped rows-only pass
+on the large rejected models. Of these, 23 have no rows, 38 only uncoupled item
+rows, four have options outside the bins, and one has no one-of cover. Seventeen
+pass the first grid/DAG structure. A further 15 all-integer affine-row quadratic
+models were checked for binary domains: four have them, and their actual rows
+all fail this item/flow gate. Another 102 binary-plus-one-continuous-variable
+linear-objective models were screened as possible carrier encodings: 72 have
+no noncarrier rows, 29 have no disjoint item cover or DAG incidence, and one
+does not minimize a unit carrier. None enlarges the set. Other continuous
+variables refuse, including the continuous-definition assignment encoding.
+
+The proposed affected set is the union of 11 grids, six whole-model DAG flows,
+and, in discopt, the retained span route; the latter adds no instance here. Both solver
+lists have 17 entries. This is a structural census before resource refusal,
+not a guarantee of timed activation. The eight \texttt{pb} models, both
+\texttt{crossdock} models and \texttt{qap} have complete original grids with
+exactly one item and bin per option. All conditional rank-one tests on inequality
+components pass exactly. Four bin models have 15, 56, 131 and 11 overweight
+options, respectively, omitted only as selected options in private masters.
+The assignment grid is $15\times15$. Six \texttt{qspp} models have 180--420
+arcs, 100--225 flow nodes, acyclic incidence, integral objectives and no side rows.
+
+An independent original-NL monomial reader reproduces every OSiL coefficient
+exactly on all 17 matches, including repeated products. As a negative control,
+\texttt{cardqp\_iqp} has 771 pair sums not exactly representable as one
+binary64 coefficient and the same 771 exact-NL/OSiL discrepancies. Its current
+SCIP bound already nearly reaches or exceeds the simple cardinality floor.
+The decimal cardinality route and single-label coupling route for
+\texttt{color\_lab6b\_4x20} are deferred: they expand the extractor/oracle
+contract and are unnecessary for the completion opportunity. The four color
+models explicitly refuse the complete-grid gate. Their semi-assignment
+extensions belong with the companion topic.
+
+% BEGIN PHASE1_GENERATED_SCREEN
+\begin{center}\small
+\begin{tabular}{lrrrrr}
+\toprule
+Model & Exact floor & SCIP base & SCIP main & Discopt base & Discopt main \\
+\midrule
+crossdock\_15x7 & 13,477.3 & 3,514.6 & 13,087.8 & 13,019.9 & 13,019.9 \\
+crossdock\_15x8 & 14,171.1 & 1,059.8 & 13,638.2 & 13,504.0 & 13,504.0 \\
+pb302035 & 1,128,690.4 & 435,357.3 & 435,357.3 & -- & -- \\
+pb302055 & 1,539,602.8 & 451,584.4 & 451,584.4 & -- & -- \\
+pb302075 & 2,039,713.7 & 458,026.9 & 458,026.9 & -- & -- \\
+pb302095 & 2,874,102.5 & 1,842,919.2 & 1,823,343.9 & -- & -- \\
+pb351535 & 1,514,017.8 & 737,678.9 & 737,678.9 & -- & -- \\
+pb351555 & 2,137,086.9 & 983,124.9 & 895,917.7 & -- & -- \\
+pb351575 & 3,296,039.0 & 1,032,703.0 & 1,032,703.0 & -- & -- \\
+pb351595 & 3,744,583.6 & 1,137,660.2 & 1,137,660.2 & -- & -- \\
+qap & 327,501.0 & 588.8 & 1,932.0 & -0.0 & -- \\
+\bottomrule
+\end{tabular}
+\end{center}
+All solver columns are recorded 60-second dual bounds. The first column is
+the exact-point prototype value displayed to one decimal, before weakening.
+A dash means no reported bound. The scalar allowance ranges from 1.64 to 3558.16 in SCIP
+and from 16.37 to 35576.96 in discopt on these grids.
+\begin{center}\small
+\begin{tabular}{lrrrrr}
+\toprule
+DAG instance & Root master & Optimum & Prefix nodes & Arc relaxations & Local seconds \\
+\midrule
+qspp\_0\_10\_0\_1\_10\_1 & 434.0 & 621 & 426 & 69,884 & 0.08 \\
+qspp\_0\_11\_0\_1\_10\_1 & 530.5 & 813 & 1,060 & 206,188 & 0.22 \\
+qspp\_0\_12\_0\_1\_10\_1 & 623.0 & 959 & 1,132 & 307,329 & 0.29 \\
+qspp\_0\_13\_0\_1\_10\_1 & 729.5 & 1159 & 5,355 & 1,377,016 & 1.01 \\
+qspp\_0\_14\_0\_1\_10\_1 & 841.0 & 1363 & 13,584 & 3,765,082 & 2.65 \\
+qspp\_0\_15\_0\_1\_10\_1 & 965.0 & 1551 & 24,263 & 7,884,117 & 5.88 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The path prototype counts its bound-DP arc relaxations; preprocessing is
+additional. Child ordering and proposal evaluation change node counts, so
+these are measurements of this prototype, not prescribed solver trajectories.
+% END PHASE1_GENERATED_SCREEN
+
+All 17 are unfinished at 60 seconds in both baseline arms and both named main
+comparisons. None is an unfinished SCIP proof with gap below $10^{-4}$.
+The current SCIP 600-second baseline finishes only the two smallest DAGs,
+in 101.16 and 385.52 seconds in its base arm (104.98 and 349.07 in the other
+arm). Discopt finishes none at either limit. No 600-second comparison of the
+named main versions is available; older main data are not substituted.
+
+Using \texttt{material\_change}, a hypothetical candidate that keeps the
+incumbent and raises the bound to the maximum of its recorded value and the
+weakened floor improves all 11 grids against both 60-second baselines and both
+named 60-second mains. At 600 seconds discopt has 11 such cases. SCIP has 11
+against the base reference arm and 10 against the other identical-baseline arm:
+\texttt{pb351535} straddles the 10-percent remaining-gap threshold. Count 10
+robust cases. These are potential bound gains, not a measured recommendation;
+there are no candidate integrals, overheads or outside-set losses yet.
+
+The independent exact path prototype proves all six optima, checking every
+original row and objective. It takes 0.08--5.89 seconds per model locally with
+one process/thread, including OSiL input. This supports six possible new
+60-second completions per solver, not six measured clear gains. All completion
+evidence comes from one synthetic DAG family. No grid completion is predicted.
+
+\section{Solver integration}
+
+\paragraph{SCIP.}
+Revise \texttt{src/scip/presol\_onehotfloor.c}, placing exact conditional
+arithmetic and DAG search in a cohesive C++ implementation/helper. Retain
+plugin \texttt{onehotfloor} and master parameter
+\texttt{presolving/\allowbreak onehotfloor/\allowbreak enabled}.
+The baseline-based implementation uses this single default-off switch for
+the audited conditioned and DAG routes. Candidate options set it true; the earlier unsafe span publisher is removed. Read original rows before presolve
+transformations and check ownership/current bounds before publication. Compare
+the revision against current main with its other feature defaults unchanged.
+A numerical refusal has no less-audited fallback. Report one feature
+marker and separate span, conditional-bound, proposal, completed-search and
+budget-exit counters. A bound counts as acted only if actually retained.
 
 \paragraph{Discopt.}
-The module \texttt{python/discopt/\_relax/onehot\_floor.py} sits in the native spatial producer. It is called at the end of
-\texttt{build\_spatial\_kernel\_spec} and switched by the environment variable
-\texttt{DISCOPT\_ONEHOT\_TRANSPORT\_FLOOR}. The model must have
-2--512 scalar variables, all binary or integer with box $[0,1]$, at most 256 affine rows, one-of groups of 2--16 labels covering
-every variable, and a complete pair-only minimized objective. All groups must have the same number of labels. The check stops at
-the first failing condition. Work is capped at $200{,}000$ checks and $0.5$ seconds per call, and rationals at 256 bits. The native
-model is limited to $16{,}384$ columns and $32{,}768$ rows. On success it appends the row to the fixed rows that the native kernel
-uses in every node LP. With no capacity family, the row carries the floor $L$ alone. On refusal, the specification is returned
-unchanged.
+The conditional certificate module lives under \texttt{python/discopt/\_relax/}
+and is enabled by default after the decision. Set
+\texttt{DISCOPT\_ONEHOT\_TRANSPORT\_FLOOR=0} before import to opt out.
+Main has no merged implementation of that old feature. Use the existing entry
+step pattern in \texttt{Model.solve} and supported direct
+\texttt{solve\_model} entry, before binary-alias copying, relaxations,
+recursive classification and heuristic work. Reuse existing locals and helpers
+that return before ordinary solving. Do not wrap a solve function or add
+locals/cells/stack capacity to its ordinary frame. Reuse the existing ownership
+finalization helper to retain a solve-local scalar on every exit, including a
+pre-root time limit. A direct entry without a verified finalizer refuses the
+partial-bound route rather than silently losing the bound.
+
+The finalizer takes the better valid bound in the correct objective sense,
+keeps the incumbent, recomputes gap and runs ordinary certificate-withholding
+checks. Any strictly lower finite incumbent withdraws the scalar and emits
+the wrong-result audit; one binary64 ulp is not an exception. Handle absent/nonfinite/invalid native bounds, contradictions, early
+errors and repeated solves without leaking a certificate across models. A
+bound alone never upgrades an error to optimal. Complete DAG search can return
+before ordinary solving. Partial search falls back with its scalar; its private path incumbent is
+not injected into the ordinary solve. Enable no general cut-pool or other solver behavior as a side effect.
+
+\paragraph{Class and budgets.}
+Class C: extraction or exact search can cost seconds even without a completion;
+a counted budget alone does not establish class G outside-set cost. Cheap
+domain/affine-row screens precede quadratic extraction. Resource ceilings:
+eight million visits per source walk, twenty million exact oracle
+operations, 512-bit rational intermediates, and $10^8$ DAG arc relaxations
+including precomputation. Check allocations against remaining work before
+allocating dense arrays. These are resource ceilings, not instance-selection
+rules. Check interruption and deadlines between bounded chunks. Conditional
+preparation gets at most $\min(10\text{ seconds},T/5)$; admitted path search gets
+at most $T/2$, including preprocessing. Keep at least half the requested time
+for ordinary solving after a path budget exit. These wall-clock safety caps can cost activations on a slow or shared server; the counted limits remain the primary deterministic work bounds. Marker times and activity must be checked in the decision run. Larger DAGs may spend that
+reserve without benefit; measure that risk rather than infer safety from this
+family. Local experiments use \texttt{slot.sh} and \texttt{solver.sh}, one
+thread, and a limit below 15 minutes.
+
+\paragraph{Required tests.}
+\begin{enumerate}
+\item Exhaustive small signed-grid comparisons with binary enumeration and an
+independent transport LP: unequal capacities, zero pivot, negative slopes,
+dummy between positive and negative rows, fractional use of overweight cells,
+empty remaining components, asymmetric assignment and perturbed duals.
+The loose-bin/outside-option counterexample must refuse or give a valid bound,
+never a false fixing. Missing cells, overlapping bins and mixed senses refuse.
+\item Compare small DAGs with exhaustive paths, including signed costs, dead
+and parallel arcs, one path, unreachable sink, reversed source/sink, cycles and
+foreign side rows. Check every prefix bound. Test overflow boundary $H$,
+unreachable flags, budget exits and doubled ceiling pruning. Independently
+check published attainers.
+\item Test full product conventions, repeated/inexact coefficient sums,
+squares, infinite sides, duplicate columns and invalid carriers. Compare
+source evaluation and collected polynomials on binary and near-binary points;
+check Boost rational arithmetic exactly.
+\item Test a native-accepted near-tolerance point against the weakened scalar,
+both sides of the strict rounding guard, a shifted DAG with an incumbent one
+ulp below its optimum by more than the absolute objective epsilon, the late
+incumbent audit at that scale, nondefault tolerances, large
+coefficients and source evaluation error. Test original/current checks after
+aggregation and product reformulation. Verify scalar persistence through
+presolve and every time-limit exit; assume no transformed-row safety theorem.
+\item Full 60-second local on/off solves over all 17, comparing objectives,
+statuses and final bounds; parser-compatible activation markers. First discopt
+witnesses: largest DAG for early completion, large bin model for an early
+bound surviving a pre-root time-limit exit. Recheck every completion in source.
+\item Off-check and main activation checks. Outside A, SCIP must preserve
+status, objective, bound, nodes and LP iterations in node-limited checks.
+Discopt refusal preserves every argument/reserve and baseline's active
+frame-chain fingerprint at both entries and worker. Time main/off/on on the
+brief's NLP-heavy witnesses. Run discopt's full required switch-on suite with
+only the saved baseline failures allowed.
+\end{enumerate}
+
+\paragraph{Recommendation and overlap.}
+Use the same certificate construction in both solvers. Do not count the existing SCIP
+span floor again. One-hot RLT overlaps on door/assignment models: take maxima
+and measure against main, not the sum of historical gains. Both door bounds
+in the specified main remain below this certificate; an older isolated RLT arm
+is not the current comparison. Binary aliases must follow the original DAG
+attempt. The cardinality-core and semi-assignment routes receive no completion
+credit here. Split optimization, general min-cost flow, sparse grids, node-local
+assignment floors, a bin-capacity transport master over $g$, path side-row
+search and continuous-definition substitution
+are deferred until data justify their contracts. No currently available Phase 1
+memo establishes a direct overlap with this first structural set.
+
+A bin-capacity master is a valid stronger relaxation than the product of
+item simplices, but requires an additional certified transport optimization.
+It is deferred; the current evidence already justifies the simpler master.
+
+\paragraph{Queue identity and merge check.}
+Both decision runs must use \texttt{--feature onehotfloor}; the discopt metadata
+explicitly declares that marker. On merge into SCIP main, add
+\texttt{onehotfloorcheck} unconditionally to reflection-rescue's observation-only
+event-handler list. It only checks and reports incumbents; it changes no domain.
+The baseline branch has no reflection-rescue source to patch. Before merging,
+run \texttt{tools/check\_activation.py} on the integrated main and check
+reflection-rescue with this switch both off and on.

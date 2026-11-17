@@ -264,6 +264,7 @@ def solve(task, run):
     else:
         rec.update(parse_scip(text))
     rec["features"] = parse_features(text)
+    rec["wrong_result"] = any(f.get("below_bound_incumbents", 0) > 0 for f in rec["features"].values())
     if rec["status"] is None or rec["status"] == "error":
         rec["output_tail"] = text[-3000:]
     return rec
@@ -280,6 +281,13 @@ def parse_features(text):
         f["applicable"] |= int(applicable)
         f["acted"] |= int(did_act)
         f["seconds"] += float(seconds)
+    # Audits are complete marker lines too. A positive cumulative counter is a
+    # correctness failure regardless of the solver's final status or reference.
+    for count in re.findall(r"^\[onehotfloor\] below_bound_incumbents=(\d+)\b[^\n]*$",
+                            text.rpartition("\n")[0], re.M):
+        if int(count) > 0:
+            f = features.setdefault("onehotfloor", {"applicable": 0, "acted": 0, "seconds": 0.0})
+            f["below_bound_incumbents"] = max(f.get("below_bound_incumbents", 0), int(count))
     return features
 
 
@@ -536,6 +544,9 @@ def classify(rec, ref):
     status it printed before the kill). Without a status it is an error only
     if it was not killed.
     """
+    if rec.get("wrong_result") or any(f.get("below_bound_incumbents", 0) > 0
+                                      for f in (rec.get("features") or {}).values()):
+        return "wrong"
     st = rec.get("status")
     killed = bool(rec.get("killed"))
     if st == "error" or (st is None and not killed):
