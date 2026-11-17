@@ -44,6 +44,7 @@ WITNESSES = {
     "nuclear-root-bounds": ("nuclearva", "nuclear"),
     "onehot-rlt": ("color_lab3_3x0", "onehot-rlt"),
     "onehot-transport-floor": ("crossdock_15x7", "onehotfloor"),
+    "option-zonotopes": ("rsyn0805m", "option-zonotopes"),
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
     "pedigree-lifting": ("pedigree_ex485_2", "pedigreelift"),
     "polar-pair-cones": ("powerflow0009p", "polarpair"),
