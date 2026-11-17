@@ -10,7 +10,7 @@
 The queue is the file ~/minlp-queue/queue.jsonl (env MINLP_QUEUE), one JSON object
 per line, with status pending, submitted, done or failed. GitHub cancels a job that
 waits more than 24 hours for the runner, so a run is submitted only when no
-Benchmark run is queued or in progress. A 600 s self-comparison (candidate equal to base)
+Benchmark run is queued or in progress. A 600 s self-comparison (same candidate, base and options)
 fills idle time: it is submitted only when no other entry is pending. Runs use the workflow and the sets of `main`
 of minlp-bench: `add` refuses a set or affected list that is not there yet, wherever
 the feature's pull request lives.
@@ -124,8 +124,12 @@ def submit(entry):
 
 
 def idle_only(entry):
-    """A 600 s self-comparison, which waits until nothing else is pending."""
-    return entry["candidate"] == entry["base"] and str(entry["time_limit"]) == "600"
+    """A 600 s self-comparison, which waits until nothing else is pending.
+
+    Same commit and same options in both arms; a same-commit run whose arms differ
+    by options measures a switch and is an ordinary run."""
+    return (entry["candidate"] == entry["base"] and str(entry["time_limit"]) == "600"
+            and (entry.get("base_opts") or "") == (entry.get("cand_opts") or ""))
 
 
 def once(path=QUEUE, sleep=time.sleep, clock=time.time):
