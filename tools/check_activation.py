@@ -51,6 +51,7 @@ WITNESSES = {
     "polar-pair-cones": ("powerflow0009p", "polarpair"),
     "potts-elimination": ("graphpart_2g-0044-1601", "pottselimination"),
     "pump-floors": ("waterno2_01", "pumpfloors"),
+    "rectangle-layouts": ("slay05m", "rectanglelayouts"),
     "reflection-rescue": ("autocorr_bern25-19", "reflectionrescue"),
     "shared-service-perspective": ("sssd15-04", "sharedservice"),
     "termwise-convexity": ("chem", "termwiseconvexity"),
