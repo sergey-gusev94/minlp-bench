@@ -33,6 +33,7 @@ from tools.metrics import fnum, latest_decisions, tol  # noqa: E402
 # location-allocation activity gap. Current checks require fresh action with
 # main defaults. Pre-emption requires an explicit, checked exception below.
 WITNESSES = {
+    "exclusive-region-points": ("p_ball_10b_5p_2d_h", "exclusive-region-points"),
     "binary-aliases": ("ising2_5-300_5555", "binaryaliases"),
     "boolean-lowreach": ("autocorr_bern20-03", "booleanlowreach"),
     "facility-lagrangian": ("supplychainr1_020306", "facility-lagrangian"),
