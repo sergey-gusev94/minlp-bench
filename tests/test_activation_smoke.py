@@ -22,6 +22,13 @@ def test_only_latest_on_decisions_are_required():
         cases(ledger + 'scip,feature,new-feature,on\n')
 
 
+def test_correctness_failure_removes_a_previous_activation_requirement():
+    ledger = ('solver,kind,name,outcome\n'
+              'scip,feature,onehot-transport-floor,on\n')
+    assert cases(ledger) == [('onehot-transport-floor', 'crossdock_15x7', 'onehotfloor')]
+    assert cases(ledger + 'scip,feature,onehot-transport-floor,fail-correctness\n') == []
+
+
 def test_discopt_uses_its_own_latest_on_decisions():
     ledger = ('solver,kind,name,outcome\n'
               'discopt,feature,diagonal-attainment,on\n'
@@ -56,7 +63,7 @@ def test_current_on_witnesses_have_recorded_activation(solver):
     for name, instance, marker in selected:
         evidence = []
         for run in decisions[name]['runs'].split():
-            for path in (ROOT / 'report/data').glob(f'{solver}-{name}/{run}/instances.csv'):
+            for path in (ROOT / 'report/data').glob(f'{solver}-*/{run}/instances.csv'):
                 metadata = json.loads(path.with_name('run.json').read_text())
                 if metadata.get('feature') != marker:
                     continue
