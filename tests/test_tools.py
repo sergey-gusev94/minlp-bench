@@ -724,6 +724,22 @@ class TableDecisionTest(unittest.TestCase):
         path.mkdir(parents=True)
         (path / "meta.json").write_text(json.dumps({"solvers": {"scip": {"class": cls}}}))
 
+    def test_a_separate_extension_switch_replaces_the_chapter_tables_not_its_history(self):
+        self.meta("C", topic="boolean-exact")
+        (self.lists / "scip-boolean-lowreach.txt").write_text("old\n")
+        (self.lists / "scip-boolean-levels.txt").write_text("new\n")
+        self.ledger(self.row("6", "on", "boolean-lowreach"),
+                    self.row("7", "on", "boolean-levels"))
+        self.write_run("6", 60, [row("old")], name="scip-boolean-lowreach")
+        self.write_run("7", 60, [row("new")], name="scip-boolean-levels")
+        tables.generate(self.report, self.lists)
+        generated = self.report / "generated"
+        affected = (generated / "boolean-exact-scip-affected.tex").read_text()
+        self.assertIn("new", affected)
+        self.assertNotIn("old", affected)
+        self.assertEqual((generated / "summary-scip.tex").read_text().count("boolean-exact"), 1)
+        self.assertIn(" 6 ", (generated / "boolean-exact-scip-history.tex").read_text())
+
     def test_the_summary_names_the_current_run_and_not_a_later_control(self):
         self.ledger(self.row("6 9"))
         self.write_run("6", 60, [row("a")])

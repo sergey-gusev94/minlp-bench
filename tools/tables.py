@@ -28,6 +28,8 @@ from tools.metrics import (done, family_text, is_paired, latest_decisions, ratio
 
 SOLVERS = ("scip", "discopt")
 FEATURE_TO_TOPIC = {("scip", "boolean-lowreach"): "boolean-exact",
+                    ("scip", "boolean-levels"): "boolean-exact",
+                    ("discopt", "boolean-levels"): "boolean-exact",
                     ("scip", "composite"): "composite-envelopes",
                     ("discopt", "composite"): "composite-envelopes",
                     ("scip", "shared-scalar-cubic-cuts"): "shared-scalar-graphs",
@@ -357,14 +359,22 @@ def generate(report_dir, sets_dir):
     ledger_text = (report_dir / "decisions.csv").read_text()
     ledger = list(csv.DictReader(ledger_text.splitlines()))
     latest = {(row["solver"], row["name"]): row for row in latest_decisions(ledger_text, CURRENT_OUTCOMES)}
+    # An extension can have its own switch and affected set in the same chapter.
+    # Display that chapter's latest event, retaining the earlier feature rows as
+    # history instead of overwriting its generated tables in feature-name order.
+    chapter_rows = {}
+    for row in ledger:
+        if latest.get((row["solver"], row["name"])) == row:
+            topic = FEATURE_TO_TOPIC.get((row["solver"], row["name"]), row["name"])
+            chapter_rows[row["solver"], topic] = row
     dates = baseline_dates(ledger)
     decided = set()  # (topic, solver) pairs with a ledger row
     for solver in SOLVERS:
         summary = []
-        for (s, feature), row in sorted(latest.items(), key=lambda item: FEATURE_TO_TOPIC.get(item[0], item[0][1])):
+        for (s, topic), row in sorted(chapter_rows.items()):
             if s != solver:
                 continue
-            topic = FEATURE_TO_TOPIC.get((s, feature), feature)
+            feature = row["name"]
             # Older not-merged rows are out of the report's scope and have no chapter.
             if row["outcome"] == "not-merged" and not (report_dir / "topics" / topic / "meta.json").exists():
                 continue
@@ -392,7 +402,8 @@ def generate(report_dir, sets_dir):
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
                 summary.append([topic, None, None, row["outcome"], None, None, None, None, dates.get((s, row["baseline"])), None])
-            earlier = [r for r in ledger if (r["solver"], r["name"]) == (s, feature) and r != row]
+            earlier = [r for r in ledger if r["solver"] == s
+                       and FEATURE_TO_TOPIC.get((s, r["name"]), r["name"]) == topic and r != row]
             Path(f"{stem}-history.tex").write_text(history_table(earlier, dates))
         (out / f"summary-{solver}.tex").write_text(small_long_table(
             ["Topic", "Class", "Recommended", "Final"] + [f"\\shortstack{{Clear\\\\{kind}\\\\{where}}}" for where in ("on A", "outside A")

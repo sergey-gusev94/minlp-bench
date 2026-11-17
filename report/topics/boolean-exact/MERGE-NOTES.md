@@ -1,6 +1,6 @@
 # Main adaptation after the incremental decision
 
-The solver branches keep their frozen-baseline ancestry. The decision run now uses the final candidate commit for both arms, with the inherited Boolean route on and only the level switch differing; it does not compare the whole feature against baseline. After an on or off (available) decision, adapt on each solver's main and measure the adaptation with main as base under PROTOCOL section 6. This plan describes that later integration; it does not claim it has happened.
+The solver branches keep their frozen-baseline ancestry. The decision run now uses the final candidate commit for both arms, with the inherited Boolean route on and only the level switch differing; it does not compare the whole feature against baseline. After an on or off (available) decision, adapt on each solver's main and measure the adaptation with main as base under PROTOCOL section 6. The Discopt adaptation is implemented in its separate integration PR and is measured before merging. The SCIP integration below remains a plan while its decision is pending.
 
 For SCIP:
 
@@ -11,10 +11,10 @@ For SCIP:
 
 For discopt:
 
-- Resolve the `_try_boolean_entry` collision explicitly. Main's helper returns a `SolveResult`; this candidate imports a Boolean-returning helper backed by a `ContextVar`. Keep one result convention and distinct names so a truthy result cannot accidentally return `None`.
-- Preserve main's default-on `DISCOPT_BOOLEAN_EXACT` and per-solve switch reading. The baseline candidate's off default and import-time availability remain specific to its baseline measurement. Keep the new level switch off until decided.
+- The integration leaves main's later `_try_boolean_entry` in place. The separate `_boolean_levels_entry.attempt` returns a `SolveResult` or None, using the same convention; it introduces no Boolean/result-name collision and no result ContextVar.
+- Preserve main's default-on `DISCOPT_BOOLEAN_EXACT` and per-solve switch reading. The baseline candidate's off default and import-time availability remain specific to its baseline measurement. The integration enables the level switch in a separate commit after its incremental on decision. Both switches keep per-solve opt-outs.
 - Discopt #81 already checks the inherited route's native objective but returns gap zero. Keep the candidate's shared `_native_objective` implementation, used by both routes, and remove the duplicate inline implementation from main. Report the checked native value and actual relative gap, zero only when value and bound coincide. Update main's #81 expectations and retain both routes' absolute-epsilon and cancellation tests. This gap convention is part of the semantic adaptation and its measurement.
-- Put exact DP before frustrated-cycles preparation and other route-budget changes. Completion bypasses preparation; refusal preserves the original arguments and budgets. Test all four switch combinations on admitted, refused and nonmatching models.
+- The level entry runs before frustrated-cycles preparation in public and direct solver calls. A copied solve-depth context prevents retry in a public caller's worker or nested solve. Private elapsed accounting retains main's clock policy without debiting cycle preparation twice. Exact DP remains before subsequent preparation. Completion bypasses preparation; refusal preserves the original arguments and budgets. Test all four switch combinations on admitted, refused and nonmatching models.
 - Re-pin inline and worker frame fixtures to main, reconcile the two existing fixtures, and repeat the five ordinary-path timing controls against main. Run default-environment checks and the full switch-on suite.
 - Reconcile the budget-inventory entries with the final helper paths and expressions. Keep the 270 s cap visible in the bounded-carve inventory and keep the abort backstop's remaining wall-clock dependence in the residual slice count.
 
@@ -27,3 +27,5 @@ For the main-based measurement:
 - Repeat affected activation, outside-set identity, gate-cost and full-solve checks on main before measurement. Include the inherited-route gap convention and SCIP weak-dual/reoptimization changes in that semantic comparison. Preserve the baseline-based results as earlier revision evidence.
 
 The current decision configuration uses the separate 18/14 lists now, not the earlier 69/120 unions. Base and candidate references must be the identical final solver SHA. SCIP base_opts keeps enabled=TRUE and levels=FALSE; its candidate uses enabled=TRUE and levels=TRUE. Discopt base_opts is DISCOPT_BOOLEAN_EXACT=1 with the level switch off; its candidate adds DISCOPT_BOOLEAN_EXACT_LEVELS=1. Main adaptation is still a separate main-as-base measurement because its integration changes are semantic. Keep the legacy feature's on decision distinct from the new level-switch outcome.
+
+The Discopt implementation is in [discopt-dev #90](https://github.com/sergey-gusev94/discopt-dev/pull/90). Its original kernel and exact publication checks are retained, with the shared validation import deferred and excluded from level-only marker time. The integration comparison is declared separately in meta.json under main_adaptation; the recorded incremental decision and its original references are retained. Main canonical frame fixtures are reused and tested with levels off and on.

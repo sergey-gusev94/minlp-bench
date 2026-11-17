@@ -59,6 +59,7 @@ DISCOPT_WITNESSES = {
     "allocation-projection": ("squfl010-080persp", "allocationprojection"),
     "binary-aliases": ("toroidal2g20_5555", "binary-aliases"),
     "boolean-exact": ("autocorr_bern20-03", "boolean-exact"),
+    "boolean-levels": ("sporttournament18", "boolean-levels"),
     "chordal-shor": ("powerflow0057p", "chordal-shor"),
     "composite": ("ex14_1_8", "composite"),
     "diagonal-attainment": ("nvs09", "diagonal-attainment"),
