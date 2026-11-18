@@ -9,8 +9,8 @@ minimizes
 \end{equation}
 where $c_v>0$, $w_{uv}\ge0$, every interval is finite, and every connection
 $(u,v)\in E$ joins two coordinates of the same axis. A group $g$ has two coordinates
-$x_i,x_j$ on the $x$ axis and two coordinates $y_s,y_t$ on the $y$ axis, and requires one
-of
+$x_i,x_j$ on the $x$ axis and two coordinates $y_s,y_t$ on the $y$ axis, and requires at
+least one of
 \begin{equation}\label{rectangle:disjunction}
  x_j-x_i\ge d_g^x,\quad x_i-x_j\ge d_g^x,\quad
  y_t-y_s\ge d_g^y,\quad y_s-y_t\ge d_g^y,
@@ -154,9 +154,9 @@ $\operatorname{clip}(-(e_i+b_i)/(2c_i),\ell_i,u_i)$. Both implementations evalua
 \eqref{rectangle:axisdual} in exact rational arithmetic on the stored binary64 data,
 after clipping the multipliers to their domains, so the bound is valid for any
 multipliers, however they were computed. The multipliers come from coordinate ascent on
-$G$: one sweep updates each connection multiplier $\tau_e$ and each row multiplier $\mu_r$
-in turn, each by an exact one-dimensional maximization
-(Appendix~\ref{app:rectangle-layouts}). Neither validity nor termination of the search
+$G$ in floating point: one sweep updates each connection multiplier $\tau_e$ and each row
+multiplier $\mu_r$ in turn, each by a one-dimensional maximization over the breakpoints of
+its derivative (Appendix~\ref{app:rectangle-layouts}). Neither validity nor termination of the search
 depends on reaching the maximizing multipliers.
 
 Emptiness of an axis polytope is decided exactly. With a root vertex $o$, encode each
@@ -175,7 +175,8 @@ The method is a best-first branch and bound over relation maps
 lower bound $b_N$ and the multipliers of its last dual evaluation; the clipped scalar
 minimizers at those multipliers form a proposed point $\hat p$. The \emph{overlap} of an
 undecided group at $\hat p$ is the smallest violation of its four relations; it is
-positive exactly when $\hat p$ violates all four.
+positive exactly when $\hat p$ violates all four. The implementations treat overlaps up
+to $10^{-8}$ (SCIP) or $0$ (Discopt) as none.
 
 \begin{figure}[ht]
 \centering
@@ -184,10 +185,10 @@ positive exactly when $\hat p$ violates all four.
  \item Root: the empty relation map. If its polytope is empty, the model is
        infeasible, and the implementations publish nothing. Otherwise $b_{\rm root}=C+G_x+G_y$ after 32 ascent sweeps. Set
        $U=+\infty$.
- \item Remove the open node $N$ with the smallest $b_N$ (ties by creation order). If
-       $b_N\ge U$, discard it.
- \item If some undecided group has positive overlap at $\hat p$, branch on the one with
-       the largest overlap (step 5).
+ \item Remove the open node $N$ with the smallest $b_N$ (ties by creation order; Discopt
+       orders by the binary64 rounding of $b_N$). If $b_N\ge U$, discard it.
+ \item If some undecided group overlaps at $\hat p$, branch on the one with the largest
+       overlap (step 5).
  \item Otherwise compute the exact minimizer $p^*$ of the node's polytope
        (Lemma~\ref{rectangle:lem:leaf}), after up to 128 further ascent sweeps if the first
        attempt fails. If $p^*$ satisfies \eqref{rectangle:disjunction}
@@ -200,8 +201,8 @@ positive exactly when $\hat p$ violates all four.
        Go to step 2.
 \end{enumerate}
 \end{minipage}
-\caption{Relation search. $U$ is the objective value of the best binary64 witness
-found. The search stops when no open node is left (complete) or when a work or time
+\caption{Relation search. $U$ is the smallest value of $F$, computed exactly, at the
+rounded binary64 coordinates of a witness found so far. The search stops when no open node is left (complete) or when a work or time
 limit is reached (incomplete).}
 \label{rectangle:alg:search}
 \end{figure}
@@ -267,13 +268,16 @@ and the other copies to zero, and rounds absolute-value and epigraph auxiliaries
 The witness satisfies every stored row exactly; its value $v$ is computed in rational
 arithmetic and rounded upward.
 
-The result is published only when the search is complete, with the bound $m=L$ rounded
-down and transported through the solver's objective offset and scale, and only when, in
-the solver's internal objective units,
+The result is published only when no open node is left and a witness exists. The bound
+is then $m=L$ from \eqref{rectangle:frontier}, which includes any unresolved terminal
+bounds, so $m\le\mathrm{OPT}$ but $m=\mathrm{OPT}$ is guaranteed only when there are
+none. The bound is rounded down and transported through the solver's objective offset
+and scale, and it is published only when, in the solver's internal objective units,
 \begin{equation}\label{rectangle:eq:enclosure}
  0\le v_{\rm up}-m_{\rm down}\le\min\{\varepsilon,10^{-9}\},
 \end{equation}
-where $\varepsilon$ is the solver's absolute objective-comparison tolerance. This is the
+where $\varepsilon$ is the solver's absolute objective-comparison tolerance and $v$ is the
+value of the lifted witness in the original model. This is the
 protocol's rule for publishing a proved optimum without a tolerance allowance
 (Chapter~\ref{ch:methods}): the bound is valid for exactly feasible points, and the
 witness shows that it is attained up to \eqref{rectangle:eq:enclosure}. The solvers report
@@ -281,9 +285,8 @@ the model as optimal within that precision, with $m$ as the bound and $v$ as the
 objective.
 
 An incomplete search publishes nothing. Its bound $L$ is valid only for exactly feasible
-points, and a point that the solver accepts within its tolerances can lie below it: on
-several of the benchmark models the baseline's reported optimum is up to
-$2\cdot10^{-4}$ below the exact optimum. A partial bound would need a relaxation of the
+points, and a point that the solver accepts within its tolerances can lie below it
+(Section~\ref{sec:rectangle-layouts-decision} gives an example). A partial bound would need a relaxation of the
 separations and boxes by the solver's acceptance allowances, which neither implementation
 computes, and under SCIP's default zero gap limit a bound further than $\varepsilon$
 below the incumbent cannot close the tree or prune nodes.
