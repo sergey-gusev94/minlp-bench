@@ -18,8 +18,8 @@ Both implementations run the cell search in compiled code. On \texttt{tls12}, th
 search, SCIP uses about 83\% of the work cap and Discopt about 87\% in local runs.
 
 Both implementations require x86\_64 binary64 arithmetic with round-to-nearest and gradual
-underflow, and glibc 2.34 through 2.39. The error envelope of a power or square root is 32
-binary64 epsilons per operation, with an absolute allowance for subnormals. Its premise is
+underflow, and glibc 2.34 through 2.39. The error envelope of the stored floating-point
+evaluation is 32 binary64 epsilons per operation, with an absolute allowance for subnormals. Its premise is
 the worst-case error of 0.54 units in the last place that the source of the
 double-precision \texttt{pow} of these releases states, with and without fused
 multiply-add~\cite{glibc2021pow,glibc2024pow}. The attempt checks the loaded glibc version
@@ -29,11 +29,15 @@ of the certificate is itself checked by exact squaring.
 
 \paragraph{SCIP.}
 The search runs once in the main problem, at the start of presolving, before the presolvers
-are initialized and before any reduction, and not in exact mode, in sub-SCIPs, under reoptimization, or with active
-pricers or Benders decomposition. The publication step runs at the root in the solving
+are initialized and before any reduction, and not in exact mode, in sub-SCIPs, under
+reoptimization, or with active pricers or Benders decomposition. Direct factors and selectors
+must have declared integer types; implied integrality is not used as an integer test. The publication step runs at the root in the solving
 stage, before branching, and refuses after a restart. It revalidates the platform and the
 acceptance envelope of the presolved model, certifies the map from original to internal
-objective, and contributes its error to $e_{\mathrm{pub}}$ in \eqref{trim-loss-cells:safe}.
+objective, and adds the map error and the error of the downward conversion into internal
+units to $e_{\mathrm{pub}}$ in \eqref{trim-loss-cells:safe}. The current constraint entries
+and the presolved expression graph are counted within the 200\,000-entry limits before the
+witness is evaluated natively.
 Every stored solution must pass the feature's acceptance check, otherwise the attempt
 refuses. The witness is then lifted to original space, checked against SCIP's checks of
 the original and the current model and submitted. Immediately before installation, every
@@ -80,18 +84,15 @@ When the witness exists, the result is first offered under the exception for opt
 (Section~\ref{sec:numerical-safety-publication}): the native price $v$ of the stored witness
 and $z$ must satisfy $|v-z|\le\epsilon_{\mathrm{obj}}$ in exact comparison, with
 $\epsilon_{\mathrm{obj}}=\min(\text{absolute gap tolerance},10^{-9})$, every known price must
-be at least $z-\epsilon_{\mathrm{obj}}$, and the bound is the smaller of $v$ and the largest
-binary64 number at most $z$. If this pair passes Discopt's gap test, the method returns an
+be at least $z-\epsilon_{\mathrm{obj}}$, the bound is the smaller of $v$ and the largest
+binary64 number at most $z$, and $v$ may exceed the bound by at most $\epsilon_{\mathrm{obj}}$. If this pair passes Discopt's gap test, the method returns an
 optimal result with zero nodes. Otherwise the paid pair is returned directly if it passes the
 gap test. Inside the solve of a recentred twin model only the paid pair is used.
 
 If neither pair closes the gap, or the search was interrupted, no row is added, and the
-ordinary solve starts from the witness, if any. The paid bound is used only at return. The
-final incumbent is checked with the original-model verifier, on an evaluator and a variable
-list taken before the ordinary solve, and both its returned and its verified price are
-compared with $B$. If a price lies below $B$ or the check fails, nothing is published, the
-ordinary result is kept and the reason is reported. Otherwise $B$ becomes the bound, unless
-the ordinary bound is valid, larger, and at or below every known price and the witness
-price, and the gap is certified only by Discopt's own gap test. The bound is never capped at
-the incumbent. Discopt's shared final guard also compares the published bound with the
-final incumbent of the solve.
+ordinary solve starts from the witness, if any, with the time of the attempt charged to the
+caller's limit. The paid bound is used only at return: it is published only if the final
+incumbent passes the original-model verifier and neither its returned nor its verified price
+lies below $B$, and otherwise the ordinary result is kept and the reason is reported
+(Appendix~\ref{app:trim-loss-cells} gives the merge rules). The bound is never capped at the
+incumbent.
