@@ -25,7 +25,7 @@ def test_only_latest_on_decisions_are_required():
 def test_correctness_failure_removes_a_previous_activation_requirement():
     ledger = ('solver,kind,name,outcome\n'
               'scip,feature,onehot-transport-floor,on\n')
-    assert cases(ledger) == [('onehot-transport-floor', 'crossdock_15x7', 'onehotfloor')]
+    assert cases(ledger) == [('onehot-transport-floor', 'qspp_0_10_0_1_10_1', 'onehotfloor')]
     assert cases(ledger + 'scip,feature,onehot-transport-floor,fail-correctness\n') == []
 
 
