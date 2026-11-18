@@ -538,7 +538,7 @@ def topic_summary(parts, metas, outcomes):
             "A question mark marks a field not yet classified, \\emph{no decision} a solver not yet decided, "
             "and a dash a solver the topic does not declare. "
             "The second table counts the topics by primary mechanism and outcome. A topic is \\emph{on in all} when "
-            "it is on in every solver it declares, and \\emph{on in one} when it is on in one of two. It is "
+            "it declares at least one solver and is on in each, and \\emph{on in one} when it is on in one of two. It is "
             "\\emph{off} when it is on in no solver and off in at least one. The remaining topics count as \\emph{not merged}: "
             "those not merged, those that failed a correctness check and those not yet decided. The chapters follow the same order within "
             "each Part.\n\n" + overview + "\n"
