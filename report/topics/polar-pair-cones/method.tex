@@ -1,644 +1,202 @@
-\section{What the method does and why it should help}
+In AC power flow in polar voltage coordinates, the flow on a line from bus $i$ to bus $j$
+contains the products $v_iv_j\cos(\theta_i-\theta_j)$ and $v_iv_j\sin(\theta_i-\theta_j)$,
+and the flow in the opposite direction contains $v_jv_i\cos(\theta_j-\theta_i)$ and
+$v_jv_i\sin(\theta_j-\theta_i)$. A factorable relaxation gives each of the four products its
+own auxiliary variable and relaxes it from the bounds of its factors. Two relations are lost.
+First, the reverse products equal $p$ and $-q$, where $p$ and $q$ are the forward products,
+because cosine is even and sine is odd. Second, $p^2+q^2=v_i^2v_j^2$, which does not depend on
+the angle. This section states both relations for general expression graphs, the convex
+consequences that the feature separates, and why these rows are kept out of NLP subproblems.
+The feature adds valid inequalities to the LP relaxation; it never publishes a bound, a point
+or a fixing of its own.
 
-A factorable relaxation can lose two relations between terms of the form
-$r\cos\phi$ and $r\sin\phi$. First, opposite orientations describe the same
-pair: cosine is even and sine is odd. Second, the two terms have squared norm
-$r^2$. Sharing the pair and retaining a convex consequence of its squared norm
-can strengthen a relaxation even when the angle has no finite bounds. This is
-useful for polar power flow, but recognition uses expressions, not application
-names.
+\subsection{Recognized terms and orientation sharing}
 
-The base method has two separately switchable actions. Orientation sharing adds the exact identities between existing LP auxiliaries.
-The original expressions and their feasibility checks remain unchanged. Cone separation adds valid rows to the lifted LP
-relaxation. It must retain the ordinary envelopes and must not add a redundant,
-always active nonlinear inequality to an NLP subproblem. The latter distinction
-matters for primal heuristics and the bound tightening that uses their incumbents.
+A \emph{polar term} is an expression $\alpha\,r\cos\phi$ or $\alpha\,r\sin\phi$ with a nonzero
+constant $\alpha$, a \emph{scale} $r=\prod_{k\in S}x_k$ that is a product of one, two or three
+distinct variables, and an affine \emph{angle} $\phi(x)=c+\sum_ka_kx_k$ with finite stored
+coefficients and at least one nonzero variable coefficient. Order the variables of $\phi$ by
+a fixed solver index and let $\sigma\in\{-1,1\}$ be the sign of the first nonzero coefficient.
+The \emph{canonical angle} is $\widehat\phi=\sigma\phi$; the constant is negated together with
+the coefficients. The \emph{key} of the term is the pair $(S,\widehat\phi)$. Angles are not
+identified modulo $2\pi$, by approximate equality of coefficients, or through aliases between
+variables. The constant $\alpha$ and the orientation $\sigma$ are not part of the key. A key
+is a \emph{pair} when it has both a cosine and a sine term.
 
-The cone is established power-flow mathematics. Jabr's \emph{Radial Distribution
-Load Flow Using Conic Programming} (2006),
-\href{https://doi.org/10.1109/TPWRS.2006.879234}{doi:10.1109/TPWRS.2006.879234},
-and Coffrin, Hijazi and Van Hentenryck's \emph{The QC Relaxation: A Theoretical
-and Computational Study on Optimal Power Flow} (2016),
-\href{https://arxiv.org/abs/1502.07847}{arXiv:1502.07847}, give the application
-context. The proposed solver capability is automatic recognition and use of
-this relation in a general MINLP expression graph. No new cone or full convex
-hull of the original MINLP is claimed.
-
-\section{Mathematics}
-
-\subsection{Exact pair recognition and orientation}
-
-Let $\phi(x)=c+\sum_k a_kx_k$ have finite stored coefficients, with at least one
-nonzero variable coefficient. Collect like variables exactly and order them by
-solver variable identity. Choose $\sigma\in\{-1,1\}$ so that the first nonzero
-variable coefficient of $\widehat\phi=\sigma\phi$ is positive. Negate the constant
-as well as every variable coefficient. Do not identify angles modulo $2\pi$, by
-approximate coefficient equality, or by an unproved alias between variables.
-
-The orientation identity holds for any real common scale $r$. The initial
-matcher admits one, two or three distinct literal variable factors for sharing;
-the cone gates below are narrower. Extract a nonzero constant multiplier from each
-occurrence without rounding its value or dividing by a variable. Sort product
-factors by identity. The pair key is the scale factors and the complete
-canonical affine angle. Outside constant coefficients and the orientation sign
-are not part of the key. Scalar coefficients must remain attached to their
-original occurrences. Only a provably linear combination of the matched sine
-and cosine may be distributed; arbitrary expansion of products of sums is not
-needed.
-
-\begin{proposition}
-For each key, introduce $p=r\cos\widehat\phi$ and
-$q=r\sin\widehat\phi$. Replacing an occurrence
-$\alpha r\cos\phi$ by $\alpha p$, and an occurrence
-$\beta r\sin\phi$ by $\sigma\beta q$, preserves the model's projection onto
-its original variables, including its objective.
+\begin{proposition}\label{polar-pair-cones:prop:sharing}
+For each key, introduce $p=r\cos\widehat\phi$ and $q=r\sin\widehat\phi$. Replacing a term
+$\alpha r\cos\phi$ by $\alpha p$ and a term $\beta r\sin\phi$ by $\sigma\beta q$ preserves the
+projection of the model onto its original variables, including the objective. In particular,
+if $y_1$ and $y_2$ are auxiliary variables defined by $y_t=r\cos\phi_t$, or by
+$y_t=r\sin\phi_t$, for two terms of one key with orientations $\sigma_1,\sigma_2$, then
+$y_1=y_2$ in the cosine case and $y_1=\sigma_1\sigma_2y_2$ in the sine case at every point of
+the graphs of their definitions.
 \end{proposition}
+
 \begin{proof}
-The identities $\cos(\sigma t)=\cos t$ and
-$\sin(\sigma t)=\sigma\sin t$ hold for every real $t$.
-Every original point has a unique extension to the two definitions. Conversely,
-the definitions make every replaced occurrence equal to its original value.
-No sign or nonzero assumption on $r$ is used.
+The identities $\cos(\sigma t)=\cos t$ and $\sin(\sigma t)=\sigma\sin t$ hold for every real
+$t$. Every original point therefore has a unique extension to the two definitions, and the
+definitions make every replaced term equal to its original value. No sign of $r$ and no bound
+on $\phi$ is used.
 \end{proof}
 
-Sharing the trigonometric nodes alone does not always share the complete
-products. A solver must also canonicalize product factors, expose the two
-scaled terms when their surrounding expression is a linear combination, and
-reuse their auxiliaries. In particular, the measured effect of an explicit
-pair lift does not by itself establish the effect of sign simplification alone.
+Sharing the sine and cosine nodes alone does not share the complete products: a solver must
+also put the factors of each product in a canonical order and expose the two scaled terms
+when they occur inside a linear combination.
 
-\subsection{The cone and its scope}
+\subsection{The cone}
 
 \begin{proposition}\label{polar-pair-cones:cone}
-For $r=x_ix_j$, introduce or reuse the exact square lifts
-$u_i=x_i^2$, $u_j=x_j^2$, with $u_i,u_j\geq0$. Every original point satisfies
-\[
- p^2+q^2=u_iu_j,\qquad p^2+q^2\leq u_iu_j.
-\]
-The inequality, together with the nonnegative diagonal variables, is a convex
-rotated second-order cone. It is valid for all signs of $x_i,x_j$ and all real
-angles, including zero factors and unbounded angle domains.
+Let $r=x_ix_j$ with $i\neq j$, and let $u_i=x_i^2$ and $u_j=x_j^2$ be square lifts. Every
+original point satisfies $p^2+q^2=u_iu_j$ and hence
+\begin{equation}\label{polar-pair-cones:eq:rsoc}
+ p^2+q^2\leq u_iu_j,\qquad u_i,u_j\geq0 .
+\end{equation}
+This set is a rotated second-order cone, so it is convex. It is valid for all signs of $x_i$
+and $x_j$ and all real angles, including zero factors and unbounded angle domains.
 \end{proposition}
+
 \begin{proof}
-The identity $\cos^2t+\sin^2t=1$ gives
-$p^2+q^2=(x_ix_j)^2=x_i^2x_j^2$. For nonnegative $u_i,u_j$, the inequality is
-equivalent to
+$\cos^2t+\sin^2t=1$ gives $p^2+q^2=x_i^2x_j^2=u_iu_j$. For $u_i,u_j\geq0$, the inequality
+in~\eqref{polar-pair-cones:eq:rsoc} is equivalent to
 \[
  \bigl\|(2p,2q,u_i-u_j)\bigr\|_2\leq u_i+u_j,
 \]
-because squaring the two nonnegative sides leaves
-$4(p^2+q^2-u_iu_j)\leq0$. A norm bounded by an affine expression defines a
-convex set. When a diagonal is zero the cone forces $p=q=0$.
+because $(u_i+u_j)^2-(u_i-u_j)^2=4u_iu_j$ and both sides are nonnegative. A Euclidean norm
+bounded by an affine function defines a convex set. When a diagonal is zero, the cone forces
+$p=q=0$.
 \end{proof}
 
-The square lifts describe expression graphs, not approximate model equalities.
-An original variable constrained by a row $u_i-x_i^2=0$ is not an exact square
-lift for this purpose: a tolerance-accepted residual can be amplified. In a relaxation
-they retain both their available lower and upper envelopes and their original
-uses. Independent, unconstrained diagonal variables make the cone vacuous.
-Replacing $u_i=x_i^2$ by only $u_i\geq x_i^2$ is an outer relaxation, but can
-lose the upper coupling that makes the method useful. Reusing existing square
-expressions is preferable to creating unrelated copies. None of these claims
-asserts that the cone plus relaxed square definitions is the convex hull in
-$(x_i,x_j,p,q)$.
+The square lifts must be squares in the expression graph. A model variable $u_i$ tied to
+$x_i$ by a row $u_i-x_i^2=0$ is not an exact lift, because the solver accepts that row with a
+residual, and the cone can amplify the residual. In a relaxation the lifts keep their own
+lower and upper envelopes. Independent unconstrained diagonal variables would make the cone
+vacuous, and replacing $u_i=x_i^2$ by $u_i\geq x_i^2$ alone, although valid, loses the upper
+coupling through the secant of the square. The cone together with relaxed square definitions
+need not be the convex hull in $(x_i,x_j,p,q)$. Bounds on $x_i$, $x_j$ and the angle are not
+needed for the validity of~\eqref{polar-pair-cones:eq:rsoc}.
 
-For $r=x_i$, the exact identity is $p^2+q^2=x_i^2$. If $x_i\geq0$, use
-$\|(p,q)\|_2\leq x_i$; if $x_i\leq0$, use
-$\|(p,q)\|_2\leq-x_i$. If the bounds cross zero, neither sign can be selected:
-$\|(p,q)\|_2\leq|x_i|$ is generally nonconvex. A valid convex lifted
-consequence is $p^2+q^2\leq u_i$ with $u_i=x_i^2$, $u_i\geq0$.
-The unscaled case has $p^2+q^2\leq1$. A repeated scale factor $r=x_i^2$
-has $\|(p,q)\|_2\leq u_i$. The sign-definite one-variable case is included with the acceptance allowance below; the sign-crossing,
-unscaled and repeated-factor variants are deferred.
-
-Bounds are not required for the two-factor cone's validity. A new square
-secant requires a finite certified box; an infinite bound is never replaced
-by a large constant. Native exact square-expression lifts may be reused.
-A newly constructed secant must enclose every value accepted by the original
-variable-bound checker, including its rounding allowance. Fixing a zero scale
-can eliminate the pair; a fixed nonzero scale can use the constant-radius disk.
-These are native simplifications, not reasons to create an unrelated free square.
-
-\subsection{Valid linear supports without trigonometric evaluation}
-
-For any vector $d=(a,b,c)$ with $\|d\|_2\leq1$, the rotated cone implies
-\begin{equation}\label{polar-pair-cones:support}
- 2ap+2bq+(c-1)u_i-(c+1)u_j\leq0.
+For a scale of one variable, $r=x_i$, the identity is $p^2+q^2=x_i^2$. If a sign
+$s\in\{-1,1\}$ with $sx_i\geq0$ is known, the convex consequence is
+\begin{equation}\label{polar-pair-cones:eq:onescale}
+ \bigl\|(p,q)\bigr\|_2\leq sx_i .
 \end{equation}
-Indeed Cauchy--Schwarz bounds the scalar product of $d$ and
-$(2p,2q,u_i-u_j)$ by $u_i+u_j$. At a violated point the normalized vector of
-these three coordinates gives a separating direction. At zero norm there is
-no such direction and the separator does nothing. Separation does not divide
-by $u_i$, $u_j$, $r$, or an angle width.
+If the bounds of $x_i$ contain zero in their interior, no sign can be chosen and
+$\|(p,q)\|_2\leq|x_i|$ is not convex; a valid convex lifted consequence is $p^2+q^2\leq u_i$
+with $u_i=x_i^2$. A pair without scale satisfies $p^2+q^2\leq1$, and a repeated factor
+$r=x_i^2$ gives $\|(p,q)\|_2\leq u_i$. The implementations use~\eqref{polar-pair-cones:eq:rsoc}
+and~\eqref{polar-pair-cones:eq:onescale} only.
 
-For a numerical implementation, a floating normalized direction is only a
-proposal. Quantize it to dyadic coefficients, certify
-$a^2+b^2+c^2\leq1$ exactly, and shrink or refuse it if necessary. Choose the
-dyadic precision so that $2a,2b,c-1,c+1$ are exactly representable. Then
-\eqref{polar-pair-cones:support} has exactly representable coefficients and
-zero right side; it requires neither sine/cosine evaluations nor finite
-coordinate bounds. Scaled norm evaluation avoids overflow while proposing a
-direction. Overflow, nonfinite data, or an uncertifiable direction causes a
-refusal. Normalizing a floating vector without certifying its norm is
-insufficient.
+For a fixed radius $t\geq0$ and a free angle, the convex hull of the circle
+$t(\cos\phi,\sin\phi)$ is the disk of radius $t$, because every point of the disk is a convex
+combination of two opposite points of the circle. For $0\leq L\leq t\leq U$ the disk cone and
+the radius bounds therefore give the hull in $(p,q,t)$. Bounds on the angle can cut the disk
+further by a chord; Appendix~\ref{polar-pair-cones:app:angles} gives the hull of a circular arc
+and the conditions under which it could be used.
 
-For the included signed one-variable case, let $s\in\{-1,1\}$ with
-$sx\geq0$ certified from valid bounds. A certified dyadic direction with
-$a^2+b^2\leq1$ gives $ap+bq-sx\leq0$ by Cauchy--Schwarz.
-It has the same stored-row certification requirement as the rotated support.
+\subsection{Linear supports}
 
-Exactly representable proposed coefficients are insufficient. Variable
-substitution, merging, row cleanup and insertion can drop or round them.
-For example, $a=2^{-21}, b=0, c=1-2^{-40}$ is a certified direction.
-Dropping $-2^{-40}u_i$ and rounding the other diagonal coefficient to $-2$
-cuts the exact graph point $x_i=2^{22},x_j=1,\phi=0$ by 2.
-The implementation must certify the final native row, including its active
-columns, constant and sides, after conversion and merging and before it is
-eligible for the LP. It may accept only an unchanged certified inequality or
-a proved outward relaxation. Otherwise it refuses the row. Keep nonzero terms
-on unbounded variables; never compensate their loss with an unavailable bound.
-Use a coarse dyadic grid chosen against native zero/integrality thresholds,
-active unaggregated columns and exact power-of-two scaling, and bypass
-uncompensated rowprep cleanup. Verify the stored row and the row submitted to
-the cut store agree. The same contract covers sharing links, one-scale and
-perspective supports, chord rows and on/off rows in both solvers.
+A linear relaxation uses~\eqref{polar-pair-cones:eq:rsoc} through its supports. For every
+vector $d=(a,b,c)$ with $\|d\|_2\leq1$, the Cauchy--Schwarz inequality and the norm form of
+the cone give
+\begin{equation}\label{polar-pair-cones:support}
+ 2ap+2bq+(c-1)u_i-(c+1)u_j\leq0 .
+\end{equation}
+At a relaxation point that violates the cone, the normalized vector $(2p,2q,u_i-u_j)$ gives the
+most violated support; at a point where this vector is zero there is nothing to separate. In
+the same way, a direction $(a,b)$ with $a^2+b^2\leq1$ gives the support
+$ap+bq-sx_i\leq0$ of~\eqref{polar-pair-cones:eq:onescale}. Neither support divides by a
+variable, evaluates a sine or cosine, or uses a bound.
 
-The single-scale paraboloid can alternatively be written
-$\|(2p,2q,u_i-1)\|_2\leq u_i+1$; its supports have the same proof. This does
-not justify enabling an otherwise untested scale class.
+A floating-point normalized direction is only a proposal. Both implementations truncate each
+component toward zero to a multiple of $2^{-16}$ and accept the direction only if the integer
+numerators satisfy $k_a^2+k_b^2+k_c^2\leq2^{32}$, which certifies $\|d\|_2\leq1$ exactly. The
+coefficients $2a$, $2b$, $c-1$ and $-(c+1)$ of~\eqref{polar-pair-cones:support} are then
+exactly representable in binary64 and the right side is zero. Exact coefficients in the
+proposal are not enough: if variable substitution, merging or row cleanup drops or rounds a
+coefficient, the stored row can cut off a point of the graph. For example, $a=2^{-21}$,
+$b=0$, $c=1-2^{-40}$ is a certified direction; dropping the term $-2^{-40}u_i$ and rounding
+the coefficient of $u_j$ to $-2$ cuts off the graph point $x_i=2^{22}$, $x_j=1$, $\phi=0$ by
+$2$. The implementations therefore compare the row that the solver finally stores, with its
+columns, constant and sides, with the certified row, and refuse the row if they differ. The
+grid keeps every nonzero coefficient at least $2^{-16}\approx1.5\times10^{-5}$ in magnitude, so
+the solvers' thresholds for zero coefficients do not remove it.
 
-\subsection{What an angle interval could add}
+\subsection{Switched pairs}
 
-For a fixed nonnegative radius $t$ and a free angle, the projected convex hull
-of $(p,q)=t(\cos\phi,\sin\phi)$ is the disk of radius $t$: it contains the
-circle, and every disk point is a convex combination of two opposite circle
-points. For $0\leq L\leq t\leq U$, the same disk cone and radius bounds give
-the hull in $(p,q,t)$, by taking this combination at the same $t$. This is not
-a hull statement including the angle or scale factors.
+In transmission switching, a binary variable $z$ multiplies the whole pair. Define
+$P=zx_ix_j\cos\phi$, $Q=zx_ix_j\sin\phi$ and $U_k=zu_k$ for $k\in\{i,j\}$.
 
-If $\phi\in[m-h,m+h]$ with $0\leq h<\pi$, the disk intersected with
-\[
- \cos(m)p+\sin(m)q\geq t\cos(h)
-\]
-is the hull of the circular arc, and with $t\in[L,U]\subseteq[0,\infty)$ it
-is the corresponding scaled projected hull. Rotate by $-m$. The arc has
-$\cos(\phi-m)\geq\cos h$, so its chord is the displayed halfspace.
-The disk cap's extreme points belong to the arc, proving the reverse inclusion.
-For $t=0$ the disk forces the origin; $h=0$ gives one point. For a full period
-the disk suffices. The formula holds also for $\pi/2\leq h<\pi$.
+\begin{proposition}\label{polar-pair-cones:prop:switched}
+For every real $z$, $P^2+Q^2=z^2u_iu_j=U_iU_j$. For $z\geq0$, $U_i,U_j\geq0$ and the rotated
+cone $P^2+Q^2\leq U_iU_j$ holds for all signs of $x_i$ and $x_j$. If $0\leq L_k\leq u_k\leq
+H_k<\infty$, the rows
+\begin{equation}\label{polar-pair-cones:eq:onoff}
+ L_kz\leq U_k\leq H_kz,\qquad L_k(1-z)\leq u_k-U_k\leq H_k(1-z),\qquad k\in\{i,j\},
+\end{equation}
+describe the convex hull of $\{(z,u_k,U_k):z\in\{0,1\},\ L_k\leq u_k\leq H_k,\ U_k=zu_k\}$,
+and the cone on $(P,Q,U_i,U_j)$ together with~\eqref{polar-pair-cones:eq:onoff} and
+$0\leq z\leq1$ describes the convex hull of the disjunction between $z=0$, $P=Q=U_i=U_j=0$ and
+$z=1$, $U_k=u_k$, $(P,Q,U_i,U_j)$ in the cone, both with $u_k\in[L_k,H_k]$, in the coordinates
+$(z,u_i,u_j,U_i,U_j,P,Q)$.
+\end{proposition}
 
-A negative scale reverses the chord inequality unless both pair coordinates
-are negated and $t=-r$ is used. A sign-crossing scale cannot use a single
-signed chord. A valid proof of an arc support requires verified enclosures of
-all transcendental constants and outward angle bounds. The power-flow pair angles are not free: all eighteen powerflow/transswitch
-source models contain linear rows bounding these exact affine differences by
-$[-0.26,0.26]$. Individual variable boxes can leave the argument interval much
-wider. Match the complete stored linear row to the canonical affine angle,
-including its constant and orientation, to identify the available information.
-Transferring a bound also requires an allowance for every point accepted by
-the source-row checker; exact implication alone does not supply that allowance.
-For symmetric bounds $[-h,h]$, the chord needs only a certified lower bound
-$k\leq\cos h$, with $k\geq0$. The elementary inequality
-$\cos h\geq1-h^2/2$ supplies one without argument reduction. A dyadic upper
-bound on $h$ and exact dyadic arithmetic give a certified $k$.
-For sign-definite factors, combine $\sigma p\geq k|r|$ with McCormick lower
-planes for $|r|$ to obtain linear supports in the existing columns. Keep these
-supports out of the NLP. General nonsymmetric arcs remain deferred.
-The reviewed transfer probes closed 36\% and 53\% of the remaining root gap
-on powerflow0014p and powerflow0030p, while powerflow0057p went down and had
-no solution in either arm. Bound transfer alone changed nothing there. This
-is useful headroom evidence, but the candidate defers angle transfer and chord
-rows: their current prototype does not certify acceptance allowances through
-presolve substitutions. No feature bound uses these exact source-row premises.
+\begin{proof}
+The identity is algebra. Both branches satisfy the rows. Conversely, at $0<z<1$ the values
+$U_k/z$ and $(u_k-U_k)/(1-z)$ lie in $[L_k,H_k]$, and the point is $z$ times the on-branch
+point $(z,u,U,P,Q)=(1,U/z,U/z,P/z,Q/z)$ plus $1-z$ times the off-branch point
+$(0,(u-U)/(1-z),0,0,0)$, with $u=(u_i,u_j)$ and $U=(U_i,U_j)$.
+The on-branch point lies in the cone because the cone is homogeneous. At $z\in\{0,1\}$ the
+rows force the corresponding branch.
+\end{proof}
 
-\subsection{Switched pairs and perspective extension}
+The cone on the switched coordinates is the perspective of the base cone. The switched linear
+combination must use the same coordinates: $z(\alpha u_i+\beta p+\gamma q)$ is replaced by
+$\alpha U_i+\beta P+\gamma Q$, with the exact definitions kept. Applying only the unswitched
+cone to $(p,q,u_i,u_j)$ leaves the products with $z$ weak, and the valid inequality
+$P^2+Q^2\leq zu_iu_j$ is trilinear, not a convex cone. The hull statement covers the cone
+disjunction only; the other relations of the network keep their ordinary relaxation. Neither
+implementation adds the rows~\eqref{polar-pair-cones:eq:onoff} or the rows $U_k\leq u_k$; they
+separate the switched cone on the solvers' own auxiliary variables of $zx_ix_j\cos\phi$,
+$zx_ix_j\sin\phi$ and $zx_k^2$, which keep their native envelopes.
 
-Suppose a binary $z$ multiplies the pair, and define
-$P=z x_ix_j\cos\phi$, $Q=z x_ix_j\sin\phi$.
-Let $U_i=zu_i$ and $U_j=zu_j$. Then, for every real $z$,
-\[
- P^2+Q^2=z^2u_iu_j=U_iU_j.
-\]
-For $z\geq0$, $U_i,U_j\geq0$ and the same rotated cone applies to $(P,Q,U_i,U_j)$. It is valid for
-arbitrary signs of $x_i,x_j$. It applies to the two scaled components, not to
-a line-flow variable that also includes diagonal or other terms.
+\subsection{Why the rows stay out of NLP subproblems}
 
-For known global $0\leq L_k\leq u_k\leq H_k<\infty$, retain
-\[
- L_kz\leq U_k\leq H_kz,\qquad
- L_k(1-z)\leq u_k-U_k\leq H_k(1-z),\quad k\in\{i,j\}.
-\]
-These four linear inequalities are valid for $z\in[0,1]$ and are the convex
-hull of $U_k=zu_k$ with binary $z$ over its box: they contain both binary branches; conversely, at $0<z<1$, the values
-$U_k/z$ and $(u_k-U_k)/(1-z)$ lie in $[L_k,H_k]$ and reconstruct the point
-as a convex combination of the branches. The cone on the on-branch variables
-is the homogeneous perspective of the base cone. The on-cone, these rows,
-and the off-branch boxes describe the hull of the bounded cone disjunction
-in coordinates $(z,u_i,u_j,U_i,U_j,P,Q)$, excluding the unscaled pair
-$(p,q)$, by the same reconstruction. Extra original graph and
-network relations remain and may have a weaker relaxation.
+The cone is redundant for the original model, and adding it as a nonlinear row to an NLP
+subproblem makes the subproblem degenerate.
 
-The complete switched linear combination must use the same $U_k,P,Q$.
-For example, replace $z(\alpha u_i+\beta p+\gamma q)$ by
-$\alpha U_i+\beta P+\gamma Q$, retaining exact defining relations.
-Applying only the unscaled cone to $(p,q,u_i,u_j)$ leaves the subsequent
-binary products weak. The expression $P^2+Q^2\leq z u_i u_j$, although
-valid at binary points, is trilinear rather than the desired convex cone.
-The perspective extension is a separate activation class; it is not silently
-included in the base cone gate.
+\begin{proposition}\label{polar-pair-cones:prop:cq}
+Let $F_p=p-r\cos\phi=0$, $F_q=q-r\sin\phi=0$ and $g=p^2+q^2-r^2\leq0$. At every point that
+satisfies $F_p=F_q=0$, the row $g\leq0$ is active and $\nabla g=2p\nabla F_p+2q\nabla F_q$.
+Hence no direction that keeps $F_p$ and $F_q$ at zero to first order strictly decreases $g$,
+and the Mangasarian--Fromovitz constraint qualification fails at every feasible point.
+\end{proposition}
 
-\subsection{Why an explicit redundant row can lower a computed root bound}
+\begin{proof}
+On the graph, $g=r^2-r^2=0$. Differentiating,
+$2p\,dF_p+2q\,dF_q=2p\,dp+2q\,dq-2(p\cos\phi+q\sin\phi)\,dr+2r(p\sin\phi-q\cos\phi)\,d\phi$,
+and on the graph $p\cos\phi+q\sin\phi=r$ and $p\sin\phi-q\cos\phi=0$, so the right side is
+$dg$.
+\end{proof}
 
-At an exact pair, write $F_p=p-r\cos\phi=0$,
-$F_q=q-r\sin\phi=0$ and $g=p^2+q^2-r^2\leq0$.
-The identity implies $g=0$ everywhere on the defining graph and
-\[
- dg=2p\,dF_p+2q\,dF_q.
-\]
-For a product scale with exact square definitions, the analogous identity
-also includes differentials of those definitions. Hence no direction tangent
-to all defining equalities strictly decreases the active redundant inequality.
-The usual strict feasible-direction constraint qualification fails. Adding
-this row to an NLP heuristic can therefore impede its local solve, even though
-the row is mathematically valid.
+For a two-factor scale with square definitions the analogous identity also contains the
+differentials of those definitions. A local NLP solver can therefore fail on a subproblem that
+contains the row, although the row is valid. A root bound is not the optimum of one fixed
+convex relaxation: it also depends on primal heuristics, cutoff bounds from incumbents,
+propagation, cut selection and early termination. A lost incumbent can leave an objective
+variable without a finite upper bound and weaken bound tightening and product envelopes, so a
+redundant valid row can lower the reported root bound. On \texttt{lnts50}, adding the cone as a
+nonlinear row lowered SCIP's root bound through this mechanism. Both implementations therefore
+add the cone supports and the sharing links only to the LP relaxation, in the auxiliary
+variables of the LP, keep the native envelopes and the participation of the existing
+nonlinear handlers, and keep every certified bound from before a failed LP re-solve. This
+removes the identified loss of an NLP incumbent; it does not make the heuristic trajectories
+equal to those of the baseline.
 
-A solver's finite root procedure is not the optimization of one fixed convex
-relaxation. It includes primal heuristics, incumbent cutoff bounds, propagation,
-cut selection and early termination. Losing an incumbent can prevent an
-objective carrier from receiving a finite upper bound and deprive OBBT and
-product envelopes of useful information. A weaker reported root bound is
-therefore possible without a modelling error or an invalid cone. This mechanism
-is isolated in the Phase~1 memo for \texttt{lnts50}.
+\subsection{Work}
 
-The implementation avoids exporting every redundant cone or auxiliary-link
-row to NLP subproblems. It separates their convex supports in LP auxiliary coordinates,
-retains existing nonlinear-handler participation and native envelopes, and
-preserves any independently certified pre-separation bound after a failed
-re-solve. These properties prevent the identified loss of an NLP incumbent
-from the redundant row. They do not promise identical heuristic trajectories
-or a solve-time improvement after an expression reformulation.
-
-\section{Gate, numerical contract and implementation plan}
-
-\subsection{Initial gate and bounded work}
-
-Orientation sharing requires both complete components at one exact scale/angle
-key, with opposite orientations for at least one component. It needs no angle
-or scale sign bounds. The base cone
-action admits both sine and cosine of the same canonical affine angle, with
-one nonfixed sign-definite scalar variable as scale, or the same two distinct
-nonfixed scalar variable factors and exact square lifts. Two-factor scales
-need no sign bounds. A third scale factor outside the perspective gate, division, a nonaffine angle,
-or an unmatched component refuses this action. Existing simplification of fixed
-factors runs first. No cone is created from a one-sided inequality purporting
-to define a pair or a square.
-
-When the solver retains factored expressions, preserve them and their
-ordinary envelopes. SCIP distributes some products during simplification,
-including the observed lnts and truck products, but retains factored sums in
-deb. Its candidate matches only complete variable-factor/trig products; it
-adds no distribution links for those retained sums. Deb and var\_con remain in
-its affected set because other direct products qualify. Explicit-rewrite gains
-do not establish gains for this narrower native coverage. In a solver with an
-exposure pass, expose new products additively rather than replacing
-$r(\alpha\cos\phi_1+\beta\cos\phi_2)$ by two independently relaxed
-products. If $w$ is the source aggregate's auxiliary, the exact linear link
-$w=\alpha p_1+\beta p_2$ may be added in auxiliary coordinates while
-retaining the aggregate's original envelopes. This follows by distribution
-on every original point. It applies equally to sine and mixed combinations.
-Every redundant link, as well as the cone supports, must stay out of the NLP;
-its gradient is also dependent on the defining graph equalities. The seeded single-scale probe establishes
-headroom for this route, while the unseeded probe supplies a regression test.
-Sign-crossing one-variable scales, bare pairs and repeated scale factors
-remain outside the initial action gate.
-
-The perspective action additionally admits exactly one common binary outer
-multiplier and a two-factor pair. The cone itself needs nonnegative diagonals;
-finite certified square bounds are required if adding on/off box rows. It
-shares switched diagonals across the complete switched linear combination,
-retains existing native envelopes, and separates only in LP coordinates.
-The candidate adds no new on/off row involving the original binary: such a
-row needs its own source-bound acceptance allowance. The candidate does not
-add the optional $U_i\leq u_i$ rows. If complete exposure or a certified square
-carrier is unavailable, the perspective action refuses; sharing may still apply. This extension has its own switch and affected set.
-
-SCIP recognizes once per solving stage, including a new stage after a restart.
-Discopt caches box-independent recognition per native DAG for the current solve.
-Both use deterministic work limits, not a wall-clock admission deadline. SCIP
-caps two million visits and 32768 product records. Discopt caps the raw prefilter
-at 200000 variable, root and child references, duplicates included, and
-canonicalization at two million expression visits, intern/child
-entries and sum/product normalization steps, and recognition at two million
-counted operations and 32768 terms. Only discopt truncates cone specifications
-at 8192. A local distribution has at most eight terms. Refusing optional rows
-leaves a weaker relaxation without changing an original constraint.
-
-SCIP uses class G for native recognition and separates at the root, at most
-512 accepted rows per callback and 4096 in eight callbacks. A temporary LP
-objective plateau does not stop later callbacks: native envelopes and shared
-carriers can require several rounds before improving that objective. Discopt uses class C
-for its prefilter and canonicalization; its support loop acts on only the first
-applicable LP in a solve, at most eight batches of 512 supports, and stops on a
-batch without certified-bound improvement. Later LP objects do not inherit
-these cone supports from this feature. Build links and square rows are added to
-each eligible LP build. These budgets and stops are structural work limits.
-
-Define each affected
-set from stored native expressions after the stated simplification stage,
-using the implemented gate and work caps. Base and perspective affected sets
-may overlap: fixing a switching binary, or substituting $z=1-z'$, can expose
-both unswitched and switched pairs in one model. There is no family exclusion.
-An aggregated scale that becomes a nontrivial affine expression is refused
-in the initial scalar-factor gate; a literal variable surviving substitution
-is reconsidered normally. A complement $1-z'$ is not treated as a binary
-variable factor: its distributed native terms are gated separately.
-For a factored $z\,\mathrm{sum}(\ldots)$, the inner base pair may receive
-its valid unscaled cone, while the switched cone requires explicit complete
-products and switched diagonals. No binary context is silently dropped.
-SCIP uses complete products exposed by native simplification, including truck's
-mixed sums. Discopt exposes bounded factored sums additively and retains every
-mixed linear term in the exact aggregate identity.
-The earlier source counts are source classifications, not bounds on native A.
-
-\subsection{Floating-point and feasibility contract}
-
-Matching is exact on stored coefficients and variable identities, including
-signed affine offsets and zero coefficients. Approximate equality cannot merge
-terms. If exact collection or rebuilding cannot preserve the stored expression,
-refuse the match. Bounds used for signs are proven bounds with literal sign
-checks; a feasibility tolerance must not turn a slightly negative lower bound
-into nonnegativity. New square and pair bounds use verified interval products
-and squares. Subnormal values, overflow or inconsistent bounds cause refusal.
-
-No new bound uses an unverified trigonometric interval. In Discopt,
-\texttt{convexity/interval.py}'s \texttt{\_sinusoid} does not enclose all
-argument-reduction error; see
-\href{https://github.com/jkitchin/discopt/issues/2190}{upstream issue 2190}.
-Its endpoint padding is not a certificate. The feature's bound computations
-must use verified outward argument reduction, or the unconditional enclosure
-$[-1,1]$, or refuse. The simple initial choice is $[-1,1]$ for sine and cosine,
-with no trig-based curvature or secant claim. The audit must include inherited
-auxiliary bounds, derivative intervals, parent intervals, and refinement paths;
-a safe new pair bound does not repair a pre-existing unsafe input bound. Any
-feature path that cannot establish this contract refuses. This is a scoped
-feature requirement, not a change to the frozen baseline.
-
-Scale sign bounds must be declared or certified without unsafe trigonometric
-intervals; an inherited sign from unverified FBBT is insufficient.
-The dyadic supports above use no transcendental constants. Native scaling,
-row insertion and efficacy tests use the solver's feasibility tolerance.
-When an exact point or interval row test is used to accept or exclude a point,
-there are three outcomes: exact satisfaction permits acceptance, a violation
-larger than the solver's actual feasibility tolerance permits exclusion, and a
-positive violation at most equal to the tolerance refuses the entire attempted certification. At an
-uncertain separation test, simply add nothing. A proposal is never itself a
-feasibility or optimality certificate. Original nonlinear feasibility checks
-remain authoritative; cone satisfaction cannot certify the defining graphs.
-Global supports use global links. Any row based on a local bound is local and
-must be invalidated or rebuilt on backtracking. No rounding compensation may
-assume a finite bound that the model does not establish.
-
-\subsection{Premise tolerances}
-
-An exact implication from model rows need not hold for the larger set accepted
-by their numerical checkers. A generated row using any such premise must
-include a proved outward allowance, or refuse. Final-row certification alone
-cannot fix this issue. No approximate model equality is used to establish a
-pair, square, sharing identity or switched diagonal. Exact algebraic identities
-between relaxation-only coordinates need no model-row allowance. Their original
-source expressions and feasibility checks remain in place.
-
-For one scale, suppose a declared sign bound accepts $sx\geq-\delta$, where
-$s\in\{-1,1\}$. Since $\|(p,q)\|=|x|$, any certified two-dimensional direction
-satisfies
-\[
- ap+bq-sx\leq |x|-sx=2\max(0,-sx)\leq2\delta.
-\]
-Thus weakening the right side to an outward upper bound on $2\delta$ retains
-every value accepted by that bound checker. An inferred sign alone is refused.
-SCIP retransforms the scale to one original variable with multiplier $\pm1$
-and zero offset. Its relative bound check uses
-$\operatorname{relDiff}(x,L)=(x-L)/\max(1,|x|,|L|)$. An effective tolerance
-$\epsilon$ enclosing the configured feastol and evaluation rounding gives
-$\delta=\epsilon\max(1,|L|)/(1-\epsilon)$; this follows from
-$\max(1,|x|,|L|)\leq\max(1,|L|)+|x-L|$.
-Every positive operation is rounded outward. Exact-solving mode and unsupported
-retransformations refuse the separator. Discopt uses the original declared
-bound test $A+B|L|$, with $A=10^{-6}$ and $B=10^{-4}$ from its native verifier.
-Its right side is an outward representation of $4(A+B|L|)$, allowing twice the
-mathematical margin to enclose the bound checker's rounded arithmetic.
-A preprocessed copy can reuse this certificate only when the original variable
-objects and their sizes occupy the identical flat prefix. Names, equal bounds
-and model defining rows are not a mapping. A copy without that identity
-certificate refuses the one-scale action and any new declared-box square.
-
-When Discopt needs a new square, it expands both finite declared endpoints
-by twice their native bound-check allowances and rounds outward to a dyadic
-grid, obtaining $\ell\leq x\leq h$ for every accepted value. The row
-\[
- u-(\ell+h)x\leq-\ell h
-\]
-is valid at $u=x^2$, because $(x-\ell)(x-h)\leq0$. Its coefficients and side
-must pass exact stored-row certification. Set $u\geq0$ and its upper bound to
-an outward upper bound on $\max(\ell^2,h^2)$. If any premise or arithmetic
-check fails, refuse the new square. This is the only new model-bound-dependent
-secant; it never uses a box inferred from model rows. Existing native expression
-lifts and their envelopes are retained under their existing owner.
-
-For a SCIP switch accepted at $z\geq-\delta_z$, let $X,Y$ bound the
-absolute values of the two factors at every point accepted by their original
-bound checkers. Obtain them by expanding both finite declared endpoints with
-the same outward relative-tolerance rule above; allow only retransforms with
-multiplier $\pm1$ and zero offset. Then weaken every switched support by
-\[
- \rho=2\delta_z(X^2+Y^2),
-\]
-rounded outward at each positive operation. Indeed, for graph coordinates,
-$\|(2P,2Q,U_i-U_j)\|=|z|(x_i^2+x_j^2)$ and
-$U_i+U_j=z(x_i^2+x_j^2)$. For a direction of norm at most one its support
-residual is at most $(|z|-z)(x_i^2+x_j^2)\leq\rho$.
-If a factor box or the switch certificate is unavailable, refuse the cone;
-sharing still needs no sign premise. The committed model-driven tests include
-$z=-0.75\,\mathrm{feastol}$, accepted by SCIP's bound and integrality checks,
-whose unweakened support violates feastol. They also test infinite-box refusal.
-
-The regressions include a declared bound accepting $x=-0.75\,10^{-6}$ even
-though an exact sign support rejects its graph lift beyond feastol. They also
-include $x=0.75\,10^{-6}$ accepted by $-16\leq x\leq0$: the exact-box square
-secant rejects $u=x^2$ by more than $10^{-5}$, whereas the expanded-box secant
-retains it. Angle-row transfer and chord rows are refused in this candidate;
-no approximate angle-difference premise enters a new support.
-
-Both solvers report activity under the name \texttt{polarpair}. The later
-benchmark dispatch must use \texttt{--feature polarpair}; the topic and affected
-list names remain \texttt{polar-pair-cones}.
-
-\subsection{SCIP}
-
-The default-off separator \texttt{polarpair} in \texttt{sepa\_polarpair.c}
-implements additive sharing, base cones and switched cones. Its switches are
-\texttt{separating/polarpair/enabled}, \texttt{separating/polarpair/sharing}
-and \texttt{separating/polarpair/perspective}; the last additionally requires
-the cone switch. All are false by default. With both action switches off,
-the callback returns before scanning or allocating expression data.
-
-After native simplification and LP auxiliary creation, collect complete products
-of one, two or three literal variable factors and one sine/cosine node, with
-unit product coefficient; external sum weights remain on their original uses.
-Match affine arguments with at most eight distinct variables and an offset,
-using exact stored coefficients. Nontrivial affine and repeated factors refuse.
-Exactly one native binary is required for the switched cone. All pair and
-square columns in sharing and two-factor supports must be marked
-\texttt{SCIPvarIsRelaxationOnly}; an original variable connected by a model
-row is refused. Square and switched-square lifts must already exist as native
-expression auxiliaries. One-factor supports require the declared-bound
-certificate above. Switched supports also require a declared-bound certificate
-for the switch and finite declared boxes for both factors, as proved below;
-unsupported retransforms or infinite factor bounds refuse them.
-
-The source expressions and objective are never rewritten. Opposite product
-auxiliaries receive the equality as two LP inequalities. No nonlinear constraint,
-NLP row, graph-enforcement ownership or primal-feasibility test is introduced.
-Native lnts products can therefore act without the prototype's redundant NLP
-row. Original checked functions, summation order and libm calls are retained;
-no bitwise odd/even property of libm is assumed.
-
-Recognition is capped at two million visits and 32768 product records, followed
-by bounded sorting. Only root callbacks act, at most eight times and 4096 rows
-in total. A 16-bit dyadic direction has an integer squared-norm certificate.
-Every nonzero coefficient must survive native zero and near-integer thresholds
-exactly. Only active unaggregated columns are admitted; repeated columns refuse.
-No rowprep cleanup is used. Check the actual native row's columns, coefficients,
-constant and sides after conversion and after cut-store insertion. An unexpected
-insertion-hook change stops the solve before LP consumption; it never clears
-other separators' pending cuts. No finite upper
-bound is invented for an unbounded square.
-
-\subsection{Discopt}
-
-The default-off switches are \texttt{DISCOPT\_POLAR\_SHARING=1},
-\texttt{DISCOPT\_POLAR\_PAIR\_CONES=1} and
-\texttt{DISCOPT\_POLAR\_PAIR\_PERSPECTIVE=1}. The implementation in
-\texttt{\_relax/polar\_pair.py} uses the ordinary uniform LP builder and
-McCormick separation loop. All switches off means no polar scan or mutation.
-A bounded raw DAG prefilter precedes canonicalization with the deterministic
-work budget above; complete matching uses content-addressed nodes and exact
-rational coefficients, whose operand sizes are checked before each operation and
-refuse above 16384 bits. Its feature class is C. The switches are read when the
-module is imported; with all of them off, \texttt{Model.solve} and
-\texttt{solve\_model} are the unmodified original functions, so the call stack
-is the one of the solver without the feature. With a switch on, refused and
-admitted solves carry three extra wrapper frames. On small NLP-heavy models the
-interpreter's frame layout can then change solve CPU time in either direction
-without any gate work, and the activity marker does not count this; a
-speed-only benefit on A is therefore read against the refused-solve time ratio
-outside A in the same run. The prefilter refuses array forms (shaped operands,
-reductions, slices, registered atoms and foreign or undeclared leaves); models
-read from \texttt{.nl} files are scalar, so this does not change A.
-
-Matched solves enter a scoped safe sine/cosine policy at public
-\texttt{Model.solve} entry, before its convex probes or preprocessing. Direct
-\texttt{solve\_model} and LP-builder calls have the same entry guard.
-The affected \texttt{\_sinusoid} path returns $[-1,1]$, with no argument
-reduction or trig-curvature certificate. Interval and curvature caches are
-invalidated at entry and exit. Preprocessed copies and deep-expression contexts
-inherit the same safe policy; a refused outer solve blocks nested activation
-on inherited bounds. Original rows and variables remain checked by their
-original evaluator. The frozen baseline is unchanged.
-
-For an admitted solve, the outer admission wrapper starts the owner's solve
-clock before the gate. The requested time limit stays intact; ordinary prework
-accounting forwards the remaining budget to nested calls, without charging the
-gate twice. A refused solve runs the ordinary solver with its ordinary budget,
-exactly as with the switch off: recognition works on a private copy of the model
-with private caches, unsupported constraint kinds refuse before canonicalization,
-and an error inside the gate refuses. Models backed by bulk linear builder rows
-refuse before any copy; other copies are charged to a separate capped work
-allowance. Cold imports, the budgeted copy check and the isolated model copy are additive
-gate work outside a refused solve's
-ordinary budget, reported in the activity marker; ordinary preprocessing keeps
-its existing budget. This accounting changes no
-operation-count admission decision; switch-off calls retain their ordinary clock.
-
-Cache the box-independent product/group recognition per DAG in the solve
-state. Reuse the builder's flat variable list and construct monic and switched
-product nodes directly through native interning. No product reconstructs a
-fresh expression and scans the entire intern table. Count expression/coefficient
-visits and normalization steps, reserve bounded per-term construction work
-before LP mutation, and refuse on exhaustion. Repeated builds reuse the plan;
-only their LP columns and box-dependent rows are rebuilt.
-
-Intern-table snapshots are reserved before materialization. Failed work is
-charged on every exit; an unaffordable reservation conservatively consumes the
-remaining quota. Refusals, including term and recognition limits, pin their
-DAG and are cached for the solve. Exhaustion declines uncached plans before
-scanning or interning, while existing successful plans remain reusable.
-
-Retain factored expressions and native envelopes. The local exposure pass
-requires a native product with two children, one a sum of at most eight terms.
-It adds an exact LP identity, including every mixed nontrigonometric term;
-it does not distribute arbitrary products of sums. Recognition uses the same bounded distributive
-view before preprocessing. Reuse existing native product carriers. If a monic
-or distributed carrier is missing, introduce a free LP-only coordinate instead
-of invoking a new bound-dependent native envelope builder. Algebraic aggregate
-links, sharing and cone supports supply additional coupling. Their coefficients
-and constants must be exactly representable and survive sparse export.
-
-Reuse native square-expression lifts in LP-only columns, or construct the
-certified declared-box secant above; otherwise refuse that cone. Never treat
-a model row $u=x^2$ as an exact definition. Native binary variables and integer
-variables whose current stored domains lie in $[0,1]$ qualify for the perspective gate.
-Reuse or expose complete switched-square coordinates and retain native envelopes,
-without adding the optional $U_i\leq u_i$ rows. No new original-binary
-box-hull row is emitted. Discopt snaps integer candidates before original-model
-validation; its accepted switch coordinates are integral. Base and switched pairs may coexist in a factored sum.
-
-Use integer-certified 16-bit directions and compare final separated CSR rows
-with their certified proposals after assembly. Repeated column indices refuse
-a support before coefficient assembly. Built links and new secants
-enter the ordinary builder as exact binary64 data with one contribution per
-row/column; its sparse assembly therefore performs no coefficient collection
-or rounding. The builder removes only exact zeros. A conditioning sanitizer
-may omit whole rows, which is an outward relaxation. Small nonzero terms and
-nonrepresentable constants are refused before building a feature row. Record
-box-dependent additions for correct inheritance. An LP re-solve with an absent
-point, or an absent or nonfinite objective or bound, retains the earlier certified result;
-the node consumer's own certification callback, including its native
-\texttt{safe\_bound}, selects the strongest certificate and its complete
-point/marginal result. On the native LP path, a higher raw bound cannot replace a lower or absent
-safe certificate. Integration tests exercise both cases through the real node
-relaxer. The callback is applied after ordinary node separation. At most eight
-passes of 512 supports run on the first applicable LP solve. Within the matched scope, native
-kernel and incremental paths lacking the new column metadata use the existing
-Python LP path instead. Thus the matched-model comparison measures routing,
-the verified trig-range policy, build links and cones together; gains cannot
-be attributed to cones alone. The activity marker counts any of these actions.
-Separate \texttt{build\_rows}, \texttt{support\_rows} and
-\texttt{range\_calls} fields distinguish them. In SCIP a marker is emitted
-per solving-stage exit, so restarts may produce several. Discopt keeps the
-\texttt{[feature]} line exactly in the benchmark protocol form, ending at
-\texttt{seconds}; counters are on a separate \texttt{[polarpair]} line.
-The marker contract is tested with the benchmark's actual
-\texttt{parse\_features} function. SCIP's
-\texttt{applicable} records a complete native group in the separator scan.
-Discopt's field records a complete group encountered during LP building or a
-safe-range call inside an admitted scope. Neither certifies that rows were
-added, and missing carriers can prevent rows after a match. Sign-crossing one-scale cones, affine scale factors,
-angle transfer and chord rows remain deferred.
-
-\paragraph{Complementary radius carrier.}
-For sign-definite two-factor scales, $\|(p,q)\|_2\leq w$ with
-$w=|x_ix_j|$ and its product envelopes is a complementary valid strengthening.
-It need not dominate the square-diagonal cone. It remains deferred because
-introducing and linking another carrier is not required by the observed
-base-cone gains.
-
-\paragraph{Implemented admission census.}
-The independent source scan identifies 42 full-set models with both trig functions.
-Native structural recognition gives 34 scale/angle candidates. SCIP conservatively
-retains those 34. Discopt's deterministic implemented entry gate admits 30:
-powerflow2383wpp, powerflow2736spp, transswitch2383wpp and
-transswitch2736spp always exceed the raw 200000-reference cap and are excluded.
-Truck is admitted after removal of the wall-clock deadline. The committed
-census distinguishes structural counts from implemented admission. Later missing
-carriers and work refusals may omit rows on an admitted model.
+Recognition is one pass over the expression graph followed by sorting the polar terms by key,
+so it takes time linear in the size of the graph up to a logarithmic factor; both solvers cap
+it by a deterministic count of operations (Section~\ref{sec:polar-pair-cones-implementation}).
+Separating one pair costs a constant number of operations, and the number of rows per round is
+capped.
