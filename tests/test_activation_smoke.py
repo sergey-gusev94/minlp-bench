@@ -25,7 +25,7 @@ def test_only_latest_on_decisions_are_required():
 def test_correctness_failure_removes_a_previous_activation_requirement():
     ledger = ('solver,kind,name,outcome\n'
               'scip,feature,onehot-transport-floor,on\n')
-    assert cases(ledger) == [('onehot-transport-floor', 'crossdock_15x7', 'onehotfloor')]
+    assert cases(ledger) == [('onehot-transport-floor', 'qspp_0_10_0_1_10_1', 'onehotfloor')]
     assert cases(ledger + 'scip,feature,onehot-transport-floor,fail-correctness\n') == []
 
 
@@ -258,3 +258,20 @@ def test_preemption_rejects_a_reached_feature(tmp_path, monkeypatch, applicable,
     assert row['preemptor_acted'] == 1
     assert row['objective_matches']
     assert 'stale pre-emption exception' in row['error']
+
+
+def test_budgeted_witness_runs_at_its_minimum_limit(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen["command"], seen["timeout"] = command, kwargs.get("timeout")
+        raise smoke.subprocess.TimeoutExpired(command, kwargs.get("timeout"))
+
+    monkeypatch.setattr(smoke.subprocess, "run", fake_run)
+    args = type("A", (), dict(out=tmp_path, binary=tmp_path / "python", nl_dir=tmp_path,
+                              time_limit=10.0, preemptions={}))()
+    row = smoke.solve_discopt(("chordal-shor", "powerflow0057p", "chordal-shor"), args)
+    assert row["time_limit"] == 60
+    assert seen["command"][1] == "120.0"          # solver.sh wall-clock limit
+    assert seen["command"][-2] == "60"            # the worker's time limit
+    assert seen["timeout"] == 130.0

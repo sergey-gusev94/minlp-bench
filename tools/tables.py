@@ -3,7 +3,7 @@
 
 From report/decisions.csv and the runs in report/data/<solver>-<feature>/<run-id>/:
 - <topic>-<solver>-results.tex: metrics of the current decision run at 60 s and 600 s;
-- <topic>-<solver>-history.tex: one row per earlier ledger row;
+- <topic>-<solver>-history.tex: one row per ledger row of the topic and solver;
 - <topic>-<solver>-affected.tex: A instance by instance, at most 40 rows;
 - <topic>-<solver>-meta.tex: pull request, switch, class and gate from the topic's meta.json;
 - topic-<topic>.tex: the topic's chapter around its hand-written files, tables and decision;
@@ -102,12 +102,18 @@ def load_runs(data):
 
 
 def current_runs(row, runs):
-    """The runs of a ledger row that measured its commit, as {time limit: (run ids, run.json, rows)}.
+    """The runs of a ledger row that measured its feature, as {time limit: (run ids, run.json, rows)}.
 
+    The row's `runs` column decides. A listed run whose two arms are one commit with the same options
+    compares the solver with itself (a self or control run) and measures no feature. When the remaining
+    runs measured several candidate commits, those of the row's commit decide, else those of the latest
+    run (run IDs grow with time). A default flip or a fix recorded with its own commit thus shows the runs
+    it rests on. Without a run of the row's commit, a listed run missing from the data could be the
+    latest, so there is no result.
     Runs at one limit combine as `split_same_limit` says, and the run.json is that of the largest.
     It also holds `merged`, the runs combined, largest first, and `repeats`, both as (run id, run.json, rows).
     """
-    by_limit = {}
+    listed, missing = [], False
     for run_id in row["runs"].split():
         # Revisions may use a new collection directory while retaining their
         # ledger feature name. Older metadata leaves the solver implicit in
@@ -117,15 +123,25 @@ def current_runs(row, runs):
                    and data[0].get("solver", collection.split("-", 1)[0]) == row["solver"]]
         if len(matches) > 1:
             raise ValueError(f"duplicate collected run: {row['solver']} {run_id}")
-        if matches:
-            run, rows = matches[0]
-            if run["arms"]["cand"]["sha"].startswith(row["commit"]):
-                by_limit.setdefault(float(run["time_limit"]), []).append((run_id, run, rows))
+        missing = missing or not matches
+        if matches and not self_comparison(matches[0][0]):
+            listed.append((run_id, *matches[0]))
+    commit = next((run["arms"]["cand"]["sha"] for _, run, _ in listed if run["arms"]["cand"]["sha"].startswith(row["commit"])),
+                  None if missing or not listed else max(listed, key=lambda item: int(item[0]))[1]["arms"]["cand"]["sha"])
+    by_limit = {}
+    for run_id, run, rows in (item for item in listed if item[1]["arms"]["cand"]["sha"] == commit):
+        by_limit.setdefault(float(run["time_limit"]), []).append((run_id, run, rows))
     found = {}
     for limit, items in by_limit.items():
         merged, repeats = split_same_limit([rows for _, _, rows in items])
         found[limit] = assemble([items[i] for i in merged], [items[i] for i in repeats])
     return found
+
+
+def self_comparison(run):
+    """Whether a run's two arms are one commit with the same options."""
+    base, cand = run["arms"].get("base") or {}, run["arms"]["cand"]
+    return base.get("sha") == cand["sha"] and (base.get("opts") or {}) == (cand.get("opts") or {})
 
 
 def assemble(merged, repeats):
@@ -136,9 +152,20 @@ def assemble(merged, repeats):
 
 def settle(found, result):
     """`found` with the measurement that `judge` gave `result` from: a fairness repeat that passes
-    takes the place of a disturbed run."""
+    takes the place of a disturbed run.
+
+    A ledger row lists a fairness repeat only because its original was disturbed when decided, so a
+    listed repeat that passes is the measurement even when the current noise reference passes the original.
+    """
     listing = run_list(found)
-    chosen = {f["run"] for f in result["fairness"] if f["measured"]}
+    fair = result["fairness"]
+    chosen = {f["run"] for f in fair if f["measured"]}
+    originals = len([item for tl in found for item in found[tl][1]["merged"]])  # they come first in `listing`
+    for i in sorted(chosen & set(range(originals))):
+        repeat = next((j for j, f in enumerate(fair) if f["kind"] == "fairness repeat" and f["disturbed"] is False
+                       and same_measurement(listing[i], listing[j])), None)
+        if repeat is not None:
+            chosen = chosen - {i} | {repeat}
     by_limit = {}
     for i, (run_id, run, rows, tl) in enumerate(listing):
         by_limit.setdefault(tl, ([], []))[i not in chosen].append((run_id, run, rows))
@@ -147,8 +174,19 @@ def settle(found, result):
             for tl, (measured, rest) in sorted(by_limit.items())}
 
 
-def affected_of(row, sets_dir, runs_found=()):
-    """The declared list under sets/affected, else the one a run stored in its run.json."""
+def same_measurement(a, b):
+    """Whether two entries of `run_list` ran the same instances with the same options at one limit."""
+    return (a[3] == b[3] and run_options(a[1]) == run_options(b[1])
+            and {r["instance"] for r in a[2]} == {r["instance"] for r in b[2]})
+
+
+def affected_of(row, sets_dir, runs_found=(), declared=None):
+    """The list the topic's meta.json declares, else the one named after the feature under
+    sets/affected, else the one a run stored in its run.json."""
+    if declared:
+        path = Path(sets_dir).parent.parent / declared
+        if path.is_file():
+            return read_list(path.read_text())
     path = Path(sets_dir) / f"{row['solver']}-{row['name']}.txt"
     if path.exists():
         return read_list(path.read_text())
@@ -300,13 +338,14 @@ def baseline_dates(ledger):
     return dates
 
 
-def history_table(earlier, dates):
-    """One row per earlier ledger row. Baselines are named by date: commit IDs stay in the run index."""
-    if not earlier:
-        return "\\noindent No earlier decisions.\n"
-    rows = [[r["date"], dates.get((r["solver"], r["baseline"])), " ".join(r["runs"].split()), r.get("recommended"), r["outcome"]]
-            for r in earlier]
-    return table(["Date", "Baseline of", "Runs", "Recommended", "Outcome"], rows, "llp{6cm}ll")
+def history_table(rows, dates):
+    """One row per ledger row of the topic and solver, the current decision included. Baselines are named
+    by date: commit IDs stay in the run index."""
+    if not rows:
+        return "\\noindent No decisions yet.\n"
+    cells = [[r["date"], dates.get((r["solver"], r["baseline"])), " ".join(r["runs"].split()), r.get("recommended"), r["outcome"]]
+             for r in rows]
+    return table(["Date", "Baseline of", "Runs", "Recommended", "Outcome"], cells, "llp{6cm}ll")
 
 
 def meta_table(topic_meta, solver):
@@ -417,13 +456,26 @@ def glance_box(topic, topic_meta, outcomes):
             f"{body}\n\\end{{tabular}}\n\\end{{minipage}}}}\\end{{center}}\n")
 
 
+def switch_cell(opts):
+    """Switch settings as typewriter text, one setting per line, breakable after _ / . and =."""
+    if not opts:
+        return None
+    parts = []
+    for setting in str(opts).split():
+        text = tex(setting)
+        for mark in ("\\_", "/", ".", "="):
+            text = text.replace(mark, mark + "\\allowbreak{}")
+        parts.append(f"\\texttt{{{text}}}")
+    return Raw("\\newline ".join(parts))
+
+
 def declaration_table(topic_meta):
     """The declaration of a topic's features in the new layout, one column per solver, without the gate."""
     solvers = solvers_of(topic_meta)
     declared = [topic_meta["solvers"][s] for s in solvers]
     rows = [["Feature"] + [m.get("feature") for m in declared],
             ["Pull request"] + [f"{s}-dev #{m.get('pr')}" if m.get("pr") else None for s, m in zip(solvers, declared)],
-            ["Switch"] + [m.get("cand_opts") for m in declared],
+            ["Switch"] + [switch_cell(m.get("cand_opts")) for m in declared],
             ["Protocol class"] + [m.get("class") for m in declared]]
     width = f"{0.8 / len(solvers):.2f}\\textwidth"
     return table([""] + [SOLVER_NAMES[s] for s in solvers], rows,
@@ -579,8 +631,8 @@ def bib_fields(path, key, body):
 
 def bib_entries(path):
     """{key: (entry text with spaces collapsed, entry type, fields as bib_fields gives them)} of a .bib file.
-    Text outside entries is ignored. An arXiv eprint without a url or doi gets its arXiv URL, because the
-    bibliography style prints url but not eprint."""
+    Text outside entries is ignored. An entry with urldate also gets lastchecked, the field unsrturl prints as
+    the access date; unsrturl prints an arXiv eprint as a link itself."""
     text, entries, pos = Path(path).read_text(), {}, 0
     while match := BIB_ENTRY.search(text, pos):
         kind = match.group(1).lower()
@@ -601,9 +653,8 @@ def bib_entries(path):
             sys.exit(f"{path}: key {key} appears twice")
         fields = bib_fields(path, key, body)
         value = {name: v for name, (_, v) in fields.items()}
-        if value.get("eprint") and value.get("archiveprefix", "arxiv").lower() == "arxiv" and not {"url", "doi"} & set(fields):
-            body = body.rstrip().rstrip(",") + f", url = {{https://arxiv.org/abs/{value['eprint']}}}"
-            fields["url"] = (False, f"https://arxiv.org/abs/{value['eprint']}")
+        if value.get("urldate") and "lastchecked" not in fields:
+            body = body.rstrip().rstrip(",") + f", lastchecked = {{{value['urldate']}}}"
         entries[key] = (" ".join(f"@{kind}{{{key},{body}}}".split()), kind, fields)
     return entries
 
@@ -629,7 +680,7 @@ def bibliography(report_dir, topics):
             merged.setdefault(key, (entry, (kind, fields), path))
             if not BIB_KEY.fullmatch(key):
                 problems.append(f"{path}: key {key} is not firstauthorYEARfirstword in lowercase ASCII")
-            if not any(fields.get(name, (False, ""))[1] for name in ("doi", "url")):
+            if not any(fields.get(name, (False, ""))[1] for name in ("doi", "url", "eprint")):
                 problems.append(f"{path}: {key} has no doi or url, and no arXiv eprint")
             problems += [f"{path}: {key} has an empty {name}" for name in ("doi", "eprint", "url")
                          if name in fields and not fields[name][1]]
@@ -703,6 +754,14 @@ def current_rows(report_dir, ledger_text, metas):
         if row["outcome"] == "not-merged" and topic not in metas:
             continue
         if (topic, row["solver"]) in found:
+            declared = metas.get(topic, {}).get("solvers", {}).get(row["solver"], {})
+            names = {found[topic, row["solver"]]["name"], row["name"]}
+            # An explicitly declared extension supersedes its inherited route
+            # in the chapter tables; both decisions stay in the ledger/history.
+            if declared.get("legacy_feature") and names == {declared.get("feature"), declared["legacy_feature"]}:
+                if row["name"] == declared["feature"]:
+                    found[topic, row["solver"]] = row
+                continue
             sys.exit(f"decisions.csv: {row['solver']} features {found[topic, row['solver']]['name']} and {row['name']} "
                      f"both have a current decision in {topic}")
         found[topic, row["solver"]] = row
@@ -737,7 +796,8 @@ def generate(report_dir, sets_dir):
             noise_path = report_dir / "noise" / f"{s}.json"
             noise = json.loads(noise_path.read_text()) if noise_path.exists() else None
             found = current_runs(row, runs)
-            affected = affected_of(row, sets_dir, [run for _, run, _ in found.values()])
+            declared = metas.get(topic, {}).get("solvers", {}).get(s, {}).get("affected")
+            affected = affected_of(row, sets_dir, [run for _, run, _ in found.values()], declared)
             stem = out / f"{topic}-{s}"
             if found:
                 feature_class = declared_class(report_dir, topic, s, affected)
@@ -757,8 +817,8 @@ def generate(report_dir, sets_dir):
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
                 summary.append([topic, None, None, row["outcome"], None, None, None, None, dates.get((s, row["baseline"])), None])
-            earlier = [r for r in ledger if (r["solver"], r["name"]) == (s, row["name"]) and r != row]
-            Path(f"{stem}-history.tex").write_text(history_table(earlier, dates))
+            topic_rows = [r for r in ledger if r["solver"] == s and topic_of(r, report_dir) == topic]
+            Path(f"{stem}-history.tex").write_text(history_table(topic_rows, dates))
         (out / f"summary-{solver}.tex").write_text(small_long_table(
             ["Topic", "\\shortstack{Protocol\\\\class}", "\\shortstack{Recom-\\\\mended}", "Final"]
             + [f"\\shortstack{{Clear\\\\{kind}\\\\{where}}}" for where in ("on A", "outside A") for kind in ("gains", "losses")]
@@ -786,7 +846,7 @@ def generate(report_dir, sets_dir):
     references = bibliography(report_dir, list(metas))
     (out / "references.bib").write_text(references)
     (out / "bibliography.tex").write_text(
-        "\\bibliographystyle{unsrtnat}\n\\bibliography{generated/references}\n" if references else "")
+        "\\bibliographystyle{unsrturl}\n\\bibliography{generated/references}\n" if references else "")
     (out / "noise.tex").write_text(noise_table(report_dir))
     index = []
     for (name, run_id), (run, _) in sorted(runs.items(), key=lambda item: item[0][1]):

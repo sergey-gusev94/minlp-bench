@@ -1,22 +1,5 @@
-\section{What the method does and why it should help}
-
-Positive products often have a much simpler geometry in logarithmic
-coordinates. The implemented action keeps the original variables, rows,
-objective, objective carrier and feasibility checks, and adds log variables
-and redundant convex constraints. This applies to both monotone and
-nonmonotone geometric-programming blocks. Both solvers continue their ordinary
-search on the augmented model. There is no isolated subproblem, transferred
-subsolver bound or rational branch-tree verifier.
-
-The change of coordinates is classical geometric programming. The capability
-here is bounded structural recognition, an integer/code bridge, and an
-acceptance-aware augmentation of the stored model. Convexity of the added
-block does not make the retained original model convex. An ordinary solver
-completion retains that solver's numerical meaning; it is not an exact rational
-certificate over the set of all tolerance-accepted points.
-
-\section{Exact mathematics}
-\subsection{Expressions and positivity}
+\subsection{Model class}
+\label{sec:logspace-model}
 
 A positive monomial and a posynomial have the forms
 \[
@@ -24,45 +7,60 @@ A positive monomial and a posynomial have the forms
  \qquad P(x)=\sum_k m_k(x).
 \]
 Exponents are fixed real data and may be negative or fractional. Constants have
-empty support. Stored signs are normalized exactly: an almost zero coefficient
-is not zero, and a nearly integral exponent is not an integer. Combining repeated
-variables adds their stored exponents exactly. For example, two dyadic stored
-exponents need not have a sum representable by one binary64 number.
+empty support. The method reads every stored coefficient and exponent as the exact
+rational value of its binary64 number: an almost zero coefficient is not zero, and a
+nearly integral exponent is not an integer. Combining repeated variables adds their
+stored exponents exactly; for example, two dyadic stored exponents need not have a
+sum representable by one binary64 number.
 
-The exact log formulation admits
+The admitted rows are
 \begin{align}
  P(x)&\le m(x),                                      \label{logspace:gp}\\
  m_1(x)&=m_2(x),                                     \label{logspace:eq}\\
- \sum_k m_k(x)+r^{\mathsf T}z+d&\le0,                 \label{logspace:hybrid}
+ \sum_k m_k(x)+r^{\mathsf T}z+r_0&\le0,               \label{logspace:hybrid}
 \end{align}
-where $z$ denotes retained physical coordinates. A minimized positive sum of
-monomials plus an affine physical term is also admitted. A negative coefficient
-may represent the single monomial on the right of \eqref{logspace:gp} or an
-affine physical term in \eqref{logspace:hybrid}; arbitrary differences of
-posynomials have no convexity guarantee. A positive monomial maximization can
-be handled mathematically by maximizing its affine logarithm, but the initial
-implementation accepts minimization only. Variable exponents, general powers
-of sums, signed bases and products of zero/one bits are outside this class.
+where $z$ denotes variables kept in their original coordinates. A minimized positive
+sum of monomials plus an affine term in $z$ is also admitted as objective. A negative
+coefficient may represent the single monomial on the right of \eqref{logspace:gp} or
+an affine term in \eqref{logspace:hybrid}; general differences of posynomials have no
+convex form in log coordinates. Variable exponents, general powers of sums, signed
+bases and products of zero/one bits are outside the class.
 
 Strict positivity must hold on the relevant domain, including points accepted
 within bound and row tolerances. A positive declared floor alone does not prove
 this when its acceptance interval crosses zero. A proof from other rows must
-use those rows' acceptance allowances. Zero is never assigned a logarithm.
-Unbounded upper domains are allowed when the row adapter and any coefficient
-rounding error require no missing finite bound. Ranged rows have two separately
-checked directions.
+use those rows' acceptance allowances (Appendix~\ref{app:log-space-monomials}).
+Zero is never assigned a logarithm. Unbounded upper domains are allowed when the
+row adapter of Lemma~\ref{logspace:denominator} and any coefficient rounding error
+require no missing finite bound. Ranged rows have two separately checked directions.
 
-\subsection{Continuous change of coordinates}
+\paragraph{Example.}
+Take the row $\prod_{i=1}^N x_i^{a_i}\ge c$ with $a_i>0$, $c>0$ and positive bounds on
+$x$, the form of the signomial row of the \texttt{cvxnonsep\_nsig} models. A solver
+that works in the original variables relaxes it by linear inequalities in all $N$
+variables, and such outer approximations are weak when the Hessian of the row is
+dense \citep{minlplib2026logspace}. With $u_i=\log x_i$ the row is the linear
+inequality $\sum_ia_iu_i\ge\log c$. The method adds $u$, the convex rows
+$\exp u_i\le x_i$ and this linear row, and keeps the original row. Every feasible $x$
+lifts with $u=\log x$. Conversely, the added rows imply the original row, because
+$\sum_ia_i\log x_i\ge\sum_ia_iu_i\ge\log c$ when the exponents are positive. Each
+nonlinear added row involves only one pair $(x_i,u_i)$, so the original row is
+represented by the linear row in $u$ and by tangents in two variables each; this is
+the separable lifting of Kronqvist et al.\
+\citep{kronqvist2018reformulations}.
+
+\subsection{Log coordinates}
 
 Put $x_i=\exp u_i$ and $\ell_m(u)=\log c+a^{\mathsf T}u$. Then
 $m(\exp u)=\exp\ell_m(u)$, and \eqref{logspace:gp} is equivalent to
-\[
- \log\sum_k\exp(\ell_{m_k}(u)-\ell_m(u))\le0.         \tag{1}
-\]
+\begin{equation}\label{logspace:lse}
+ \log\sum_k\exp(\ell_{m_k}(u)-\ell_m(u))\le0.
+\end{equation}
 For one numerator term this is affine. A monomial equality becomes an affine
 equality; a hybrid row becomes a sum of exponentials plus an affine expression
-in $z$. Keep objective units by using the sum of exponentials rather than taking
-the logarithm of a sum with an additive physical objective term.
+in $z$. The objective keeps its units: a minimized sum of monomials becomes a sum of
+exponentials, and its logarithm is not taken, because an additive affine term in $z$
+would not survive the logarithm.
 
 \begin{theorem}\label{logspace:continuous}
 If every occurrence of each eliminated coordinate has an admitted form and
@@ -71,46 +69,47 @@ original continuous feasible set and the log formulation with transformed
 bounds. It preserves the objective in original units. The transformed rows and
 minimized objective are convex when retained rows in $z$ are convex.
 \end{theorem}
-\begin{proof}
-The coordinatewise exponential and logarithm are inverse bijections. Substitution
-and monotonicity of the logarithm give (1) and the affine equality. Log-sum-exp,
-exponential-affine functions and affine functions are convex. Positive sums and
-upper sublevel constraints preserve the asserted convexity.
-\end{proof}
+
+The theorem applies the classical change of variables of geometric programming
+\citep[Section~2.5]{boyd2007tutorial} to the admitted rows; a short proof is in
+Appendix~\ref{app:log-space-monomials}. The method does not eliminate coordinates.
+It uses the theorem only to obtain valid convex rows in $u$, which it adds to the
+original model (Section~\ref{sec:logspace-additive}).
 
 An equality objective carrier $t=f(x)$ cannot simply be replaced by $t\ge f(x)$
 when carrier bounds or other uses of $t$ impose additional restrictions. The
-implemented augmentation keeps that equality, all its bounds and its objective
-coefficient. Only its valid lower epigraph direction is added in log coordinates.
+augmentation keeps that equality, all its bounds and its objective coefficient,
+and adds only its valid lower epigraph direction in log coordinates.
 
 \subsection{Positive discrete counts and code graphs}
+\label{sec:logspace-tables}
 
 For a positive bounded integer $n\in D\subset\mathbb Z_{>0}$, an exact graph is
-\[
- \sum_{d\in D}\lambda_d=1,\quad
- n=\sum_d d\lambda_d,\quad u_n=\sum_d\log(d)\lambda_d,
- \qquad\lambda_d\in\{0,1\}.                          \tag{2}
-\]
+\begin{equation}\label{logspace:onehot}
+ \sum_{k\in D}\lambda_k=1,\quad
+ n=\sum_k k\lambda_k,\quad u_n=\sum_k\log(k)\lambda_k,
+ \qquad\lambda_k\in\{0,1\}.
+\end{equation}
 For $n=c_0+\sum_j c_jb_j$, $b_j\in\{0,1\}$, enumerate admissible codes
 $\beta$, with $v_\beta=c_0+\sum_jc_j\beta_j>0$. The code graph is
-\[
+\begin{equation}\label{logspace:code}
  \sum_\beta\theta_\beta=1,\quad
  b_j=\sum_\beta\beta_j\theta_\beta,\quad
  n=\sum_\beta v_\beta\theta_\beta,\quad
  u_n=\sum_\beta\log(v_\beta)\theta_\beta,
- \qquad\theta_\beta\ge0.                             \tag{3}
-\]
-Keep separate codes with duplicate count values when their bits have retained
+ \qquad\theta_\beta\ge0.
+\end{equation}
+Separate codes with duplicate count values are kept when their bits have other
 uses. An in-bounds code with value at most zero may be dropped only when the
 original model proves it excluded; tolerance-aware enumeration needs separation
-beyond the original allowances. Otherwise refuse that group.
+beyond the original allowances. Otherwise the group is refused.
 
 \begin{proposition}\label{logspace:tables}
-At integral bit marginals, (3) is the exact code graph. With continuous
-marginals it is the convex hull of this one finite graph. Continuous selectors
-in (2) likewise give that one count/log graph's hull. Intersecting such a hull
-with arbitrary other rows is not a claim about the integer hull of the whole
-model.
+At integral bit marginals, \eqref{logspace:code} is the exact code graph. With
+continuous marginals it is the convex hull of this one finite graph. Continuous
+selectors in \eqref{logspace:onehot} likewise give the hull of that one count/log
+graph. The intersection of such a hull with the other rows of the model need not be
+the integer hull of the whole model.
 \end{proposition}
 \begin{proof}
 A bit marginal zero forces every positive-weight code to have that bit zero;
@@ -120,489 +119,126 @@ combinations of graph vertices, proving both hull statements.
 \end{proof}
 
 Private code bits occur only in their decoder equation and have no objective
-or other retained use. They can be eliminated by projecting to distinct count
+or other use. They could be eliminated by projecting to distinct count
 values: every retained value has a witnessing code, and every original private
-code maps to one retained value. This is an exact projection argument, not
-permission to eliminate shared bits. The implementation retains physical bits
-and uses interpreted bit copies and continuous graph weights; it does not need
-private-bit elimination for validity.
+code maps to one retained value. Shared bits cannot be eliminated this way. The
+method keeps the physical bits, adds interpreted bit copies and continuous graph
+weights, and does not need private-bit elimination for validity.
 
-\subsection{The monotone special case}
+\subsection{Exact replacement and the two-sided link}
+\label{sec:logspace-monotone}
 
 Suppose lifted upper residuals and objective are nonincreasing in each lifted
-coordinate. Suppose also that every lifted equality is invariant in those
-coordinates. Then the exact one-sided lift
-\[
- \exp u_i\le x_i                                             \tag{4}
-\]
+coordinate, and every lifted equality is invariant in those coordinates. Then the
+one-sided lift
+\begin{equation}\label{logspace:link}
+ \exp u_i\le x_i
+\end{equation}
 can replace equality links in an otherwise fully owned exact formulation.
 Raising $u_i$ to $\log x_i$ preserves all upper inequalities, preserves invariant
 equalities and cannot increase the objective. The reverse map is the identity
-lift, so the feasible physical projection and infimum are unchanged.
+lift, so the feasible physical projection and infimum are unchanged. The example of
+Section~\ref{sec:logspace-model} is of this kind.
 
-Check equalities in both directions: an affine equality's lifted coefficient
-must be exactly zero after exact cancellation. For example $ny=1$ with
-$n\in\{1,2\}$ cannot be replaced by $-u_n-\log y=0$ and (4):
-$(n,u_n,y)=(2,0,1)$ is a false projected point. On the additive route an equality
-which fails this test can remain original while its unsuitable added direction
-is skipped. It need not refuse unrelated valid additions. The general additive
-argument below does not require monotone signs at all; finite tables can
-strengthen its nonmonotone count coordinates.
+Equalities must be checked in both directions: an affine equality's lifted
+coefficient must be exactly zero after exact cancellation. For example, $ny=1$ with
+$n\in\{1,2\}$ cannot be replaced by $-u_n-\log y=0$ and \eqref{logspace:link}:
+$(n,u_n,y)=(2,0,1)$ is a false projected point. In the additive method of the next
+section such an equality stays in the original model while its unsuitable added
+direction is skipped; unrelated valid additions are kept. The additive argument does
+not require monotone signs, and finite tables can strengthen its nonmonotone count
+coordinates.
 
 The two-sided graph $\exp u=x$ is nonconvex: the midpoint of $(0,1)$ and
-$(\log4,4)$ has exponential value $2$ and physical value $5/2$. This is unsuitable
-as a convex bridge. A wrong global-solver verdict on it is an implementation
-bug, not a consequence excused by that nonconvexity. The earlier PySCIPOpt
-experiment on batch0812\_nc used such a link and reported a wrong optimum;
-the exact table formulations reached the reference optimum. The new feature
-never constructs that two-sided link.
+$(\log4,4)$ has exponential value $2$ and physical value $5/2$, so it cannot serve as
+a convex bridge. The method never builds the two-sided link.
 
-\section{Additive action and numerical contract}
-\subsection{The containing-lift requirement}
+\subsection{Additive augmentation}
+\label{sec:logspace-additive}
 
-Retain every original row, physical variable and objective. Add (4), containing
-log bounds, allowance-relaxed log rows, optional count/code tubes and objective
-minorants against the same physical carrier. For a direct discopt nonlinear
-objective, retain its original expression and compare the minorant against that
-same expression; the ordinary factorable DAG shares its objective representation.
-A disconnected cost auxiliary would not provide this bound information.
+The method retains every original row, variable and the objective. It adds
+\eqref{logspace:link}, log bounds that contain the original bounds, log rows relaxed
+by the allowances of the source rows, optional count/code tubes and objective
+minorants against the same physical carrier. For a direct nonlinear objective in
+Discopt, the minorant is compared with the same original objective expression, so
+that the comparison shares the solver's representation of the objective; a
+disconnected cost auxiliary would not bound the objective. The solver then
+runs its ordinary search on the augmented model.
 
 \begin{proposition}\label{logspace:additive}
-Here an accepted physical realization is the point at which the source checker
-checks the rows and claims the objective: in discopt this can be the integral
-realization of a nearly integral candidate. Suppose every original accepted
-physical realization is positive on logged coordinates and has an auxiliary lift satisfying every added row. The augmented
-model has exactly the original set of accepted physical realizations when
-projected candidates are checked against the original model. Exact feasible points also
-have a lift whenever the adapters contain them.
+Here an accepted physical realization is a point that the solver stores after a
+source check, together with the point at which that check evaluates the rows: in
+Discopt the search tree checks the stored point itself, and the verifier checks the
+copy with integer coordinates rounded. Suppose every original accepted
+physical realization is positive on logged coordinates and has an auxiliary lift
+satisfying every added row. The augmented model has exactly the original set of
+accepted physical realizations when projected candidates are checked against the
+original model. Exact feasible points also have a lift whenever the adapters contain
+them.
 \end{proposition}
 \begin{proof}
 The retained original checks give one inclusion. For the other, keep the checked
 physical realization, its claimed objective and its original carrier, and take
-$u_i=\log x_i$. In discopt this is the integral realization when its verifier
-snaps integer coordinates, rather than an arbitrary unsnapped candidate.
-Select its interpreted integer/code in any table. The containing bounds, tubes
+$u_i=\log x_i$ at the point where the rows were checked. For a point accepted by
+Discopt's verifier this is the rounded copy, and the added rows contain the lift of
+the stored point because they allow the rounding of integer coordinates
+(Appendix~\ref{app:log-space-monomials}).
+Select its interpreted integer or code in any table. The containing bounds, tubes
 and row adapters make this an allowed lift. No monotonicity or separate solve
 is used.
 \end{proof}
 
-Original checking alone proves only the first inclusion. It cannot repair an
-invalid additional cut. Every row and every inferred bound used by this action
-must have a proof from the actual acceptance rules of its source premises.
-In particular, an exact implication multiplied by a large coefficient can
-amplify a permitted premise violation. Derive the allowance before normalizing
-or propagating, and round each step outward. The regression in each fork uses
-$z\le10^6x$, $z\le10^6y$, $y\le x$, and $xy\ge10^{-13}$ at
-$(x,y,z)=(1.5\cdot10^{-6},2\cdot10^{-6},1)$. Its third physical row has accepted
-residual $5\cdot10^{-7}$, while $\log(y/x)>0.28$. The allowance-relaxed lift
-accepts it; an exact-premise log row would reject it.
-
-\subsection{Row adapters and the stronger denominator}
+Original checking alone proves only the first inclusion and cannot repair an
+invalid added row. Every added row and every inferred bound therefore needs a proof
+from the actual acceptance rules of its source premises, derived before normalizing
+or propagating and rounded outward at each step. An exact implication multiplied by a
+large coefficient can amplify a permitted premise violation; an example is in
+Appendix~\ref{app:log-space-monomials}. The row adapters follow.
 
 Write a GP residual as $P-m=m(\exp h-1)$, $h=\log(P/m)$. Suppose the configured
 source checker and an evaluation enclosure prove
-\[
- (1-\beta)P\le(1+\beta)m+A,\qquad A\ge0,\quad0\le\beta<1. \tag{5}
-\]
+\begin{equation}\label{logspace:adapter}
+ (1-\beta)P\le(1+\beta)m+A,\qquad A\ge0,\quad0\le\beta<1.
+\end{equation}
 Here $A$ is an absolute allowance and $\beta$ encloses relative evaluation and,
 where applicable, relative row-check error. Let $P_B\le P$, $m_B\le m$ on a box
 containing accepted points, and set
-\[
+\begin{equation}\label{logspace:eta}
  d=\max\left\{m_B,\frac{(1-\beta)P_B-A}{1+\beta}\right\}>0,
  \quad
  \eta=\log\left(\frac{1+\beta}{1-\beta}
-                   +\frac{A}{(1-\beta)d}\right).       \tag{6}
-\]
+                   +\frac{A}{(1-\beta)d}\right).
+\end{equation}
 \begin{lemma}\label{logspace:denominator}
 The outer log row $h\le\eta$ contains every accepted source point satisfying
-(5).
+\eqref{logspace:adapter}.
 \end{lemma}
 \begin{proof}
-Equation (5) implies $m\ge((1-\beta)P-A)/(1+\beta)$, while the box gives
-$m\ge m_B$. Thus $m\ge d$. Divide (5) by $(1-\beta)m$ and take logarithms.
+Inequality \eqref{logspace:adapter} implies $m\ge((1-\beta)P-A)/(1+\beta)$, while the
+box gives $m\ge m_B$. Thus $m\ge d$. Divide \eqref{logspace:adapter} by $(1-\beta)m$
+and take logarithms.
 \end{proof}
 
-With $\beta=0$, this is $d=\max\{m_B,P_B-A\}$ and
-$\eta=\log(1+A/d)$. For exact $P_B=1$, $d\ge1-A$ and
-$\eta\le-\log(1-A)$ when $A<1$. A directed implementation may enclose the
-constant by a slightly smaller lower bound, giving a slightly smaller $d$ and
-larger $\eta$; these exact comparisons need not hold literally for stored
-endpoints. Numerator and denominator bounds round down, $A$ rounds up, the
-second denominator expression rounds down, and $\eta$ rounds up.
+The second term of the maximum in \eqref{logspace:eta} exceeds $m_B$ when
+$(1-\beta)P_B-A>(1+\beta)m_B$; in particular, when the box gives only $m_B=0$, as on
+unbounded domains, $d>0$ requires $(1-\beta)P_B>A$.
+Equality rows apply the lemma in both directions. The adapters for hybrid rows,
+objective comparisons and count tubes, the values of $A$ and $\beta$ for each
+solver's checks, and the rounding margins of the added rows are in
+Appendix~\ref{app:log-space-monomials}; they follow the rules for derived rows of
+Section~\ref{sec:numerical-safety}.
 
-Apply (5)--(6) independently in both equality directions. If a normalization
-multiplies the residual by a positive monomial $g$, its absolute allowance
-becomes $A\sup_B g$, not $A$. If that upper bound is unavailable, prove a direct
-relative adapter or skip/refuse the attempted addition. The code forms exponent
-differences directly and never clears a variable denominator while retaining
-an unscaled allowance.
+\subsection{What the solver receives}
 
-For a hybrid residual $P+r^{\mathsf T}z+d$ whose affine terms have certified
-signs, the corresponding adapter shrinks positive terms by $1-\beta$, enlarges
-the magnitude of negative terms by $1+\beta$, and uses the absolute allowance
-on the right. The same configured source adapter applies here, including
-SCIP's general-side linear allowance; a nonzero linear side cannot use the
-side-zero allowance. To keep the multiplier on negative terms below one,
-store the equivalent inequality after multiplication by
-$s=(1-2\beta)/(1+\beta)>0$, requiring $\beta<1/2$. Positive terms have factor
-$(1-\beta)s$, negative terms have factor $1-2\beta$, and the right side is
-$As$, with each rounding directed outward. This avoids overflow caused only
-by enlarging a finite physical value near the binary64 maximum.
-A carrier without a nonnegative accepted floor needs a separate accepted-row
-positivity proof before its negative term may be treated this way: require
-$(1-\beta)P_B>A$, rather than merely $P_B>A$.
-The original carrier row, bounds, offset and objective coefficient remain.
-
-
-\paragraph{Direct nonlinear objective comparison in discopt.}
-The objective adapter must cover evaluation of the whole row, including its
-affine cost and constant. Shrinking only its nonlinear terms is insufficient:
-adding $10^{20}n$ to two terms of size $10^4$ in a different order changes the
-binary64 sum by more than the verifier's row allowance. A regression starts
-from an original-accepted point and checks its completed lift.
-
-Write the exact stored objective as $f=P-M$, where $P,M\ge0$ collect terms by
-sign. Require positive nonlinear coefficients, nonnegative accepted floors for
-all affine variables, and a finite box bound $M_B$ on $M$. Refuse if
-$M_B>\Omega/16$, where $\Omega$ is the largest finite binary64 value. Let
-$\epsilon$ be the charged source evaluation allowance below and set
-$h=128\epsilon<1/2$. The additional comparison is
-\[
- \frac14\bigl((1-h)\underline P(u,x)-(1+h)M(x)\bigr)
-       \le \frac14 f_{\mathrm{source}}(x)+\frac14\tau .       \tag{9}
-\]
-Here $\underline P$ uses directed lower exponential/affine terms at the
-identity lift, and $f_{\mathrm{source}}$ is the unchanged original objective
-expression. Apply the quarter factor inside every term, round every
-coefficient downward, and sum the negative terms first. This avoids overflow
-in the added comparison itself. The source objective remains the objective.
-
-For completeness, the charged expression budget covers source and generated
-arithmetic. Taking $\gamma=16\epsilon/(1-16\epsilon)$ allows for both sides,
-quarter scaling and elementary-function error. For $\epsilon\le10^{-3}$,
-$h>\gamma(2+2h)$. At identity coordinates, the exact signed margin in (9) is
-$h(P+M)/4$. It dominates the corresponding evaluation error
-$\gamma(2+2h)(P+M)/4$; any additional directed downward slack remains helpful
-because $\gamma<1$. Unamplified subnormal rounding contributes at most
-$128B2^{-1074}\Omega<\tau/8$, where
-$B=N+8n+8r+1\le298305$; destructive source underflow is excluded by the
-magnitude gate. Thus an accepted finite source objective has a feasible
-comparison. This is an evaluation enclosure, not a claim that two differently
-ordered floating sums agree.
-
-The finite-range condition is also needed. From finite source evaluation and
-its enclosure,
-$P+M\le(\Omega+2M_B)/(1-\epsilon)$. Quarter scaling therefore bounds the
-absolute generated arithmetic by
-$(2+2h)(\Omega+2M_B)/(4(1-\epsilon))<0.64\Omega$ under these limits.
-Negative-first summation and directed coefficient rounding preserve finite
-range. Unsupported signs, unavailable bounds or a missing enclosure refuse
-the objective action rather than postulating an exact cost auxiliary.
-
-\subsection{Configured source checks}
-
-SCIP uses the equality adapter only if the common side is finite under
-\texttt{SCIPisInfinity} applied to its absolute value. Equal sides at or beyond
-that numerical infinity are processed separately: check the upper direction
-only when the upper side is not positive infinity, and the lower direction only
-when the negated lower side is not positive infinity. This matches the source
-checker, which may check only one direction of such a stored row.
-
-For SCIP's default linear handler,
-\texttt{constraints/linear/checkrelmaxabs=FALSE}. A side-zero row uses an
-absolute $\tau=10^{-6}$ check, not largest-term scaling. At general side $s$, a
-safe allowance is $A=\tau\max\{1,|s|\}/(1-\tau)$, plus the expression-relative
-error in $\beta$. On side-zero affine implications the absolute term is $\tau$.
-If the optional largest-term check is enabled, add its relative allowance to
-$\beta$; both factors $1-\beta$ and $1+\beta$ are needed. The nonlinear handler
-checks absolute original residual, so its $A$ is $\tau$ and its $\beta$ encloses
-evaluation error. Reader-introduced nonlinear objective carriers are included.
-Every source row must be checked and nonmodifiable. The original-space checker
-does not certify unchecked or modifiable rows, so neither may supply a premise.
-Stored linear premises with repeated columns refuse before collection, since
-the source checker sums their individual floating entries. Affine expressions
-stored in nonlinear rows retain the nonlinear evaluation allowance.
-
-Discopt's ordinary source verifier bounds row violation by
-\[
- \tau\max\{1,|s|,\max_j|J_j(x)x_j|\},\qquad\tau=10^{-6},
-\]
-possibly tightened by its distance cap. For the admitted GP residual,
-$\max_j|J_jx_j|\le\alpha(P+m)$ with
-$\alpha=\max(1,\max_{k,j}|a_{kj}|)$. Thus (5) holds with
-$\beta=\epsilon+\tau\alpha$, $A=\tau$ for normalized side-zero rows.
-The distance cap only reduces the accepted set. Use the same bound for
-positivity deductions and hybrid/carrier rows, not merely their final log rows.
-Integer interpretation uses the verifier's $10^{-5}$ tolerance; bound expansion
-uses the sum $10^{-6}+10^{-4}|b|$, not the maximum of its two terms.
-For a finite bound $b$, expand by $(\tau+\rho|b|)/(1-\rho)$,
-$\rho=10^{-4}$, rounding outward; the divisor supplies arithmetic headroom.
-A regression uses accepted values $1\pm0.0001005$ at a declared bound of one.
-Its verifier checks rows at an integral realization of a nearly integral
-candidate. The containing lift is asserted for that realization with the same
-claimed objective. It need not contain the identity logarithm of the unsnapped
-candidate: that candidate can violate a source row by a coefficient times the
-integer tolerance, even when its integral realization is accepted.
-
-These scale-free inequalities also cover nonlinear rows on unbounded domains:
-no finite upper bound on $P$ or $m$ is needed when $\beta<1$ and $d>0$.
-Unbounded absolute evaluation error is handled through the relative factors,
-not replaced by a fictitious finite constant. A missing adapter refuses that
-row/action. No incumbent-level box is used on prob07 or any other model.
-
-\subsection{Premise-aware positivity and count tubes}
-
-Expand original bounds outward before inference. For an accepted affine
-implication $a x-b y\le0$, $a,b>0$, a certified $x\ge L>0$ gives only
-\[
- y\ge\frac{(1-\beta)aL-A}{(1+\beta)b}.
-\]
-It does not give $aL/b$. Each bounded propagation pass reuses the outer bound
-and the adapter, including coefficient-weighted arithmetic error. A monomial
-lower row can likewise establish positivity from its accepted lower numerator
-and finite upper bounds of the other factors. A coordinate whose expanded
-bound crosses zero needs a domain proof excluding negative inputs as well;
-for example its original noninteger power is undefined there. Otherwise refuse.
-
-For a count decoder with offset $c_0$, weights $w_j$, interpretation tolerance
-$\delta$ and source row coefficient $a_n$, put
-$S=|c_0|+\sum_j|w_j|(1+\delta)$. Enclose its row error as
-$|n-c_0-\sum_jw_jb_j|\le A/|a_n|+\beta(|n|+S)$.
-Solving the unknown $|n|$ contribution and interpreting the bits gives the safe
-radius
-\[
- R=\frac{A/|a_n|+2\beta S}{1-\beta}
-                  +\delta\sum_j|w_j|.                 \tag{7}
-\]
-Enumerate every code whose $[v_\beta-R,v_\beta+R]$ intersects the accepted bound
-interval. Refuse if a retained tube reaches zero. Large coefficients therefore
-increase the tube or cause refusal; they never silently disappear in an exact
-decoder substitution.
-
-For the additive integer path the original variables stay in the original rows
-and objective. In SCIP, $\widetilde n$ is the actual near-integral checked value;
-in discopt it denotes the checked integral realization when the verifier snaps. No $+\delta$ is needed
-in (4): its identity lift is $u_n=\log\widetilde n$. Nonmonotone direct integers
-may add binary one-hot selectors, a physical tube
-$|\widetilde n-\sum k\lambda_k|\le\delta$, and
-\[
- \sum_k\log(k-\delta)\lambda_k\le u_n
-       \le\sum_k\log(k+\delta)\lambda_k.              \tag{8}
-\]
-For codes, interpreted binary copies lie within $\delta$ of the retained bits;
-continuous graph weights have those copies as marginals, and log endpoints
-in (8) are replaced by $\log(v_\beta-R)$ and $\log(v_\beta+R)$.
-At the accepted point, choose its interpreted code with unit weight. The tube
-contains its actual logarithm. Original rows check all remaining correlations.
-
-\subsection{Stored rows, evaluation and rounding}
-
-The recognizers use exact rational representations of stored binary64
-coefficients and exponents. They refuse cancellation-sensitive collection of
-opposite monomials and products of sums. Powers are of scalar variables or
-supported constants; repeated product factors remain supported. Intermediate
-monomial magnitudes, including scalar weightings inside stored sums, are
-checked on the containing box. Source variables in nonlinear intermediates and
-opposing exponent factors retain their domain and magnitude checks even when
-exact collection cancels them or makes the final term affine. For example,
-$(10^{-300}x^4)x^{-4}10^{300}$ can underflow before its final scale, although its
-collected expression is approximately one. An accepted physical point may then
-violate an added row built from that collected constant. The raw-factor
-regressions require refusal, rather than treating the cancellation as an error
-bound. A lower log magnitude
-below $-714$ refuses the action, avoiding destructive subnormal underflow in
-the source expression. The cutoff is numerical: $4\,2^{-1074}/\exp(-714)<2^{-40}$,
-so four ulps at this magnitude fit within the per-operation relative allowance. An accepted source evaluation must be finite. A divisor can recover a finite
-zero from an overflowed intermediate. Discopt therefore also requires upper
-enclosures below the binary64 overflow threshold, with evaluation headroom,
-for arithmetic in a divisor subtree; otherwise it refuses. The corresponding
-nested-power source trees are outside the SCIP parser. A regression uses
-$10^{308}/(x^{103}y)$, whose direct evaluation can overflow in the divisor.
-
-The numerical contract assumes IEEE binary64 arithmetic and elementary
-log/exp/power evaluations within four ulps on the supported platform, a wider
-margin than SCIP's usual one-step interval endpoints. With $N$ parsed expression
-visits, $n$ variables and $r$ rows, the source relative allowance is
-$\epsilon=(N+8n+8r+1)2^{-40}<10^{-3}$. For positive products and same-sign
-sums, operation errors compose multiplicatively; the magnitude gate and
-work cap make this bound conservative for the admitted stored expression tree.
-Affine two-term implications and decoder sums use their own operation-count
-and coefficient-weighted enclosures. Overflow/undefined source values are not
-accepted points. Unsupported arithmetic or unavailable enclosures refuse.
-
-SCIP uses widened interval log/exp endpoints and exact rational-to-binary64
-rounding. Discopt uses 80-digit correctly rounded Decimal log/exp with outward
-adjacent decimals, followed by directed binary64 conversion. For a ratio,
-round the numerator log down and denominator log up before taking their
-\emph{difference}. Rounded exponent differences incur an error constant
-$\sum_i|\widehat a_i-a_i|\max\{|u_i^L|,|u_i^U|\}$; a nonzero error with a
-missing finite endpoint refuses. Exact slopes can remain on unbounded domains.
-
-A further affine evaluation margin encloses binary64 identity-log rounding and
-dot products. With $q$ terms, charge
-$(32+4q)\,\mathrm{eps}_{64}\sum_i|\widehat a_i|W_i$, where
-$W_i=\max(1,|u_i^L|,|u_i^U|)$ for finite bounds and the finite-input log ceiling
-745 for a missing upper endpoint. This weakens the row; it is separate from
-slope approximation. To cover numerical evaluation of the identity link itself,
-the stored outer link is
-$\exp(u_i-\kappa)\le x_i$, with
-$\kappa=32768\,\mathrm{eps}_{64}$.
-This is a rounding margin, not an integrality allowance. At exact identity
-coordinates it is already valid; at finite binary64 log coordinates it also
-covers log/exp evaluation error without multiplying a physical value near the
-binary64 maximum by a factor greater than one. SCIP completes log coordinates
-by taking the computed log eight adjacent binary64 values downward. Under the
-four-ulp contract its error is at most $24\,\mathrm{eps}_{64}W_i$, covered by
-the affine margin above. Discopt uses its directed lower log endpoint.
-Constants and right sides round in the weak
-direction. These margins leave every exact identity lift feasible mathematically.
-
-Added SCIP rows are constructed through APIs. Each created linear row is read
-after exact power-of-two scaling, so its largest coefficient lies in $[1,2)$.
-Every coefficient and finite side must scale exactly in binary64; otherwise
-omit the row. The constraints are nonmodifiable. This avoids relying on SCIP
-to normalize a large-coefficient row with a narrow range. Each row is read
-back before activation: its variable/coefficient map and both sides must match
-the requested stored row exactly. SCIP can discard epsilon-small coefficients
-or compress fixed variables; a changed row is released and omitted. The
-small-slope regression exercises this refusal. Keeping the intended coefficients
-only in a caller buffer is insufficient. A 15-significant-digit CIP export
-can round a computed lower intercept upward and is not a certified interchange
-format. No exported/re-read row is used to establish validity. Numerical
-satisfaction, certified violation beyond the configured tolerance and overlap
-are distinct outcomes: an ambiguous exclusion refuses the inference. Original
-checking accepts points within tolerance and does not claim exact feasibility.
-
-\section{Implementation, gate and evidence}
-
-Both switches default on. Off reads no model and imports no detector. The
-action is bounded by 4096 scalar variables, 8192 rows, 200000 expression visits,
-512 monomials per row, 4096-bit rational data, two million counted operations,
-12 bits per code, 256 entries per table and 4096 total entries. A genuine
-multivariate monomial is required; separable models are left alone. Direct
-integer tables have width at most 255; their upper interpretations are below
-$2^{31}-1$ in SCIP and $2^{53}$ in discopt so stored selector coefficients
-remain representable. The initial code recognizers require private decoder bits:
-each bit occurs only in that decoder and has no objective use. Shared-code graphs
-are valid in the mathematics above but are outside this implementation gate.
-The classification is C: a bounded exact gate can still
-cost more than a short solve, and its cost must be measured on the full set.
-Unsupported handlers, expressions, maps or positivity/allowance proofs refuse
-before any solver mutation. This is an opt-in structural gate, never a model
-name or reference-solution gate. The actual affected sets are obtained from
-each solver's importer and final gate, not inferred from earlier exact prototypes.
-
-\paragraph{SCIP.}
-The high-priority once-per-problem presolver is \texttt{logspace} in
-\path{src/scip/presol_logspace.cpp}, enabled by
-\texttt{presolving/\allowbreak{}logspace/\allowbreak{}enabled=TRUE}.
-It reads immutable original rows, including the imported objective carrier,
-only in the supported presolving callback. Original variables must map to
-active transformed columns; aggregated or ambiguous maps refuse. It adds only
-ordinary transformed variables and constraints. Exact solving mode is excluded.
-The done marker survives restarts and resets only when the transformed problem
-is freed, so a restart cannot add the block twice.
-
-A transformed solution arriving without the new variables would otherwise get
-zero values and could be rejected. The primal-check hook fills the owned log,
-interpretation and selector columns from the actual physical values before
-checking transformed bounds and constraints. Columns fixed by presolve retain
-their fixed values; free columns are completed within their current global
-bounds. It changes no physical value or objective. Original-space candidates retain original-space checking. Tests
-exercise omitted auxiliary values and a second transformation after freeing
-the first. The C harness uses checks that remain active in release builds.
-Unlinked candidates can also receive auxiliary values during presolve
-initialization and exit; the completion hook guards public unlinking in these
-stages, where that API is forbidden.
-A general-side linear regression checks an original-accepted half-unit
-violation at a side of magnitude one million against the added rows.
-SCIP already recognizes curvature of some signomials; the affine
-log rows provide relaxation information its original factorable approximations
-can lack.
-
-\paragraph{Discopt.}
-The switch is \texttt{DISCOPT\_LOG\_SPACE\_MONOMIALS=1}; the bounded recognizer
-and augmentation live in \path{python/discopt/gp/logspace.py}. The public
-\texttt{Model.solve} entry recognizes the caller's coordinates before automatic
-recentring: replacing a positive variable by a shifted sum would hide the GP
-structure. A direct \texttt{solve\_model} call has its own entry to the same action.
-Nested solve-time models skip recognition. A refused public entry retains the
-ordinary recentring and solve path; no general solver flag changes.
-An internal model copy retains all source rows,
-builder-only linear data, source variables and the same objective expression.
-Unsupported callbacks, lazy rows, warm starts, explicit alternative solvers and
-complementarity refuse. Streaming, explanation, sensitivity, debug and
-validation-report requests also retain the ordinary public path. An internal
-marker prevents recursive augmentation. The gate preserves models
-already served by the continuous GP route or the ordinary exact bounded
-integer-bilinear MILP lift. A bounded syntax scan first looks for a product or
-quotient of variable-dependent expressions, before exact arithmetic. It also
-declines plain LP/MILP models before materializing builder row bodies. Logical and other non-scalar constraint types refuse before this scan. Before
-any builder conversion, cap variable-object and builder-block metadata as well
-as scalar dimensions. Charge one unit per builder block, eight per stored CSR
-coefficient and four per row; refuse if this exceeds the remaining work allowance. Cache and reuse
-the resulting row view. Charge 512 units per logged variable for its endpoint
-logs, and 256 times one plus the term support size per intermediate magnitude
-test, bounding the expensive Decimal logarithm pass.
- It also preserves a convex monomial objective with only affine
-source rows. This is a structural curvature test: a positive monomial has
-Hessian congruent to $aa^{\mathsf T}-\operatorname{diag}(a)$. This matrix is
-positive semidefinite when all exponents are nonpositive, or when exactly one
-exponent is positive and $\sum_i a_i\ge1$. In the latter case, writing the other
-exponents as $-b_i$, the Schur complement is
-$a_+(a_+-1-\sum_i b_i)/(1+\sum_i b_i)\ge0$. Sums with positive coefficients and
-affine costs stay convex. An added comparison with the original objective can
-make the front-end constraint nonconvex, so retaining this existing route
-avoids an observed loss of three completions. This gate is independent of
-model names and dimensions.
-The ordinary solve receives the remaining time and a completed auxiliary start;
-its default is the ordinary LP spatial route, while an explicitly selected
-\texttt{nlp\_bb} is preserved. The result contains only original variable names
-and passes the original source verifier before an incumbent is published.
-
-A direct nonlinear objective minorant is compared with the same original
-objective expression, so the ordinary factorable DAG binds it to the existing
-objective representation. Equation (9) also charges the affine objective terms
-and both sides of the comparison. Imported carriers instead use their retained
-physical variable and row. No existing GP oracle's feasible primal is used as a
-lower bound. The separate opt-in GP-MINLP route in this directory rejects
-ordinary binaries; it is not this augmentation. Activity is reported to stderr as
-\texttt{[feature] name=logspace applicable=... acted=... seconds=...}, preserving
-structured stdout such as the CLI JSON result. The ordinary entry-argument
-snapshot remains the first statement in the solver body.
-
-\paragraph{Evidence and expected gains.}
-The source census identified the six cvxnonsep\_nsig/psig models, the two batch
-models, and three additional controls/candidates. The implemented importer/gates
-also identify ex7\_2\_4 in discopt. The stricter stored-expression gate refuses
-nvs06, whose algebraic screen expanded expressions this numerical adapter does
-not support. The declared SCIP set has the eight core models plus prob03 and
-prob07. The discopt set has the three nsig models, both batches, ex7\_2\_4 and
-prob07, seven models in total. Its existing exact integer-bilinear route retains
-prob03, and the convex-objective gate preserves the three psig models. Final importer/gate and whole-set switch-on checks accompany the sets. The nsig models have a
-positive-exponent monomial lower constraint and linear physical objective;
-the psig models have a positive objective monomial with negative exponents and
-an affine physical cost. All six have monotone log signs. The repeated factor
-in psig40 is included in exact-exponent tests.
-
-Earlier exact log/table formulations reached reference objectives in about
-0.1--0.3 seconds, but those are not measurements of this acceptance-aware
-augmentation. Additive baseline-build pilots closed nsig30 and nsig40's large
-proof gaps and brought psig40 from about three percent to a tolerance-level
-proof tail. Relative differences around $10^{-7}$ between accepted objectives
-are ordinary SCIP tolerance noise, not improved exact optima.
-
-The corrected default-linear diagnostic for prob07 gives about 154990.2133,
-compared with the saved SCIP bound 154990.1480 and accepted incumbent
-154990.2288. This narrows a numerical tail and does not predict a gap-zero
-completion. The two batch outer diagnostics remain below SCIP's own saved
-bounds; nvs06 is already fast. There is no isolated-route benefit claim for
-SCIP. Discopt's $10^{-4}$ relative gap gives more room, but expected completions
-must be judged using the implemented augmentation's original-checked incumbent
-and ordinary proved bound. The accompanying memo records final local gate,
-bound, completion and off-check measurements separately from the earlier
-prototypes. Weaker final discopt bounds on batch0812\_nc and ex7\_2\_4 are
-performance losses at a fixed time budget, not evidence of invalid added rows.
-A stronger root relaxation can still produce a weaker final bound because node
-work and search change. Keep both models in the structural affected set for
-the prescribed decision run. Local times are diagnostic, not campaign speedup claims.
+The solver receives the augmented model and nothing else: no bound, point or status
+is published by the method itself. Its dual bounds are those of the solver's
+relaxation of the augmented model, and its incumbents pass the solver's checks of the
+original rows. By Lemma~\ref{logspace:denominator}, the adapters of
+Appendix~\ref{app:log-space-monomials} and Proposition~\ref{logspace:additive}, the
+added rows exclude no accepted physical realization, except for the points that
+Discopt's search tree accepts through its factorable lifting of a nonconvex model
+(Section~\ref{sec:log-space-monomials-implementation}), so a completed solve has the numerical meaning of an ordinary solve of
+the original model in that solver. The convexity of the added block does not make
+the retained original model convex, and an interrupted solve reports the solver's
+ordinary incumbent and bound. If a point that Discopt returns fails the source
+check, Discopt publishes neither the point nor a final bound.

@@ -30,6 +30,10 @@ make this work. The bound is published only together with the stored witness, af
 that the solver will close on it; otherwise only a paid bound is published. It refuses if the
 solver already holds an incumbent below m minus that epsilon.
 Partial bounds and derived cuts still pay their allowance or refuse.
+A feature may also rely on a premise that the baseline itself relies on in the same form, for
+example the MILP dual bound of the pinned HiGHS version, if the topic chapter states the premise
+and the version, the feature checks the version at run time and refuses on any other, and the
+feature still pays its allowance for everything outside the premise.
 
 ## 1. Where things live
 
@@ -605,7 +609,7 @@ Each topic lives in `report/topics/<topic>/` and has the same structure:
 6. **Decision:** the recommended outcome, the decision and the reasons, including possible
    reasons when there was no gain. An `off` chapter names which problems to switch the
    feature on for.
-7. **History:** a generated table, one row per earlier run.
+7. **History:** a generated table with every ledger row of the topic's features, the current one included.
 
 [report/README.md](report/README.md) gives the files of a topic, the section contents, the
 classification, the citation rules and the prose checks. Chapters not yet moved to this

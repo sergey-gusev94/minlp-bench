@@ -1,26 +1,7 @@
-\section{What the method does and why it should help}
+\subsection{Model class}
 
-Continuous allocations with demand balances and binary on/off links have a
-convex projected cost. Capped supports and pooled curvature expose this cost
-without weakening the original model's rows or objective checks. For SCIP,
-ordinary square feasibility must not prevent separating a violated perspective
-cut. For Discopt, a recognized rotated cone can supply a convex separation
-oracle and a convex route instead of a spatial relaxation. Both developments
-retain original-source feasibility and objective evaluation before an incumbent
-can be accepted or used as a cutoff.
-
-An affine support is one row per customer only when customer cost expressions
-are available; otherwise it sums all customers on one owned carrier. Pooling
-can strengthen the complete independent perspective relaxation because customers
-share the binaries. Neither finite-round closure nor a speedup follows from
-these exact inequalities. This topic concerns divisible continuous allocation,
-unlike the discrete labels in \texttt{onehot-transport-floor}.
-
-\section{Mathematics}
-
-\subsection{Source class and ownership}
-
-Let $z_i\in\{0,1\}$, and consider disjoint allocation variables with
+Let $z_i\in\{0,1\}$ open facility $i$, and let customer $j$ receive its demand from
+the open facilities through disjoint allocation variables,
 \begin{equation}\label{allocation-projection:source}
  \sum_{i\in I_j}x_{ij}=d_j,\qquad
  0\le x_{ij}\le u_{ij}z_i,\qquad
@@ -33,47 +14,87 @@ this contribution while retaining the entire remaining objective. A nonzero
 on-state baseline in a cost belongs in its opening coefficient, and a global
 constant belongs in the objective constant. No coefficient can pay for two
 allocation blocks. Positive weighted balances reduce to this notation by
-$y_{ij}=a_{ij}x_{ij}$ with $a_{ij}>0$, changing both caps and costs.
+$y_{ij}=a_{ij}x_{ij}$ with $a_{ij}>0$, changing both caps and costs. The same
+binary may control several arcs.
 
-Other rows may couple these variables and remain in the model. The following
-lower bounds survive such rows, but exact elimination does not. The retained allocation-bound theory specializes initially to positive quadratic costs
-$f_{ij}(x)=q_{ij}x^2$, affine
-remaining objective terms, and explicit affine balances and on/off links.
-A second admitted representation has private nonnegative carriers $t_{ij}$,
-positive cost $q_{ij}t_{ij}$ and rows $x_{ij}^2\le t_{ij}z_i$.
-For a stored row $a x^2-h t z\le0$ and objective coefficient $c_t$, require
-$a,h,c_t>0$. In the mathematics put $\bar t=(h/a)t$ and
-$q=c_ta/h$, so that $x^2\le\bar t z$ and $c_tt=q\bar t$.
-A normalized residual is the original row residual divided by $a$, with all
-coefficient and evaluation error charged outward. This is a symbolic change
-of units; implementations need not rescale the stored carrier column.
-The cone allocation-bound path must also contain the certified affine on/off link
-$x_{ij}\le u_{ij}z_i$ for every selected flow. A cone alone does not bound
-accepted off-flow when its carrier is unbounded. Carrier bounds and all
-additional carrier uses remain; no substitution deletes them. A general convex remainder in the objective needs separate ownership and
-is outside the initial gate.
-The SCIP perspective-only separation gate below can act on a positive owned
-square without an allocation block; it retains all source rows and costs.
+Other rows may couple these variables and remain in the model. The lower bounds
+below survive such rows, but exact elimination does not. The features specialize
+to positive quadratic costs $f_{ij}(x)=q_{ij}x^2$, affine remaining objective
+terms, and explicit affine balances and on/off links. A second written form has
+private nonnegative carriers $t_{ij}$, positive cost $q_{ij}t_{ij}$ and rows
+$x_{ij}^2\le t_{ij}z_i$. For a stored row $a x^2-h t z\le0$ and objective
+coefficient $c_t$, require $a,h,c_t>0$. In the mathematics put $\bar t=(h/a)t$
+and $q=c_ta/h$, so that $x^2\le\bar t z$ and $c_tt=q\bar t$. A normalized
+residual is the original row residual divided by $a$, with all coefficient and
+evaluation error charged outward. This is a symbolic change of units;
+implementations need not rescale the stored carrier column. A cone alone does not
+bound accepted off-flow when its carrier is unbounded, so the allocation bounds on
+the cone form also need the affine on/off link $x_{ij}\le u_{ij}z_i$ for every
+selected flow. Carrier
+bounds and all additional carrier uses remain; no substitution deletes them.
 
-Zero demands are omitted from the pure quadratic lower-bound producer: their
-cost remains nonnegative, including accepted-point flow leakage. Under exact
-nonnegative equality balances those flows are all zero. Zero caps are omitted
-from exact pricing and its Lipschitz constant; their possible accepted flow
-still enters the numerical allowances below. A positive demand with no usable arc is left to the
-ordinary solver. Negative demands, nonpositive quadratic coefficients, uncertain
-signs and unsupported ownership cause refusal. The same binary may control
-several arcs; their reciprocal and support coefficients add. A selected flow
-without a certified binary on/off link causes the initial implementation to
-refuse that block. The theory can also treat an always-available arc as a
-constant opening of one, but that extension is not an implicit detection rule.
-For pure quadratic costs, lower balances $\sum_i x_{ij}\ge d_j\ge0$ also
-support the reciprocal bound and nonnegative-price supports: surplus demand
-cannot reduce a nonnegative increasing cost. Exact block minimization then
-attains equality when feasible. The allocation recognizer studied in the prototypes requires
-equalities; a lower-balance extension must enforce $\lambda_j\ge0$ and its
-accepted residual contract explicitly.
+Zero demands contribute nothing to the quadratic lower bounds: their cost
+remains nonnegative, including accepted-point flow leakage, and under exact
+nonnegative equality balances those flows are all zero. A positive demand with no
+usable arc makes the block infeasible. For pure quadratic costs, lower balances
+$\sum_i x_{ij}\ge d_j\ge0$ also support the reciprocal bound and the price
+supports below with nonnegative prices: surplus demand cannot reduce a
+nonnegative increasing cost, and exact block minimization attains equality when
+feasible. An always-available arc can be treated as a constant opening of one.
 
-\subsection{Fixed openings and exactness limits}
+The MINLPLib family \texttt{squfl} has this form with unit demands, unit balance
+and link coefficients, and no other uses of the flows. Each of its 14 models is
+written twice: with the squares in the objective, and as a \texttt{persp} twin with
+cone rows and priced carriers. The models have 10--40 openings, 25--150 customers
+and 250--4500 arcs.
+
+\subsection{Perspective cuts on owned squares}
+
+For $0\le x\le uz$, $z\in\{0,1\}$, and a square epigraph $w\ge x^2$,
+\begin{equation}\label{allocation-projection:squarecut}
+ w\ge 2rx-r^2z\qquad(r\in\mathbb R)
+\end{equation}
+is valid: at $z=1$ its slack is at least $(x-r)^2$, and at $z=0$ the link
+forces $x=0$. For $0<z\le1$ the strongest such tangent at a query has
+$r=x/z$, subject to finite reference bounds. More generally, a convex $f$ with
+$f(0)=0$ and subgradient $g\in\partial f(r)$ gives $w\ge gx+(f(r)-gr)z$ for an
+owned on/off cost. At an open label this is the subgradient inequality; at a
+closed label its right side is zero.
+
+A point can satisfy $w\ge x^2$ and violate
+\eqref{allocation-projection:squarecut}. For example $x=z=1/2$, $w=1/4$
+satisfies the ordinary square but requires $w\ge1/2$ in perspective form.
+A separator that generates perspective cuts only for terms whose ordinary
+relaxation is violated therefore never removes this point. The SCIP feature
+tests the violation of \eqref{allocation-projection:squarecut} itself. The cut
+adds no checked row and leaves the objective unchanged.
+
+\subsection{The rotated cone}
+
+For $a,h>0$ and $t,z\ge0$,
+\begin{equation}\label{allocation-projection:normcone}
+ ax^2\le htz\quad\Longleftrightarrow\quad
+ \sqrt{4ax^2+(ht-z)^2}\le ht+z.
+\end{equation}
+The difference of the squared sides is $4(htz-ax^2)$ and the right side
+is nonnegative. The norm minus its affine right side is convex, although
+$ax^2-htz$ has an indefinite Hessian. Recognizing this set as convex must supply
+the norm's supporting rows; tangents of the indefinite polynomial are not
+valid global convex supports. At a zero norm use a valid norm subgradient,
+including the zero vector, without dividing by its magnitude.
+
+Rewriting a plain model into this cone form, so that a cone handler applies,
+replaces $qx^2$ by $qt$ with $x^2\le tz$ and $t\ge0$. This is an objective-epigraph
+equivalence at binary openings with a verified off link, but tolerances break it.
+With $q=2^{40}$ and $x=2^{-12}$, a carrier $t=0$, $z=1$ violates the cone by only
+$2^{-24}$ while underpricing the source cost by $65536$. A check of the original
+square cost row rejects that point; a check of the cone row alone accepts it.
+A cancelling affine objective term makes relative-error tests on positive carrier
+costs insufficient too, and recomputing the source objective after the solve
+cannot undo a bad incumbent or an invalid cutoff. No feature therefore
+replaces the checked source objective or relaxes its original row test.
+
+\subsection{Fixed openings}
 
 For $q_i>0$, fixed open set $S$ and demand $d>0$, weighted Cauchy--Schwarz gives
 \begin{equation}\label{allocation-projection:reciprocal}
@@ -97,9 +118,10 @@ Indeed these coordinates minimize $q_ix_i^2-2ax_i$ on their intervals;
 summing the scalar inequalities proves optimality. Strict convexity proves
 uniqueness. The root exists by continuity, including full saturation; at full
 saturation any sufficiently large price works. Sorting the breakpoints $q_iu_i$
-finds a root by affine interpolation. Zero denominators are skipped, equal
-breakpoints are processed together and breakpoint roots are allowed.
-No subset enumeration is needed to price a fixed opening vector.
+finds a root by affine interpolation (water filling), in $O(|S|\log|S|)$ time for
+the sort and linear time for the scan. Zero denominators are skipped, equal
+breakpoints are processed together and breakpoint roots are allowed. No subset
+enumeration is needed to price a fixed opening vector.
 
 \subsection{The capped perspective projection}
 
@@ -112,20 +134,25 @@ A zero opening forces zero flow and contributes zero. The value is infinite
 outside $\sum_i u_{ij}z_i\ge d_j$. On binary openings it is the exact capped
 fixed-set cost without extra rows, and is a lower bound with extra rows.
 
-Put $H_{ij}(\lambda)=\max_{0\le y\le u_{ij}}
-\{\lambda y-f_{ij}(y)\}$. Then
+\begin{proposition}\label{allocation-projection:prop-dual}
+Put $H_{ij}(\lambda)=\max_{0\le y\le u_{ij}}\{\lambda y-f_{ij}(y)\}$. For every
+$z\ge0$,
 \begin{equation}\label{allocation-projection:dual}
  P_j(z)=\sup_{\lambda\in\mathbb R}
  \left\{\lambda d_j-\sum_i z_iH_{ij}(\lambda)\right\}.
 \end{equation}
-To prove weak duality, sum $z_if_{ij}(x_i/z_i)\ge
-\lambda x_i-z_iH_{ij}(\lambda)$. For equality, with $z$ fixed the feasible
-allocation box is compact and its convex cost is continuous. Its value as a
-function of demand, extended by infinity, is proper, closed and convex.
-Conjugacy gives its biconjugate, exactly the supremum in
-\eqref{allocation-projection:dual}. This proves equality even at domain
-endpoints where a finite maximizing price need not exist for a general cost.
-It does not assume a Slater point at full saturation.
+\end{proposition}
+
+\begin{proof}
+For weak duality, sum $z_if_{ij}(x_i/z_i)\ge\lambda x_i-z_iH_{ij}(\lambda)$. For
+equality, with $z$ fixed the feasible allocation box is compact and its convex cost
+is continuous. Its value as a function of demand, extended by infinity, is proper,
+closed and convex. Conjugacy~\cite[Theorem~12.2]{rockafellar1970convex} gives its
+biconjugate, which is exactly the supremum
+in \eqref{allocation-projection:dual}. This proves equality even at domain
+endpoints where a finite maximizing price need not exist for a general cost, and
+it does not assume a Slater point at full saturation.
+\end{proof}
 
 Consequently every price gives the globally valid affine cut
 \begin{equation}\label{allocation-projection:support}
@@ -162,835 +189,201 @@ Replacing the capped relaxation by the reciprocal loses information.
 Conversely, the complete bank of \eqref{allocation-projection:support} has
 exactly the capped perspective projection. It cannot exceed the separable
 capped perspective relaxation. With appropriate cost carriers it can deliver
-that projected information with fewer rows than an arc-tangent bank. A small
-aggregate support bank need not reach that relaxation; neither its convergence
-rate nor a speed advantage follows from the complete-bank identity.
-Summing arc cuts at the optimizing per-customer price proves this equivalence;
-independent finite tangent banks need not contain those prices.
+that projected information with fewer rows than a bank of arc tangents. Summing
+arc cuts at the optimizing per-customer price proves this equivalence;
+independent finite tangent banks need not contain those prices. A small aggregate
+support bank need not reach that relaxation, and neither its convergence rate nor
+a speed advantage follows from the complete-bank identity. On the plain
+\texttt{squfl} models, whose objective has a single carrier for all customers,
+eight rounds of aggregate supports, computed outside the solver from all-open and
+covering-LP starts, can remain weaker than SCIP's ordinary root bound.
 
-\subsection{Pooled reciprocal remainder}
+Because customers share the binaries, the projection admits cuts stronger than
+the separable perspective relaxation. Appendix~\ref{app:allocation-projection}
+proves a pooled reciprocal remainder: at an anchor $v$, the gap between $F$ and
+its tangent at binary points of a face is at least $(z_I-v_I)^TG(z_I-v_I)$ for a
+Gram matrix $G$ \eqref{allocation-projection:gram}, and any jointly certified nonnegative
+diagonal $D$ with $G-D\succeq0$ turns this remainder into an affine cut through
+$(z_i-v_i)^2=(1-2v_i)z_i+v_i^2$ \eqref{allocation-projection:pooled}. On a
+three-customer example with unit opening costs, the perspective optimum is three
+and the pooled cut raises the bound to $3+3/64$. The appendix also gives a
+version for any finite price with active caps
+\eqref{allocation-projection:caprem}, dual supports for shared capacities and
+integer aggregate directions. No merged feature generates these cuts.
 
-Fix a binary face, let $I$ be its free coordinates and $U$ its upper corner.
-Choose an anchor $v$ in that face with positive customer denominators. Define
-\begin{equation}\label{allocation-projection:gram}
- G=\sum_j\frac{d_j^2 a_{jI}a_{jI}^T}{s_j(v)^2s_j(U)}.
+\subsection{Exact projection of private allocation}
+
+Suppose every flow belongs to exactly one demand balance, one on/off link and
+its own positive square cost, and has no other occurrence. Suppose every other
+variable is an opening binary, a fixed constant or a private continuous cost
+carrier, and the remainder consists of affine opening rows and affine opening fees.
+Capacities shared between customers, other flow balances and position variables
+are outside this class. These conditions describe a whole model; inside an
+arbitrary MINLP they do not permit elimination.
+
+For weighted balances write $\sum_{e\in E_j}a_ex_e=d_j$, with $a_e,d_j>0$,
+$0\le x_e\le u_eb_{s(e)}$, $u_e>0$, and cost $q_ex_e^2$, $q_e>0$, where $s(e)$ is
+the opening of arc $e$. An own upper bound $B_e$ changes the on-state cap to
+$u_e=\min(B_e,\bar u_e)$, where $\bar u_e$ is the link coefficient. This
+replacement is exact at binary labels but not at fractional openings. Several arcs
+may share an opening. Missing arcs need no variable. Let $Y\subseteq\{0,1\}^F$
+contain the retained opening rows and define
+\[
+ V_j(b)=\min\left\{\sum_{e\in E_j}q_ex_e^2:
+      \sum_ea_ex_e=d_j,\quad0\le x_e\le u_eb_{s(e)}\right\}.
+\]
+The value is infinite if $\sum_ea_eu_eb_{s(e)}<d_j$. Otherwise a unique
+minimizer exists, by compactness and strict convexity.
+
+\begin{proposition}\label{allocation-projection:prop-master}
+Under the privacy conditions above, the model has the same optimal value as
+\begin{equation}\label{allocation-projection:master}
+ \min_{b\in Y}\ c_0+f^Tb+\sum_jV_j(b),
 \end{equation}
-For every feasible binary vector on the face,
-\begin{equation}\label{allocation-projection:remainder}
- F(z)\ge F(v)+\nabla F(v)^T(z-v)+(z_I-v_I)^TG(z_I-v_I).
+and the minimizers of the blocks at an optimal $b$ recover an optimal solution.
+\end{proposition}
+
+\begin{proof}
+Privacy makes the flow feasible set at fixed $b$ a Cartesian product of the
+customer blocks. Taking minimizers in each factor proves both inequalities between
+the optimal values and supplies recovery.
+\end{proof}
+
+Dropping any further flow occurrence invalidates this equality, even though a
+lower bound can survive it. Two cost representations also admit this exact
+reduction. A continuous $t_e\ge0$, unbounded above, with positive price $c_e$ and
+private row $h_ex_e^2-k_et_eb_{s(e)}\le0$, $h_e,k_e>0$, has effective coefficient
+$q_e=c_eh_e/k_e$. The selector must be the link's selector. At an open label
+minimize $t_e$ to $(h_e/k_e)x_e^2$; at a closed label the link forces zero
+flow and the optimal carrier is zero. An integer carrier or a positive carrier
+lower bound invalidates this argument. A private continuous aggregate carrier
+$\theta\ge\sum_eq_ex_e^2$, with positive price and no finite upper bound,
+can be eliminated only if its lower bound is certified nonbinding; for these
+nonnegative costs $\underline\theta\le0$ suffices. Any extra carrier use
+prevents elimination. An objective carrier and a fixed objective-constant column
+created by the model reader must be authenticated and mapped back, not silently
+removed from the source problem.
+
+For the quadratic block the weighted price function is
+\[
+ H_e(\lambda)=\max_{0\le v\le u_e}(\lambda a_ev-q_ev^2)=
+ \begin{cases}
+ 0,&\lambda\le0,\\
+ (\lambda a_e)^2/(4q_e),&0\le\lambda a_e\le2q_eu_e,\\
+ \lambda a_eu_e-q_eu_e^2,&\lambda a_e\ge2q_eu_e.
+ \end{cases}
+\]
+Thus the capped perspective master, with $\tau_j$ the cost carrier of customer $j$,
+has rows $\tau_j\ge\lambda d_j-\sum_eH_e(\lambda)b_{s(e)}$ and capacity rows
+$\sum_ea_eu_eb_{s(e)}\ge d_j$. Proposition~\ref{allocation-projection:prop-dual}
+also applies with weights: the value as a function of demand is closed and convex,
+and its conjugate is the sum of the scalar conjugates. It needs no strict interior
+point at a closed arc or a saturated block. Sorting the breakpoints
+$2q_eu_e/a_e$ and solving the affine balance between successive breakpoints
+computes a price, in $O(n\log n)$ time for a block with $n$ arcs. At full saturation
+choose a finite endpoint price. All
+arithmetic on stored dyadics can be rational; an approximate price is only a
+proposal and remains valid after its conjugates are certified.
+
+If $a_eu_e\ge d_j$ for every arc, every nonempty available set has
+\[
+ S_j(b)=\sum_e(a_e^2/q_e)b_{s(e)},\qquad
+ V_j(b)=d_j^2/S_j(b),\qquad
+ x_e=\frac{d_ja_e}{q_eS_j(b)}\quad(b_{s(e)}=1).
+\]
+Substitution proves balance, cost and the cap test $a_ex_e\le d_j$.
+This reciprocal identity holds at binary points only. At fractional openings it is
+not the capped perspective value, as the example with values $50.5$ and $200/101$
+above shows, so fractional separation must retain caps.
+
+\subsection{A paid root bound}
+\label{allocation-projection:sec-paid}
+
+Equation~\eqref{allocation-projection:master} is an identity for exact points.
+A partial bound published to the ordinary solve must hold for every point that
+the solver accepts within its tolerances (a \emph{paid} bound,
+Section~\ref{sec:numerical-safety-publication}). The master feature therefore
+builds a projected lower model that contains every accepted source point, and
+bounds that model.
+
+Let $b_i\in\{0,1\}$ be the exact label of a source selector $y_i$ with
+$|y_i-b_i|\le\eta_i<1/2$, and let $[\ell_i^s,v_i^s]$, $s\in\{0,1\}$, be the
+intersection of this band with the accepted box of $y_i$. Source row and evaluation
+certificates give, for each state, a finite flow interval $-n_e\le x_e\le U_e^s$, a
+lower demand $d_j-\delta_j$, a lower cost $g_e^s(x_e)$ for each arc and state
+\eqref{allocation-projection:statecost}, and an objective constant $c_0^-$ and
+opening fees $f_i^-$ that pay the objective's evaluation error and the selector
+bands. Appendix~\ref{app:allocation-projection} derives these quantities. Every
+accepted source point maps into the lower model with objective
+$c_0^-+(f^-)^Tb+\sum_j\Psi_j(b)$, where $\Psi_j(b)$ minimizes the state costs over
+the widened intervals at the lower demand. For state $s$ define
+\[
+ H_e^s(\lambda)=\max_{-n_e\le x\le U_e^s}
+                   \{\lambda a_ex-g_e^s(x)\}.
+\]
+For any $\lambda\ge0$, lower demand and scalar conjugacy imply
+\begin{equation}\label{allocation-projection:statecut}
+ \tau_j\ge\lambda(d_j-\delta_j)
+       -\sum_e\{(1-b_{s(e)})H_e^0(\lambda)
+                           +b_{s(e)}H_e^1(\lambda)\}.
 \end{equation}
-Indeed $1/s-1/r+(s-r)/r^2=(s-r)^2/(r^2s)$, and
-$0<s_j(z)\le s_j(U)$. Apply this identity to each customer and sum.
-This is an anchor remainder bound, not a uniform Hessian bound.
+The nonnegative sign is essential for a lower demand. Closed-state intercepts
+must remain. Each clipped-quadratic conjugate is certified by its interval
+endpoints, its quadratic stationary point and the flat-region endpoints.
+Rational square-root enclosures certify the last candidates. A proposal without
+an upper conjugate certificate contributes no cut.
 
-If $D=\operatorname{diag}(\delta_i)\ge0$ and $G-D\succeq0$, the binary identity
-$(z_i-v_i)^2=(1-2v_i)z_i+v_i^2$ gives the affine cut
-\begin{equation}\label{allocation-projection:pooled}
- \theta\ge F(v)+\nabla F(v)^T(z-v)+
-            \sum_{i\in I}\delta_i\bigl((1-2v_i)z_i+v_i^2\bigr).
+These rows project the relaxation obtained by convexifying each arc's two
+states with masses $1-b_i,b_i$, then imposing demand. Compact flow intervals
+make its demand-value function closed; conjugacy gives the full price family.
+This is the statewise perspective relaxation. It is not the convex hull of a
+customer or of the whole binary model: shared selectors and demand coupling
+can leave a convex-hull gap.
+
+Summing the certified rows at finite prices produces
+$K+\sum_i r_ib_i$ as an objective minorant, with
+\[
+ K=c_0^-+\sum_j\Bigl(\lambda_j(d_j-\delta_j)-\sum_{e\in E_j}H_e^0(\lambda_j)\Bigr),\qquad
+ r_i=f_i^--\sum_j\sum_{e\in E_j:s(e)=i}(H_e^1(\lambda_j)-H_e^0(\lambda_j)).
+\]
+Minimizing this affine function over the binary box gives the root bound
+\begin{equation}\label{allocation-projection:boxbound}
+ L=K+\sum_i\min(0,r_i).
 \end{equation}
-All curvature corrections share this single matrix budget. Summing independently
-maximal diagonal or rank-one corrections without checking their sum is invalid.
-The correction at the anchor is $\sum_i\delta_iv_i(1-v_i)$.
-
-Pooling can be essential. A rank-one matrix $aa^T$ with at least two positive
-coordinates admits no nonzero nonnegative diagonal minorant: a kernel vector
-supported on any selected pair disproves a positive entry. In contrast, the
-sum in \eqref{allocation-projection:gram} is positive definite whenever its
-positive-weight reciprocal rows span the free coordinate space. A singular
-matrix can still fund a selected direction, but cannot fund a coordinate that
-is nonzero in one of its kernel vectors.
-
-A simple certificate for a positive definite $G$ uses $M=G^{-1}$,
-$s_i=M_{ii}$ and
-\[
- r=\min\left\{|I|,\max_i\frac{\sum_k|M_{ik}|}{s_i}\right\},
- \qquad \delta_i=1/(r s_i).
-\]
-To verify it, $S^{-1/2}MS^{-1/2}$, with $S=\operatorname{diag}(s_i)$,
-has trace $|I|$ and is similar to $S^{-1}M$. Its largest eigenvalue is bounded
-by both the trace and the absolute row-sum bound $r$. Therefore
-$D^{1/2}MD^{1/2}\preceq I$, equivalently $D\preceq G$.
-The alternative single-coordinate budget $\delta_i=1/M_{ii}$ is valid by
-metric Cauchy--Schwarz, with every other diagonal entry zero; choose between
-these proposals by their anchor
-corrections. A floating inverse proposes coefficients only. Publication still
-requires the independent matrix check below.
-
-\paragraph{Strict strength beyond separate perspectives.}
-Take three unit-demand customers, three openings and reciprocal rows given by
-$A=I+\boldsymbol{1}\boldsymbol{1}^T$, with unit caps and $q_{ij}=1/A_{ji}$.
-At $v=(1/2,1/2,1/2)$, all denominators are two. The allocations
-$x_{ij}=A_{ji}/4$ meet their caps and attain total perspective cost $3/2$.
-With unit opening costs, the perspective optimum is three: the reciprocal
-tangent gives $\theta+\sum_i z_i\ge3$ and this point attains it.
-Since $A^TA=I+5\boldsymbol{1}\boldsymbol{1}^T$,
-$G=A^TA/16\succeq I/16$. The pooled row is
-$\theta+\sum_i z_i\ge3+3/64$, a strict improvement.
-Each customer's candidate also belongs to its complete independent integer
-cost hull: mix its favored singleton and the complementary two-open set
-equally, using their true optimal allocations. Thus independent customer cuts
-alone need not supply this shared-binary correction. This is a constructed
-relaxation example, not a native performance prediction.
-
-\subsection{Cap-active remainder, general demands and costs}
-
-For quadratic costs choose any finite price $\lambda_j\in\mathbb R$, not
-necessarily optimal at an anchor. Put
-\[
- \rho_{ij}=\min(u_{ij},\max(0,\lambda_j/(2q_{ij}))),\quad
- T_j(z)=\lambda_jd_j-\sum_i z_iH_{ij}(\lambda_j),\quad
- S_j=\sum_{i:u_{ij}>0} U_i/q_{ij}>0.
-\]
-For every $0\le z\le U$,
-\begin{equation}\label{allocation-projection:caprem}
- P_j(z)\ge T_j(z)+\frac{(d_j-\rho_j^Tz)^2}{S_j}.
-\end{equation}
-Indeed let $D_j(\lambda;z)=\lambda d_j-\sum_i z_iH_{ij}(\lambda)$.
-The conjugate derivative is
-$H'_{ij}(\lambda)=\min(u_{ij},\max(0,\lambda/(2q_{ij})))$,
-with Lipschitz constant $1/(2q_{ij})$, or zero on a zero-cap arc.
-Thus $D_j'$ has Lipschitz constant at most $S_j/2$. Integration gives
-$D_j(\lambda+h;z)\ge D_j(\lambda;z)+D_j'(\lambda;z)h-S_jh^2/4$.
-Choose $h=2D_j'/S_j$ and take the dual supremum. Prices are unrestricted,
-so the step can cross any cap breakpoint. This proves
-\eqref{allocation-projection:caprem} without an anchor-balance premise.
-
-For any anchor $v$, put $e_j=d_j-\rho_j^Tv$ and $y=z-v$. Expanding the square
-and summing gives the baseline
-\[
- B(z)=\sum_j\left(T_j(z)+e_j^2/S_j-2e_j\rho_j^T(z-v)/S_j\right)
-\]
-and remainder $(z_I-v_I)^TG_{\rm cap}(z_I-v_I)$, where
-$G_{\rm cap}=\sum_j\rho_{jI}\rho_{jI}^T/S_j$ on a fixed binary face.
-For a jointly certified $D\ge0$ with $G_{\rm cap}-D\succeq0$, publish
-$\theta\ge B(z)+\sum_{i\in I}\delta_i((1-2v_i)z_i+v_i^2)$.
-All terms, including $e_j$, are recomputed from the chosen stored finite price.
-Price approximation can affect strength but cannot invalidate the row.
-
-An optimizing price makes $e_j=0$. If it also leaves every usable arc uncapped,
-this reduces exactly to \eqref{allocation-projection:gram}. Otherwise neither
-pooled bank is asserted to dominate the other. At a saturated anchor use the
-smallest maximizing quadratic price from the breakpoint scan; any finite
-choice, including a rounded one, remains valid by the same formula.
-
-The proof also permits $qx^2+cx$, using
-$\rho=\operatorname{clip}((\lambda-c)/(2q),0,u)$.
-The zero-demand omission and increasing-cost lower-balance extension require
-$c\ge0$, or a separate treatment of the linear contribution and its accepted
-leakage; they are not claimed for $c<0$. The initial implementation uses pure
-squares only. For $m_{ij}$-strongly convex costs, conjugate derivatives are
-$1/m_{ij}$-Lipschitz and the denominator becomes
-$2\sum_i U_i/m_{ij}$. Convexity alone supplies supports but no positive uniform
-quadratic remainder by this argument. General costs are theoretical extensions.
-
-\subsection{Shared capacities and other extensions}
-
-Shared rows $\sum_jx_{ij}\le C_i z_i$ leave all preceding lower cuts valid,
-but usually make the customerwise fixed-set value inexact. A stronger dual
-support, for $\mu_i\ge0$, is
-\[
- \theta\ge\sum_j\lambda_jd_j-
-  \sum_i z_i\left(\mu_i C_i+\sum_j H_{ij}(\lambda_j-\mu_i)\right).
-\]
-Add $\mu_i(\sum_jx_{ij}-C_iz_i)\le0$ to the cost, dualize demand and minimize
-each scalar on-state interval to prove the displayed sign and inequality.
-Optimizing these prices is extra work; it is not a closed-form reciprocal.
-Additional arbitrary coupling can be omitted for a bound but cannot be omitted
-for reconstruction or an exact reformulation.
-
-Integer aggregate directions can replace diagonal entries if
-$G-\sum_\ell\eta_\ell c_\ell c_\ell^T\succeq0$ with integer $c_\ell$
-and \emph{nonnegative} multipliers $\eta_\ell\ge0$. Every proposal and
-certificate path must check this sign before multiplying a square lower bound.
-For $\xi=c_\ell^Tv_I$ and $k=\lfloor\xi\rfloor$ use
-\[
- (c_\ell^Tz_I-\xi)^2\ge
- (2k+1-2\xi)c_\ell^Tz_I+\xi^2-k(k+1).
-\]
-The difference is $(c_\ell^Tz_I-k)(c_\ell^Tz_I-k-1)\ge0$.
-This proves validity but supplies no cheap useful direction. Normal-form,
-graph-parity and approximate graph-template producers, or specialized sharp
-cap-pattern coefficients, are deferred until a native violation justifies
-their extra recognition and numerical contracts. They are not prerequisites
-for the projection or diagonal method.
-
-\section{Perspective separation with the original model checked}
-
-\subsection{SCIP: separate the missing violation}
-
-For $0\le x\le uz$, $z\in\{0,1\}$, and a square epigraph $w\ge x^2$,
-\begin{equation}\label{allocation-projection:squarecut}
- w\ge 2rx-r^2z\qquad(r\in\mathbb R)
-\end{equation}
-is valid: at $z=1$ its slack is at least $(x-r)^2$, and at $z=0$ the link
-forces $x=0$. For $0<z\le1$ the strongest such tangent at a query has
-$r=x/z$, subject to finite reference bounds. This avoids introducing a new
-checked product row or changing the objective.
-
-More generally, a convex $f$ with $f(0)=0$ and subgradient $g\in\partial f(r)$
-gives $w\ge gx+(f(r)-gr)z$ for an owned on/off cost. At an open label this is
-the subgradient inequality; at a closed label its right side is zero.
-Thus the missing-violation principle concerns convex separable on/off costs,
-although the initial recognizer and accepted-point certificate specialize to
-positive squares.
-
-A point can satisfy $w\ge x^2$ and violate
-\eqref{allocation-projection:squarecut}. For example $x=z=1/2,w=1/4$
-satisfies the ordinary square but requires $w\ge1/2$ in perspective form.
-The existing SCIP call chain has three relevant gates:
-\texttt{consSepa} can skip when no original nonlinear constraint is violated;
-\texttt{enforceExpr} skips an expression with no original auxiliary violation;
-and \texttt{nlhdlrEnfoPerspective} requires a below-violation against another
-handler's square value. Thus ordinary feasibility can suppress exactly the
-perspective-only gap. The supplemental pass must precede those gates and judge
-the perspective row's own violation, not merely remove one inner test.
-
-The implemented gate requires a current checked global diagonal-cost epigraph
-$\sum_k q_kx_k^2-v\le0$, $q_k>0$, with zero constant and a positively priced
-carrier $v$. A bounded original-expression walk must also certify that the
-original checked cost is a positive diagonal sum using the same carrier, and
-that every current term has the same unaggregated original variable and a
-coefficient no larger than its original coefficient. Unmatched nonnegative
-original costs may be dropped. Cross products, cancellation, an aggregated
-carrier, and a square introduced through a tolerated equality are refused.
-Thus current ownership cannot silently import an uncertified premise. Both
-the cost and link rows must be nonmodifiable. Each selected continuous $x$ has an original checked unit affine
-link $x-uz\le0$, finite $u>0$, original lower bound at least zero, and a declared binary domain for
-$z$. Weak implied integrality of a continuous selector is insufficient. Original-to-current maps must remain active and unaggregated. The square
-auxiliary $w$ must be generated internally: a public carrier or an auxiliary
-with an original-variable representative is refused. Its natural lift is the
-stored evaluation of $x^2$. No separate source-row residual is needed on this
-free lift; the source cost and its candidate checker remain unchanged. The
-three variables must already have column objects (COLUMN status); they need not
-belong to the current LP. An empty pass creates no column objects.
-
-The row certificate protects the solver's accepted premise points, not only
-exact links. Let $\epsilon$ be SCIP's feasibility tolerance and let $\tau$ be
-an upward enclosure of $\epsilon+64\epsilon_{\rm mach}$. Reading the original
-linear/varbound checker gives the conservative bounds
-\[
- L=\frac{\tau[1+u(1+\tau)]}{1-\tau},\qquad
- U=\frac{u(1+\tau)^2+\tau}{1-\tau}.
-\]
-Here $|x|\le L$ at a closed label and $|x|\le\max(U,L)$ at either accepted
-label. To see the first bound, enclose the unit-link evaluation and its
-relative maximum-term test by
-$x\le u\tau+\tau(1+|x|+u\tau)$, and include the accepted negative lower-bound
-allowance. The same inequality with $z\le1+\tau$ gives the second bound.
-All arithmetic uses outward intervals; $\tau\ge1/2$, overflow or a SCIP-infinite
-allowance refuses. The natural square lift satisfies
-$w\ge x^2-\gamma$, with
-$\gamma=64(N+1)\epsilon_{\rm mach}[1+\max(U,L)^2]$ rounded upward,
-where $N\ge1$ is the counted source-cost recognition work for that owner.
-This widens the local square-evaluation enclosure to cover the source cost's
-owned arithmetic. The source walker has depth at most 64 and each monomial
-uses at most 16 stack entries; all visits share the recognition budget.
-
-Rows are nonmodifiable. Before storage, multiply large rows by an exact
-power of two $\sigma\le1$ so their largest coefficient is at most two;
-rows already in that range keep $\sigma=1$. SCIP can drop tiny row terms or
-round coefficients while flushing row extensions. Therefore certify the
-actual stored row $\sigma a x+\sigma b z-\sigma w+c\le R$, after flushing.
-Refuse any other column or any coefficient of $w$ different from $-\sigma$.
-Recover $a,b$ from stored coefficients by exact power-of-two division.
-A valid outward right side is
-\[
- R=\sigma\bigl(\max\{a^2/4+b+|b|\epsilon,\ |a|L+|b|\epsilon\}+\gamma\bigr)+c.
-\]
-At the open label, $ax-x^2\le a^2/4$; at the closed label use $w\ge-\gamma$
-and $|x|\le L$. The selector error costs $|b|\epsilon$ in both cases.
-These arguments hold for the stored coefficients themselves, including
-omitted terms. An infinite interval bound is refused before scaling; scaling
-cannot turn an unavailable certificate into a finite one.
-The proposal sets $a\approx2r$ and
-$b\approx2rL-r^2$, rather than paying the closed-state allowance uniformly.
-Ignoring stored rounding, this is
-$w\ge2rx-r^2z-2rL(1-z)-|b|\epsilon-\gamma$.
-The open and closed ideal-label sides then coincide at $2rL$; the actual
-stored-row certificate remains the authority. Thus open labels do not pay
-closed-state flow leakage. The reference is clipped to $[0,u]$. Set the certified side, read it back, and refuse any downward
-change before testing efficacy. No carrier upper bound is used.
-
-The pass executes in \texttt{consSepa} before the three ordinary-violation
-gates. A successful pass still allows ordinary nonlinear separation in the
-same call; only a cutoff returns immediately. Native nonlinear-handler
-participation and enforcement flags are unchanged. In particular the new
-pass claims no enforcement callback. Original rows, objective checks, and
-ordinary perspective enforcement continue to own feasibility.
-
-\subsection{Why the checked cone rewrite is rejected}
-
-The exact-real replacement $qx^2\mapsto qt$, $x^2\le tz$, $t\ge0$ is an
-objective-epigraph equivalence at binary openings with a verified off link.
-It is not a general numerical safety contract. With $q=2^{40}$ and
-$x=2^{-12}$, a carrier $t=0,z=1$ violates the cone by only $2^{-24}$ while
-underpricing the source cost by $65536$. The source cost row rejects that
-candidate; the unprotected checked-cone replacement accepts it. A cancelling
-affine objective term makes relative-error tests on positive carrier costs
-insufficient too. Recomputing the source objective only after solving cannot
-undo a bad incumbent or an invalid cutoff.
-
-Accordingly, no selected feature replaces the checked source objective or
-relaxes its original row test. The saved cone ``optimal'' statuses cannot be
-counted as plain-model improvements when their final bound is below a bound
-the plain model already established. Use root bounds, time to a common fixed
-bound, and final proved bounds against the same source objective instead.
-
-Redundant cones with separation enabled but checking, enforcement and
-propagation disabled remain a possible source-preserving alternative. The
-saved experiment did not test those flags: writing and reloading CIP restored
-all three. Its numbers describe checked redundant cones and do not establish
-that a genuinely separation-only implementation stalls. That alternative is
-not selected because the native supplemental pass uses existing auxiliaries,
-needs no new cone representation or carriers, and directly fixes the verified
-call-chain omission. This is an implementation choice, not a measured rejection
-of the untested alternative. A private \texttt{nlobjvar}, if ever substituted,
-would require SCIP multi-aggregation with original-space reconstruction; it
-cannot simply be removed. This feature does neither: the direct-objective
-layout choice is withdrawn, and the original carrier stays in place.
-
-\subsection{Discopt: a convex cone oracle, not a convexity claim about a polynomial}
-
-For $a,h>0$ and $t,z\ge0$,
-\begin{equation}\label{allocation-projection:normcone}
- ax^2\le htz\quad\Longleftrightarrow\quad
- \sqrt{4ax^2+(ht-z)^2}\le ht+z.
-\end{equation}
-The difference of the squared sides is $4(htz-ax^2)$ and the right side
-is nonnegative. The norm minus its affine right side is convex, although
-$ax^2-htz$ has an indefinite Hessian. Recognizing this set as convex must supply
-the norm's supporting rows; tangents of the indefinite polynomial are not
-valid global convex supports. At a zero norm use a valid norm subgradient,
-including the zero vector, without dividing by its magnitude.
-
-The implementation recognizes a narrower complete scalar model: an affine
-minimization objective, affine rows, and canonical $ax^2-htz\le0$ (or the
-reversed orientation), with $a,h>0$, continuous $x,t$, binary $z$, original
-$t\ge0$, and a positive objective coefficient on $t$. A carrier has no affine
-row uses. Other discrete domains, nonlinear remainders, duplicate or cancelling
-monomials, parameters, vector variables and builder-only rows refuse. Sparse
-polynomials are checked as exact fractions of stored dyadics, under two million
-work units and 4096-bit intermediates. Canonical monomials have at most one
-nonunit stored coefficient. This restriction also bounds evaluation error.
-All source flow magnitudes need a finite certificate from declared bounds or
-an actual two-term affine link. No allocation balances are required.
-
-The caller's model is unchanged. An exact norm model supplies primal search,
-with the native tape's finite zero subgradient at the apex. A separate convex
-outer model supplies domain propagation and certified bounds. Both internal
-models preserve column names and order. An original-source evaluator checks
-finite bounds, rows and objective before every explicit or implicit incumbent
-update. Postsolve polishing is checked again, recosted, and cannot replace a
-verified incumbent by an invalid point. Constraint multipliers of split or
-replaced rows are withheld. A failed node or a missing/nonfinite bound is
-abstention, never infeasibility; no claimed optimal status survives an open
-certified gap or a missing incumbent.
-
-Let $\rho=10^{-4}$ and $\nu=10^{-6}$ be the actual native absolute row and
-box tolerances. The native distance cap can only shrink this accepted set.
-The native integer test has $|z-b|\le\eta=10^{-5}$. Let
-$\gamma=16(N+1)\epsilon_{\rm mach}<1/2$, where $N$ counts the canonical
-expression operations, and certify $|x|\le X$. The two-monomial source row
-then implies, for a finite accepted evaluation,
-\[
- ax^2-htz\le g,\qquad
- g=\frac{\rho+\gamma(1+2aX^2)}{1-\gamma}.
-\]
-Indeed if the exact residual is positive and $htz\ge0$, its positive square
-term is at most $aX^2$ and its product term is no larger; if $htz<0$, the
-relative evaluation error is absorbed by the denominator. The additive unit
-covers underflow. Nonfinite evaluations cannot be incumbents.
-A source link $\alpha x-\beta v\le0$, $\alpha,\beta>0$, with finite accepted
-$|v|\le V$, certifies
-\[
- x\le\frac{\beta V(1+\gamma)+\rho+\gamma}{\alpha(1-\gamma)}.
-\]
-The negative bound is widened by the box allowance. All fractions and rounding
-are outward; unavailable finite certificates refuse the new route.
-
-Put $n_t=\max(0,\nu-\underline t)$,
-$n_z=\max(0,\nu-\underline z)$, $T=t+n_t$ and
-$Z=b+n_z+\eta$. Then $T,Z\ge0$ and
-$htz\le hTZ+hn_tn_z$. With $G=g+hn_tn_z$ this proves the convex outer row
-\[
- \sqrt{4ax^2+(hT-Z)^2}\le hT+Z+2\sqrt G.
-\]
-This protects accepted binary points after mapping their selectors to exact
-labels. It needs no upper bound on $t$. Propose stored $p,s$, certify exactly
-$p^2/(4a)+s^2\le1$, and publish the support
-\[
- px+h(s-1)T+(-s-1)Z\le2\sqrt G.
-\]
-Failed proposals halve both components at most eight times, then use zero.
-Keep $p$ as certified; round the nonpositive factor coefficients downward,
-which weakens the row on $T,Z\ge0$, and round the shifted constant outward.
-Value and Jacobian callbacks share the same actual certified support.
-
-When a source link to this selector certifies $|x|\le L$ at a closed label,
-a stronger support avoids the loss of the square-root slack. Let
-$D=h(1+\eta)$, rounded upward. At an open label,
-$DT\ge ax^2-G$; at a closed label $T\ge0$ and $|x|\le L$. Therefore for any
-finite reference $r$,
-\[
- 2arx+(-ar^2-G+2a|r|L)b-DT\le2a|r|L.
-\]
-The open case is the square tangent and the closed case is the flow bound.
-For $x-uz\le0$, obtain $L$ from the actual link formula above with
-$V=\eta$, together with the negative bound allowance. Clip a proposed
-$r=x/b$ to $[-X,X]$. Enclose coefficient rounding on the finite $x,b$ box;
-round the $T$ coefficient down and the constant out. Every such support
-contains every accepted source point at every binary label. These are bound
-rows only, and do not replace a checked source constraint.
-
-Each affine source row pays $\rho+4\gamma(1+M)$, where $M$ bounds the sum of
-absolute term magnitudes, plus $\eta$ times the sum of absolute binary
-coefficients. Equalities split into both directions. Continuous boxes widen
-by the source box tolerance; binary columns are exact proof labels. The
-objective pays the corresponding selector allowance and evaluation error.
-For a positive unbounded carrier coefficient $c$, lower its slope to an
-outward $(1-\gamma_o)c$ and pay the negative-lower-bound correction; finite
-other columns pay $\gamma_o|c|X$. Thus no finite carrier upper bound is invented.
-The affine objective value is summed as exact stored fractions before downward
-publication. Nonfinite or unrepresentable allowances refuse.
-
-The working route is native NLP branch-and-bound. Exact-cone NLP search is
-kept inside its own nonnegative domain. Its KKT value is a search value, not
-a lower-bound certificate. The existing convex-node safe LP owner uses the
-certified supports above and its Neumaier--Shcherbina dual correction to bound
-the widened node, even from a stalled finite iterate. Its failure retains the
-inherited bound. Only outer-model domain infeasibility may prune; an exact
-search infeasibility verdict is not an outer infeasibility proof. The native
-tree keeps the safe fathom floor when an integral point's value exceeds its
-bound. The source guard checks that point before import and prevents invalid
-implicit incumbents. The route declines caller options it cannot preserve;
-within the owned gate it disables generic root cutting, RENS and local-search
-submodels that do not share this certificate. It enables no general solver
-switch outside the gate.
-
-\subsection{Cost expressions and bounded projected delivery}
-
-The plain SCIP NL input has one quadratic-objective carrier,
-\texttt{nlobjvar}, plus its affine opening fees. Customer balances do not
-create customer epigraphs. Without certified existing term auxiliaries,
-a projected row on that carrier sums all customers. Internal square auxiliaries
-are usable only with verified source-cost ownership and a natural feasible
-lift; a separator cannot assume arbitrary customer columns exist.
-
-The following customer-cost discussion is retained theory, not a Phase 2
-consumer. In a cone encoding, $Q_j=\sum_i q_{ij}t_{ij}$ is already a customer cost
-expression. Discopt's default disaggregated plain OA master also has per-term
-perspective columns, whose verified sum supplies the customer expression.
-Validate its residual-objective decomposition. If those columns are unavailable,
-use an aggregate support and report its activity separately. Spatial cone
-rows must use source carriers, not OA-only columns.
-
-Eight rounds are a budget rather than a closure guarantee. Cold all-open and
-covering-LP starts show that aggregate delivery can remain weaker than the
-ordinary SCIP root after eight rounds. Pooled proposals must use anchors from
-charged bounded acquisition, not a supplied perspective optimum. A supplemental
-perspective pass and projected/pool rows are separately measured actions.
-
-\section{Numerical contract and bounded acquisition}
-
-All preceding theorems concern exact stored model coefficients and binary
-labels. Recognition uses the solver's stored dyadics, not reconstructed decimal
-strings. Demand equalities, zero off-values and carrier ownership must be
-established by exact expression identities or certified outward enclosures.
-A nearly matching row is not snapped into the structure. Proposed prices are
-rounded to finite dyadics and their scalar conjugates are recomputed outward;
-price optimality is unnecessary for an ordinary support.
-
-Pooled acquisition must certify the stored-price conjugates, residual terms
-$e_j$ and one joint matrix budget. Exact price optimality and exact anchor
-balance are unnecessary for the general cap-active formula. Form $G$ outward
-and check the proposed $G-D$ by outward interval LDL elimination, accepting
-only strictly positive pivot lower bounds. An exact rational PSD check is an
-alternative; a numerical eigenvalue is not a certificate. To avoid a singular
-boundary, first halve the proposed nonnegative diagonal. If verification is
-uncertain, halve again, for at most eight trials within the same work budget.
-Otherwise use $D=0$ and retain the ordinary support. This fixed dyadic rule is
-not fitted to any instance. Singular $G$ refuses the inverse-based proposal. With no free opening
-coordinate, skip the matrix proposal and use only ordinary constant supports.
-Fixed columns are substituted only on a certified binary face; those cuts
-remain local.
-
-\paragraph{Accepted points.}
-A bound based on exact balance and Boolean identities also needs protection
-against the solver's accepted row residuals and near-integral binaries. For
-quadratic-source authority, obtain from the actual scaled acceptance rules
-\[
- |z_i-b_i|\le\epsilon_i<1/2,\quad b_i\in\{0,1\},\qquad
- \sum_i x_{ij}\ge d_j-r_j,\qquad
- b_i=0\ \Longrightarrow\ x_{ij}\le\ell_{ij},\qquad
- \theta\ge\sum_{ij}q_{ij}x_{ij}^2-r_\theta.
-\]
-The $b_i$ are proof labels only. No actual point is snapped or substituted.
-For a link, an admissible allowance is
-$\ell_{ij}=u_{ij}\epsilon_i+g_{ij}$ if $g_{ij}$ is its certified row residual.
-All allowances are label independent: sum the conditional off-flow bounds
-over every source arc, not just the arcs that happen to be off at a query.
-Include zero-cap and other omitted source arcs, with their accepted residual
-and bound allowances. For retained arcs $R_j$ and omitted source arcs $O_j$, with unconditional
-positive-flow bounds $B_{ij}$ on the omitted arcs, put
-\[
- d_j^-=\max\left(0,d_j-r_j-\sum_{i\in R_j}\ell_{ij}
-                                  -\sum_{i\in O_j}B_{ij}\right).
-\]
-The same $d_j^-$ and affine row protect every label. For positive eroded
-demand the raw open-flow sum is at least $d_j^-$. For zero eroded demand the
-raw sum can be negative, but clamping negative flows to zero establishes the
-required nonnegative sum. Cauchy--Schwarz therefore proves
-$\theta+r_\theta\ge\sum_j(d_j^-)^2/s_j(b)$ on retained positive-demand terms.
-Terms with zero eroded demand are dropped, including from the Gram matrix.
-At least one positive term is required for this reciprocal bridge.
-
-Recompute the reciprocal pooled row with these eroded demands. If it gives
-$\alpha+\beta^Tb\le\sum_j(d_j^-)^2/s_j(b)$, publish
-\[
- \theta\ge\alpha+\beta^Tz-r_\theta-\sum_i|\beta_i|\epsilon_i.
-\]
-\paragraph{Capped rows from relaxed data.}
-For each retained source arc certify, independently of the queried label,
-\[
- b_i=0\ \Longrightarrow\ x_{ij}\le\ell_{ij},\qquad
- b_i=1\ \Longrightarrow\ x_{ij}\le u_{ij}+e_{ij},
- \quad e_{ij}\ge0.
-\]
-For a normalized affine link an admissible choice is
-$e_{ij}=\ell_{ij}=u_{ij}\epsilon_i+g_{ij}$, with the actual normalized
-row allowance $g_{ij}$. A usable arc in the relaxed block is a retained arc
-with positive widened cap $\bar u_{ij}=u_{ij}+e_{ij}$; this definition does
-not depend on its relation to demand. Nominal zero-cap arcs with positive
-accepted allowance can be retained with that widened cap. If an arc is omitted
-instead, subtract a label-independent bound on its entire possible positive
-flow, not just a conditional off-state allowance. Missing arcs have no flow.
-
-Use the same label-independent eroded demand $d_j^-$, subtracting all retained
-off allowances and all omitted-flow bounds, and define
-\[
- \widetilde P_j(z)=\min\left\{\sum_i q_{ij}y_{ij}^2/z_i:
- \sum_i y_{ij}=d_j^-,\quad 0\le y_{ij}\le\bar u_{ij}z_i\right\}.
-\]
-For positive eroded demand the open-label flow sum is at least $d_j^-$.
-At zero eroded demand this holds after negative flows are clamped. Raise the
-negative open flows to zero and reduce some positive flows until that sum is
-exactly $d_j^-$. Both operations decrease square cost and keep each flow in
-$[0,\bar u_{ij}]$. Thus
-\[
- C_j(x)\ge\widetilde P_j(b).
-\]
-In particular every accepted label automatically has enough widened capacity.
-No per-label capacity certificate, capacity-deficit refusal or added-flow
-repair is needed. All capped support and arbitrary-price pooled theorems apply
-to $(d_j^-,\bar u_{ij})$ unchanged. If they produce
-$\alpha+\beta^Tb\le\sum_j\widetilde P_j(b)$, publish
-\[
- \theta\ge\alpha+\beta^Tz-r_\theta-\sum_i|\beta_i|\epsilon_i.
-\]
-Terms with $d_j^-=0$ can be omitted safely for pure squares.
-The relaxed capped value dominates the uncapped value at the same eroded
-demand; this orders the complete value bounds, not arbitrary finite cut banks
-or different diagonal proposals. Shared capacities and other retained rows
-can only raise cost, so omitting them still supplies a lower bound; the relaxed
-allocation is not a reconstruction of the original source solution.
-
-\paragraph{Global cone-carrier bridge (retained theory; not built in Phase 2).}
-After the positive normalization above, let $Q(t)=\sum_a q_at_a$ and certify
-$x_a^2\le t_a z_i+g_a$, $t_a\ge-n_a$, and $L_i\le z_i\le\kappa$,
-where $g_a,n_a\ge0$ and $\kappa=1+\max_i\epsilon_i\ge1$.
-The identity
-\[
- t_az_i-\kappa t_a=(z_i-\kappa)(t_a+n_a)
-                              +(\kappa-z_i)n_a
- \le(\kappa-L_i)n_a
-\]
-gives
-\[
- C(x)\le\kappa Q(t)+E_{\rm cone},\qquad
- E_{\rm cone}=\sum_a q_a\bigl(g_a+(\kappa-L_i)n_a\bigr).
-\]
-It holds at off and on labels and needs no upper carrier bound. Suppose the
-reciprocal erosion or the relaxed capped block proves
-$C(x)\ge\alpha+\beta^Tb-E_{\rm flow}$, and an owned carrier obeys
-$\theta\ge Q(t)-r_\theta$. The accepted-set-valid affine row is
-\[
- \kappa\theta\ge\alpha+\beta^Tz-E_{\rm flow}-E_{\rm cone}
-             -\sum_i|\beta_i|\epsilon_i-\kappa r_\theta.
-\]
-For both reciprocal rows and capped rows built from the eroded demand and
-widened caps, use $E_{\rm flow}=0$. For a customer row use only that customer's
-$E_{{\rm cone},j}$, $r_{\theta,j}$ and coefficient allowance; a summed row uses
-the sum of the owned customer allowances. Never charge the full block loss to
-each customer or omit a customer's own loss. Bounds and row evaluation
-errors enter $g_a,n_a,L_i$ after normalization. This global bridge admits
-unbounded nonnegative carriers, including all fourteen authenticated cone
-models, without an objective cutoff or sublevel scope. It never divides by an
-actual near-zero selector. A nominal tolerance setting alone is insufficient
-to certify its residual budgets.
-
-Normalization need not round an unbounded carrier's objective coefficient:
-keep $Q$ in its original stored coefficients $c_t$, and enclose the virtual
-positive ratio $c_ta/h$ only in price and error calculations. Choose a stored
-dyadic $\kappa$ outward above the selector bound. If assembling $\kappa Q$
-rounds a carrier coefficient upward by $\Delta_a\ge0$, this weakens the row
-for a nonnegative carrier; with lower bound $-n_a$, subtract the additional
-$\sum_a\Delta_a n_a$ from its right-hand side. Downward coefficient changes
-on an unbounded nonnegative carrier are refused. This sign-aware publication
-needs only the lower bounds already used in the bridge, not upper bounds.
-
-When a feature tests original rows it follows the protocol's three outcomes:
-exact satisfaction permits acceptance; violation beyond the solver's feasibility
-tolerance permits exclusion; an intermediate residual refuses the entire
-attempt with no mutation. Ambiguous detection, failed certificates and exhausted
-budgets also refuse, without fixing variables or declaring infeasibility.
-No bound is rounded to an incumbent to terminate a small-gap tail.
-
-For an exact affine row $\theta\ge\alpha+\beta^Tz$, stored coefficients
-$\widehat\alpha,\widehat\beta$ require subtracting an outward upper bound on
-\[
- \max_{z\in B}\{(\widehat\alpha-\alpha)+
-                         (\widehat\beta-\beta)^Tz\}
-\]
-from the stored constant, on the complete protected box $B$. Normalize only
-with the same outward allowance. Publish only when the remaining separation
-exceeds the solver's row efficacy threshold. This validates the new row, not
-all subsequent floating LP calculations or a final solver status.
-
-\paragraph{Work and scope.}
-Sparse recognition costs one bounded pass over affine rows and owned cost
-terms. Price acquisition costs $O(\sum_j|I_j|\log |I_j|)$; sorting orders can be
-cached. Pooling costs $O(\sum_j|I_j|^2)$ and a dense matrix check costs $O(p^3)$
-in the free-opening dimension $p$. Exact bit lengths or interval enclosures,
-row assembly and rejected proposals count toward the budget. Use a fixed
-operation and memory budget, a bounded number of root separation rounds and
-at most one pooled row per accepted anchor. Ordinary supports survive a failed
-pooled check. These allocation and pooling costs describe retained theory and the offline
-prototypes. Phase 2 builds no customer-price or pooled-row consumer or pooled-anchor LP.
-The measured banks used an offline per-customer-carrier LP master, starting
-from all-open or covering-LP points and taking its eighth cold update. They
-were not supplied by the native separator. A future integration must own and
-charge this acquisition, source-row tolerance certificates and matrix checks.
-
-The SCIP pass builds its candidate list once per restart, with two million
-recognition units. Each separation call visits at most 4096 candidates with a
-rotating cursor and submits at most 512 rows. Each root permits 64 successful
-passes and 256 attempts; a nonroot node permits two successful passes and four
-attempts. Empty attempts consume work but not a successful pass. A 200000-row
-safety cap spans the solve. There is no global expression-visit ceiling.
-First limit hits log run, node and depth; cumulative statistics count each
-limit, visits, rows, successful root/node passes and the last successful node.
-A restart releases and rebuilds candidates, resets per-node and root budgets,
-and reruns the root pass; rows need not survive. Cumulative counters and the
-row safety cap persist. SubSCIPs receive no action. Candidate captures are
-released at nonlinear exit-solve before relaxation-only variables are freed,
-also on restart; the next run rebuilds them. The ablation-only root parameter
-is removed. The selected candidate includes bounded node separation.
-
-\section{Phase 2 implementation and evidence}
-
-\paragraph{SCIP decision.}
-Select the source-preserving supplemental perspective pass in
-\texttt{nlhdlr\_perspective.c}, called by \texttt{cons\_nonlinear.c}.
-The exact candidate option is
-\texttt{nlhdlr/perspective/separateonly=TRUE}, default false, class G. Despite
-its name, it starts an independent supplemental pass; it does not restrict the
-existing handler to separation, and it runs also when
-\texttt{nlhdlr/perspective/enabled=FALSE}. Its fixed absolute violation filter
-can decline all rows on small flow scales (caps around $10^{-3}$ or less).
-No capped or pooled consumer is built. Offline pools add strength, but native
-anchor ownership and certification have not been measured. The simpler pass
-has a directly verified scheduling omission and needs neither another master
-LP nor new customer carriers. Pooling remains a possible later extension,
-not a rejected mathematical strengthening.
-
-The candidate retains 64 useful root passes and 256 attempts. An eight-pass,
-32-attempt ablation did not improve the tested large-model interrupted-root
-bound, so there is no measured reason to select that smaller cap. Its small-case
-completion differences occurred at tiny remaining gaps and are not evidence
-of useful strength or speed.
-Current checks use full 60-second on/off solves over
-all fourteen affected models per solver and separate completed-root probes.
-The comparison reports proved bounds, root time and LP work, rather than
-crediting near-zero-gap status changes. Source objective drift means direct
-evaluation at the actual returned point, not allocation reoptimization.
-Current numerical results and exact reproduction commands are indexed in
-\texttt{local-checks.md}. Completed roots use a one-node limit and a nonbinding
-600-second time limit. Times include presolving; calls are dual-LP calls, and
-iterations in this table are final root-LP iterations.
-\begin{center}\small
-\begin{tabular}{llrrrr}
-case & arm & bound & seconds & LP calls & root iterations\\
-\hline
-\texttt{025-040} & off & 193.496796 & 11.27 & 26 & 9045\\
-\texttt{025-040} & on & 193.578607 & 23.66 & 20 & 9564\\
-\texttt{030-150} & off & 425.363054 & 111.26 & 17 & 70824\\
-\texttt{030-150} & on & 427.720853 & 173.62 & 20 & 76599\\
-\end{tabular}
-\end{center}
-Thus both completed-root bounds improve, with a measured time cost. On
-\texttt{squfl025-040}, the common target $197.314148$ is the reference primal
-value times $1-10^{-4}$. With a 120-second native limit, off/on reach it in
-82.74/31.26 seconds, at 10312/22 nodes, using 19850/172 dual-LP calls and
-51266/36332 total LP iterations. Both stop at a proved bound of $197.333879$.
-These are single local pairs: machine variation prevents a general timing
-claim. Ordinary nonlinear separation runs in the same call as a successful
-supplemental pass. The useful node pass remains enabled.
-
-The 60-second screen is especially unstable on \texttt{squfl030-150}: off/on
-stop in the first root at $109/47.8375$, below both completed-root bounds.
-This does not order the mathematical strength. On \texttt{squfl020-150},
-off/on give $549.733202/547.654802$; the on run stops after 65.36 seconds
-while entering restart setup. Its bound already had that value before 60
-seconds, so the overrun earns no bound gain. The eight-pass ablation did not
-remove this cost. All SCIP on incumbents have their original flow objective
-re-evaluated at the returned point; the largest discrepancy from the reported
-carrier objective is $9.991\,10^{-7}$. No allocation reoptimization is used.
-
-
-Earlier 60-second comparisons did not finish every root. In particular the
-claimed large-case $425.363\to416.756$ regression is inconclusive: base runs
-alone gave $377.6$ and $425.4$. The broader original probe reached the small
-target in 26.77 seconds versus 45.55 for the focused probe, but exhausted its
-20000-row safety budget on the larger case. These are historical screens,
-not evidence ordering the final implementations. A true separation-only cone
-arm remains unmeasured; the saved CIP arm restored checking, enforcement and
-propagation and must be called checked redundant cones.
-
-Retain the independent static-bank result on \texttt{squfl030-150}: eight
-static supports give root $429.412$ and a 60-second bound $430.576536$
-(gap about $3.7\,10^{-8}$), versus the checked objective rewrite's $429.993$
-(gap about $1.4\,10^{-3}$). Protected-form ordinary supports and pooled rows
-in a separate screen give $429.512$ and $429.571$. Their offline cold
-per-customer anchors and illustrative allowances are not a production
-certificate. The base's 600-second bound $429.664$ also exceeds the complete
-capped-plus-pooled closure $429.649$. No finite bank or local timing orders
-the complete formulations. Twelve of fourteen saved cone final ``optimal''
-bounds lie below the paired plain arm's proved bound. No completion is
-credited merely because a transformed checker stopped.
-
-The SCIP affected set has fourteen models. Its source condition is a
-minimization model with a checked positive diagonal-square cost epigraph
-$\sum q_kx_k^2-v\le0$, $q_k>0$, a single positively priced carrier and zero
-constant, with a unit binary upper link on a nonnegative continuous cost flow.
-The corresponding positive diagonal quadratic objective with affine opening
-charges is included because the reader creates that cost epigraph. An arbitrary
-nonlinear occurrence of a linked flow is insufficient. A two-pass source scan
-refines the complete unit-link/nonlinear-flow screen using this owned-cost
-condition, yielding the fourteen plain files; deterministic native recognition
-confirms their candidates. Cone files and other linked nonlinear models are
-excluded. The former 139-model screen is retained only as an outside-gate
-check, not as A: it would dilute speed and no-harm metrics. Recognition is
-bounded and measured as cheap; the action's LP growth remains a separate cost.
-All original rows and objectives remain checked in every arm. Objective drift
-means original objective evaluated at the actual returned point; reoptimizing
-allocations at its label is a separate diagnostic.
-
-\paragraph{Discopt decision.}
-Select cone recognition and routing under
-\texttt{DISCOPT\_ROTATED\_CONE\_ORACLE=1}, default off, class C. Code resides in
-\texttt{\_relax/rotated\_cone.py}, its accepted-point bound owner, and the native
-solver dispatch/node-bound entry points. The full-model grammar and numerical
-gate above define applicability, without names, dimensions or fitted data.
-Its source scan finds fourteen cone files; all are feature-on activation
-checks. Plain quadratic objectives and models with unknown remaining nonlinear
-rows keep the previous route. Explicit alternate engines or decomposition requests, callback ownership
-and disabled safe-node/abstention settings refuse this route.
-
-The initial norm-only routing probe motivated this development, but its
-reported completion is not a result of the protected route. Likewise earlier
-protected-route numbers used exact-search node FBBT before bounding; that path
-is corrected and those numbers are superseded. Current source-protected
-60-second on/off results and deadline checks are recorded with the implementation.
-No general completion or timing claim follows from the earlier screens.
-
-The final full checks use fourteen on/off pairs per solver, each configured
-with a 60-second native limit. The following are final proved bounds. Row
-labels have prefix \texttt{squfl}; discopt uses the corresponding
-\texttt{persp} files. A dash means no published bound.
-\begin{center}\small
-\begin{tabular}{lrrrr}
-case & SCIP off & SCIP on & discopt off & discopt on\\
-\hline
-\texttt{010-025} & 214.110952 & 214.110952 & 20.000000 & 213.616440\\
-\texttt{010-040} & 240.598524 & 240.598524 & 12.000000 & 239.801800\\
-\texttt{010-080} & 509.706018 & 509.706018 & 0.000000 & 508.265945\\
-\texttt{015-060} & 366.621814 & 366.621814 & 0.000000 & 365.097896\\
-\texttt{015-080} & 402.375334 & 402.488526 & 0.000000 & 400.749294\\
-\texttt{020-040} & 209.254888 & 209.254888 & 0.000000 & 161.446531\\
-\texttt{020-050} & 230.202146 & 230.202146 & 0.000000 & 228.432036\\
-\texttt{020-150} & 549.733202 & 547.654802 & -- & 553.220432\\
-\texttt{025-025} & 168.807225 & 168.807225 & 0.000000 & 99.495334\\
-\texttt{025-030} & 205.501654 & 205.501654 & 0.000000 & 202.123481\\
-\texttt{025-040} & 196.990823 & 197.333879 & 0.000000 & 124.261554\\
-\texttt{030-100} & 361.960611 & 362.023204 & -- & 359.582748\\
-\texttt{030-150} & 109.000000 & 47.837500 & -- & 425.276790\\
-\texttt{040-080} & 262.595854 & 263.373111 & -- & 97.414976\\
-\end{tabular}
-\end{center}
-SCIP has material 60-second bound gains on four files and the explicit cost
-above on \texttt{squfl020-150}; the interrupted \texttt{squfl030-150} pair
-is inconclusive. Tiny-gap status changes on the remaining files are not
-credited. Thirteen SCIP on runs submit rows; the larger
-completed-root probe verifies action on the fourteenth. Discopt publishes a
-finite bound on all fourteen cone files, against zero, 12, 20 or no bound
-off, and returns seven source-checked incumbents. Several bounds are close to
-the best known value, but four remain far below it; this is not a completion
-claim. All fourteen discopt on solve clocks are at most 60.980 seconds, and all
-process clocks, including import/loading, are at most 62.370 seconds. The
-largest remaining solve overrun is subsecond; the former 80--95-second cone
-runs do not recur.
-
-
-The saved baseline solves ten of fourteen plain files and no cone files.
-Defer the separate allocation-projection consumer: routing is demonstrated
-headroom, whereas another customer-price optimizer has no measured native
-benefit on top of the final route. The cone-carrier bridge and per-customer
-OA cost discussion are retained theory only, not implementation obligations.
-
-\paragraph{Validation and scope.}
-Native SCIP regressions test the missing violation $x=z=1/2,w=1/4$,
-source-link recognition, original cost ownership and cross-product refusal,
-weak-implied-selector refusal, internal versus public auxiliaries, stored tiny-term
-removal, altered auxiliary coefficients, successful-pass budgets and a native
-accepted near-tolerance point. In that regression a cap of 1024,
-flow 128, selector $1/2$, and tangent reference 256 create a large selector coefficient; the raw cut rejects the accepted
-point and the published stored row protects it. Original cost checking stays
-active. The no-submit switch-on control must match off in nodes and iterations,
-without changing nonlinear-handler participation.
-
-Discopt regressions cover both cone orientations/scales, native tape apex
-subgradients, source checking before both tree entry paths, actual published
-supports at accepted link/cone/bound violations, unbounded carriers, exact
-recognition refusal and bounded work, source objective recosting, invalid-bound
-and None paths, stalled-search safe bounds and a small end-to-end solve.
-The former broad 139-model switch-on screen had no errors. The tightened
-14-model affected set receives full 60-second switch-on/off checks.
-Short screens may stop before separation; the completed roots and target runs
-above verify scheduling and action. A selected-mode no-submit control on
-\texttt{ex4\_1\_9} makes 23 pass calls with no candidates or rows and matches
-baseline/off in five nodes and 34 LP iterations, as well as status and bounds.
-Baseline/off/off-repeat match on three controls. Discopt's full switch-on suite reports 18928 passes, seven known baseline
-failures, and one new wall-budget inventory failure. The inventory is updated
-to record the existing NLP attempt contract, and all ten inventory checks
-then pass. Only inventory, formatting and local-import ordering corrections
-follow the full run. The final wheel passes 63 focused
-feature, bound and inventory tests. All fourteen affected cone files receive full switch-on/off checks with
-activity and deadline records. Outside-gate baseline/off/off-repeat/on
-controls match in status, objective, bound, nodes and route on two models.
-Node propagation must preserve the widened outer box. Exact-search node FBBT
-is skipped on this route; its private clipped box cannot prove outer emptiness.
-Each NLP attempt, retry and polish uses the live absolute solve deadline.
-The cone-owned callback adapter also polls the clock in derivative and
-iteration callbacks: a native wall-time option alone allowed two root NLP
-attempts to overrun. A finite timeout iterate is only a primal point for
-branching and independently certified supports, never a KKT bound. Native
-direct-AD ownership declines this route because it bypasses these callbacks.
-Generic root pump/diving helpers are skipped: their pinned model is different
-from the exact-search evaluator's model. The tree owns its clipped primal
-boxes. All owned bound-LP sources receive the remaining time. Expired stages
-abstain.
-Incumbents a few $10^{-4}$ below the best known optimum can come from the
-unchanged $10^{-4}$ row acceptance rule. Objective or completion differences at
-that scale are not credited as gains. These are local correctness checks. They do not establish campaign performance. No decision run is queued
-in Phase 2; stop for the code panel.
+If the source lower model certifies $\sum_i b_i\ge1$, add $\min_i r_i$ when all
+$r_i\ge0$. For the \texttt{squfl} models the cover is certified by
+$\sum_e a_eU_e^0<d_j-\delta_j$ for a customer. It must not be assumed from the
+exact model once closed-state leakage is admitted. Opening-only rows can be
+ignored safely, and no optimization of their multipliers is needed.
+
+Constants are evaluated downward and scalar conjugates upward. Their stored
+dyadics are aggregated exactly and the final bound is rounded down. Rounding each
+scalar conjugate outward before summation prevents unnecessary growth of rational
+common denominators. Price optimality, LP feasibility and LP dual accuracy are
+unnecessary. A failed LP call leaves the best completed certificate; an unfinished
+scalar verification publishes nothing from its round. The maximum of completed
+bounds remains valid on interruption.
+
+\subsection{Why the master publishes no exact optimum}
+
+The tolerances rule out publishing the value of
+\eqref{allocation-projection:master} as a bound. The two encodings
+\texttt{squfl010-025} and \texttt{squfl010-025persp} share the exact optimum
+approximately $214.110952549565$, verified by rational enumeration of the 1023
+nonempty opening sets. In the cone twin, keep the optimal flows and openings and
+replace each open carrier by $\max(0,x_e^2-5\cdot10^{-5})$. Discopt's source check
+of the cone route accepts this point, with objective approximately
+$213.986648520693$, maximum source residual $5.000000000000143\cdot10^{-5}$ and
+relative deficit $5.80559\cdot10^{-4}$ below the exact optimum. A partial bound
+equal to the exact optimum, returned without an attaining point, would therefore
+cut off an accepted point; the root bound above pays the tolerances instead.
+
+The common rules allow an unpaid bound only as a proved optimum with a stored
+witness (Section~\ref{sec:numerical-safety-publication}): a checked certificate that
+covers every exactly feasible point, and a rational witness that satisfies the
+stored rows exactly, whose binary64 rounding passes the native original-model
+check and whose objective lies within the objective-comparison precision of the
+bound. Native acceptance of the witness alone is insufficient, and so is an exact
+lower certificate without a witness. Completing the solve in this way would need a
+private search over the openings that certifies the exact master and recovers such
+a witness; the master feature does not contain one.

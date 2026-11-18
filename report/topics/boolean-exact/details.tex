@@ -1,0 +1,150 @@
+\subsection*{Traceback under the flip symmetry}
+
+For one coordinate $u$ being eliminated, let $R$ be the remaining coordinates.
+For each canonical assignment $b$ of nonempty $R$, store a minimizing bit
+$r_u(b)$, breaking ties toward zero only at that canonical assignment.
+For an actual assignment $a$ on $R$, put $\delta=a_p$ at its pivot $p$;
+recover $u=r_u(a\mathbin{\oplus}\delta)\mathbin{\oplus}\delta$.
+Indeed the complement of any minimizing extension is a minimizing extension
+of the complemented boundary. This proves traceback even when the old
+pivot leaves and the remaining pivot changes. Sequential elimination
+applies the rule repeatedly when several coordinates leave. The implementation
+stores their joint minimizing assignment for each surviving state, with
+ties broken by the smaller packed assignment in the canonical orientation. This uses no
+more bits than the sequential trace bound; every recovered leaving bit is complemented
+when the surviving pivot is one. If $R$ is empty, the last bit is a free global gauge: it
+is set to zero and no bit is stored. A tie must not be broken independently toward zero in
+both orientations. Canonicalization adds indexing work, so halving the visits does not
+by itself halve the wall time.
+
+\subsection*{Storage and work admission of the level route}
+
+Let $\mathcal{L}^{(1)},\mathcal{L}^{(2)}$ be the sequential-elimination trace bounds of the
+two passes (the quantities $L_{\rm full}$ or $L_{\rm flip}$ of
+Section~\ref{boolean-exact:levels}), although only the first pass stores a trace, and it
+stores at most $\mathcal{L}^{(1)}$ bits. Put $H(a)=2^a$ without the flip
+symmetry, and $H(0)=1$, $H(a)=2^{a-1}$ with it. Two fused buffers suffice, giving the
+storage requirement
+\[
+ M=2eH(w_*)+8\lceil\mathcal{L}^{(1)}/64\rceil+R_{\rm meta}\le M_{\max},
+ \qquad w_*=\max(w_1,w_2),
+\]
+in bytes, where $e$ is the entry size in bytes. For each pass, $\Lambda=\sum|k|$ over the
+coefficient entries supplied to the kernel bounds every partial path cost, which lies in
+$[-\Lambda,\Lambda]$. Entries are signed 16-bit integers if $\Lambda\le32767$, signed 32-bit
+integers if $\Lambda\le2^{31}-1$, and otherwise the attempt refuses; intermediates are
+wider and checked. There is no integer infinity sentinel, because every frontier
+assignment is reachable on the full cube. The constant is restored in exact rational
+arithmetic outside the tables. The first-pass trace is freed after the witness is
+recovered, before the second pass.
+
+The storage cap is $M_{\max}=1$~GiB. It is one eighth of the per-solve memory limit
+of the benchmark server (16000~MB), rounded down to a power of two, and also one
+eighth of a local worker's share of a 40~GB limit with four workers, so seven eighths
+of a worker's memory stay for ordinary solving. One sixteenth of the cap,
+$R_{\rm meta}=64$~MiB, is reserved for metadata: checked schedules, source data and every
+other live allocation of the feature. Expansion caches are freed before the dynamic
+program allocates its buffers, actual buffer capacities and live source objects are
+charged, and the attempt refuses when metadata exceeds its share. SCIP charges a
+conservative bound for its native containers. Discopt divides the reserve equally between
+Python, which charges its live containers with their actual sizes, and Rust, which bounds
+its metadata before it allocates tables.
+
+The work cap is derived from the same budget. The sum of the two sequential-elimination trace bounds must satisfy
+\[
+ \mathcal{L}^{(1)}+\mathcal{L}^{(2)}\le8(M_{\max}-R_{\rm meta}),
+\]
+with memory in bytes on the right. Since a pass with trace bound $L$ visits at most
+$2L+1$ extended assignments, the two passes visit at most
+$2(\mathcal{L}^{(1)}+\mathcal{L}^{(2)})+2$, and the charged work is at most
+$8(\mathcal{L}^{(1)}+\mathcal{L}^{(2)})+8\le64(M_{\max}-R_{\rm meta})+8$. All counts are checked
+and saturate before allocation. The units are not machine instructions, so the wall-clock
+backstop remains the enforced time budget. Admission uses only these deterministic source,
+graph, width, range, storage and work tests, and no measured throughput or estimated
+completion time.
+
+On \texttt{sporttournament40}, \texttt{42} and \texttt{44}, tables and trace alone need about
+185, 417 and 916~MiB without the flip symmetry. With the symmetry, the total requirement $M$,
+which includes the 64~MiB metadata reserve, is about 156, 272 and 522~MiB. Admission of
+\texttt{44} depends on the symmetry: without it, or with a nonzero field on the same
+graph, the work cap refuses it. With the symmetry, \texttt{46} needs about 1025~MiB
+including metadata, so \texttt{46}--\texttt{50} are refused. The two passes visit about
+$2.97\cdot10^9$, $6.72\cdot10^9$ and $1.48\cdot10^{10}$ extended assignments on
+\texttt{40}, \texttt{42} and \texttt{44}, about half the count without the symmetry.
+
+\subsection*{Source capture limits}
+
+SCIP's capture of the level route's source allows at most 100000 expression references,
+200000 generated or copied polynomial entries, 100000 cached term entries and 40000 terms
+per polynomial. It limits expression depth to 128 and refuses a generated monomial of
+degree above two before cancellation. Discopt reuses its inherited Boolean extractor, with
+at most 40000 terms, 80000 pending validation references and 128 pending product factors,
+within the two-million-unit budget that also covers the source and order checks. It folds
+Boolean powers and checks the degree on the captured reduced polynomial, so higher-degree
+intermediates may cancel within that budget. Both limit exact numbers to 512 bits and
+reject unsupported operators even inside a term that cancels. Native certification
+repeats bounded graph checks in SCIP, and Discopt's Rust binding checks scopes and profiles
+again with bounded source size and width. Discopt refuses more than one row at the level
+entry before any scan, and charges snapshot containers, bound copies and the scans of
+component searches before it allocates them.
+
+\subsection*{Arithmetic of SCIP's inherited route}
+
+SCIP's inherited route uses checked 64-bit integers. Each source coefficient must be an
+integer of magnitude below $2^{46}$, and $B=\sum_M|b_M|$ must be below $2^{46}$. A
+monomial of degree $r$ adds at most $2D(1-2^{-r})|b_M|$ to $\sum_{S\neq\emptyset}|A_S|$,
+and $C=Db_\emptyset$, so
+\[
+ |C|+\sum_{S\neq\emptyset}|A_S|\leq2DB<2^{51}.
+\]
+Every path cost and transform value is bounded by this sum, and the local numerators
+$B_t-H_t[v]$ stay below $2^{52}$. Checked operations refuse before any overflow. The
+infinity marker $2^{52}$ is never added to a cost. The final value is an integer within
+the exact range of binary64. The result of the dynamic program must divide exactly by $D$
+and must equal the initial polynomial evaluated at the reconstructed point. Discopt's
+inherited route uses exact integers after scaling, with coefficients limited to 512
+bits, and returns a result only if the objective and the point are exactly representable
+in binary64.
+
+\subsection*{Why an interrupted attempt publishes no bound}
+
+An interrupted dynamic program has no proved minimum, and a point check or a mismatch
+between the passes cannot supply a lower bound. A bound $\ell$ from an incomplete search
+would need its own proof that $\ell\le m$ and would have to be paid
+(Section~\ref{sec:numerical-safety-publication}). Let $P$ be the reduced source
+polynomial before Boolean folding,
+\[
+ P(x)=c+\sum_i u_i x_i+\sum_{i<j}q_{ij}x_ix_j+\sum_i v_i x_i^2,
+ \qquad a_i=u_i+v_i,
+\]
+whose Boolean fold $f$ has linear coefficients $a_i$. Let $b$ round an accepted vector
+$\widetilde x$ to the cube, with $|\widetilde x_i-b_i|\le\rho_i<1/2$. Expanding each product
+gives
+\[
+ |f(\widetilde x)-f(b)|\le E_x=
+ \sum_i|a_i|\rho_i+
+ \sum_{i<j}|q_{ij}|(\rho_i+\rho_j+\rho_i\rho_j),
+\]
+and since $P-f=\sum_i v_i(x_i^2-x_i)$ and $|\widetilde x_i^2-\widetilde x_i|\le\rho_i(1+\rho_i)$,
+\[
+ |P(\widetilde x)-f(\widetilde x)|\le
+ E_{\rm fold}:=\sum_i|v_i|\rho_i(1+\rho_i).
+\]
+Let $\phi$ be the minimized objective in the units of $f$, and let the accepted carrier
+row satisfy $P(\widetilde x)-\phi\le A_{\rm car}+R_{\rm car}|\phi|+E_{\rm native}$, with
+$A_{\rm car}\ge0$, $0\le R_{\rm car}<1$, and $E_{\rm native}$ enclosing evaluation errors.
+Then $f(b)\ge\ell$ gives
+\[
+ \phi+R_{\rm car}|\phi|\ge
+ \ell-E_x-E_{\rm fold}-E_{\rm native}-A_{\rm car}=:K_{\rm paid},
+ \qquad
+ \ell_{\rm paid}=\begin{cases}
+ K_{\rm paid}/(1+R_{\rm car}),&K_{\rm paid}\ge0,\\
+ K_{\rm paid}/(1-R_{\rm car}),&K_{\rm paid}<0,
+ \end{cases}
+\]
+by monotonicity of $r\mapsto r+R_{\rm car}|r|$. For the tournament models with uniform
+$\rho$, $E_x=\rho(\sum|a_i|+2\sum|q_{ij}|)+\rho^2\sum|q_{ij}|$, whose leading term is about
+$10\rho|m|$. A paid bound from the same computation therefore stays below $m$ by an amount
+of that order and need not close the gap. Folding Boolean powers is safe only for the
+complete exact result, whose witness is exactly Boolean.

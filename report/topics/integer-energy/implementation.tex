@@ -1,0 +1,67 @@
+Both solvers run the method once, before the search, on the rows of the original model. They read
+every stored binary64 coefficient and side as its exact value, expand each row exactly, and refuse
+a row on any unsupported operator, a non-integer variable, a term of degree above two or a size
+limit. No floating-point decomposition enters the proof. When a row meets the margin, the solver
+reports the model infeasible; it submits no point and changes nothing else. A refusal leaves the
+solve unchanged.
+
+\paragraph{SCIP.}
+A presolver runs once, in the first presolving round. It is also included in sub-SCIPs and runs
+there on their own rows when the switch is copied. It scans the original nonlinear rows of models
+with at most 1024 original rows. A row is used when it and its transformed counterpart are checked,
+enforced, not modifiable and not deleted, the transformed row is active and enabled, and every
+variable is binary or integer in both. The expression may use constants, sums, products and
+squares, the latter as powers with exponent exactly two. Each row may have at most 128 variables,
+4096 terms and depth 64, and all rows share a budget of 50{,}000 work units, which also pays for the
+error bounds below. Arithmetic is exact, in checked dyadic numbers for the bound and rationals for
+the allowances; a value out of range causes refusal.
+
+SCIP uses $D_i=\mathbb Z$ and Theorem~\ref{integer-energy:thm-accepted}. Its allowances follow from
+its checks (Section~\ref{sec:numerical-safety-points}): $\iota$ covers the floating-point
+integrality test with the feasibility tolerance $\tau$, $10^{-6}$ by default, and $\varepsilon$ is
+the absolute row tolerance $\tau/(1-2^{-53})$ plus a bound on SCIP's floating-point evaluation
+error of the row, propagated over the expression in SCIP's evaluation order. Both bounds need a
+finite box that contains every accepted point: the stored bounds widened by their allowance, or,
+when a bound is infinite, a box implied by the row itself. The error bound for squares assumes the
+error of the GNU C library function \texttt{pow} stated for versions 2.34 to 2.39 on x86-64
+(Section~\ref{sec:numerical-safety-arithmetic}, paragraph on library functions), and the presolver
+refuses on any other platform. Appendix~\ref{app:integer-energy} derives the allowances and gives
+their values on the six instances where the method acts: at most $2.0\times10^{-6}$ against a gap
+of $10^{-4}$ on \texttt{ball\_\allowbreak mk3}, and at most $2.94\times10^{-3}$ against a gap of 1
+on \texttt{ball\_\allowbreak mk4}.
+
+SCIP checks points in the transformed model during the search and in the original model at the
+end (Section~\ref{sec:numerical-safety-guard}, paragraph on model space). The presolver therefore
+proves the margin twice, independently: for the original row over the original variables and
+bounds, and for the transformed row, read from its own expression and sides, over the current
+global bounds. The transformed row must reference only active transformed variables, because SCIP
+reconstructs the value of an aggregated variable without checking its integrality. The presolver
+refuses when SCIP holds a solution, at entry and again immediately before it reports
+infeasibility, and also refuses at that point if the feasibility tolerance or the floating-point
+environment has changed since the proof.
+
+\paragraph{Discopt.}
+The method runs at solve entry, before bound tightening and reformulation, and only when the solve
+uses Discopt's default route and is not nested in another solve. No incumbent exists at that point.
+It scans every ordinary row with a quadratic term, in models with at most 2048 rows and 4096 scalar
+variables. Rows may use constants, scalar variables, scalar array indexing, sums, products,
+negation, division by a nonzero constant, and powers one and two. Budgets are 8192 terms per row
+and 100{,}000 work units shared over the scan, with no wall-clock limit; the longest scan in the
+measured run took 0.29~s. Arithmetic uses exact rationals with numerators and denominators of at
+most 256 bits.
+
+Discopt uses the bounded-integer domains, from the declared bounds widened by twice its bound
+allowance $10^{-6}+10^{-4}|\theta|$ for a bound $\theta$, so that an integer that it accepts just outside a bound stays in
+the domain. Its margin is a separable quadratic $m(x)=m_0+\sum_im_ix_i^2$ that bounds, at every
+point, twice the sum of its two row tolerances and of the change of the row when each coordinate
+moves by up to $10^{-5}$ to the nearest integer; the row proves infeasibility only if $q-m$ still
+has a positive lower bound by Theorem~\ref{integer-energy:thm-bound}. The factor two is meant to
+cover Discopt's floating-point evaluation error, which is not bounded separately; this departs from
+the derived error bounds of Section~\ref{sec:numerical-safety-allowances}, so
+Theorem~\ref{integer-energy:thm-accepted} does not apply to Discopt. The margin can also be too
+small: a constant divisor enters with its exact value only, so for $d=(2^{54}+3)-2^{54}$, which is
+3 exactly and 4 in binary64, the row $x^2+1/d-5/16\leq0$ over an integer $x$ is refuted, although
+its computed value at $x=0$ is $-1/16$. The appendix gives $m$.
+This margin refuses the three \texttt{ball\_\allowbreak mk3} instances, whose gap $L-\beta$ is
+$10^{-4}$, the absolute row tolerance of Discopt's search tree. On success, Discopt returns a
+complete infeasible result with zero nodes and leaves the model unchanged.

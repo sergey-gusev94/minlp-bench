@@ -1,0 +1,310 @@
+\subsection{Model class and an example}
+
+The feature applies to models with selections $x_i\in\{0,1\}$ for $i\in S$,
+coordinates $x_i=0$ for $i\notin S$, a linear objective, and one upper row
+\[
+ q_s(x)=x^{\mathsf T}A_sx\le\theta .
+\]
+Here $A_s$ is the symmetric matrix of the exact rational values of the stored
+binary64 coefficients, with an off-diagonal polynomial coefficient divided by
+two. Its entries are nonnegative and its diagonal is positive. Other rows are
+discussed in Section~\ref{sec:pedigree-deep-implementation}. In the targets,
+$A_s$ is a rounded multiple of the additive relationship matrix of a pedigree of
+several generations: individuals have two parents or none, and descendants may be
+inbred.
+
+A three-person pedigree shows the idea. Let individuals 1 and 2 be unrelated
+founders and individual 3 their child. Their relationship matrix and its
+factorization are
+\[
+ A=\begin{pmatrix}1&0&\tfrac12\\0&1&\tfrac12\\\tfrac12&\tfrac12&1\end{pmatrix},
+ \qquad
+ x^{\mathsf T}Ax=y_1^2+y_2^2+\tfrac12y_3^2,\quad
+ y_1=x_1+\tfrac12x_3,\; y_2=x_2+\tfrac12x_3,\; y_3=x_3 .
+\]
+Each $y_k$ is the contribution of individual $k$ to the selected group, and
+$2y_1=2x_1+x_3$ and $2y_2=2x_2+x_3$ are integers on binary points. A square of an
+integer variable on a bounded range equals its piecewise linear interpolation at
+the integers, so every square can be replaced by finitely many linear chords
+without losing a binary point. The continuous relaxation of the quadratic row, in
+contrast, uses only the convexity of the squares. The rest of this section makes
+this exact for deep pedigrees, for coefficients that are rounded in the stored
+model, and for points that the solvers accept within tolerances.
+
+\subsection{Rounded coefficients}
+
+The stored coefficients are decimal values in binary64, so $A_s$ is not exactly a
+relationship matrix. For a proposed positive scale $\lambda$, define
+$\bar A_s=A_s/\lambda$, propose $\bar A_e$ on a bounded dyadic grid, and put
+$A_e=\lambda\bar A_e$. Thus $A_e$, $D$, the perturbation and the budget below
+are all in source-row units. Put $E=A_s-A_e$ and compute
+\[
+ \epsilon_- =\sum_{i,j\in S}\max(0,-E_{ij}),\qquad
+ \epsilon_+ =\sum_{i,j\in S}\max(0,E_{ij}).
+\]
+Count both symmetric off-diagonal entries, or each polynomial cross
+coefficient once with its full weight. The sums are exact rationals, including
+the discrepancies of coefficient combination and normalization; exported upper
+endpoints are rounded outward. No cardinality premise is needed.
+
+\begin{proposition}\label{pedigree-deep:rounded}
+For every binary selection $r$ with fixed coordinates zero,
+$-\epsilon_-\le r^{\mathsf T}Er\le\epsilon_+$.
+Hence $r^{\mathsf T}A_sr\le\theta+\Gamma_q$ implies
+$r^{\mathsf T}A_er\le\theta+\Gamma_q+\epsilon_-$ for every $\Gamma_q\ge0$.
+Conversely $r^{\mathsf T}A_er\le\theta-\epsilon_+$ implies the exact
+stored upper row $r^{\mathsf T}A_sr\le\theta$.
+\end{proposition}
+\begin{proof}
+Each $r_ir_j$ belongs to $[0,1]$. Bound each signed summand separately
+and sum, then add or subtract $r^{\mathsf T}Er$.
+\end{proof}
+
+Rounding therefore gives a relaxation once its error $\epsilon_-$ is paid; it is
+not an exact factorization of $A_s$. The rounded row with this side is used only
+as a relaxation and never to decide whether a point satisfies the stored row. Both
+adapters use the paid side as written; the parity argument of the two-generation
+stage, which rounds its side down, does not establish such a floor for the lifted
+budget.
+
+\subsection{Pedigree factor and integer contributions}
+
+Let $P$ be a rational matrix whose row $i$ has the entry $1/2$ in the columns of
+two distinct parents of $i$, or is zero if $i$ is a founder, and suppose that the
+parent relation is acyclic. In an order with ancestors first, $P$ is strictly
+lower triangular. Set $N=I-P$ and $T=N^{-1}$. The certificate is the exact identity
+\begin{equation}\label{pedigree-deep:deepcert}
+ NA_eN^{\mathsf T}=D,\qquad D\text{ diagonal},\quad D_{kk}>0 .
+\end{equation}
+It implies $A_e=TDT^{\mathsf T}$ whatever the biological meaning of the
+proposed parents, because only the identity is used. This factorization of the
+relationship matrix is classical~\cite{henderson1976simple,quaas1976computing,meuwissen1992computing},
+with $D_{kk}$ the Mendelian sampling variance of individual $k$; here
+\eqref{pedigree-deep:deepcert} is checked entry by entry, including the zeros,
+in exact arithmetic. The rows of $T$ follow from the recurrence
+$T_{i,:}=e_i^{\mathsf T}+\tfrac12(T_{p,:}+T_{q,:})$ for an individual with
+parents $p,q$, and $T_{i,:}=e_i^{\mathsf T}$ for a founder, so every entry of $T$
+is a nonnegative dyadic rational.
+
+For $y=T^{\mathsf T}x$, the identity gives
+\begin{equation}\label{pedigree-deep:squares}
+ x^{\mathsf T}A_ex=\sum_k D_{kk}\,y_k^2,
+ \qquad y_k=\sum_{i\in S}T_{ik}x_i
+\end{equation}
+on points with fixed coordinates zero. Let $d_k$ be the least common
+denominator of the entries $T_{ik}$, $i\in S$, of column $k$, and put
+$H_k=\sum_{i\in S}T_{ik}$ and $U_k=d_kH_k$. On binary points
+$z_k=d_ky_k$ is an integer in $[0,U_k]$. For $0\le j<U_k$ define the chords
+\[
+ h_{kj}(y_k)={D_{kk}\over d_k^2}
+       \bigl((2j+1)d_ky_k-j(j+1)\bigr).
+\]
+
+\begin{lemma}\label{pedigree-deep:chords}
+Let $U_k\ge1$. Define $h_{kj}$ by the same formula for every integer $j$. At every integer
+$z_k=d_ky_k$ and every integer $j$,
+$D_{kk}y_k^2-h_{kj}(y_k)=D_{kk}(z_k-j)(z_k-j-1)/d_k^2\ge0$, with equality for
+$j\in\{z_k-1,z_k\}$. Hence every subset of the chords underestimates
+$D_{kk}y_k^2$ at integer $z_k$, and for $z_k\in\{0,\dots,U_k\}$ the maximum of
+the full family $j=0,\dots,U_k-1$ equals $D_{kk}y_k^2$, since at least one of
+$z_k-1$ and $z_k$ lies in that range.
+\end{lemma}
+\begin{proof}
+Expand $D_{kk}(z_k^2-(2j+1)z_k+j(j+1))/d_k^2$; the product of two consecutive
+integers $z_k-j$ and $z_k-j-1$ is nonnegative and vanishes at the stated $j$.
+\end{proof}
+
+The maximum of all chords is the piecewise linear interpolation of
+$D_{kk}y_k^2$ at the lattice points, which is the standard convex underestimator
+of a convex function of an integer variable~\cite{hochbaum1990convex}. Any subset
+of chords gives a relaxation, so the chords can be separated on demand. Two
+columns need no chords. If the only selectable entry of column $k$ is
+$T_{kk}=1$, then $y_k=x_k$ and $D_{kk}y_k^2=D_{kk}x_k$ on binaries; this
+\emph{unit} column contributes $D_{kk}x_k$ directly. A column with no selectable
+entry has $y_k=0$ and is dropped. A selectable ancestor with selectable
+descendants receives only its one-variable chords, which ignore the joint
+integrality of $x_k$ and $y_k$.
+
+\subsection{The lifted relaxation}
+
+The aggregates are defined by the sparse reverse recurrence
+\begin{equation}\label{pedigree-deep:recurrence}
+ 2y_k-2x_k-\sum_{c:\,k\text{ is a parent of }c}y_c=0,
+\end{equation}
+which follows from $N^{\mathsf T}y=x$ and gives $y=T^{\mathsf T}x_S$, where $x_S$
+is $x$ with its fixed coordinates set to zero, without
+writing the dense columns of $T$. In these rows a fixed coordinate is replaced
+by zero, a unit aggregate by its binary column, and a zero aggregate by zero.
+Each nonunit aggregate $k$ receives a continuous variable $w_k\ge0$, chords
+$w_k\ge h_{kj}(y_k)$ for $j$ in a retained subset $J_k$, and the budget
+\begin{equation}\label{pedigree-deep:budget}
+ \sum_{k\text{ nonunit}}w_k+
+ \sum_{k\text{ unit at }i}D_{kk}x_i
+ \le\theta+\epsilon_-+\Gamma_q+\Delta .
+\end{equation}
+For exact binary points of the stored model, $\Gamma_q=\Delta=0$ suffice by
+Proposition~\ref{pedigree-deep:rounded}, \eqref{pedigree-deep:squares} and
+Lemma~\ref{pedigree-deep:chords}. A solver also accepts points that violate the
+quadratic row and the integrality of selections within tolerances
+(Section~\ref{sec:numerical-safety}). Let every such point $x$, with $r$ its
+rounded selections and fixed coordinates set to zero, satisfy
+\begin{equation}\label{pedigree-deep:envelope}
+ r^{\mathsf T}A_sr\le\theta+\Gamma_q,\qquad
+ |x_i-r_i|\le e_i\quad(i\in S),
+\end{equation}
+where $\Gamma_q$ and the radii $e_i$ are certified for the solver's checks
+(Appendix~\ref{app:pedigree-deep}). For nonunit $k$ put
+$\eta_k=\sum_{i\in S}T_{ik}e_i$ and
+\[
+ M_k=\max_{0\le j<U_k}{D_{kk}(2j+1)\over d_k},
+ \qquad
+ \Delta=\sum_{k\text{ nonunit}}M_k\eta_k+
+         \sum_{k\text{ unit at }i}D_{kk}e_i .
+\]
+
+\begin{theorem}\label{pedigree-deep:extension}
+Let $x$ satisfy \eqref{pedigree-deep:envelope}. Put $y=T^{\mathsf T}x_S$ and let $w_k$ be the
+maximum of the set $\{0\}\cup\{h_{kj}(y_k):j\in J_k\}$ for every nonunit $k$. Then
+$(x,y,w)$ satisfies \eqref{pedigree-deep:recurrence} exactly, the chords of
+$J_k$, the bounds
+$-\eta_k\le y_k\le H_k+\eta_k$ and $0\le w_k\le D_{kk}H_k^2+M_k\eta_k$, and
+the budget \eqref{pedigree-deep:budget}, for every choice of retained subsets
+$J_k\subseteq\{0,\dots,U_k-1\}$.
+\end{theorem}
+\begin{proof}
+The recurrence holds by the choice of $y$. Since $T\ge0$,
+$|y_k(x)-y_k(r)|\le\sum_{i\in S}T_{ik}|x_i-r_i|\le\eta_k$, and
+$0\le y_k(r)\le H_k$ gives the bounds on $y_k$. Every chord has slope
+$D_{kk}(2j+1)/d_k\in[0,M_k]$, so $w_k$, a maximum of such lines and zero, is
+$M_k$-Lipschitz in $y_k$. Lemma~\ref{pedigree-deep:chords} at the integer
+$d_ky_k(r)$ gives $w_k(y_k(r))\le D_{kk}y_k(r)^2\le D_{kk}H_k^2$, and the bound
+on $w_k$ follows. For a unit column, $D_{kk}x_i\le D_{kk}r_i+D_{kk}e_i$ and
+$r_i=r_i^2$. Summing, and using \eqref{pedigree-deep:squares} at $r$,
+Proposition~\ref{pedigree-deep:rounded} and \eqref{pedigree-deep:envelope},
+\[
+ \sum_{k\text{ nonunit}}w_k+\sum_{k\text{ unit at }i}D_{kk}x_i
+ \le r^{\mathsf T}A_er+\Delta
+ \le\theta+\Gamma_q+\epsilon_-+\Delta .
+\]
+\end{proof}
+
+Because $M_k$ is taken over the full cell range, the side of
+\eqref{pedigree-deep:budget} pays for every chord that may be added later, and it
+does not change during the search. The bounds of the theorem are those given to
+$y_k$ and $w_k$; they contain the chosen extension, so the defining rows hold
+exactly at it and no tolerance of the backend is needed for them.
+
+\subsection{Recognition}
+
+The certificate is found by peeling leaves. A positive minimum diagonal entry
+proposes $\lambda$; $\bar A_s$ is rounded to the grid $2^{-12}\mathbb Z$. This is only a proposal: the exact residual
+$E$ pays every discrepancy, whatever the rounding that produced the stored data.
+In normalized units a leaf $i$ of the current principal submatrix $R$, with
+parents $p,q$, satisfies
+\begin{equation}\label{pedigree-deep:leaf}
+ 2(\bar A_e)_{ij}=(\bar A_e)_{pj}+(\bar A_e)_{qj}
+ \quad(j\in R\setminus\{i\}),\qquad
+ (\bar A_e)_{ii}=1+\tfrac12(\bar A_e)_{pq} .
+\end{equation}
+Nonnegativity gives the necessary filter $2(\bar A_e)_{ip}\ge(\bar A_e)_{pp}$.
+Candidate parent lists are built in one pass over the matrix. Pairs are filtered
+by the diagonal identity and by deterministic modular fingerprints of the rows,
+and the remaining identities are checked exactly; fingerprints can reject a pair
+but never accept one. An isolated remaining row with normalized diagonal one is a
+founder. A deleted leaf can make only its own parents new leaves, so after an
+initial scan of all individuals only those are reconsidered. Recognition refuses
+if the queue empties before every individual is placed. Reversing the deletions
+gives the ancestor-first order, and \eqref{pedigree-deep:deepcert} is then
+checked independently for every entry. Each entry of $NA_eN^{\mathsf T}$ involves
+at most nine entries of $A_e$, so the check needs $O(n^2)$ exact operations and
+no dense inverse or cubic elimination; the lattices $d_k$ and $U_k$ come from the
+exact recurrence for $T$.
+
+The proposer assumes unrelated, non-inbred founders, whose normalized diagonal is
+one; inbreeding among descendants is allowed. A certificate that is found is
+valid whatever the proposer assumed.
+
+\subsection{What each solver obtains}
+
+In SCIP the rows \eqref{pedigree-deep:recurrence}, the retained chords and the
+budget \eqref{pedigree-deep:budget} with the paid side are added to the model,
+and the original quadratic row stays enforced. By
+Theorem~\ref{pedigree-deep:extension} they cut off no point that SCIP's checks
+of the presolved model in effect at insertion accept, expressed in source
+coordinates, so they only strengthen the node relaxations. The certificate covers
+that model only; a solution that SCIP stores after checking it on the original
+model alone is subject to the rule on model space of
+Section~\ref{sec:numerical-safety-guard}. SCIP's own tree search,
+incumbent checks and bounds then decide the solve; the feature publishes no bound
+or point of its own.
+
+Discopt solves the lifted relaxation as a mixed-integer linear program in which
+the selections are the only integer variables, with side
+$\theta+\epsilon_-+\Gamma_q$; since its selections are rounded before the rows are
+checked, $e_i=0$ on $S$ and $\Delta=0$. The backend returns a point and a dual
+bound. Its selections are rounded to $r$, fixed coordinates are set to zero, and
+every original row is checked exactly at $r$.
+
+\begin{proposition}\label{pedigree-deep:return}
+For a point that Discopt's final check accepts, let $r'$ be the copy that the
+check evaluates: selections rounded to $0$ or $1$ and fixed coordinates set to
+zero. Suppose that every such $r'$ satisfies $r'^{\mathsf T}A_sr'\le\theta+\Gamma_q$
+and every copied affine row exactly. Suppose that the objective
+$c^{\mathsf T}x+c_0$, in normalized minimization units, has no terms on fixed
+coordinates and enters the lifted relaxation through
+an exact linear definition. Let $r$ pass the exact check, let $z(r)$ be its exact
+objective value, and let the backend's search prove that every point of the lifted
+relaxation has objective value at least $L$. Then $r$ is a feasible point of the
+stored model, and $L$ is a lower bound on the objective at the rounded selections
+of every accepted point.
+\end{proposition}
+\begin{proof}
+Feasibility of $r$ is the exact check. Let $x$ be accepted. The point $r'$
+satisfies \eqref{pedigree-deep:envelope} with itself as rounding and $e_i=0$, so
+by Theorem~\ref{pedigree-deep:extension} it extends to a point that satisfies the recurrence, the chords,
+the bounds and the budget; it satisfies the copied affine rows by assumption, and
+the objective definition gives it the value $c^{\mathsf T}r'+c_0$, because no
+objective term lies on a fixed coordinate. Hence $c^{\mathsf T}r'+c_0\ge L$.
+\end{proof}
+The two assumptions on accepted points are certified at admission
+(Appendix~\ref{app:pedigree-deep}): $\Gamma_q$ covers Discopt's row check, and
+each copied affine row has integer coefficients and side and a total acceptance
+drift below one, so it holds exactly at the rounded point.
+
+The backend bound is taken as $L=\min\{\widehat L,\,z(r)-E_m-g\}$, where
+$\widehat L$ is the reported dual bound, $E_m$ bounds the difference between
+$z(r)$ and the reported objective, and $g$ is the cutoff allowance with which the
+backend prunes nodes; nodes pruned against the incumbent are proved only down to
+$z(r)-E_m-g$. All objective values are in normalized minimization units. The
+published bound transports $L$ from the rounded selections to the
+stored point, whose selections may lie up to $\iota$ from $0$ or $1$ and below $0$
+by up to $\beta$; here $\iota=\hat\iota(1+2^{-40})$ and
+$\beta=\hat\beta(1+2^{-40})+2^{-1074}$, where $\hat\iota$ and $\hat\beta$ are the
+exact values of the binary64 integrality and bound tolerances $10^{-5}$ and
+$10^{-6}$. With $\pi$ and $\nu$ the sums of the positive and of the absolute
+negative objective coefficients, $c_0$ the objective constant and
+$\Lambda=L-c_0$, the published bound is
+\begin{equation}\label{pedigree-deep:paid}
+ L_{\rm paid}=L-\iota\min\{\pi,\max(0,\Lambda+\nu)\}-\iota\nu
+ -\beta\pi-\gamma ,
+\end{equation}
+rounded down to binary64, where $\gamma$ bounds the error of evaluating the
+objective in binary64, including underflow. A positive cost $c$ satisfies $cx_i\ge(1-\iota)cr_i-\beta c$
+and a negative cost $cx_i\ge cr_i-\iota|c|$; minimizing the sum of these lower
+bounds subject to the objective at the rounded selections being at least $L$
+gives the first three terms.
+
+Discopt returns the exactly feasible point $r$, built from the backend's final
+incumbent, with value $z(r)$ and bound $L_{\rm paid}$. The result is labelled
+optimal to the requested gap if Discopt's gap test accepts the pair, and feasible
+with a valid bound otherwise; this holds also when the backend stopped at a time
+or node limit. If $r$ violates the quadratic row, the rounded point exposes
+chords that are missing at $r$; they are added and a new, cold solve starts with
+the same side, without carrying a point, cutoff or bound. If no chord is
+missing, if another row fails, if no feasible incumbent or publishable pair
+results, or if the solve quota or deadline prevents a new solve after a failed
+check, the attempt is inconclusive and the ordinary solve runs; the last allowed
+solve, also one stopped at its time limit, can still return a checked pair.
+Discopt's final comparison of feature bounds with the incumbent of the whole
+solve can afterwards withdraw a bound that crosses that incumbent; the point is
+kept, and an optimal result then becomes feasible without a gap certificate.

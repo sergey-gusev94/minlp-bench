@@ -1,0 +1,104 @@
+Both solvers apply the method to the whole original model before any search, with the
+recognition of Section~\ref{sec:trim-loss-cells-decoding}. Recognition reads the
+expression forms that each solver stores after reading the benchmark NL files: a root
+may be a square root or a power $1/2$, and affine terms may be merged into a sum. Unowned
+variables, rows that link slots, nonlinear objectives, non-unit demand coefficients,
+conditional content rows, ordering chains, heterogeneous width sets and repeated entries
+of a column in a stored linear row refuse, as do unsupported subexpressions even when
+multiplied by zero. Infinite sides are identified by the solver's own infinity
+semantics. The binary-expansion, conditional-content and chain formulations of
+\texttt{ex1263}--\texttt{ex1266} and \texttt{tloss}, and the models \texttt{tltr},
+\texttt{carton7} and \texttt{carton9}, are refused. No model names or reference values
+are used.
+
+The search, the exact witness check and the certificate share one budget: $10^{10}$
+charged scalar work units and the smaller of 5~s and 10\% of the remaining solve time,
+with limits on model size, storage and rational size (Appendix~\ref{app:trim-loss-cells}).
+Both implementations run the cell search in compiled code. On \texttt{tls12}, the largest
+search, SCIP uses about 83\% of the work cap and Discopt about 87\% in local runs.
+
+Both implementations require x86\_64 binary64 arithmetic with round-to-nearest and gradual
+underflow, and glibc 2.34 through 2.39. The certificate bounds the error of the stored
+floating-point evaluation by $32\cdot2^{-52}$ relative error per operation, 32 times the
+binary64 machine epsilon, with an absolute allowance for subnormals. For the basic operations
+and the square root this follows from correct rounding in binary64
+(Section~\ref{sec:numerical-safety-allowances}). For powers its premise is the worst-case
+error of 0.54 units in the last place that the source of the double-precision \texttt{pow} of
+these releases states, with and without fused multiply-add~\cite{glibc2021pow,glibc2024pow}. The attempt checks the loaded glibc version
+and the floating-point environment and probes powers, square roots and gradual underflow
+before certification; any other environment refuses. The outward square-root enclosure
+of the certificate is itself checked by exact squaring.
+
+\paragraph{SCIP.}
+The search runs once in the main problem, at the start of presolving, before the presolvers
+are initialized and before any reduction, and not in exact mode, in sub-SCIPs, under
+reoptimization, or with active pricers or Benders decomposition. Direct factors and selectors
+must have declared integer types; implied integrality is not used as an integer test. The
+publication step runs at the root in the solving
+stage, before branching, and refuses after a restart. It revalidates the platform and the
+acceptance envelope of the presolved model, certifies the map from original to internal
+objective, and adds its error, including the floating-point evaluation of the internal
+objective, to $e_{\mathrm{pub}}$ in \eqref{trim-loss-cells:safe}; the rounding down in
+\eqref{trim-loss-cells:safe} is the conversion into internal units. The current constraint entries
+and the presolved expression graph are counted within the 200\,000-entry limits before the
+witness is evaluated natively.
+Every stored solution must pass the feature's acceptance check, otherwise the attempt
+refuses. The witness is then lifted to original space, checked against SCIP's checks of
+the original and the current model and submitted. Immediately before installation, every
+stored solution is compared with $B$ exactly, in both original and internal units, and the
+attempt refuses if one lies below it. $B$, converted downward to internal units, is
+installed as the lower bound of the root node; no row is added. After publication SCIP
+does not restart presolving, which would change the certified objective map, and the
+caller's restart setting is restored when the transformed problem is freed.
+
+From publication on, every solution that SCIP adopts must also pass an original-model
+check whose integrality and bound allowances are those of the certificate
+(Appendix~\ref{app:trim-loss-cells}). This applies to routes that add solutions without
+checking them, and it departs from SCIP's ordinary acceptance by rejecting a candidate that
+the certificate does not cover. A covered solution with objective below $B$ contradicts
+the certificate: it is kept in the solution store, a warning reports a contract failure,
+and the solve is interrupted so that it cannot end as optimal. SCIP itself compares the
+installed bound with its cutoff; condition \eqref{trim-loss-cells:closure} gives the margin
+for this comparison up to the rounding of the bound, and the feature records the objective
+integrality and the cutoff. When the bound reaches the cutoff, SCIP closes the root and reports
+the witness as optimal; otherwise the solve continues with the paid bound and the witness.
+
+\paragraph{Discopt.}
+The method runs before ordinary routing, on the original scalar model, at the boundary
+where a solve takes ownership of the model. It runs only when the solve options are the
+time limit, the relative and absolute gap tolerances, threads, determinism, a node limit,
+verbosity and automatic solver choice; an option forwarded explicitly with its default
+value counts as omitted, and any other option refuses. A structural screen first rejects,
+at low cost, models in which some continuous column lacks a candidate defining equality
+with binary selectors or meets another nonbinary column, and models with native SOS rows.
+The witness check uses Discopt's original-model verifier on the double-precision tape
+evaluator, with a value-only check; a backend without it, declared logic, or a witness
+that would need a derivative check refuses.
+
+Discopt's verifier rounds integer coordinates before it checks rows and the objective, so
+integer coordinates have zero radius in the certificate, and continuous definitions keep
+the verifier's row allowance. A stored point keeps its unrounded integers, however, and
+Discopt prices the objective there. The paid bound therefore uses
+$e_{\mathrm{pub}}=10^{-5}\sum_{j\ \mathrm{integer}}|f_j|$ in
+\eqref{trim-loss-cells:safe}, the integrality tolerance times the objective coefficients of
+integer variables, and the upper bound of the paid pair is the larger of $z$ and the native
+price of the witness, rounded up. Before it publishes, the method takes the result of any earlier solve of the model,
+verifies its point on the current model and keeps both the returned and the verified price.
+An earlier point that cannot be verified, or a price below $B$, refuses the attempt.
+
+When the witness exists, the result is first offered under the exception for optima
+(Section~\ref{sec:numerical-safety-publication}): the native price $v$ of the stored witness
+and $z$ must satisfy $|v-z|\le\epsilon_{\mathrm{obj}}$ in exact comparison, with
+$\epsilon_{\mathrm{obj}}=\min(\text{absolute gap tolerance},10^{-9})$, every known price must
+be at least $z-\epsilon_{\mathrm{obj}}$, the bound is the smaller of $v$ and the largest
+binary64 number at most $z$, and $v$ may exceed the bound by at most $\epsilon_{\mathrm{obj}}$. If this pair passes Discopt's gap test, the method returns an
+optimal result with zero nodes. Otherwise the paid pair is returned directly if it passes the
+gap test. Inside the solve of a recentred twin model only the paid pair is used.
+
+If neither pair closes the gap, or the search was interrupted, no row is added, and the
+ordinary solve starts from the witness, if any, with the time of the attempt charged to the
+caller's limit. The paid bound is used only at return. It is withheld if the final incumbent
+fails the original-model verifier or its returned or verified price lies below $B$; then the
+ordinary result is kept and the reason is reported
+(Appendix~\ref{app:trim-loss-cells} gives the merge rules). The bound is never capped at the
+incumbent.

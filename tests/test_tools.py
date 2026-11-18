@@ -681,7 +681,7 @@ class TablesTest(unittest.TestCase):
             self.assertNotIn(r"inst\_9", affected)  # names sort as text, so inst_5 to inst_9 are cut
             history = (out / "boolean-exact-scip-history.tex").read_text()
             self.assertIn(" 5 ", history)
-            self.assertNotIn("6 7", history)  # the current decision is not its own history
+            self.assertIn("6 7", history)  # the current decision is part of the history
             self.assertNotIn("bbbbbbbb", history)  # commit IDs stay in the run index
             self.assertIn("No run data", (out / "no-data-scip-results.tex").read_text())
             self.assertIn("no-data", (out / "summary-scip.tex").read_text())
@@ -714,8 +714,8 @@ class TableDecisionTest(unittest.TestCase):
         fields = "date,solver,kind,name,pr,commit,baseline,runs,outcome,chapter,note"
         (self.report / "decisions.csv").write_text(fields + "\n" + "\n".join(rows) + "\n")
 
-    def row(self, runs="6 7", outcome="off", name="x"):
-        return f"d,scip,feature,{name},,{'a' * 40},{'b' * 40},{runs},{outcome},,"
+    def row(self, runs="6 7", outcome="off", name="x", chapter=""):
+        return f"d,scip,feature,{name},,{'a' * 40},{'b' * 40},{runs},{outcome},{chapter},"
 
     def results(self, topic="x"):
         tables.generate(self.report, self.lists)
@@ -725,6 +725,26 @@ class TableDecisionTest(unittest.TestCase):
         path = self.report / "topics" / topic
         path.mkdir(parents=True)
         (path / "meta.json").write_text(json.dumps({"solvers": {"scip": {"class": cls}}}))
+
+    def test_a_separate_extension_switch_replaces_the_chapter_tables_not_its_history(self):
+        self.meta("C", topic="boolean-exact")
+        meta = self.report / "topics/boolean-exact/meta.json"
+        declaration = json.loads(meta.read_text())
+        declaration["solvers"]["scip"].update(feature="boolean-levels", legacy_feature="boolean-lowreach")
+        meta.write_text(json.dumps(declaration))
+        (self.lists / "scip-boolean-lowreach.txt").write_text("old\n")
+        (self.lists / "scip-boolean-levels.txt").write_text("new\n")
+        self.ledger(self.row("6", "on", "boolean-lowreach", "topics/boolean-exact"),
+                    self.row("7", "on", "boolean-levels", "topics/boolean-exact"))
+        self.write_run("6", 60, [row("old")], name="scip-boolean-lowreach")
+        self.write_run("7", 60, [row("new")], name="scip-boolean-levels")
+        tables.generate(self.report, self.lists)
+        generated = self.report / "generated"
+        affected = (generated / "boolean-exact-scip-affected.tex").read_text()
+        self.assertIn("new", affected)
+        self.assertNotIn("old", affected)
+        self.assertEqual((generated / "summary-scip.tex").read_text().count("boolean-exact"), 1)
+        self.assertIn(" 6 ", (generated / "boolean-exact-scip-history.tex").read_text())
 
     def test_the_summary_names_the_current_run_and_not_a_later_control(self):
         self.ledger(self.row("6 9"))
@@ -1015,3 +1035,16 @@ def from_nl(path):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AffectedListTest(unittest.TestCase):
+    def test_declared_list_wins_over_the_feature_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sets = Path(tmp) / "sets" / "affected"
+            sets.mkdir(parents=True)
+            (sets / "discopt-levels.txt").write_text("a\nb\n")
+            (sets / "discopt-levels-main.txt").write_text("a\nb\nc\n")
+            row = {"solver": "discopt", "name": "levels"}
+            self.assertEqual(tables.affected_of(row, sets), ["a", "b"])
+            self.assertEqual(tables.affected_of(row, sets, declared="sets/affected/discopt-levels-main.txt"), ["a", "b", "c"])
+            self.assertEqual(tables.affected_of(row, sets, declared="sets/affected/missing.txt"), ["a", "b"])
