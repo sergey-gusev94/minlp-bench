@@ -1,34 +1,54 @@
-\section{What the method does and why it should help}
+\subsection{Model class}
+\label{sec:rr-model}
 
-A Boolean polynomial may have a wide interaction window in its natural variable order, which makes
-window dynamic programming too large. Some of these polynomials are invariant under flipping a fixed subset of bits.
-Such a flip pairs up points of equal value, so a part of the cube can be dropped without changing the
-minimum. The method computes all these bit-flip symmetries exactly, fixes a few well-chosen coordinates to zero, and
-checks whether the remaining polynomial has a smaller window. If it does, a complete dynamic program with up to $2^{23}$
-states solves the problem and rebuilds an optimal point.
-
-This should help on Boolean models with 25--36 variables whose natural window is just too wide for narrow-window
-methods, such as some \texttt{autocorr\_\allowbreak bern} and \texttt{sporttournament} instances. Those instances are otherwise hard for
-branch-and-bound. The method refuses models with natural reach at most 16, which narrow-window methods handle.
-
-\section{Mathematics}
-
-\subsection{Setting}
-
-The objective, oriented to minimization, is an integer multilinear polynomial on the complete cube,
+The objective, oriented to minimization, is an integer multilinear polynomial of
+degree at most four on the complete cube,
 \[
- f(x)=\sum_{M\subseteq[n]}c_M\prod_{i\in M}x_i,\qquad x\in\{0,1\}^n,\quad|M|\leq4.
+ f(x)=\sum_{M\subseteq[n]}c_M\prod_{i\in M}x_i,\qquad x\in\{0,1\}^n,\quad|M|\leq4,
+ \quad c_M\in\mathbb Z.
 \]
-The \emph{span} of a nonempty $M$ is $\max M-\min M+1$. The \emph{reach} of a polynomial is the largest span of its nonconstant
-monomials. The theorems hold without the size limits listed under the implementations.
+The \emph{span} of a nonempty $M$ is $\max M-\min M+1$, and the \emph{reach} of a
+polynomial is the largest span of its nonconstant monomials in the given order of
+the variables. The results of this section hold for every $n$; the size limits of
+the solvers are listed in Section~\ref{sec:reflection-rescue-implementation}.
+Section~\ref{sec:rr-carrier} extends them from the cube to a model in which a free
+variable carries the objective through one row.
+
+A \emph{reflection} of $f$ is a vector $g\in\mathbb F_2^n$ with $f(x\oplus g)=f(x)$
+for all $x$, where $\oplus$ is addition modulo two: it complements the variables in
+the support of $g$. The reflections form a linear subspace $G$ of $\mathbb F_2^n$.
+The method computes $G$ exactly, fixes $\dim G$ coordinates to zero so that every
+orbit of $G$ keeps one point, and solves the remaining polynomial by a dynamic
+program over windows of consecutive variables.
+
+For example, the energy of Liers et al.\ \citep[equation~(2)]{liers2010nondisordered},
+from which the \texttt{autocorr\_bern} models derive, is, in spin form
+$s_i=1-2x_i$, a sum of squared autocorrelations $\sum_j s_js_{j+k}$ over windows of
+consecutive positions. Complementing all variables in odd positions multiplies each
+such sum by $(-1)^k$, and so does complementing all variables in even positions, so
+neither changes the energy. On the stored polynomial of \texttt{autocorr\_bern35-26}
+these two reflections generate $G$, which has dimension two (their sum complements
+every variable), and fixing two
+adjacent coordinates to zero keeps the minimum. Fixing deletes the monomials that
+contain a fixed coordinate and shortens by two the span of every other monomial that
+extends over both. If every monomial of span greater than $W-2$, where $W$ is the
+reach, either contains a fixed coordinate or extends over both, the reach drops by
+at least two. On \texttt{autocorr\_bern35-26}, fixing positions 17 and 18 keeps
+6612 of the 8347 terms and lowers the reach from 26 to 24. The window dynamic
+program needs $2^{\text{reach}-1}$ states, so each unit of reach removed halves its
+size.
 
 \subsection{The full reflection group}
 
-For $S\subseteq[n]$, let $\chi_S(x)=(-1)^{\sum_{i\in S}x_i}$. Substituting $x_i=(1-\chi_{\{i\}}(x))/2$ gives the unique expansion
+For $S\subseteq[n]$ let $\chi_S(x)=(-1)^{\sum_{i\in S}x_i}$. Substituting
+$x_i=(1-\chi_{\{i\}}(x))/2$ gives the unique expansion of $f$ in the characters
+$\chi_S$,
 \[
  16f(x)=\sum_SW_S\chi_S(x),\qquad W_S=(-1)^{|S|}\sum_{M\supseteq S}c_M2^{4-|M|},
 \]
-and each $W_S$ is an integer.
+and each $W_S$ is an integer because $|M|\leq4$. Translation by $g$ multiplies the
+coefficient of $\chi_S$ by $(-1)^{S\cdot g}$ \citep[Proposition~6]{carlet2010boolean},
+which gives the following criterion.
 
 \begin{theorem}\label{reflection-rescue:thm-group}
 The set of all $g\in\mathbb{F}_2^n$ with $f(x\oplus g)=f(x)$ for every $x$ is exactly
@@ -39,135 +59,141 @@ where the dot product is over $\mathbb{F}_2$.
 \end{theorem}
 
 \begin{proof}
-Translation by $g$ multiplies $\chi_S$ by $(-1)^{S\cdot g}$. If all the equations hold, every term with a nonzero
-coefficient is unchanged, so $f$ is unchanged. Conversely, if $f(x\oplus g)=f(x)$ at all points, linear independence of the
-characters forces $W_S(-1)^{S\cdot g}=W_S$ for all $S$, so $S\cdot g=0$ whenever $W_S\neq0$.
+Translation by $g$ multiplies $\chi_S$ by $(-1)^{S\cdot g}$. If all the equations
+hold, every term with a nonzero coefficient is unchanged, so $f$ is unchanged.
+Conversely, if $f(x\oplus g)=f(x)$ at all points, linear independence of the
+characters forces $W_S(-1)^{S\cdot g}=W_S$ for all $S$, so $S\cdot g=0$ whenever
+$W_S\neq0$.
 \end{proof}
 
-Gaussian elimination over $\mathbb{F}_2$ computes a basis of $G$, and each basis vector is verified against every equation
-with $W_S\neq0$.
+Carlet states the corresponding criterion for Boolean functions
+\citep[Proposition~15]{carlet2010boolean}. Gaussian elimination over $\mathbb{F}_2$ computes a basis of $G$, and each basis
+vector is checked against every equation with $W_S\neq0$.
 
 \subsection{Coordinate sections}
 
 \begin{theorem}\label{reflection-rescue:thm-section}
-Let $d=\dim G$ and let $P$ be $d$ coordinates such that the basis of $G$, restricted to $P$, has rank $d$. Then
+Let $d=\dim G$ and let $P$ be a set of $d$ coordinates such that the basis of $G$,
+restricted to $P$, has rank $d$. Then
 \[
- \min_{x\in\{0,1\}^n}f(x)=\min_{x\in\{0,1\}^n:\ x_P=0}f(x).
+ \min_{x\in\{0,1\}^n}f(x)=\min_{x\in\{0,1\}^n:\ x_P=0}f(x),
 \]
-A minimizer on the section is a minimizer on the cube.
+and a minimizer on the section is a minimizer on the cube.
 \end{theorem}
 
 \begin{proof}
-Restriction to $P$ is a bijection $G\to\mathbb{F}_2^d$. For each $x$ there is therefore a unique $g\in G$ with $g_P=x_P$, and
-$x\oplus g$ has zero pivots and the same value. So each orbit meets the section, and the section contains a global minimizer. The
-section is a subset of the cube, so the two minima agree.
+Restriction to $P$ is a bijection $G\to\mathbb{F}_2^d$. For each $x$ there is
+therefore a unique $g\in G$ with $g_P=x_P$, and $x\oplus g$ has zero pivots and the
+same value. So each orbit meets the section, and the section contains a global
+minimizer. The section is a subset of the cube, so the two minima agree.
 \end{proof}
 
-Setting the pivots to zero deletes every monomial that meets $P$ and leaves the other monomials unchanged. Renumbering the
-remaining $N=n-d$ coordinates in order gives the section polynomial exactly. Its reach can be smaller for two reasons:
-monomials through a pivot disappear, and each surviving monomial has its span reduced by the pivots strictly inside it.
+Setting the pivots to zero deletes every monomial that meets $P$ and leaves the
+other monomials unchanged. Renumbering the remaining $N=n-d$ coordinates in their
+order gives the section polynomial exactly. Its reach can be smaller than that of
+$f$ for two reasons: monomials through a pivot disappear, and each surviving
+monomial loses from its span the pivots strictly inside it.
 
-Every full-rank pivot set of size $d$ is tried, at most $\binom{36}{3}=7140$ of them, and the actual section polynomials are
-compared. The choice is the lexicographic minimum of (section reach, surviving term count, pivot positions). The
-theorem concerns only the complete cube. It assumes no symmetry of any constraint, which is why the model may contain no rows other
-than the carrier row described next.
+All full-rank pivot sets of size $d$ are tried, at most $\binom{36}{3}=7140$ of them
+within the size limits, and the actual section polynomials are compared. The choice
+is the lexicographic minimum of (section reach, number of surviving terms, pivot
+positions). Theorem~\ref{reflection-rescue:thm-section} concerns the complete cube
+and uses no symmetry of any constraint, so the model may contain no rows other than
+the carrier row of Section~\ref{sec:rr-carrier}.
 
 \subsection{Complete window dynamic program}
 
-Let the section polynomial have $N$ coordinates and reach $W$, and retain
+Let the section polynomial have $N$ coordinates, numbered $0,\dots,N-1$, and reach
+$W$, and let
 \[
- r=\min\bigl(N,\ \max(2,W)-1\bigr)
+ r=\min\bigl(N,\ \max(2,W)-1\bigr).
 \]
-bits. A state is an assignment of $r$ consecutive coordinates, with the oldest bit least significant.
+A state is an assignment of $r$ consecutive coordinates, encoded as an integer with
+the oldest bit least significant. $D_i(u)$ denotes the table after the first $i$
+coordinates.
 
-\emph{Initial table.} $D_r(u)$ is the sum of the constant and all terms wholly within the first $r$ coordinates at assignment
-$u$. A subset zeta transform computes it: if $h_A$ is the coefficient at subset $A$, the value at $u$ is
+\emph{Initial table.} $D_r(u)$ is the sum of the constant and of all terms whose
+coordinates lie within the first $r$, at assignment $u$. A subset zeta transform
+computes it: if $h_A$ is the coefficient of the subset $A$, the value at $u$ is
 $\sum_{A\subseteq\operatorname{supp}(u)}h_A$.
 
-\emph{Stages.} Each later monomial is charged at its largest coordinate $i$. It contains $x_i$, so it contributes zero when
-$x_i=0$. When $x_i=1$, the charged monomials together form a polynomial $H_i$ in the preceding $r$ bits, because the reach is at most $W$. A separate
-zeta transform evaluates $H_i$ on all states. For $i=r,\dots,N-1$ and an $(r-1)$-bit value $q$,
+\emph{Stages.} Each later monomial is charged at its largest coordinate $i$. It
+contains $x_i$, so it contributes zero when $x_i=0$. When $x_i=1$, the monomials
+charged at $i$ together form a polynomial $H_i$ in the preceding $r$ coordinates,
+because the reach is at most $W$. A separate zeta transform evaluates $H_i$ on all
+states. For $i=r,\dots,N-1$ and an $(r-1)$-bit value $q$,
 \begin{align*}
  D_{i+1}(q)&=\min\{D_i(2q),\ D_i(2q+1)\},\\
  D_{i+1}(q+2^{r-1})&=\min\{D_i(2q)+H_i(2q),\ D_i(2q+1)+H_i(2q+1)\}.
 \end{align*}
-The two predecessors $2q$ and $2q+1$ differ in the bit being forgotten.
+The two predecessors $2q$ and $2q+1$ differ only in the bit being forgotten.
 
 \begin{theorem}\label{reflection-rescue:thm-window}
-$\min_uD_N(u)$ is the minimum of the section polynomial, and one recorded predecessor bit per state and stage rebuilds
-a minimizer.
+$\min_uD_N(u)$ is the minimum of the section polynomial, and one recorded
+predecessor bit per state and stage rebuilds a minimizer.
 \end{theorem}
 
 \begin{proof}
-We show by induction that $D_i(u)$ is the least charged cost over assignments of the first $i$ coordinates whose last $r$ bits are
-$u$. This holds initially. For the step, the two predecessors enumerate the forgotten bit, and the new bit determines the
-newly charged cost, which depends only on the old window. No term charged later depends on a forgotten bit, by the reach
-bound. Every term is charged exactly once, so at $i=N$ the charged cost is the whole polynomial. Following predecessor bits
+We show by induction that $D_i(u)$ is the least charged cost over assignments of
+the first $i$ coordinates whose last $r$ bits are $u$. This holds for $i=r$. For the
+step, the two predecessors enumerate the forgotten bit, and the new bit determines
+the newly charged cost, which depends only on the old window. No term charged later
+depends on a forgotten bit, by the reach bound. Every term is charged exactly once,
+so at $i=N$ the charged cost is the whole polynomial. Following predecessor bits
 backwards from a minimizing final state recovers all forgotten coordinates.
 \end{proof}
 
-Inserting zero pivots gives a cube point, and Theorem~\ref{reflection-rescue:thm-section} makes it optimal. Its value in the
-initial polynomial must equal the computed minimum. Ties do not promise a lexicographically smallest optimum. Each stage and
-the whole traceback must finish, and a partial run provides no bound, point or infeasibility claim.
+The recursion is a variant of the window dynamic program of Clausen et al.\
+\citep[Section~3]{clausen2024solving}: they charge each monomial at its smallest
+coordinate and tabulate assignments of $W$ variables, while the recursion above
+charges it at its largest coordinate, keeps $W-1$ bits and evaluates the stage
+costs by zeta transforms.
+
+Inserting zero pivots into the minimizer gives a cube point, and Theorem~\ref{reflection-rescue:thm-section} makes
+it optimal. Its value in the original polynomial must equal the computed minimum.
+Ties are broken towards the zero predecessor, which does not make the optimum
+lexicographically smallest. Each stage and the whole traceback must finish: a
+partial run gives no bound, no point and no infeasibility claim.
 
 \subsection{From the cube to the model}
+\label{sec:rr-carrier}
 
-The objective may be carried by a free continuous variable $z$ with objective coefficient $\gamma=\pm1$ (after orienting to
-minimization) and one row $L\leq p(x)+\alpha z\leq U$, where $\alpha=\pm1$ and $L\leq U$. Let $\sigma=U$ if $\gamma\alpha<0$ and $\sigma=L$
-otherwise; this side must be finite. Put $f(x)=\gamma\alpha(\sigma-p(x))$.
+The objective may be carried by a free continuous variable $z$ with objective
+coefficient $\gamma=\pm1$, after orienting to minimization, and one row
+$L\leq p(x)+\alpha z\leq U$, where $\alpha=\pm1$ and $L\leq U$. Let $\sigma=U$ if
+$\gamma\alpha<0$ and $\sigma=L$ otherwise; this side must be finite. Put
+$f(x)=\gamma\alpha(\sigma-p(x))$.
 
 \begin{proposition}\label{reflection-rescue:prop-row}
-Every feasible point satisfies $\gamma z\geq f(x)\geq m:=\min_xf$. If $x^*$ attains $m$ and $z^*=\gamma m$, then
-$p(x^*)+\alpha z^*=\sigma$, so $(x^*,z^*)$ is feasible and optimal.
+Every feasible point satisfies $\gamma z\geq f(x)\geq m:=\min_xf$. If $x^*$ attains
+$m$ and $z^*=\gamma m$, then $p(x^*)+\alpha z^*=\sigma$, so $(x^*,z^*)$ is feasible
+and optimal.
 \end{proposition}
 
 \begin{proof}
-If $\gamma\alpha>0$, then $\alpha z\geq L-p$, and multiplying by $\gamma\alpha=1$ gives $\gamma z\geq L-p$, using $\alpha^2=1$. If $\gamma\alpha<0$, then
-$\alpha z\leq U-p$, and multiplying by $\gamma\alpha=-1$ gives $\gamma z\geq-(U-p)$. Both are $\gamma z\geq f(x)$. For the attainer,
-$\alpha z^*=\alpha\gamma\cdot\gamma\alpha(\sigma-p(x^*))=\sigma-p(x^*)$, and the unused side holds because $L\leq U$. Its objective $\gamma z^*=m$ meets the lower bound.
+If $\gamma\alpha>0$, then $\alpha z\geq L-p$, and multiplying by $\gamma\alpha=1$
+gives $\gamma z\geq L-p$, using $\alpha^2=1$. If $\gamma\alpha<0$, then
+$\alpha z\leq U-p$, and multiplying by $\gamma\alpha=-1$ gives $\gamma z\geq-(U-p)$.
+Both are $\gamma z\geq f(x)$. For the attainer,
+$\alpha z^*=\alpha\gamma\cdot\gamma\alpha(\sigma-p(x^*))=\sigma-p(x^*)$, and the
+other side holds because $L\leq U$. Its objective $\gamma z^*=m$ meets the lower
+bound.
 \end{proof}
 
-\subsection{Complexity}
+So the method returns an exact optimum and an optimal point of the model, or
+nothing.
 
-With $T$ terms, the group costs a Gaussian elimination on the nonzero characters, and the pivot search costs $O\bigl(\binom nd T\bigr)$. The dynamic program
-takes $O\bigl((N-r+1)\,r2^r\bigr)$ additions and comparisons and stores three arrays of $2^r$ 32-bit entries plus one predecessor bit per
-state and stage. The implementations forecast the array payload before allocating:
-\[
- 13\cdot2^r+(N-r)\lceil2^r/8\rceil\ \text{bytes}\ \leq160\ \text{MiB},
-\]
-with a term of one byte per state reserved for a choice array. This is a bound on the arrays, not on total process memory.
+\subsection{Complexity and exact arithmetic}
 
-\subsection{Numerical contract}
+With $T$ terms, computing the group costs one Gaussian elimination on the nonzero
+characters, and the pivot search costs $O\bigl(\binom nd T\bigr)$. The dynamic
+program takes $O\bigl((N-r+1)\,r2^r\bigr)$ additions and comparisons, and it stores
+three arrays of $2^r$ 32-bit entries and one predecessor bit per state and stage.
 
-Dense arithmetic is exact signed 32-bit integer arithmetic for this reason: the source coefficients must be integers with
-$\sum_M|c_M|<2^{30}$. A section only deletes terms. Each table entry and each partial sum in a zeta transform or a
-transition is a sum over a subset of distinct source terms, since each term is charged at most once along a path. So all these values lie strictly
-between $-2^{30}$ and $2^{30}$, and no wraparound can occur. The Walsh coefficients are computed with exact wider integers. A noninteger
-coefficient causes refusal, not rounding, and no tolerance enters the proof.
-
-\section{Implementation}
-
-\paragraph{SCIP.} The presolver is \texttt{reflectionrescue} and its switch is
-\texttt{presolving/\allowbreak reflectionrescue/\allowbreak enabled}. It runs once, at
-sub-SCIP depth zero and with weak dual reductions allowed. The gate requires 25--36 full binaries, one free unit
-objective carrier $z$, and one static nonlinear row $L\leq p(x)+\alpha z\leq U$ with $\alpha=\pm1$, whose original and live forms agree exactly,
-and it refuses any other constraint owners, event handlers, fixed or aggregated variables, cliques, implications, variable
-bounds, domain holes, pricers, Benders decompositions and reoptimization. The polynomial must have integer data, degree at most four and natural reach above 16, the group
-dimension must be 1--3, and the section reach at most 24. Limits are 20,000 terms, 150 million proposal units, two billion search units,
-and eight seconds of wall time for the whole attempt; time spent on an attempt that does not finish is lost, but the model is unchanged. The bound comes from
-Proposition~\ref{reflection-rescue:prop-row}, and the attaining carrier value must lie within the carrier's current bounds. The action checks the point against the current and original model,
-recaptures the source to check it did not change and submits the point. It tightens the carrier
-bound only while that witness is the best stored solution. Any stored incumbent below the exact
-minimum by more than $\min\{\texttt{SCIPepsilon},10^{-9}\}$ prevents publication. The stored witness's
-native objective must agree with the minimum within the same absolute epsilon. Exact rational
-comparisons include transformed minimization units, original minimized units, objective scale and
-offsets, and binary64 transport of the minimum; feasibility tolerance does not enlarge the epsilon.
-It does not fix the Boolean variables. The publication guard is in
-\href{https://github.com/sergey-gusev94/scip-dev/pull/82}{SCIP PR~82}.
-
-\paragraph{Discopt.} The module is \texttt{solvers/\allowbreak reflection\_\allowbreak rescue.py} and its switch is
-\texttt{DISCOPT\_\allowbreak REFLECTION\_\allowbreak RESCUE=1}. It runs before the ordinary
-solve when all solve options have their defaults. The gate requires 25--36 binary or $[0,1]$ integer scalar variables and either no rows or a single binding row for one free carrier with unit
-objective coefficient and row coefficient $\pm1$. It has the same polynomial, group and section limits as SCIP, plus 512-bit parsed coefficients, three
-million source work units and, by default, an eight-second window within the time limit. The action evaluates the objective and row exactly at the point, captures the
-source model again, requires an exactly representable result and returns a complete result with zero nodes. The model is unchanged.
+The source coefficients must be integers with $\sum_M|c_M|<2^{30}$. A section only
+deletes terms. Each table entry, and each partial sum in a zeta transform or a
+transition, is a sum over a subset of distinct source terms, because each term is
+charged at most once along a path. So all these values lie strictly between
+$-2^{30}$ and $2^{30}$, and signed 32-bit integer arithmetic is exact. The Walsh
+coefficients are computed with exact wider integers. A noninteger coefficient
+causes refusal, not rounding, and no tolerance enters the proof.
