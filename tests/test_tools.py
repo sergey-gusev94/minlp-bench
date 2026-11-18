@@ -1035,3 +1035,16 @@ def from_nl(path):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AffectedListTest(unittest.TestCase):
+    def test_declared_list_wins_over_the_feature_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sets = Path(tmp) / "sets" / "affected"
+            sets.mkdir(parents=True)
+            (sets / "discopt-levels.txt").write_text("a\nb\n")
+            (sets / "discopt-levels-main.txt").write_text("a\nb\nc\n")
+            row = {"solver": "discopt", "name": "levels"}
+            self.assertEqual(tables.affected_of(row, sets), ["a", "b"])
+            self.assertEqual(tables.affected_of(row, sets, declared="sets/affected/discopt-levels-main.txt"), ["a", "b", "c"])
+            self.assertEqual(tables.affected_of(row, sets, declared="sets/affected/missing.txt"), ["a", "b"])
