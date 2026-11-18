@@ -1,0 +1,44 @@
+\subsection{Full gate in SCIP}
+\label{sec:diagonal-attainment-details-scip-gate}
+
+Besides the conditions of Section~\ref{sec:diagonal-attainment-implementation}, the presolver requires that the row is active and enabled, that the carrier is not implied integral, and that every original variable that is no longer active is fixed to a finite constant within its original bounds, integral for an integer or binary variable; an aggregated variable causes refusal. A constraint handler that can impose feasibility without owning constraints causes refusal unless it is one of SCIP's default handlers for integrality, fixed variables, components, solution counting, Benders decomposition and exact solutions. Solution counting must be inactive. Before fixing, every coordinate must still be active and the winning value must lie within its local and global bounds. The source and evaluation walks check for an interruption of the solve every 64 steps, and each diagonal evaluation starts with such a check.
+
+\subsection{Enclosures in SCIP}
+\label{sec:diagonal-attainment-details-scip}
+
+Enclosures use SCIP's interval arithmetic with directed hardware rounding. If rounding control is unavailable, the presolver does not run. The method does not assume correctly rounded library functions and bounds each function by a series with an explicit tail.
+
+For a positive endpoint, exact binary scaling writes $x=2^km$ with $1\leq m<2$. With $r=(m-1)/(m+1)$, so that $0\leq r<1/3$,
+\[
+ \log m=2\sum_{j=0}^{63}\frac{r^{2j+1}}{2j+1}+T,\qquad 0\leq T\leq\frac{2r^{129}}{129(1-r^2)},
+\]
+since every omitted denominator is at least 129 and the omitted powers form a geometric series. The same formula with $r=1/3$ encloses $\log2$, and $k\log2$ restores the scale.
+
+For an exponential argument with $|z|\leq200$, binary scaling writes $|z|=2^\ell t$ with $0\leq t\leq1/2$. Then
+\[
+ e^t=\sum_{j=0}^{32}\frac{t^j}{j!}+T,\qquad 0\leq T\leq\frac{t^{33}/33!}{1-t/34},
+\]
+because each omitted term is at most $t/34$ times its predecessor. Repeated interval squaring undoes the scaling, and reciprocals handle negative arguments. Small nonnegative integer powers use interval multiplication, and other powers use $\exp(p\log x)$ on a strictly positive base. Saturation or an uncertain comparison causes refusal.
+
+\subsection{Full gate in Discopt}
+\label{sec:diagonal-attainment-details-discopt-gate}
+
+The method runs only with presolve enabled, no extra keyword options, no decomposition or callbacks, the default NLP solver with automatic selection of NLP branch-and-bound, and no explicit MILP backend, MILP cuts, branching rule, HiGHS options, Pounce scaling or IPOPT options. A model that Discopt has recentred internally refuses. The expression may contain only sums, differences, negations, products, quotients, constant powers, logarithms and exponentials. The work limits are about 4096 source nodes, depth 192 and 100{,}000 node-times-domain evaluation units. The time limit is a cooperative deadline 0.1~s after the start of the attempt, capped by the deadline of the whole solve; deterministic mode uses the deadline of the whole solve and keeps the work limits.
+
+Besides the conditions of Section~\ref{sec:diagonal-attainment-implementation}, the method refuses models with parameters, linear or quadratic blocks built outside the expression tree, complementarity, disjunctive, piecewise or other components stored outside the rows and the objective, and models whose objective is a placeholder. The objective must contain at least one negative multiple of a power of the full product, and the weighted univariate terms must match exactly between coordinates. Exact rational coefficients are limited to 8192 bits in numerator and denominator. Once the recorded node count reaches 4096, the next node entry refuses; ancestors already entered can finish and take the final count above 4096.
+
+\subsection{Integer range in Discopt}
+\label{sec:diagonal-attainment-details-range}
+
+Discopt's verifier accepts a bound violation of up to $10^{-6}+10^{-4}|b|$ for a bound $b$, and the search rounds integer values within $10^{-5}$ (Section~\ref{sec:numerical-safety-points}). An integer just outside a declared bound can therefore be accepted, and the range $\lceil l\rceil,\dots,\lfloor u\rfloor$ of the declared bounds $[l,u]$ then misses it. For example, with integer bounds $[1.000001,3]$ the verifier accepts the value 1. For the objective $10x_1+10x_2-(x_1x_2)^{-1}$ it accepts $(1,1)$ with value 19, whereas the best diagonal point in $\{2,3\}^2$ has value 39.75. The method refuses this model. The Discopt baseline then reports 39.75 as optimal, a consequence of its own rounding of integer bounds (Section~\ref{sec:numerical-safety}).
+
+\subsection{Enclosures and the evaluation-error bound in Discopt}
+\label{sec:diagonal-attainment-details-discopt}
+
+Enclosures use Python \texttt{decimal} contexts with 80 digits, with floor and ceiling rounding for basic operations. Python's documented correctly rounded \texttt{ln} and \texttt{exp} are widened by one adjacent decimal value on each side. Literals are converted exactly from binary64. An exponential with an argument above $10^4$ in magnitude, and a power whose exponent $p$, or $p-1$ in the error bound, exceeds 1024 in magnitude, cause refusal. Integer powers use repeated interval products; other powers use $\exp(p\log x)$.
+
+Discopt evaluates the objective of a point in binary64. The bound that the method publishes is therefore lowered by a forward bound on the error of this evaluation at every point of the box $[\min D,\max D]^n$. Each node of the expression carries an enclosure of its exact value over the box and a bound on the error of its computed value, propagated with the rules of Section~\ref{sec:numerical-safety-allowances} and with an absolute term $2^{-1074}$ for gradual underflow at each rounding. Discopt's evaluator may flatten nested sums and reorder them, also across a product or quotient with a constant, which it may distribute or drop. The bound therefore covers every order of evaluation of each maximal sum: it charges a sum of $m$ terms $m$ roundings, one more than any order needs, each at most $u=2^{-53}$ times the sum of the scaled term magnitudes and their propagated errors, plus one rounding for each product with a constant and two for each quotient by a constant that a term passes, with the underflow allowances of these constant operations scaled by the factors outside them. A quotient is charged two roundings, because it may be computed as a product with a rounded reciprocal. Each call of the library functions $\log$, $\exp$ and $\mathrm{pow}$ is charged a relative error of $4\cdot2^{-52}$, which covers 4 units in the last place for normal results, and an absolute error of 4 subnormal units. A power $x^p$ with $p\neq0$ may be computed as repeated products or as $\exp(p\log x)$, and the bound covers both: it propagates the error of $x$ with the slope $|p|\,|x|^{p-1}$ over the widened interval of $x$, scales the relative allowance by $1+|p|L$, where $L$ is 1 plus the largest $|\log x|$ on that interval when it is positive and $L=1$ otherwise, and adds $|p|$ subnormal units for an integer exponent.
+
+The bound refuses when it cannot keep the evaluation away from overflow and from amplified underflow. This happens when a value or its error bound exceeds $2^{500}$ in magnitude, when an intermediate of an integer power exceeds it, and when a divisor, an intermediate of a negative integer power, or a product of the constants that the evaluator may fold in another order leaves the range $[2^{-500},2^{500}]$ in magnitude.
+
+The host conditions for the premise on $\log$, $\exp$ and $\mathrm{pow}$ are checked while the evaluation-error bound is computed and again after the witness check. They require glibc 2.34 or 2.39 on x86\_64, the three functions resolved to that library's \texttt{libm} in both the default and the legacy symbol versions that the evaluator binds, round-to-nearest mode, no flush-to-zero or denormals-are-zero, and no enabled floating-point traps. A change of the floating-point environment made during a library call and undone before it returns is not visible to the check.
