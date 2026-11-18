@@ -1,0 +1,252 @@
+\subsection{Finite boxes and allowances}
+
+This subsection derives the box $K$ and the allowances $\eta_r$ and $\Delta$ of
+Section~\ref{sec:dual-gap-budgets-method}. Let $y$ be an accepted point,
+$x=\operatorname{round}(y)$ and $|y_j-x_j|\le\tau_j<1/2$. Before searching, the
+method certifies a finite real box $Y$ containing all accepted improving $y$
+and a finite integer box $K=[\ell,u]$ containing their rounded assignments.
+Native bound allowances are included before taking integer ceilings and
+floors. These are private outer boxes; they are not installed as variable
+bounds.
+
+Finite declared bounds suffice. A positive affine budget side also supplies
+finite bounds without an objective assumption. For example, suppose
+$a_j>0$, $y_j\ge-\delta_j$, and the native upper-side test and evaluation
+error imply
+\[
+ a^{\mathsf T}y\le D+\eta_D+
+             \gamma\sum_j a_j|y_j|,\qquad 0\le\gamma<1.
+\]
+Since $\sum a_j|y_j|\le a^{\mathsf T}y+2\sum a_j\delta_j$,
+\[
+ a^{\mathsf T}y\le H:=
+ \frac{D+\eta_D+2\gamma\sum_j a_j\delta_j}{1-\gamma},\qquad
+ y_j\le\frac{H+\sum_{i\ne j}a_i\delta_i}{a_j}.
+\]
+Reflection handles the corresponding signed case, but both implementations
+use only upper sides whose coefficients are all positive.
+Failure to certify finite boxes within the work allowance is a refusal;
+unbounded models are not guessed bounded. SCIP also requires a finite declared
+lower bound on every integer variable.
+
+For a stored quadratic polynomial $g(x)=x^{\mathsf T}Ax+d^{\mathsf T}x+e$ with
+$A$ symmetric and $X_j\ge\max_{x\in K}|x_j|$, an exact displacement bound is
+\begin{equation}\label{dual-gap-budgets:shift}
+ D_g=\sum_j\left(2\sum_i|A_{ji}|X_i+|d_j|\right)\tau_j
+                  +\sum_{ij}|A_{ij}|\tau_i\tau_j.
+\end{equation}
+Indeed, substitute $y=x+v$ and apply the triangle inequality to
+$g(y)-g(x)=(2Ax+d)^{\mathsf T}v+v^{\mathsf T}Av$.
+For a positive definite objective a second bound is available: put
+$m=\min_{\mathbb R^n}f$ and $E_\tau=\sum_{ij}|Q_{ij}|\tau_i\tau_j$.
+If $f(y)\le F$, then
+\[
+ |f(x)-f(y)|\le2\sqrt{(F-m)E_\tau}+E_\tau.
+\]
+This follows by completing the square and the Cauchy--Schwarz inequality in the
+norm of $Q$. It is used only with an independently established $F$, never with
+the region being constructed: $F=T+\kappa+E_C$, where $\kappa$ is the native
+allowance of the epigraph row and $E_C$ bounds the evaluation error on $Y$ and
+the improving carrier range. If the graph error on $Y$ obeys
+$E(y,z)\le A+\beta|z|$ with $\beta<1$, an accepted negative carrier value $z$
+satisfies $z\ge(m-\kappa-A)/(1-\beta)$. Thus take
+$Z=\max(|T|,\max(0,\kappa+A-m)/(1-\beta))$ and $E_C=A+\beta Z$.
+This derives the carrier range without an assumed finite declared lower
+bound. Failure of that finite enclosure is a refusal. SCIP uses the second
+bound for the objective; Discopt uses the smaller of the two.
+
+For each side of an original row $g$, other than the epigraph row of a carrier,
+$\eta_r$ is the native acceptance threshold plus the evaluation error of the
+stored row on $Y$ plus the displacement $D_g$ of~\eqref{dual-gap-budgets:shift},
+which for an affine side reduces to $\sum_j|a_{rj}|\tau_j$. SCIP uses one
+allowance for both sides of a ranged row, with the larger native threshold. The
+epigraph row enters through $\Delta$. For a direct
+objective, $\Delta$ includes its evaluation error and its displacement; for a
+carrier, it adds $\kappa+E_C$.
+
+\subsection{Evaluation error, tolerances and premises}
+
+Evaluation error is computed on the stored expression graph, before
+algebraic cancellation, with the standard model of
+Section~\ref{sec:numerical-safety-allowances}: for $u=2^{-53}$ and $mu<1$,
+$\gamma_m=mu/(1-mu)$ bounds an $m$-operation accumulation, and errors are
+propagated through products and sums on $Y$. Capturing a row as a polynomial
+does not by itself justify an error bound for its stored graph. An unsupported
+power evaluation refuses.
+
+For SCIP's default linear comparison, with $t=\epsilon_{\rm feas}/(1-\gamma_2)<1$,
+a finite side $d$ has native absolute allowance at most $t\max(1,|d|)/(1-t)$
+(Lemma~\ref{numerical-safety:lem-relative}). The row activity error and the
+displacement are added. The optional relative-to-maximum-activity rule for
+linear rows must be off; nonlinear rows use the absolute feasibility tolerance,
+and integrality uses the same tolerance. Variable bounds have their own
+relative allowance. SCIP's rounded integrality comparison can accept an
+additional fraction of an ulp at the value's magnitude, so after certifying the
+finite outer box SCIP uses the radius
+\[
+ \tau=\epsilon_{\rm feas}(1+2^{-50})+
+ \max_j\operatorname{ulp}(\max(|Y_j^-|,|Y_j^+|)).
+\]
+The integer box, the row allowances and the objective displacement use this
+radius. For coordinates of magnitude about one or smaller, $\tau$ is strictly
+wider than the tolerance of a fixed variable bound, so the fixing of
+Proposition~\ref{dual-gap-budgets:fixing} refuses there; a completed bound or an
+incumbent can still be used.
+
+Native square expressions in SCIP are evaluated with the C library's power
+function. SCIP bounds the error of each operation of the stored graph by
+$2^{-51}$ times a bound on the magnitude of its result plus $2^{-1074}$, propagated
+through the graph; the square root in the second displacement bound above is
+rounded up by one more unit in the last place. It states as a premise that the GNU C library on x86-64, versions
+2.29 to 2.39, computes the square within the error envelope used here, and checks
+the library version at run time; other evaluators refuse. For version 2.34, the
+version of the benchmark host, the library's source states a worst-case error of
+0.54 ulp for its power function, with and without fused multiply-add, and
+correct rounding for its square root~\cite{glibc2021pow,glibc2021sqrt}; the
+other versions in the range are covered by the premise, not by these sources. Both solvers check the floating-point environment at
+run time (Section~\ref{sec:numerical-safety-arithmetic}): SCIP refuses
+non-nearest rounding, flush-to-zero and denormals-are-zero; Discopt requires
+Linux on x86-64 with the GNU C library 2.34 or 2.39, IEEE binary64, nearest
+rounding and gradual underflow.
+
+Discopt's search uses an absolute row allowance of $10^{-4}$ and an integrality
+allowance of $10^{-5}$, which cover the row test of its search tree. Discopt
+publishes only the exact optimum, so these allowances only make the searched
+region larger; they are not used for a paid bound.
+
+\subsection{Proposals of multipliers}
+
+LP row duals propose weights through a recorded exact correspondence only.
+After an exact variable substitution into original coordinates, require
+identical variables and an exact positive scale $\alpha$ such that
+$s_r=\alpha s_{\rm LP}$, including the constant and side. A nonnegative LP
+weight $\lambda$ then proposes $\omega_r=\lambda/\alpha$. For a merged
+ranged row, its dual sign selects the original lower or upper side, and the
+same exact positive-scale test applies to that side. A scaled row with even
+one rounded coefficient or side fails the test. Cuts, unknown mappings and
+unmatched sides propose weight zero, and SCIP proposes zero weight for reduced
+costs. Neither current local bounds nor relaxation auxiliaries supply
+premises.
+
+The quadratic-programming proposal runs Hildreth's dual coordinate
+ascent~\cite{hildreth1957quadratic} for
+at most 512 sweeps on the same affine sides and the box sides, under a counted
+work limit; it needs no optimality test, and on exhaustion it keeps its last
+nonnegative iterate. Negative proposals are clipped to zero and each proposal is
+certified from the captured objective and original sides. SCIP certifies the
+quadratic-programming proposal first, then tries at most one LP proposal under a
+separate allowance, and keeps the proposal with the better certified dual value,
+the quadratic-programming proposal on ties. An interrupted or inconclusive LP
+certificate leaves the quadratic-programming proposal in place. A completed
+proposal and its enclosures are cached; when only the boxes or the allowances
+change, only the constant of $\bar L(t)$ is recomputed.
+
+\subsection{A stronger prefix test with one row}
+
+A test that accounts for one row jointly with the remaining curvature is valid,
+although neither implementation uses it. Write $K_t$ for the assigned indices
+and $J$ for the rest. Let
+\[
+ E_t=\min_{x_J}(x-\bar h)^{\mathsf T}Q(x-\bar h),\quad
+ v=a_J^{\mathsf T}Q_{JJ}^{-1}a_J>0,
+\]
+and let $\alpha$ be $\bar s_r$ at that conditional minimizer. For any
+completion its remaining quadratic cost is at least $w^2/v$, where
+$w=a_J^{\mathsf T}(x_J-x_J^*)$, by the weighted Cauchy--Schwarz inequality.
+Consequently its cost beyond $E_t$ and the assigned bound slacks is at least
+\[
+ B(\alpha,v,\omega)=\min_{w\ge-\alpha}
+             \{w^2/v+\omega(\alpha+w)\}
+ =\begin{cases}
+ \alpha^2/v,&\alpha\le\omega v/2,\\
+ \omega\alpha-\omega^2v/4,&\alpha>\omega v/2.
+ \end{cases}
+\]
+The unrestricted minimum is at $w=-\omega v/2$; otherwise the boundary
+$w=-\alpha$ is optimal. Only the maximum of these bounds over the rows is valid,
+not their sum, because each spends the same remaining curvature. A failed row
+test removes that child only. If $a_J=0$, the now constant row is checked
+directly.
+
+\subsection{Presolve, restarts and binary squares in SCIP}
+
+SCIP captures the source quadratic before presolve and keeps its variable
+mapping across restarts. An integer variable with global domain $\{0,1\}$ may
+have its square replaced by itself, so the displayed quadratic can be
+indefinite although the original objective is strictly convex. In private
+proof arithmetic one may restore
+\[
+ \widetilde f(x)=f_{\rm live}(x)+\sum_{j\in B}d_j(x_j^2-x_j),
+\]
+using the cached source diagonals and proving exact agreement on integer
+assignments under the verified mapping. Each added term is zero at $0$ and $1$.
+For near-integral points it is not: $|x_j(x_j-1)|\le\tau_j(1+\tau_j)$ near a
+binary value, so the displacement pays $\sum_j|d_j|\tau_j(1+\tau_j)$ if it uses
+the live expression. The implementation instead uses the captured original
+expression throughout. Unknown aggregations, changed objective programs or lost
+source ownership refuse, and no restoration is written into the model.
+
+\subsection{Publication of the bound in SCIP}
+
+SCIP's conversion of an external objective value $v$ into its internal
+objective is computed in binary64 with rounding to nearest:
+\[
+ I(v)=\sigma(v-o_{\rm orig})/s_{\rm trans}-o_{\rm trans}.
+\]
+The method encloses this binary64 expression and lowers the external argument
+until the upper end of the enclosure of its computed internal value is at most
+the exact internal lower bound. Rounding the external bound down once is not
+enough when the offset is large. Unknown scales, overflow or an uncertifiable
+conversion refuse. The bound is installed for the focused node, which at the
+root before branching is the global bound, and it is cached and reinstalled at
+each later focused node, including after a restart. After the deferred call,
+queued nodes keep their previous bounds until they are focused, so SCIP's
+reported global dual bound can lag the certificate.
+
+Before an incumbent is submitted, the method encloses every row at the
+candidate, so that no native check can enter a solution-repair path: the source
+rows must hold within half the feasibility tolerance after their evaluation
+error, and the rows of the presolved model within a quarter of the smaller of
+the feasibility and LP feasibility tolerances; otherwise it refuses before the
+check. The candidate then passes SCIP's check of the original model and its
+ordinary acceptance with full bound, integrality and LP-row checks. The
+presolved-model precheck covers the active global constraints, the global
+variable bounds and the LP rows that are not local. A fixing also
+requires an exact check in the live model, a stored incumbent whose value is at
+most the final cutoff, a one-to-one unit mapping of the integer variables, and
+permission for weak dual reductions.
+
+\subsection{Work limits}
+
+All proof quantities are exact rationals or outward enclosures of them.
+Exact rationals are limited to 4096-bit numerators and denominators, retained
+polynomial entries to 10000, and retained leaves to 32~MiB. Binary64 work and
+exact work have separate allowances. Every scalar operation, comparison,
+conversion and endpoint operation on the interval path counts, including failed
+tests and the proposal. An exact operation on operands of bit sizes $B_a,B_b$
+is charged
+\[
+ 64+(1+\lceil B_a/64\rceil+\lceil B_b/64\rceil)^2
+\]
+units before it runs, where $B$ is the larger of the numerator and denominator
+bit lengths. The first exhausted allowance stops the call, and unused work is not
+moved between allowances. Neither solver uses elapsed feature time to decide;
+only the caller's solve deadline can interrupt.
+
+SCIP's root call defers the dense setup when $n^3>4096$, which excludes the
+portfolio models from the root call. Standalone measurements explain this
+choice: the dense portfolio factorization and exact setup take about 5.82
+million exact units, and certifying one LP proposal for a portfolio model takes
+about 210000 exact units and 23000 binary64 operations, above the 50000-unit
+allowance of the root LP proposal. On generic dense 53-bit data the setup limit
+is reached above about 30 coordinates, so the limit of 64 coordinates does not
+promise activation there.
+
+Discopt first captures the model in floating point and runs a counted
+predictor that attempts a finite box, a positive-pivot factorization, the
+quadratic-programming proposal and a lattice walk; it admits the model only if a
+completed trial region contains an approximately row-feasible candidate. The
+predictor's full allowance of 12 million scalar-work units is charged before it
+starts, also on refusal. No value, tuple or bound of the predictor enters the
+proof: after admission, the exact capture, factorization, box and proposal are
+repeated independently.
