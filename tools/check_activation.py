@@ -80,6 +80,7 @@ DISCOPT_WITNESSES = {
     "grid-counts": ("graphpart_clique-20", "grid-counts"),
     "integer-quadratic": ("nvs12", "integer-quadratic"),
     "log-space-monomials": ("cvxnonsep_nsig20", "logspace"),
+    "location-allocation": ("sfacloc2_4_80", "location-allocation"),
     "mixfix": ("blend029", "mixfix"),
     "neighborhood-tours": ("tspn10", "neighborhoodtours"),
     "nuclear-root-bounds": ("nuclearvd", "nuclear-root-bounds"),
@@ -188,7 +189,7 @@ def solve_scip(case, args):
 # Witnesses whose feature budget is a share of the solve's time limit: run them at this limit
 # at least, so the check sees the budget a benchmark run gives (chordal-shor uses 10% of the
 # limit, capped at 5 s).
-MIN_TIME_LIMITS = {"chordal-shor": 60}
+MIN_TIME_LIMITS = {"chordal-shor": 60, "location-allocation": 60}
 
 
 def solve_discopt(case, args):
