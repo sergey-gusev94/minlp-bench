@@ -19,7 +19,7 @@ from tools.tables import CLASSIFICATION_TEXT, new_layout, strip_comments  # noqa
 MAX_BYTES = 5 * 1024 * 1024
 RUN_FILE = re.compile(r"report/data/[^/]+/\d+/(summary\.json|instances\.csv|run\.json|report\.md)")
 BUILD_PRODUCTS = ("*.aux", "*.log", "*.toc", "*.out", "*.fls", "*.fdb_latexmk", "*.synctex.gz")
-TOPIC_FILE = re.compile(r"report/topics/([^/]+)/([^/]+\.tex|meta\.json)")
+TOPIC_FILE = re.compile(r"report/topics/([^/]+)/(meta\.json|.+\.tex)")
 # What the hand-written files of a topic in the new layout must not contain (report/README.md).
 PROSE = ((re.compile(r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{7,}\b"), "a commit-like hexadecimal string"),
          (re.compile(r"PR[\s~]*\\?#|pull/"), "a pull request reference"),
@@ -28,14 +28,18 @@ PROSE = ((re.compile(r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{7,}\b"), "
          (re.compile("---|\u2014"), "an em dash"),
          (re.compile(r"this\s+is\s+a\s+new\s+topic|first\s+version|does\s+not\s+claim", re.IGNORECASE),
           "a phrase about the project"),
-         (re.compile(r"\\section\*?\{"), "a \\section heading, which the generator writes"))
+         (re.compile(r"\\section(?![a-zA-Z])"), "a \\section heading, which the generator writes"))
 # Commands whose first argument is an address or a file name, not prose.
-MARKUP = re.compile(r"\\(?:url|href|includegraphics|input|include)\s*(?:\[[^\]]*\])?\s*\{[^}\n]*\}")
+MARKUP = re.compile(r"\\(?:url|href|includegraphics\*?|input|include)[ \t]*(?:\[[^\]\n]*\])?[ \t]*\{[^}\n]*\}")
 
 
 def prose_problems(path, text):
     """One line per pattern of PROSE found outside comments and the arguments of MARKUP, with its line number."""
-    text = MARKUP.sub("", strip_comments(text))
+    return pattern_problems(path, strip_comments(MARKUP.sub("", text)))
+
+
+def pattern_problems(path, text):
+    """One line per pattern of PROSE found in the text, with its line number."""
     found = {(text.count("\n", 0, match.start()) + 1, what) for pattern, what in PROSE for match in pattern.finditer(text)}
     return [f"{path}:{number}: {what}" for number, what in sorted(found)]
 
@@ -44,7 +48,7 @@ def meta_problems(path, text):
     """The prose problems of the classification's text fields in a meta.json."""
     c = json.loads(text).get("classification") or {}
     return [line for key in CLASSIFICATION_TEXT if isinstance(c.get(key), str)
-            for line in prose_problems(f"{path}, {key}", c[key])]
+            for line in pattern_problems(f"{path}, {key}", c[key])]
 
 
 def problems(root=ROOT):

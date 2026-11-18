@@ -350,7 +350,7 @@ def classification_problems(topic_meta):
     if not isinstance(c.get("elementary", False), bool):
         found.append("elementary must be true or false")
     found += [f"{key} must be text" for key in CLASSIFICATION_TEXT if key in c and not isinstance(c[key], str)]
-    if c.get("precedent") and not c.get("precedent_note"):
+    if c.get("precedent") and not str(c.get("precedent_note") or "").strip():
         found.append("precedent needs a precedent_note: the component, solver or code, or the search date")
     for key, values in per_solver.items():
         if key not in c:
@@ -539,8 +539,8 @@ def topic_summary(parts, metas, outcomes):
             "and a dash a solver the topic does not declare. "
             "The second table counts the topics by primary mechanism and outcome. A topic is \\emph{on in both} when "
             "it is on in SCIP and in Discopt, and \\emph{on in one} when it is on in exactly one solver. It is "
-            "\\emph{off} when it is on in no solver and off in at least one. The remaining topics are \\emph{not merged}: "
-            "not merged, failed a correctness check, or not yet decided. The chapters follow the same order within "
+            "\\emph{off} when it is on in no solver and off in at least one. The remaining topics count as \\emph{not merged}: "
+            "those not merged, those that failed a correctness check and those not yet decided. The chapters follow the same order within "
             "each Part.\n\n" + overview + "\n"
             + table(["Mechanism"] + list(OUTCOME_GROUPS) + ["Total"], count_rows, "l" + "r" * (len(OUTCOME_GROUPS) + 1)))
 
@@ -555,28 +555,32 @@ def strip_comments(text):
     return "\n".join(re.match(r"(?:[^\\%]|\\.)*", line).group() for line in text.splitlines())
 
 
-def bib_fields(body):
-    """{field name: value without its outer braces or quotes, spaces collapsed} of an entry's text after the key."""
+def bib_fields(path, key, body):
+    """{field name: (whether the value is a bare word or number, value without its braces or quotes, spaces
+    collapsed)} of an entry's text after the key. Exits on a value joined with #, which the checks cannot read."""
     parts, depth, quoted, start = [], 0, False, 0
     for i, char in enumerate(body + ","):
         if char == '"' and depth == 0:
             quoted = not quoted
-        depth += {"{": 1, "}": -1}.get(char, 0) if not quoted else 0
+        depth += {"{": 1, "}": -1}.get(char, 0)
+        if char == "#" and depth == 0 and not quoted:
+            sys.exit(f"{path}: {key} joins a value with #; write the value in full")
         if char == "," and depth == 0 and not quoted:
             parts.append(body[start:i])
             start = i + 1
     fields = {}
     for part in filter(str.strip, parts):
-        name, equals, value = part.partition("=")
+        name, _, value = part.partition("=")
         value = value.strip()
-        if value[:1] + value[-1:] in ("{}", '""'):
-            value = value[1:-1]
-        fields[name.strip().lower()] = " ".join(value.split()) if equals else None
+        delimited = value[:1] + value[-1:] in ("{}", '""')
+        fields[name.strip().lower()] = (not delimited, " ".join((value[1:-1] if delimited else value).split()))
     return fields
 
 
 def bib_entries(path):
-    """{key: (entry text with spaces collapsed, entry type, fields)} of a .bib file. Text outside entries is ignored."""
+    """{key: (entry text with spaces collapsed, entry type, fields as bib_fields gives them)} of a .bib file.
+    Text outside entries is ignored. An arXiv eprint without a url or doi gets its arXiv URL, because the
+    bibliography style prints url but not eprint."""
     text, entries, pos = Path(path).read_text(), {}, 0
     while match := BIB_ENTRY.search(text, pos):
         kind = match.group(1).lower()
@@ -595,9 +599,11 @@ def bib_entries(path):
         key = key.strip()
         if key in entries:
             sys.exit(f"{path}: key {key} appears twice")
-        fields = bib_fields(body)
-        if fields.get("eprint") and not fields.get("url") and not fields.get("doi"):
-            body = body.rstrip().rstrip(",") + f", url = {{https://arxiv.org/abs/{fields['eprint']}}}"  # the style prints url but not eprint
+        fields = bib_fields(path, key, body)
+        value = {name: v for name, (_, v) in fields.items()}
+        if value.get("eprint") and value.get("archiveprefix", "arxiv").lower() == "arxiv" and not {"url", "doi"} & set(fields):
+            body = body.rstrip().rstrip(",") + f", url = {{https://arxiv.org/abs/{value['eprint']}}}"
+            fields["url"] = (False, f"https://arxiv.org/abs/{value['eprint']}")
         entries[key] = (" ".join(f"@{kind}{{{key},{body}}}".split()), kind, fields)
     return entries
 
@@ -623,12 +629,14 @@ def bibliography(report_dir, topics):
             merged.setdefault(key, (entry, (kind, fields), path))
             if not BIB_KEY.fullmatch(key):
                 problems.append(f"{path}: key {key} is not firstauthorYEARfirstword in lowercase ASCII")
-            if not any(fields.get(name) for name in ("doi", "eprint", "url")):
-                problems.append(f"{path}: {key} has no doi, eprint or url")
+            if not any(fields.get(name, (False, ""))[1] for name in ("doi", "url")):
+                problems.append(f"{path}: {key} has no doi or url, and no arXiv eprint")
+            problems += [f"{path}: {key} has an empty {name}" for name in ("doi", "eprint", "url")
+                         if name in fields and not fields[name][1]]
         if path.parent.parent.name == "topics":
-            cited = set().union(*(citations(tex_path) for tex_path in path.parent.glob("*.tex")))
+            cited = set().union(*(citations(tex_path) for tex_path in path.parent.rglob("*.tex")))
             problems += [f"{path}: {key} is not cited by the topic" for key in sorted(set(entries) - cited)]
-    for tex_path in sorted([*report_dir.glob("chapters/*.tex"), *(p for t in topics for p in (report_dir / "topics" / t).glob("*.tex"))]):
+    for tex_path in sorted([*report_dir.glob("chapters/*.tex"), *(p for t in topics for p in (report_dir / "topics" / t).rglob("*.tex"))]):
         problems += [f"{tex_path}: \\cite{{{key}}} is in no references.bib" for key in sorted(citations(tex_path) - set(merged))]
     if problems:
         sys.exit("\n".join(problems))
@@ -755,7 +763,7 @@ def generate(report_dir, sets_dir):
             ["Topic", "\\shortstack{Protocol\\\\class}", "\\shortstack{Recom-\\\\mended}", "Final"]
             + [f"\\shortstack{{Clear\\\\{kind}\\\\{where}}}" for where in ("on A", "outside A") for kind in ("gains", "losses")]
             + ["\\shortstack{Baseline\\\\of}", "Run"],
-            summary, "@{}>{\\raggedright\\arraybackslash}p{2.2cm}cllrrrrl>{\\raggedright\\arraybackslash}p{1.9cm}@{}", column_gap=2)
+            summary, "@{}>{\\raggedright\\arraybackslash}p{2.2cm}cllrrrrl>{\\raggedright\\arraybackslash}p{1.8cm}@{}", column_gap=2)
             + "\n\\noindent A star marks a final decision that differs from the recommendation.\n")
         (out / f"baseline-{solver}.tex").write_text(baseline_table(solver, ledger, report_dir / "data"))
     for topic, topic_meta in metas.items():

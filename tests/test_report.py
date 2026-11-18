@@ -207,7 +207,7 @@ class BibliographyTest(ReportCase):
     def test_an_entry_without_an_identifier_stops_the_build(self):
         self.second_topic("@book{smith2001book, title = {T}, author = {Smith, A.}, year = {2001}}\n",
                           r"\citet{smith2001book}")
-        with self.assertRaisesRegex(SystemExit, "smith2001book has no doi, eprint or url"):
+        with self.assertRaisesRegex(SystemExit, "smith2001book has no doi or url"):
             self.generate()
 
     def test_an_empty_identifier_stops_the_build(self):
@@ -215,12 +215,23 @@ class BibliographyTest(ReportCase):
         with self.assertRaisesRegex(SystemExit, "glover1975improved has no doi"):
             self.generate()
 
+    def test_a_quoted_value_with_braces_keeps_the_fields_after_it(self):
+        self.second_topic('@misc{smith2001book, title = "An {\\"O}ptimizer, {A}", url = {https://a.org}}\n',
+                          r"\cite{smith2001book}")
+        self.assertIn("smith2001book", (self.generate() / "references.bib").read_text())
+
+    def test_a_bare_value_differs_from_a_braced_one(self):
+        self.second_topic(self.glover().replace("year = {1975}", "year = 1975 ").replace("pages = {455--460}", "pages = 455"))
+        with self.assertRaisesRegex(SystemExit, "glover1975improved differs"):
+            self.generate()
+
     def test_string_macros_and_parentheses_stop_the_build(self):
-        for text in ('@string{ms = "Management Science"}\n', "@misc(smith2001book, url = {https://a.org})\n"):
+        for text in ('@string{ms = "Management Science"}\n', "@misc(smith2001book, url = {https://a.org})\n",
+                     '@misc{smith2001book, url = "https://" # "a.org"}\n'):
             with self.subTest(text=text):
                 shutil.rmtree(self.report / "topics/second", ignore_errors=True)
                 self.second_topic(text, r"\cite{smith2001book}")
-                with self.assertRaisesRegex(SystemExit, "with braces, and without @string"):
+                with self.assertRaisesRegex(SystemExit, "with braces, and without @string|joins a value with #"):
                     self.generate()
 
     def test_an_uncited_entry_stops_the_build(self):
@@ -263,7 +274,8 @@ class ProseCheckTest(unittest.TestCase):
                  r"in \texttt{tools/tables.py}": "file path", "Phase 2 measures": "phase number",
                  "fast---and exact": "em dash", "fast\u2014and exact": "em dash",
                  "This is a new topic.": "about the project", "The first version used": "about the project",
-                 "It does not\nclaim more.": "about the project", r"see PR~\#12": "pull request", r"\section{Decision}": "section heading"}
+                 "It does not\nclaim more.": "about the project", r"see PR~\#12": "pull request",
+                r"\section {Decision}": "section heading", r"\section[D]{Decision}": "section heading", r"\section{Decision}": "section heading"}
         for text, message in cases.items():
             with self.subTest(text=text):
                 found = check_repo.problems(self.repo({"new/contribution.tex": "x\n", "new/method.tex": f"{text}\n",
@@ -272,9 +284,14 @@ class ProseCheckTest(unittest.TestCase):
                 self.assertIn("report/topics/new/method.tex:1:", found[0])
                 self.assertIn(message, found[0])
 
+    def test_files_in_subfolders_of_a_new_layout_topic_are_checked(self):
+        found = check_repo.problems(self.repo({"new/contribution.tex": "x\n", "new/sections/proof.tex": "\\section{Proof}\n"}))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("report/topics/new/sections/proof.tex:1:", found[0])
+
     def test_the_classification_text_is_checked(self):
         meta = json.loads((FIXTURE / "meta.json").read_text())
-        meta["classification"]["precedent_note"] = r"Added in PR \#4."
+        meta["classification"]["precedent_note"] = "On 30% of instances; added in PR #4."
         found = check_repo.problems(self.repo({"new/contribution.tex": "x\n", "new/meta.json": json.dumps(meta),
                                                "old/meta.json": json.dumps(meta)}))
         self.assertEqual(len(found), 1, found)
@@ -283,7 +300,7 @@ class ProseCheckTest(unittest.TestCase):
     def test_plain_numbers_comments_and_dashes_in_ranges_pass(self):
         text = ("In 1609 instances, 10--20 s, and 1234567 nodes, on 2026-11-17. % Phase 2, 1a2b3c4d5e\n"
                 "A line break\\\\% Phase 2\n50\\% of \\url{https://scipopt.org/doc/a.html}\n"
-                "\\includegraphics[width=5cm]{figures/a.pdf}\n")
+                "\\includegraphics*[width=5cm]{figures/a.pdf} \\url{https://a.org/x%20y.html} \\subsection{S}\n")
         self.assertEqual(check_repo.problems(self.repo({"new/contribution.tex": text})), [])
 
 

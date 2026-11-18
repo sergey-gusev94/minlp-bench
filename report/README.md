@@ -201,8 +201,9 @@ scope, structure, outcome per solver, chapter) and the count of topics by mechan
   bibliography comes before the appendices.
 - Keys: `firstauthorYEARfirstword`, lowercase ASCII (e.g. `dechter1999bucket`). Reuse a key already used by
   another topic when it is the same work, with an identical entry.
-- The style prints `doi` and `url`; for an entry whose only identifier is `eprint`, the generator adds the
-  arXiv URL.
+- The style prints `doi` and `url`; for an arXiv entry whose only identifier is `eprint`, the generator adds
+  the arXiv URL. Other eprints need a `url`. Write each value in full, in braces or quotes: no `@string`
+  macros and no values joined with `#`.
 - Every entry is copied from the DOI record (Crossref), the publisher, arXiv, or the literature knowledge
   base's generated `~/repo/minlp-notes/literature/references.bib`, never typed from memory, and carries
   `doi`, `eprint` or `url`. Solver documentation and source code are `@manual` or `@misc` with `url` and
