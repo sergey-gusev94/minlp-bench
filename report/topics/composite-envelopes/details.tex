@@ -1,0 +1,237 @@
+\subsection*{Convex envelope from the scalar infimum}
+
+When $g$ is finite and continuous on $I$, its exact scalar infimum
+$h(s)=\min_I(g(t)-st)$ satisfies
+$\sup_s\{st+h(s)\}=\operatorname{vex}_I g(t)$. Indeed let $K$ be the convex hull
+of the compact graph plus the upward vertical ray. Compactness of the graph hull and
+closedness of the ray make this sum closed; it is also convex. Its
+lower boundary is the convex envelope. Separate $(t,z)$ strictly below that boundary
+from $K$. Writing the separating inequality as $at+bw\ge c$, the upward ray requires
+$b\ge0$. The same abscissa $t$ occurs in $K$, so strict separation rules out $b=0$.
+Thus $b>0$, and normalization supplies an affine minorant of $g$ above $z$. Taking all
+$z$ below the boundary proves the supremum formula. Every line $st+h(s)$ is a minorant,
+and every affine minorant with slope $s$ has intercept at most $h(s)$. Finite-slope
+attainment at endpoints is not required.
+
+\subsection*{Numerical and solver contract}
+
+\begin{enumerate}
+\item Capture the actual finite binary64 coefficients as exact dyadics. In SCIP the target
+ is the currently simplified expression, including sum coefficients, fractional powers
+ and exponential offsets. No decimal snapping, inverse rounded simplification, approximate
+ proportionality, ideal-profile replacement or substitution through a user equality is
+ authorized. The Discopt radial target is instead its literal original objective capture.
+ Overflow, unsupported syntax and exhausted budgets refuse. Exact numbers are limited to
+ 16384 numerator and denominator bits, checked before an operation, and exact work to
+ $10^6$ rational operations per model. All original constraints and evaluators remain.
+\item Every primitive needs an independently verified inclusion contract, including domain
+ intersection and elementary-function error. A fixed shift or random checks do not prove
+ inclusion. Trigonometric certification is refused in both solvers. In particular
+ Discopt's existing sine/cosine argument reduction is not used; its one-ulp endpoint
+ adjustment does not cover that error. For supported primitives, use native verified
+ interval operations only after their required contract is checked; otherwise refuse that
+ opcode.
+\item Certify against the actual exported finite slopes. If affine expansion rounds $sa_j$
+ to $\alpha_j$, reduce the intercept by an upward bound on
+ $\max_{x\in B}\sum_j(\alpha_j-sa_j)x_j$. Enclose the constant $sb$ too. Round the
+ final intercept outwards and verify the stored row on its actual box. Reject nonfinite
+ or ill-conditioned rows. Range endpoints are rounded outwards before bound tightening.
+\item Scalar ranges describe the true stored parent expression and its retained native
+ decomposition. They do not equate an expression auxiliary to a user variable through
+ a tolerance-admitted equality. Reverse propagation uses the native enclosure of that
+ row. Discopt's radial lower bound is published directly as an objective bound, with
+ native objective sense and scale accounted for; it does not reuse a canonical column
+ unless equality with the captured expression is proved exactly.
+\item The certified box covers the defined points admitted by native bound allowances.
+ Use those allowances or a certified domain/coefficient reserve; refuse otherwise.
+ A row based on local bounds is local whenever these differ from its certified global
+ box, without a tolerance in the scope comparison. Every cached range and column identity
+ is invalidated or restricted when its expression, bounds or scope changes.
+\item Cut efficacy and propagation improvement tests use native scaled feasibility
+ tolerances. This method accepts no candidate solutions. Any original-row or point test
+ has three outcomes: exactly satisfied, satisfied for that test; violated beyond the
+ native tolerance, rejected; intermediate or undecidable, the whole attempt refuses and
+ changes nothing. A sampled midpoint is not an incumbent before independent native
+ checks of every original row and bound.
+\item Keep parents until all replacement cells have certified bounds. Only a proof of an
+ empty defined domain permits deleting a domain cell without children. An arithmetic
+ failure or cap is never such a proof. No sampled minimum, narrow-interval fixing or
+ unchecked proposal can prune. Charge failed proposals, exact work and publication too.
+ Activity registration can re-run native detection and change search. The handler
+ never requests activity maintenance for a carrier or child. A fallback activity is
+ read only when native handlers already maintain it, or it is a variable or value;
+ otherwise the callback publishes nothing. Bound changes require a completed
+ certificate and count as action.
+\end{enumerate}
+
+\subsection*{SCIP propagation details}
+
+The handler uses the interval supplied by the native row machinery directly, preserving its
+infinite endpoints. It does not read row sides or infer an equality from equal stored numbers.
+For SCIP constraint roots, the absolute violation checker accepts a point whose computed activity
+lies in $[\ell-f,r+f]$, where $f$ is SCIP's feasibility tolerance; the handler adds no allowance
+for the error of the computed activity. Native
+propagation sides include an epsilon relaxation, which is insufficient here. Use the
+same outward operations and bound-acceptance tests as native propagation. $T$ is the interval
+that the native machinery supplies, to which the handler adds $[-f,f]$; it is not replaced by an
+exact user equality. The native nonlinear violation scaling parameter changes display and enforcement
+scores, not the absolute feasibility check. The implemented gate admits only exclusive
+constraint roots; it refuses subexpressions whose connection to an accepted user row would
+require an unproved transport allowance. Native sign reversal of a row preserves this absolute
+reserve. A root that becomes shared also refuses further publication.
+
+SCIP uses this enclosure in the existing parent's \texttt{INTEVAL} and
+\texttt{REVERSEPROP} callbacks. Thus the bound reaches other child activities, user
+variable bounds through a linear link, and auxiliary bounds used by parent estimators.
+The supplied variable-interval callback defines the \texttt{INTEVAL} scope, including a
+global evaluation requested at a nonroot node. Carrier intervals use that callback
+before feasibility widening. Reverse propagation uses local bounds. A carrier interval contained in the certified
+interval reuses its completed range without subdivision. Once a group holds a
+certificate, a carrier interval outside its box is refused.
+A larger-box certificate remains valid on a subbox and provides a fallback when a local
+refinement stops. Cache keys include the exact stored expression, carrier map, domain,
+bounds and scope. Domain contraction or node backtracking must not reuse a local range
+on an enlarged box. These callbacks use the native propagation cache only through its
+public contract; private subdivision never changes native bound/activity state.
+
+SCIP's interval infinity sentinel is distinct from a row's infinity convention.
+A private interval with a lower endpoint at or above the positive interval sentinel,
+or an upper endpoint at or below the negative sentinel, refuses publication. The
+conversion helper returns the entire native interval for such a refusal; it never
+constructs reversed endpoints. Activity comparisons count only finite-endpoint
+improvements, so two representations of an infinite endpoint cannot claim action.
+
+Variable endpoints recognized as infinite by SCIP refuse before arithmetic, including
+when the configured infinity differs from its default. The widening of a finite endpoint
+$b$ follows from $|x-b|\le f\max(1,|x|,|b|)$, which implies $|x-b|\le f\max(1,|b|)/(1-f)$.
+A finite usable carrier interval is required at detection, before activity usage is
+registered, so native handler selection does not change for an unbounded carrier whose
+private range cannot publish anything. Bounds already established by native presolve can be
+used; an initially unusable carrier is refused. All same-carrier terms and their actual
+parent coefficients enter one private tape before its size check. A product of two
+nonconstant operands and each power, $\exp$ or $\log$ count as nonlinear operations. Integer
+powers with absolute exponent above 64 refuse; other finite constant powers use the verified
+$\exp$/$\log$ route on their defined domain. The handler participates only in
+\texttt{ACTIVITY}, without enforcing it, and supplies no enforcement or separation callback.
+
+\subsection*{Elementary enclosures}
+
+SCIP enables certification only on binary64 arithmetic without fast-math. Basic
+operations take one adjacent binary64 number outwards after each operation; every basic
+result passes through an outward \texttt{nextafter} before another
+arithmetic operation uses it. These rounding steps prevent a multiply/add pair from
+being contracted across them; no added build-flag assumption is used. No error assumption
+about libm exp or log is accepted. For exp, reduce $x=2^k t$ exactly to $|t|\le1/8$, enclose
+the degree-20 Taylor polynomial with outward operations, add the absolute reserve $2^{-120}$,
+and square $k$ times. The remainder is at most $2(1/8)^{21}/21!<2^{-120}$.
+For $x\le-1024$, $[0,\mathrm{DBL\_MIN}]$ suffices; for $x\ge1024$,
+$[\mathrm{DBL\_MAX},+\infty]$ suffices. Such nonfinite results can make publication
+refuse. For log, write $x=2^e m$, $1\le m<2$, exactly and use
+\[
+ \log m=2\sum_{j=0}^{39}\frac{u^{2j+1}}{2j+1}+R,
+ \quad u=\frac{m-1}{m+1},\quad
+ 0\le R\le\frac{2(1/3)^{81}}{81(1-1/9)}<2^{-120}.
+\]
+The same series encloses $\log2$. The numerator, denominator, series, $e\log2$ and
+final sum are all evaluated outwards. A libm square root is only a proposal: outward
+products must verify the lower endpoint squared is at most the argument and the upper
+endpoint squared is at least the argument. Failure uses the verified exp/log formula.
+No unchecked elementary function enters a new scalar certificate.
+
+Discopt uses the standard library Decimal context at 40 digits, with directed basic
+arithmetic. Decimal exp and ln are documented as correctly rounded, and sqrt as computed to
+full precision~\cite{python2026decimal}. Adjacent Decimal endpoints outwards enclose their results; binary64 conversion is checked
+against the Decimal endpoint and adjusted outwards if needed. Partially undefined scalar
+argument intervals refuse in Discopt. Thus its feature needs no assumption that an undefined
+point is excluded by every native solve path. The radial sum is defined everywhere because its
+literal squared radii are nonnegative.
+
+\subsection*{Work limits}
+
+Recognition has a shared 200000-visit allowance per model, including failed
+recognition and presolve/restart detection. Discopt meters every algebra walk,
+including factor expansion, with a depth bound of 64 for recursive literal helpers
+and a 512-factor expansion limit. Shared graphs cannot expand without charging work.
+SCIP stores only the used opcode and edge arrays; it has no cross-expression template
+scan or padding-byte comparison.
+
+SCIP initially permits 250000 deterministic work units. An actual published
+improvement unlocks a total of 2500000 units, without resetting spent work. This
+bounds never-acting model overhead. The units charge interval opcodes, callback child scans,
+group lookups and reverse-propagation bookkeeping. Of these, 50000 are reserved
+for publication bookkeeping after arithmetic refinement stops. Exact-carrier buckets
+and member lists avoid pairwise scans across unrelated groups. A fresh scalar cover has at most
+4096 opcode evaluations and 512 leaves. A probe uses roughly 512 opcode
+units (rounded to complete tape evaluations); further refinement requires that
+its range already beat a finite, maintained native group interval. Native-covered
+groups retain the cheap completed cover. Each group retains its first enclosing
+certificate: contained boxes reuse it and boxes outside its scope refuse, instead
+of replacing it on sibling subtrees. A bootstrap certificate may be upgraded once
+after the larger budget is unlocked, on its original box; uninformative whole-line
+results are not cached as finished covers. After three callbacks without an improvement,
+a root permits only cached covers, with no new refinement.
+Each reverse call computes group ranges once and uses prefix/suffix sums for the
+remaining children. Both callbacks return immediately once the model allowance is
+exhausted, before scans, allocation or timer calls. Already published native bounds
+retain their normal scope. CPU time is measured for reporting only; it never controls
+admission or refinement. Publication must improve the native activity or reverse
+bound, so a whole-line input never counts as action in a native-covered case.
+
+Discopt has 100000 scalar opcode evaluations, 2048 per fresh cover, and at most 4096
+new scalar lookup/carrier-construction calls per solve. A known root range is
+still checked for containment after the lookup allowance ends. Its fixed-size
+carrier check and cached return do not create new patterns or spend opcodes.
+A containing certificate is reused at nodes without new cell work; an interval that no stored
+certificate contains gets a new cover while the limits allow, and the latest completed cover is
+stored for later containment checks. Its radial route
+initially permits 8000 atoms and 32000 component visits. For $N$ atoms and solve-layer limit
+$T$ seconds, define the structural short allowance
+\[
+ A_0(T,N)=\max\{8000,\min(160000,2047N,\max(8000,\lfloor160000T/60\rfloor))\}.
+\]
+Here $T$ is the limit supplied to the first capture; outer native preprocessing
+can reduce it from the caller's requested limit. The factor $2047=2\cdot1024-1$ is the
+evaluation count of a complete binary cover with 1024 leaves, multiplied by its atom count.
+The universal work ceiling limits larger sums. Total atom work is
+\[
+ A(T,N)=\min\{2000000,A_0(T,N)+2000\max(0,T-60)\}.
+\]
+Total component work is $\max(32000,4A(T,N))$. Preprocessing charges every affine-square
+component. Every coefficient evaluation reserves twice its total component count
+before starting; this covers the ordinary interval walk and the possible exact
+centre check. Thus an atom with thousands of components consumes proportionally more
+work and cannot repeat uncharged component walks. The 8000-atom/32000-component
+initial pass precedes native processing. Before retaining a literal model, it must
+fit a complete parent and both children: $3N\le8000$ and $7C\le32000$, where
+$C$ is the total number of affine-square components. The factor seven covers one
+preprocessing walk and two walks for each of three coefficient evaluations.
+If this minimum cannot fit, radial certification refuses before model retention. Later passes,
+of at most 32000 atoms and 400000 component visits, run after native root processing. Small
+sums can complete a useful cover without giving every large sum the same leaf allowance. These
+rules are fixed by structure and requested time, not model names or data values.
+
+A completed parent remains until both children finish. Interrupted walks and
+arithmetic refusals cannot remove it. The original deadline remains an external
+stop; it is not the work-sizing rule. Exact arithmetic retains its limits of
+$10^6$ rational operations, 16384 bits per number, and 4096 cover leaves.
+Continuation stops when native search finishes, on convergence, on a pass without
+new certified leaves, or on exhaustion.
+
+\subsection*{Evaluation error of the Discopt radial bound}
+
+The bound on the error of Discopt's floating-point evaluation of the captured objective holds at
+every point of the certified box and the widened box of every other variable that occurs. Each
+sum and product is charged $\gamma_N$ with $N=n(D+1)$, where $n$ is the number of nodes of its
+subtree with shared subexpressions expanded and $D$ is the depth of the whole objective; this covers reassociation,
+splitting of sums, expansion of shared subexpressions and distribution of constant factors by
+the evaluator. The magnitudes in the charges are interval enclosures of the subexpressions of the
+stored objective over the box, and the charge assumes that the evaluator's rewrites create no
+intermediate value larger than these enclosures allow. A
+library call to $\exp$, the square root or a power is charged $8u$ relative to its result, plus
+$8\cdot2^{-1074}$ for $\exp$ and $2^{-1074}$ for an admitted square or square root. A division is charged two
+roundings, and a reciprocal that cannot be stored refuses. The radius $\sqrt{\sum_id_iy_i^2}$ is
+charged by Minkowski's inequality, which avoids the square-root growth of the error at a kernel
+centre inside the box. Each node adds $N$ underflow terms $2^{-1074}$ scaled by the magnitudes of
+its leaves, where a nonzero constant counts with the larger of its magnitude and the magnitude of
+its reciprocal; scales above $2^{700}$ refuse, and so do partial sums or products that could leave
+the finite range. Unsupported operations and unbounded inputs refuse.

@@ -1,0 +1,103 @@
+Both solvers run the same certificate before their ordinary solve: they recognize the
+structures of Section~\ref{sec:onehot-transport-floor-method} on the original model, compute
+the bounds in exact arithmetic, and on a directed acyclic graph run the path search of
+Theorem~\ref{onehot-transport-floor:path-v2}. They differ in what they publish. SCIP
+publishes only a completed path search, as a proved optimum. Discopt also publishes the
+grid bound and the root bound of an interrupted search as dual bounds.
+
+\paragraph{Recognition.} The model minimizes the quadratic
+\eqref{onehot-transport-floor:objective-v2} with integer coefficients, and every variable is
+binary or integer with original bounds exactly $[0,1]$. Squares, products of more than two
+variables, other nonlinear terms and nonlinear rows are refused, as are rows with noninteger data or a coefficient or side above $2^{53}$ in magnitude; SCIP
+also refuses a row with a repeated column. The
+objective is expanded exactly from the solver's expression tree, so repeated and cancelling
+terms are summed in integer arithmetic; intermediate values have at most 512 bits. Each
+premise row $a^{\mathsf T}x\mathrel{\{\le,=\}}b$ must satisfy
+\begin{equation}\label{onehot-transport-floor:round-v2}
+ \tau_r+\eta_r+\iota\|a\|_1<1,
+\end{equation}
+where $\tau_r$ is the solver's allowance for the row, $\eta_r$ bounds the error of its
+floating-point evaluation and $\iota$ is the integrality allowance, the largest distance of
+an accepted binary coordinate from $0$ or $1$; then every accepted point rounds to a binary point that satisfies the row
+exactly, by Lemma~\ref{numerical-safety:lem-rounding} with $\delta=1$. Recognition and the computation of the
+bounds get at most $\min\{10\,\mathrm{s},T/5\}$, where $T$ is the remaining time limit, and an
+admitted path search runs until half of $T$ has elapsed. Work is also counted: at most
+$8\cdot10^6$ visits of the expression tree, $2\cdot10^7$ arithmetic operations, $10^8$ arc
+relaxations in the path search including precomputation, $|V|^2\le2\cdot10^6$ stored
+products and $|V||N|\le2\cdot10^6$ stored distances. The path search uses 64-bit integers
+for doubled values and refuses unless $2|c|+4\sum_v|e_v|+8\sum_{u<v}|q_{uv}|+2<2^{62}$, which
+keeps every partial sum exact (Appendix~\ref{app:onehot-transport-floor}). Discopt also limits the path depth to 256 arcs. A failed
+condition or an exhausted limit refuses the operation that meets it
+(Section~\ref{sec:numerical-safety-guard}); in Discopt an interrupted path search keeps the
+completed root bound, and a refused span computation keeps the conditioned bound.
+
+\paragraph{Affected models.} Of the 1609 MINLPLib models, 17 pass the structural
+recognition in both solvers: eleven grids (eight \texttt{pb} models, two \texttt{crossdock}
+models and \texttt{qap}) and six \texttt{qspp} path models. All capacitated components of
+these grids pass the exact rank-one test, and \texttt{qap} is a $15\times15$ unit
+assignment. Appendix~\ref{app:onehot-transport-floor} gives the census and the bound values.
+
+\paragraph{SCIP.} A presolver runs the certificate once, in the first presolving round, on
+the original variables and constraints. It requires round-to-nearest mode, no pricers, and
+an objective with original scale one and offset zero that consists of one continuous
+carrier variable $z$ with objective coefficient one, defined by one nonlinear row
+$z\ge f(x)$ or $z=f(x)$; $z$ must enter that row once, through sums with unit coefficients
+and products with literal factors $\pm1$, so that its evaluation adds no rounding error to
+$z$. Every row must be a checked, global and unmodifiable linear constraint, and $\tau_r$ in
+\eqref{onehot-transport-floor:round-v2} is SCIP's relative allowance, including the noise
+rule of \texttt{checkrelmaxabs} when it is on.
+
+SCIP refuses every grid immediately after recognition, before reading the objective, and
+publishes nothing from an interrupted path search. A grid bound or a root bound would be a
+paid bound with allowances for the rows of the original model, and it would be used during a
+continuing search of the presolved model, whose accepted points these allowances do not
+cover (Section~\ref{sec:numerical-safety-guard}, model space). A completed path search is
+published under the exact-optimum exception of Section~\ref{sec:numerical-safety-publication}.
+The absolute values of all terms of the objective row plus the absolute optimum must
+sum to less than $2^{53}$, so that the binary64 evaluation at the path is exact, and the
+optimum must lie inside the carrier's bounds.
+The transformed objective must have scale one and offset zero, and every variable that
+presolve has fixed or aggregated must accept the witness value through its active
+representative. The witness is checked in the transformed and the original model, stored,
+and must then be the best stored solution, equal to the witness on every original and
+active variable. Before storage, the shared exception guard compares every stored solution with the
+optimum in both objective units; immediately before the bound is installed, it repeats this
+comparison and checks the objective limit and SCIP's cutoff test. A successful publication ends the solve
+on the witness. A later best solution below the optimum would be reported as a failure of
+the contract.
+
+\paragraph{Discopt.} The certificate runs at the entry of a solve, before Discopt's own
+preparation of the model. The objective is the quadratic itself, with at least one product.
+Calls that set solve options beyond the time limit, one thread, gap tolerances, determinism
+and a node limit, for example start points, warm starts, callbacks or a chosen solver route,
+are refused. In the premise test, $\iota=10^{-5}$ is the integrality tolerance of
+Discopt's search tree and verifier, and the test takes the largest row tolerance of Discopt's
+acceptance routes: $10^{-4}$ in the search tree and
+$10^{-6}+10^{-9}\sum_j|a_jx_j|$ in its matrix-form checks, both at the unrounded point, and
+$10^{-6}\max\{1,|b|,\max_j|a_j|\}$ in its verifier, which checks the rounded point and so
+needs no $\iota\|a\|_1$ term; $\eta_r$ counts one unit in the last place per floating-point
+operation.
+
+A completed path search returns before the ordinary solve if the absolute monomial sum of
+the objective plus the absolute optimum is below $2^{53}$, its path passes exact checks of
+every row and of the objective, passes Discopt's verifier with an objective equal to
+the optimum, and no known point prices below the optimum minus $\epsilon_{\mathrm{obj}}$;
+the result is optimal with bound equal to objective and passes Discopt's gap test. Known
+points are the model's last solution while the model is unchanged. Inside the solve of a
+recentred copy of the model, whose constants are rounded in binary64, the exact optimum is
+refused and the paid route below is used.
+
+Otherwise Discopt prepares a paid bound $\lceil L\rceil-E$, rounded down to binary64, from
+the grid bound (the larger of the conditioned and span bounds), from the optimum of a
+completed search that is not published as exact, or from the root bound of an interrupted
+search. The allowance $E$ covers the change of the objective between an
+accepted point and the binary point it rounds to, and its evaluation error
+(Appendix~\ref{app:onehot-transport-floor}); on the eleven grids it lies between 16.37 and
+35576.96. The bound is refused if a known point prices below it. The ordinary solve then
+runs with the remaining time and does not see the bound; the best path of an interrupted
+search is not passed to it. When the solve returns, the bound replaces the solver's dual
+bound if it is larger or the solver has none, and the gap is recomputed. If the returned
+incumbent lies strictly below the bound, the bound is withdrawn and the crossing is reported
+as a failure of the contract; Discopt's final comparison of feature bounds with the
+incumbent applies as well (Section~\ref{sec:numerical-safety-guard}). Results with status
+error, infeasible, unbounded or local receive no bound.

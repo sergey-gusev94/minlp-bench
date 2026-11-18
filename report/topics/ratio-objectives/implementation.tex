@@ -58,30 +58,37 @@ check of linear rows is refused. The LP solves use SoPlex through SCIP's LP inte
 and the safety deadline is at most one hour.
 
 The bound is published once, when the root node is first focused in the solving stage,
-as the root's local dual bound in original objective units. Publishing during presolve
-would be wrong: at that stage the baseline converts the published value as if it were
-in transformed units, which reverses a maximization bound and shifts an offset. A solve
-that ends before the root is focused publishes nothing. Before publication the bound is
-compared with the incumbent in original objective units, and with the stored local bound
-and the domain bound of the root (its pseudo objective value, which is not yet copied
-into the node at this point) in transformed minimization units. A bound that lies on the
-wrong side of the incumbent (above it in minimization, below it in maximization) by more
-than SCIP's objective-comparison tolerance, $10^{-9}$ by default, is refused and logged. The bound is published, and the feature counts as acting, only if it is stronger
-than both the local bound and the domain bound. A bound within $10^{-9}$ of the cutoff may
-let SCIP close the root itself; SCIP's ordinary stopping and node cutoff rules stay in
-charge. After a restart the saved bound remains in original units, without a new
-recognition or publication, and a new transformed problem clears the saved certificate.
+as the lower bound of the root node. Publishing during presolve would be wrong: at that
+stage the baseline converts the published value as if it were in transformed units, which
+reverses a maximization bound and shifts an offset. A solve that ends before the root is
+focused publishes nothing. The bound, proved in original objective units, is transported
+exactly into transformed units and rounded down to the largest binary64 number at most the
+exact value; this number is installed, so no floating-point retransformation rounds it
+inward. Before publication the bound is compared exactly, with no tolerance, with every
+stored solution in both transformed and original units, and a bound on the wrong side of
+any of them (above it in minimization, below it in maximization) is refused and logged. The
+bound is published, and the feature counts as acting, only if it exceeds both the stored
+local bound and the domain bound of the root, in transformed minimization units, by more
+than SCIP's objective-comparison tolerance \texttt{numerics/epsilon}. The domain bound is
+the root's pseudo objective value, which is not yet copied into the node at this point. A bound
+within $10^{-9}$ of the cutoff may let SCIP close the root itself; SCIP's ordinary stopping
+and node cutoff rules stay in charge. After publication, every solution that SCIP finds is
+compared exactly with the bound in original units; a solution on the wrong side is reported
+as a failure of the contract and stops the solve with an error. After a restart the saved
+bound remains in original units, without a new recognition or publication, the comparison
+of later solutions continues, and a new transformed problem clears the saved certificate.
 
 This differs from the common rules of Sections~\ref{sec:numerical-safety-points}
-and~\ref{sec:numerical-safety-guard} in four ways. A bound on the wrong side of the
-incumbent by at most $10^{-9}$ is published if it also improves both native bounds. The
-incumbent is not first checked by a covered route. The allowances cover the original rows
-only: presolve may
-upgrade or scale a row so that SCIP's checks in the transformed problem accept a point
-that violates the original row by more than its allowance, and the bound, which is
-installed in the tree, does not cover such points. Incumbents found after publication are
-not compared with the bound. SCIP's final check of the best solution in the original
-model, which can use a scaled tolerance, reports such a violation but changes nothing.
+and~\ref{sec:numerical-safety-guard} in three ways. The stored solutions are compared at the
+objective values that SCIP stores, without first checking them by a covered route. The
+allowances cover the original rows only: presolve may upgrade or scale a row so that SCIP's
+checks in the transformed problem accept a point that violates the original row by more than
+its allowance, and the bound, which is installed in the tree, does not cover such points.
+SCIP's final check of the best solution in the original model, which can use a scaled
+tolerance, reports such a violation but changes nothing. After a restart, SCIP carries the
+root bound into the new transformed problem by its own floating-point scale and offset
+arithmetic, which can round it inward; with a large objective offset the change can be many
+units in the last place.
 
 \subsection{Discopt}
 
@@ -90,25 +97,37 @@ ordinary solve and combines it with the result afterwards. With the switch off t
 module is not imported. The native solve receives the original model and options,
 with the time already spent removed only on an admitted model. On \texttt{milinfract}
 the attempt uses about 94.5\% of the visit budget, so a somewhat larger representation
-of the same model could exhaust it and be refused. When the native solve returns, the
-certified bound replaces a missing, invalid or weaker native bound, and the gap is tested
-by Discopt's own rule against the native incumbent; the bound can thus certify the
-requested gap, by default an absolute gap of $10^{-6}$ or a relative gap of $10^{-4}$, and Discopt
-then reports the solve as optimal. It records the caller's gap tolerances, so that its
-final check of the reported solution judges this status under the same tolerances. The
-bound enters neither the search tree nor its pruning and creates no incumbent.
+of the same model could exhaust it and be refused. The bound enters neither the search tree
+nor its pruning and creates no incumbent; it is attached only when the solve returns.
 
-A bound $B$ on the wrong side of the native incumbent $v$ (above it in minimization,
-below it in maximization) by more than Discopt's bound-inversion tolerance
-$\max\{10^{-5},10^{-8}\max(1,|B|,|v|)\}$ is refused and logged, and the native result is
-kept. The allowances cover Discopt's original-model verifier
-(Section~\ref{sec:numerical-safety-points}). This differs from the common rules in three
-ways. A bound on the wrong side of the incumbent within the bound-inversion tolerance is
-attached if it improves the native bound, and can close the gap; on \texttt{csched2} this
-tolerance is about $1.7\cdot10^{-3}$. The incumbent is not first checked by a covered
-route. Discopt's search tree also accepts incumbents with absolute row violations up to
-$10^{-4}$, which the allowances do not cover; the returned incumbent is the only one
-compared with the bound.
+When the native solve returns a point, the point must pass Discopt's original-model
+verifier, and the bound is compared exactly, with no tolerance, with the objective value
+that the verifier computes there and with the reported incumbent value. A returned point
+that fails the verifier, or an incumbent value on the wrong side of the bound (below it in
+minimization, above it in maximization), refuses the bound, which is logged, and the native
+result is kept. When the native result has no point, no point is checked: a finite
+reported objective value is still compared with the bound, but that value has not been
+checked by a covered route, and with no objective value the bound is compared with
+nothing. In both cases the bound rests only on its allowances, which cover the routes named
+below, and not on the check of a returned point that
+Section~\ref{sec:numerical-safety-points} requires of a bound used only at return; this
+departs from the common rules. A bound that is not refused is attached only if the native
+status is not an error, infeasible, unbounded or locally infeasible, and only if it
+replaces a missing or invalid native bound or improves on the native bound. When a point is returned, Discopt's gap rule is
+then evaluated exactly at the caller's absolute and relative gap tolerances, by default
+$10^{-6}$ and $10^{-4}$, against the native incumbent; the bound can thus certify the
+requested gap, and Discopt then reports the solve as optimal; it records the
+caller's tolerances, so that its final check of the reported solution judges this status
+under the same tolerances. Once the solve has assembled its result, Discopt also compares
+every feature bound recorded during the solve, this one included, exactly with the verified
+final incumbent, and withdraws a bound that crosses it.
+
+The allowances cover Discopt's original-model verifier, the absolute row tolerance
+$10^{-4}$ of its search tree and the row test $10^{-6}+10^{-9}\sum_j|J_jx_j|$ at the exit of
+its nonlinear branch and bound (Section~\ref{sec:numerical-safety-points}), so the bound
+holds for every point that these routes accept. A carrier row with more than 1000 columns
+refuses, because up to that count the exit test's term $10^{-9}\sum_j|J_jx_j|$ is at most the
+verifier's term $10^{-6}\max_j|J_jx_j|$, which is paid (Appendix~\ref{app:ratio-objectives}).
 
 The LP solves require Discopt's pivot-capped simplex backend; without it the feature
 refuses. Each call reserves its full remaining pivot grant. A call that ends optimal
@@ -122,5 +141,6 @@ the determinism flag and the node limit when they differ from their defaults; th
 includes an incumbent time extension that Discopt's preprocessing of the imported model
 supplies on some models outside the affected set. All eight affected models reach the
 feature in the benchmark profile, which runs one thread; a guard local to the calling
-thread keeps nested solves from repeating the recognition. On \texttt{super3t} the LP
-solve returns no usable dual and the feature publishes nothing.
+thread keeps nested solves from repeating the recognition. On \texttt{super3t} the feature
+publishes nothing: in the full runs its LP solve returned no usable dual, and the current
+decision run records the model as not applicable.
