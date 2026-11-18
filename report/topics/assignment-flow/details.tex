@@ -1,0 +1,78 @@
+\subsection{Proofs and potential updates}\label{assignment-flow:app:proofs}
+
+\begin{proof}[Proof of Proposition~\ref{assignment-flow:prop:network}]
+An integral flow of value $N$ saturates every source arc, so it selects one allowed
+group per item. Conversely, an assignment extends to such a flow, since $U_g$ arcs
+leave group $g$. For count $k$, the cheapest $k$ arcs out of $g$ cost
+$\sum_{j<k}b_gj=H_g(k)$, because $b_g\ge0$ makes the arc costs nondecreasing. So every
+assignment has a flow of cost $F(x)-C$, and replacing the sink arcs of any flow by the
+cheapest ones does not raise its cost and yields the corresponding assignment cost.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{assignment-flow:prop:prices}]
+A selected arc $i\to g$ has a residual reverse arc, which gives
+$c_{ig}+p_g\le\pi_v-\pi_i$. An unselected allowed arc is residual forward, which gives
+$c_{ig}+p_g\ge\pi_v-\pi_i$. Together these yield \eqref{assignment-flow:eq:unary}. In
+the same way, a used sink arc of index $j$ gives $b_gj\le p_g$, and an unused one gives
+$p_g\le b_gj$. If $k_g>0$, the $k_g$ used arcs have distinct indices, so one has index
+at least $k_g-1$. If $k_g<U_g$, then the $k_g+1$ indices $0,\dots,k_g$ cannot all be
+used, so an unused arc has index at most $k_g$. With $b_g\ge0$ this gives
+\eqref{assignment-flow:eq:count}.
+\end{proof}
+
+\begin{proof}[Proof of Proposition~\ref{assignment-flow:prop:ssp}]
+By induction. The difference between any flow of the next value and the current flow
+decomposes into one augmenting path and residual cycles. The cycles have nonnegative
+cost because the current flow is optimal for its value, and the chosen path is no
+longer than the path in the decomposition. The path exists for every value up to $N$
+by Proposition~\ref{assignment-flow:prop:network}.
+\end{proof}
+
+The two solvers compute the paths and the final potentials differently.
+\begin{itemize}
+\item \emph{Dijkstra with potentials (Discopt).} Start with zero potentials on the
+source and items, with each group potential at the smaller of zero and its cheapest
+incoming cost, and with the sink at the smallest group potential. Then all forward
+reduced costs are nonnegative. After each search, add its distance to each reachable
+vertex and the largest finite distance to each unreachable vertex. Arcs between
+reachable vertices stay nonnegative by the shortest-path inequality, no residual arc
+leads from reachable to unreachable, and arcs in the other direction only gain.
+Arcs on the path get reduced cost zero, so their reversal is safe.
+\item \emph{Bellman--Ford (SCIP).} Each path comes from Bellman--Ford, which does not
+need nonnegative reduced costs. After the last augmentation, one complete Bellman--Ford run
+from an added zero-cost super-source gives potentials directly, because the shortest
+distance inequality is exactly $c_{uw}+\pi_u-\pi_w\ge0$. A detected negative cycle
+causes a refusal.
+\end{itemize}
+
+\subsection{Full gates}\label{assignment-flow:app:gates}
+
+\paragraph{SCIP.}
+The quick test, in the first presolving round, asks for minimization, strong dual
+reductions, no pricers or Benders decomposition, no cliques or fixed variables, an
+unchanged number of variables and constraints, 4--256 variables and 3--65 constraints.
+The whole model must then minimize a free continuous epigraph variable $t$ with
+objective coefficient one, plus integer unary terms on the Boolean choices. It must
+consist of disjoint unit one-hot equalities over at most $64$ items and a single
+nonlinear row $P(x)-t\le0$. Unary costs combine terms from $P$ and from the objective.
+Work is capped at $5\cdot10^6$ operations. The objective must have at least one
+positive pair term and at most 128 groups. The one-hot rows must be linear constraints
+and the epigraph row a nonlinear constraint. Each capture of the model is capped at
+$10^5$ expression visits and an expression depth of 64, and the operation cap counts arc
+scans of all Bellman--Ford searches, including the final potential pass. On success, after the point passes SCIP's
+own feasibility checks and the model is checked again, the presolver fixes all
+variables at the optimum. This keeps one optimum and removes the others, which is why
+strong dual reductions are required.
+
+\paragraph{Discopt.}
+The method is called early in the solve, and only on the default solver path. The
+model must have 4--512 scalar variables, all binary or integer with box $[0,1]$, and
+2--100 rows, all of them disjoint unit exactly-one equalities covering every variable;
+a row may be scaled by a common nonzero factor.
+The objective must be a minimized quadratic with at most $64$ recognized groups and at
+least one positive pair term. Binary squares count as unary costs. Work is capped at
+$2\cdot10^6$ operations, $512$-bit rationals and one second. On success it returns an
+optimal result with zero nodes and equal objective and bound. It requires the objective
+to be exactly representable in binary64 and below $10^{29}$ in magnitude. Expression
+extraction is capped at 10\,000 terms, 50\,000 pending entries and a nesting depth of
+16. On refusal the ordinary solver continues.

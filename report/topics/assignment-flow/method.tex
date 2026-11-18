@@ -1,54 +1,66 @@
-\section{What the method does and why it should help}
+This section states the model class, the flow network that solves it, the price
+certificate that proves the result, and the cost of the algorithm.
 
-The method targets assignment models: each item picks exactly one allowed group,
-each choice has its own cost, and each pair of items in the same group pays the
-same nonnegative cost. As a Boolean program this is a quadratic assignment problem,
-and generic branch and bound can spend a long time on it.
+\subsection{Model class}
 
-The pair cost, however, depends only on how many items choose each group. That count
-cost is convex, so a network with successively more expensive unit arcs represents
-it exactly, and shortest augmenting paths solve the problem in polynomial time. The
-method recognizes the structure, solves the flow problem in exact arithmetic, and
-checks the answer with a short price certificate. The expected instances are whole
-models of this form. On those, the solver has no search left to do.
-
-\section{Mathematics}
-
-\subsection{The model}
-
-There are $N$ items and a finite set of groups, with groups without allowed choices
-omitted. Item $i$ has a nonempty set $A_i$ of allowed groups:
+There are $N$ items and a finite set $G$ of groups. Item $i$ has a nonempty set
+$A_i\subseteq G$ of allowed groups, and groups that no item allows are omitted. The
+variables and constraints are
+\begin{equation}\label{assignment-flow:eq:model}
+ x_{ig}\in\{0,1\}\quad(g\in A_i),\qquad
+ \sum_{g\in A_i}x_{ig}=1\quad(i=1,\dots,N),
+\end{equation}
+and the model has no other rows. Let $c_{ig}$ be the unary cost of choice $(i,g)$, of
+any sign, let $b_g\ge0$ be the cost of each pair of items in group $g$, and let $C$ be
+a constant. Define the count, the capacity and the pair cost of group $g$ by
 \[
- x_{ig}\in\{0,1\},\qquad \sum_{g\in A_i}x_{ig}=1 .
+ k_g=\sum_{i:\,g\in A_i}x_{ig},\qquad
+ U_g=|\{i:g\in A_i\}|,\qquad
+ H_g(k)=b_g\frac{k(k-1)}2 .
 \]
-Let $c_{ig}$ be the unary cost, of any sign, let $b_g\ge0$ be the cost of each pair
-in group $g$, and let $C$ be a constant. Define
-\[
- k_g=\sum_{i:\,g\in A_i}x_{ig},\quad
- U_g=|\{i:g\in A_i\}|,\quad
- H_g(k)=b_g\frac{k(k-1)}2.
-\]
-The objective is
-$F(x)=C+\sum_i\sum_{g\in A_i}c_{ig}x_{ig}+\sum_gH_g(k_g)$. The numbers $U_g$ follow
-from the allowed choices and are not extra constraints. The model has no other rows.
-A choice with no pair interaction gets its own group with $b_g=0$. Items need not
-share an order, and no Monge property is needed.
+The objective, to be minimized, is
+\begin{equation}\label{assignment-flow:eq:objective}
+ F(x)=C+\sum_{i=1}^N\sum_{g\in A_i}c_{ig}x_{ig}+\sum_{g\in G}H_g(k_g).
+\end{equation}
+For example, if five items may join group $g$ and $b_g=2$, the $k$-th item placed in
+$g$ adds $2(k-1)$ to the pair cost of $g$. The marginal costs $0,2,4,6,8$ do not decrease, and
+nondecreasing marginal costs are what a network of parallel unit arcs represents.
 
-After binary squares are folded into unary costs, the objective polynomial has this form
-exactly when it has no negative pair term and every connected component of the
-positive pair terms is a complete clique with one coefficient and with at most one
-choice per item. Then $\sum_{\text{pairs}}b_gx\,x'=b_g\binom{k_g}2$.
+The capacities $U_g$ follow from the allowed choices and are not extra constraints. A
+choice with no pair interaction gets its own group with $b_g=0$. Items need not share
+an order, and no Monge property is needed.
+
+A general Boolean quadratic objective is recognized as follows. After like terms are
+collected and binary squares $x^2=x$ are folded into the unary costs, the coefficient
+representation of the objective has the form \eqref{assignment-flow:eq:objective}
+exactly when it has no negative pair term and every
+connected component of the graph of positive pair terms is a complete clique with one
+coefficient and with at most one choice per item. Each such component is a group $g$,
+its coefficient is $b_g$, and its pair terms sum to $b_g\binom{k_g}2=H_g(k_g)$, because
+$k_g$ of its variables equal one.
+
+\subsection{Results the method returns}
+
+The method returns either an exact optimum of the whole model together with a
+certificate, or a refusal. It never returns a bound alone or a feasible point without
+proof of optimality. A refusal proves nothing about the model, and the solver continues
+as if the method were absent. For a minimum-cost flow,
+Proposition~\ref{assignment-flow:prop:prices} guarantees that the price check passes.
+If an exact check fails nonetheless, SCIP refuses and Discopt stops the solve with an
+error; neither publishes a result.
 
 \subsection{The network}
 
 Create a source $s$, a vertex for each item, a vertex for each group and a sink $v$.
 Add unit-capacity arcs:
 \begin{itemize}
-\item $s\to i$ of cost zero;
-\item $i\to g$ of cost $c_{ig}$ for $g\in A_i$;
+\item $s\to i$ of cost zero, for each item $i$;
+\item $i\to g$ of cost $c_{ig}$, for each $g\in A_i$;
 \item for each group $g$, $U_g$ parallel arcs $g\to v$ of costs
 $0,b_g,\dots,(U_g-1)b_g$.
 \end{itemize}
+This is the standard representation of a separable convex arc cost by parallel unit arcs
+with nondecreasing costs~\cite[Section~14.3]{ahuja1993network}, applied to the count of each group.
 
 \begin{proposition}\label{assignment-flow:prop:network}
 The minimum cost of an integral flow of value $N$, plus $C$, equals $\min_xF(x)$.
@@ -56,28 +68,23 @@ Such a flow always exists, and any minimum-cost integral flow of value $N$ encod
 optimal assignment.
 \end{proposition}
 
-\begin{proof}
-An integral flow of value $N$ saturates every source arc, so it selects one allowed
-group per item. Conversely, an assignment extends to such a flow, since $U_g$ arcs
-leave group $g$. For count $k$, the cheapest $k$ arcs out of $g$ cost
-$\sum_{j<k}b_gj=H_g(k)$, because $b_g\ge0$ makes the arc costs nondecreasing. So every
-assignment has a flow of cost $F(x)-C$, and replacing the sink arcs of any flow by the
-cheapest ones does not raise its cost and yields the corresponding assignment cost.
-\end{proof}
+The proof is in Appendix~\ref{assignment-flow:app:proofs}.
 
 \subsection{The price certificate}
 
-The certificate is independent of how the assignment was found. For arbitrary prices
-$p_g$, set
+The certificate is independent of how the assignment was found. For arbitrary group
+prices $p_g$, set
 \[
- \alpha_i=\min_{g\in A_i}(c_{ig}+p_g),\qquad
- \beta_g=\min_{0\le k\le U_g}\bigl(H_g(k)-p_gk\bigr).
+ \alpha_i=\min_{g\in A_i}(c_{ig}+p_g),\qquad \beta_g=\min_{k\in\{0,\dots,U_g\}}\bigl(H_g(k)-p_gk\bigr).
 \]
+Treat the counts $k_g$ as integer variables in $\{0,\dots,U_g\}$, keep the one-hot
+rows, and dualize the equations $\sum_i x_{ig}-k_g=0$ with multipliers $p_g$. The Lagrangian function then separates by
+item and by group, and its minimum is the bound of the following theorem.
 
 \begin{theorem}\label{assignment-flow:thm:cert}
 Every assignment satisfies $F(x)\ge C+\sum_i\alpha_i+\sum_g\beta_g$. An assignment
-$a$ with counts $k_g$ attains this bound, and is therefore optimal, if for all $i$,
-$g\in A_i$,
+$a$ with counts $k_g$ attains this bound, and is therefore optimal, if for all $i$ and
+all $g\in A_i$,
 \begin{equation}\label{assignment-flow:eq:unary}
  c_{i,a(i)}+p_{a(i)}\le c_{ig}+p_g,
 \end{equation}
@@ -103,7 +110,9 @@ global minimizer as soon as the step down and the step up do not improve, which 
 \end{proof}
 
 The check takes one pass over the allowed choices and groups. It proves that one
-assignment is optimal, not that it is the only optimum.
+assignment is optimal, not that it is the only optimum. Prices that satisfy
+\eqref{assignment-flow:eq:unary} and \eqref{assignment-flow:eq:count} come from the
+node potentials of any minimum-cost flow:
 
 \begin{proposition}[Prices from potentials]\label{assignment-flow:prop:prices}
 Let a flow of value $N$ have residual potentials $\pi$ with
@@ -112,94 +121,28 @@ $p_g=\pi_v-\pi_g$. Then \eqref{assignment-flow:eq:unary} and
 \eqref{assignment-flow:eq:count} hold.
 \end{proposition}
 
-\begin{proof}
-A selected arc $i\to g$ has a residual reverse arc, which gives
-$c_{ig}+p_g\le\pi_v-\pi_i$. An unselected allowed arc is residual forward, which gives
-$c_{ig}+p_g\ge\pi_v-\pi_i$. Together these yield \eqref{assignment-flow:eq:unary}. In
-the same way, a used sink arc of index $j$ gives $b_gj\le p_g$, and an unused one gives
-$p_g\le b_gj$. If $k_g>0$, the $k_g$ used arcs have distinct indices, so one has index
-at least $k_g-1$. If $k_g<U_g$, then the $k_g+1$ indices $0,\dots,k_g$ cannot all be
-used, so an unused arc has index at most $k_g$. With $b_g\ge0$ this gives
-\eqref{assignment-flow:eq:count}.
-\end{proof}
+Potentials of this kind exist for every minimum-cost flow by the reduced-cost optimality
+conditions~\cite[Theorem~9.3]{ahuja1993network}. The proof of the proposition is in
+Appendix~\ref{assignment-flow:app:proofs}.
 
-\subsection{Shortest augmenting paths}
+\subsection{Algorithm and complexity}
 
-Start from the zero flow and repeat $N$ times: find a shortest residual path from $s$
-to $v$ and push one unit along it. The initial network is acyclic, so signed unary
-costs produce no negative cycle.
+The flow is computed by successive shortest augmenting
+paths~\cite[Section~9.7]{ahuja1993network}.
+Start from the zero flow and repeat $N$ times: find a shortest residual path from $s$ to
+$v$ and push one unit along it. The initial network is acyclic, so signed unary costs
+produce no negative cycle.
 
 \begin{proposition}\label{assignment-flow:prop:ssp}
 After each augmentation the flow has minimum cost among integral flows of its value.
 \end{proposition}
 
-\begin{proof}
-By induction. The difference between any flow of the next value and the current flow
-decomposes into one augmenting path and residual cycles. The cycles have nonnegative
-cost because the current flow is optimal for its value, and the chosen path is no
-longer than the path in the decomposition. The path exists for every value up to $N$
-by Proposition~\ref{assignment-flow:prop:network}.
-\end{proof}
-
-The two solvers compute the paths and the final potentials differently.
-\begin{itemize}
-\item \emph{Dijkstra with potentials (Discopt).} Start with zero potentials on the
-source and items, with each group potential at the smaller of zero and its cheapest
-incoming cost, and with the sink at the smallest group potential. Then all forward
-reduced costs are nonnegative. After each search, add its distance to each reachable
-vertex and the largest finite distance to each unreachable vertex. Arcs between
-reachable vertices stay nonnegative by the shortest-path inequality, no residual arc
-leads from reachable to unreachable, and arcs in the other direction only gain.
-Arcs on the path get reduced cost zero, so their reversal is safe.
-\item \emph{Bellman--Ford (SCIP).} Each path comes from Bellman--Ford, which does not
-need nonnegative reduced costs. After the last augmentation, one complete Bellman--Ford run
-from an added zero-cost super-source gives potentials directly, because the shortest
-distance inequality is exactly $c_{uw}+\pi_u-\pi_w\ge0$. A detected negative cycle
-causes a refusal.
-\end{itemize}
-
-\subsection{Complexity}
+The two solvers compute the paths and the final potentials differently, Discopt by
+Dijkstra's algorithm with potentials and SCIP by Bellman--Ford. The proof of
+Proposition~\ref{assignment-flow:prop:ssp} and the potential updates of both variants
+are in Appendix~\ref{assignment-flow:app:proofs}.
 
 The network has $V=N+|G|+2$ vertices and $E=N+2\sum_i|A_i|$ arcs. There are $N$
 searches, so the cost is $O(NE\log V)$ exact operations with Dijkstra and a heap, or
-$O(NVE)$ with Bellman--Ford. The certificate takes $O(E)$.
-
-\subsection{Numerical contract}
-
-Coefficients are exact: Discopt reads stored binary64 values as rationals, and SCIP
-accepts integer data only and uses checked 64-bit arithmetic with accepted values at
-most $2^{45}$ in magnitude, so that they are exact binary64 values. The path search is
-only a proposal. A result needs three exact checks against the captured model: the
-inequalities \eqref{assignment-flow:eq:unary} and \eqref{assignment-flow:eq:count},
-feasibility of the reconstructed assignment, and equality between the recomputed
-complete objective and the bound. Any failure, arithmetic overflow or exhausted work
-causes a refusal, which proves nothing about the model.
-
-\section{Implementation}
-
-\paragraph{SCIP.}
-A presolver named \texttt{assignmentflow} in
-\texttt{src/scip/presol\_assignmentflow.c}, switched by
-\texttt{presolving/assignmentflow/enabled}. Its quick test, in the first presolving
-round, asks for minimization, strong dual reductions, no pricers or Benders
-decomposition, no cliques or fixed variables, an unchanged number of variables and
-constraints, 4--256 variables and 3--65 constraints. The whole model must then minimize
-a free continuous epigraph variable $t$ with objective coefficient one, plus integer
-unary terms on the Boolean choices. It must consist of disjoint unit one-hot equalities
-over at most $64$ items and a single nonlinear row $P(x)-t\le0$. Unary costs combine
-terms from $P$ and from the objective. Work is capped at $5\cdot10^6$ operations. On
-success, after the point passes SCIP's own feasibility checks and the model is checked
-again, the presolver fixes all variables at the optimum. This keeps one optimum and
-removes the others, which is why strong dual reductions are required.
-
-\paragraph{Discopt.}
-The module \texttt{python/discopt/solvers/assignment\_flow.py} is called early in
-\texttt{solve\_model}, switched by the environment variable
-\texttt{DISCOPT\_ASSIGNMENT\_FLOW}, and only on the default solver path. The model must
-have 4--512 scalar variables, all binary or integer with box $[0,1]$, and 2--100 rows,
-all of them disjoint unit exactly-one equalities covering every variable. The objective
-must be a minimized quadratic with at most $64$ recognized groups and at least one
-positive pair term. Binary squares count as unary costs. Work is capped at $2\cdot10^6$
-operations, $512$-bit rationals and one second. On success it returns an optimal result
-with zero nodes and equal objective and bound. It requires the objective to be exactly
-representable in binary64. On refusal the ordinary solver continues.
+$O(NVE)$ with Bellman--Ford. Checking the certificate takes $O(E)$ operations when the
+counts and capacities are accumulated in the same pass.
