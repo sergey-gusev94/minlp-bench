@@ -49,7 +49,9 @@ Appendix~\ref{app:ratio-objectives}.
 
 SCIP~\cite{hojny2025scip} computes the bound in a presolver's initialization, from the
 original rows and variables read before presolve, so the certificate covers the points
-that SCIP's checks of the original rows accept. SCIP's \texttt{.nl} reader stores a
+that SCIP's checks of the original rows accept. It refuses a model with an unchecked,
+modifiable or local constraint: SCIP's check of the original model skips the first two, and a
+local constraint is guaranteed only in the subtree where it is valid. SCIP's \texttt{.nl} reader stores a
 nonlinear objective as a free private carrier with $f-z\le0$ for minimization or
 $f-z\ge0$ for maximization, and stores divisions as products with exponent $-1$. A
 fixed variable that the reader adds to hold an objective constant gives a second nonzero
@@ -64,7 +66,16 @@ reverses a maximization bound and shifts an offset. A solve that ends before the
 focused publishes nothing. The bound, proved in original objective units, is transported
 exactly into transformed units and rounded down to the largest binary64 number at most the
 exact value; this number is installed, so no floating-point retransformation rounds it
-inward. Before publication the bound is compared exactly, with no tolerance, with every
+inward. Before publication the feature checks that the feasibility tolerance is at most the
+one its allowances were computed for and that the optional relative row check is off, and
+registers an adoption check
+(Section~\ref{sec:numerical-safety-guard}, model space): while the bound is installed, SCIP
+stores a solution only if it passes SCIP's check of the original model, including the
+integrality of original integer variables that presolve aggregated, and the check is also
+enforced at the nodes. Presolve may upgrade or scale a row so that SCIP's checks in the
+transformed problem accept a point that violates the original row, but such a point is
+refused at storage and cannot close a node. The bound is then compared exactly, with no
+tolerance, with every
 stored solution in both transformed and original units, and a bound on the wrong side of
 any of them (above it in minimization, below it in maximization) is refused and logged. The
 bound is published, and the feature counts as acting, only if it exceeds both the stored
@@ -78,17 +89,11 @@ as a failure of the contract and stops the solve with an error. After a restart 
 bound remains in original units, without a new recognition or publication, the comparison
 of later solutions continues, and a new transformed problem clears the saved certificate.
 
-This differs from the common rules of Sections~\ref{sec:numerical-safety-points}
-and~\ref{sec:numerical-safety-guard} in three ways. The stored solutions are compared at the
-objective values that SCIP stores, without first checking them by a covered route. The
-allowances cover the original rows only: presolve may upgrade or scale a row so that SCIP's
-checks in the transformed problem accept a point that violates the original row by more than
-its allowance, and the bound, which is installed in the tree, does not cover such points.
-SCIP's final check of the best solution in the original model, which can use a scaled
-tolerance, reports such a violation but changes nothing. After a restart, SCIP carries the
-root bound into the new transformed problem by its own floating-point scale and offset
-arithmetic, which can round it inward; with a large objective offset the change can be many
-units in the last place.
+This differs from the incumbent guard of Section~\ref{sec:numerical-safety-guard} in one
+way: the solutions stored before publication are compared at the objective values that SCIP
+stores, without first checking them by a covered route. A bound carried across a restart
+rests on SCIP's transport of saved bounds, which can round it inward
+(Section~\ref{sec:numerical-safety-limitations}).
 
 \subsection{Discopt}
 
@@ -118,9 +123,8 @@ then evaluated exactly at the caller's absolute and relative gap tolerances, by 
 $10^{-6}$ and $10^{-4}$, against the native incumbent; the bound can thus certify the
 requested gap, and Discopt then reports the solve as optimal; it records the
 caller's tolerances, so that its final check of the reported solution judges this status
-under the same tolerances. Once the solve has assembled its result, Discopt also compares
-every feature bound recorded during the solve, this one included, exactly with the verified
-final incumbent, and withdraws a bound that crosses it.
+under the same tolerances. The bound is also recorded for Discopt's final check of feature
+bounds (Section~\ref{sec:numerical-safety-shared}).
 
 The allowances cover Discopt's original-model verifier, the absolute row tolerance
 $10^{-4}$ of its search tree and the row test $10^{-6}+10^{-9}\sum_j|J_jx_j|$ at the exit of
