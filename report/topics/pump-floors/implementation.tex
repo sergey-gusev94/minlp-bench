@@ -2,15 +2,10 @@
 
 Both solvers recognize the block of Section~\ref{sec:pump-floors-model} in the
 original stored rows: a positively priced homogeneous cubic in two continuous columns,
-a homogeneous quadratic head row with a zero collected side on the same pair, the
-pump's own flow gate or unconditional flow bounds, a lower head link, and a head
-witness. Both operating columns must occur in the power polynomial, although single
-coefficients may be zero; a polynomial in one column refuses rather than guessing the
-missing coordinate from other rows. A constant offset in the head row refuses, because
-it cannot be dropped from the reachability proof. Repeated power rows, and distinct
-power columns that share one flow, may keep valid pump rows but refuse their station
-family, because a set of columns cannot certify a sum with multiplicities. Model
-names, source formatting and baseline outcomes are not tested.
+a homogeneous quadratic head row on the same pair, the pump's own flow gate or
+unconditional flow bounds, a lower head link, and a head witness. Model names, source
+formatting and baseline outcomes are not tested; the refusal cases of the recognizer
+are listed in Appendix~\ref{app:pump-floors}.
 
 Recognition starts with a bounded floating-point proposal that looks for cubic power
 support in two operating columns and compatible quadratic head support, following
@@ -25,17 +20,13 @@ limits are listed in Appendix~\ref{app:pump-floors}. An exhausted limit refuses 
 whole batch before any row is published.
 
 The rows are derived rows (Section~\ref{sec:numerical-safety-publication}); they are
-never used to accept or reject a point. They are added only if their allowance is
+never used to accept or reject a candidate solution. They are added only if their allowance is
 small: at most one percent of $kdq_U$ in SCIP and five percent in Discopt, and for a
 station, the same percentages of $T_LU_0+rU_0^3$. A refused row changes nothing, and a
-refused station leaves its certified pump rows in place. The power evaluation premise
-is the worst-case error of 0.54 units in the last place that the source of the
-double-precision \texttt{pow} function in the GNU C library versions 2.34 and 2.39 states
-\citep{glibc2021pow,glibc2024pow}. For a normal result $z$ this is at most
-$1.08u|z|$, and for a subnormal result it is below $2\eta$, with $u=2^{-53}$ and
-$\eta=2^{-1074}$, so the power allowance $2u|z|+2\eta$ covers both versions
-(Section~\ref{sec:numerical-safety-arithmetic}). Both implementations check the
-library version and the x86-64 architecture at run time and refuse elsewhere.
+refused station leaves its certified pump rows in place. The allowances rest on one
+premise about the platform: the worst-case error of the double-precision power routine
+of the GNU C library versions 2.34 and 2.39 on x86-64, which both implementations
+check at run time (Appendix~\ref{app:pump-floors}).
 
 On the benchmark set both solvers admit the same nine \texttt{waterno2} models and
 certify all 711 pump rows, one per pump and period, and 2133 station tangents.
@@ -53,13 +44,20 @@ bound constraint, which keeps the flags. No original row or objective is replace
 
 The covered set is the set of points accepted by SCIP's checks of the original model
 (Section~\ref{sec:numerical-safety-guard}), with the default feasibility tolerance or
-any tolerance below $10^{-2}$. The optional relative check
-\texttt{constraints/linear/checkrelmaxabs}, exact solving mode and sub-SCIPs refuse. A
-change of the feasibility tolerance or of that switch frees the transformed problem,
+any tolerance whose effective value, including a margin for rounding, is below
+$10^{-2}$. During the search SCIP checks candidate solutions in
+the transformed model, whose rows result from its own presolve reductions of the
+original rows, and these checks can accept a point that the original checks reject;
+the rows do not cover such a point. This is the treatment of results derived on the
+original model in the paragraph on model space of
+Section~\ref{sec:numerical-safety-guard}, and it applies to every SCIP feature that
+works on the original model. The optional relative check of linear rows against their largest term, exact solving
+mode and sub-SCIPs refuse. A
+change of the feasibility tolerance or of that option frees the transformed problem,
 so the rows are rebuilt before another solve; rows never outlive the acceptance
 rules they were certified for. Before any graph is built, a check that allocates no
-memory rejects models without two continuous columns, a continuous column with a
-finite positive lower bound, and a positively priced column. With the switch off and
+memory rejects a model unless it has two continuous columns, a continuous column with
+a finite positive lower bound, and a positively priced column. With the switch off and
 no earlier rows, the feature only reads the switch.
 
 \subsection{Discopt}
@@ -68,10 +66,10 @@ Discopt prepares the rows once per solve, as a finite step before the ordinary
 search. It captures rows, coefficient order and declared bounds from the same
 snapshot of the original model that its final verifier uses, before bound tightening
 and coefficient rewriting; tightened bounds and rewritten big-$M$ rows are not
-premises. If this snapshot is unavailable, the feature refuses. A first screen
-rejects variables that are not scalar, maximization, objectives that are not
-syntactically affine, and objectives without a positive coefficient, before any
-constraint is parsed. The relaxation builder adds the rows identically for its probe
+premises. If this snapshot is unavailable, the feature refuses. Before any constraint
+is parsed, a first screen rejects a model with a variable that is not scalar, with
+maximization, or with an objective that is not syntactically affine or has no positive
+coefficient. The relaxation builder adds the rows identically for its probe
 and real boxes, outside the envelope rows of individual terms; a row that the LP
 builder declines is dropped and the ordinary relaxation remains. The rows are carried
 only through copies that keep the original columns as a prefix. When Discopt
@@ -79,11 +77,12 @@ recentres the model, as it does for all nine \texttt{waterno2} models, the featu
 certifies the original model and translates the rows by the shift, with an
 outward-rounded allowance for the mapped incumbent.
 
-The allowances cover the original-model verifier, Discopt's final check
-(Section~\ref{sec:numerical-safety-points}; Appendix~\ref{app:pump-floors}). They do
-not cover the row check of the search tree, which accepts an absolute violation of
-$10^{-4}$ and, on nonconvex models such as \texttt{waterno2}, runs on the
-factorable-lifted and recentred model. A point that this check keeps can violate an
-original row by more than $10^{-4}$, and it can then prune nodes against the added
-rows. Section~\ref{sec:numerical-safety} describes this gap for all Discopt features.
-The feature is therefore off by default.
+The allowances cover only the original-model verifier, Discopt's final check, whose
+row threshold is $10^{-6}$ times a row scale (Section~\ref{sec:numerical-safety-points};
+Appendix~\ref{app:pump-floors}). The row check of the search tree accepts an absolute
+violation of $10^{-4}$, and on nonconvex models such as \texttt{waterno2} it checks the
+rows of the factorable-lifted and recentred model, so that a point it keeps can violate
+an original row by more than $10^{-4}$ (Section~\ref{sec:numerical-safety}). Such a
+point can become an incumbent of the search, and the added rows, which are part of the
+relaxation, can exclude it and so prune the nodes that contain it. The feature is
+therefore off by default.
