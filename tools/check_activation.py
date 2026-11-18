@@ -63,6 +63,7 @@ WITNESSES = {
 }
 
 DISCOPT_WITNESSES = {
+    "exclusive-region-points": ("p_ball_10b_5p_2d_h", "exclusive-region-points"),
     "allocation-projection": ("squfl010-080persp", "allocationprojection"),
     "binary-aliases": ("toroidal2g20_5555", "binary-aliases"),
     "boolean-exact": ("autocorr_bern20-03", "boolean-exact"),
