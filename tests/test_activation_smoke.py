@@ -68,9 +68,8 @@ def test_current_on_witnesses_have_recorded_activation(solver):
                 # The original location-allocation run requested plugin stats;
                 # its INITPRE action did not increment their change counts.
                 # Current smoke checks require its explicit hyphenated marker.
-                recorded_marker = ('locationallocation' if solver == 'scip'
-                                   and name == 'location-allocation' else marker)
-                if metadata.get('feature') != recorded_marker:
+                recorded = {marker, 'locationallocation'} if (solver, name) == ('scip', 'location-allocation') else {marker}
+                if metadata.get('feature') not in recorded:
                     continue
                 with path.open() as stream:
                     evidence.extend(r for r in csv.DictReader(stream) if r['instance'] == instance)
