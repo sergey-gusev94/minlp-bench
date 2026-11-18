@@ -81,6 +81,7 @@ DISCOPT_WITNESSES = {
     "mixfix": ("blend029", "mixfix"),
     "neighborhood-tours": ("tspn10", "neighborhoodtours"),
     "nuclear-root-bounds": ("nuclearvd", "nuclear-root-bounds"),
+    "option-zonotopes": ("rsyn0805m", "option-zonotopes"),
     "onehot-transport-floor": ("qspp_0_10_0_1_10_1", "onehotfloor"),
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
     "pedigree-lifting": ("pedigree_ex485", "pedigree-lifting"),
