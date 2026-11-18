@@ -417,13 +417,26 @@ def glance_box(topic, topic_meta, outcomes):
             f"{body}\n\\end{{tabular}}\n\\end{{minipage}}}}\\end{{center}}\n")
 
 
+def switch_cell(opts):
+    """Switch settings as typewriter text, one setting per line, breakable after _ / . and =."""
+    if not opts:
+        return None
+    parts = []
+    for setting in str(opts).split():
+        text = tex(setting)
+        for mark in ("\\_", "/", ".", "="):
+            text = text.replace(mark, mark + "\\allowbreak{}")
+        parts.append(f"\\texttt{{{text}}}")
+    return Raw("\\newline ".join(parts))
+
+
 def declaration_table(topic_meta):
     """The declaration of a topic's features in the new layout, one column per solver, without the gate."""
     solvers = solvers_of(topic_meta)
     declared = [topic_meta["solvers"][s] for s in solvers]
     rows = [["Feature"] + [m.get("feature") for m in declared],
             ["Pull request"] + [f"{s}-dev #{m.get('pr')}" if m.get("pr") else None for s, m in zip(solvers, declared)],
-            ["Switch"] + [m.get("cand_opts") for m in declared],
+            ["Switch"] + [switch_cell(m.get("cand_opts")) for m in declared],
             ["Protocol class"] + [m.get("class") for m in declared]]
     width = f"{0.8 / len(solvers):.2f}\\textwidth"
     return table([""] + [SOLVER_NAMES[s] for s in solvers], rows,
@@ -579,8 +592,8 @@ def bib_fields(path, key, body):
 
 def bib_entries(path):
     """{key: (entry text with spaces collapsed, entry type, fields as bib_fields gives them)} of a .bib file.
-    Text outside entries is ignored. An arXiv eprint without a url or doi gets its arXiv URL, because the
-    bibliography style prints url but not eprint."""
+    Text outside entries is ignored. An entry with urldate also gets lastchecked, the field unsrturl prints as
+    the access date; unsrturl prints an arXiv eprint as a link itself."""
     text, entries, pos = Path(path).read_text(), {}, 0
     while match := BIB_ENTRY.search(text, pos):
         kind = match.group(1).lower()
@@ -601,9 +614,8 @@ def bib_entries(path):
             sys.exit(f"{path}: key {key} appears twice")
         fields = bib_fields(path, key, body)
         value = {name: v for name, (_, v) in fields.items()}
-        if value.get("eprint") and value.get("archiveprefix", "arxiv").lower() == "arxiv" and not {"url", "doi"} & set(fields):
-            body = body.rstrip().rstrip(",") + f", url = {{https://arxiv.org/abs/{value['eprint']}}}"
-            fields["url"] = (False, f"https://arxiv.org/abs/{value['eprint']}")
+        if value.get("urldate") and "lastchecked" not in fields:
+            body = body.rstrip().rstrip(",") + f", lastchecked = {{{value['urldate']}}}"
         entries[key] = (" ".join(f"@{kind}{{{key},{body}}}".split()), kind, fields)
     return entries
 
@@ -629,7 +641,7 @@ def bibliography(report_dir, topics):
             merged.setdefault(key, (entry, (kind, fields), path))
             if not BIB_KEY.fullmatch(key):
                 problems.append(f"{path}: key {key} is not firstauthorYEARfirstword in lowercase ASCII")
-            if not any(fields.get(name, (False, ""))[1] for name in ("doi", "url")):
+            if not any(fields.get(name, (False, ""))[1] for name in ("doi", "url", "eprint")):
                 problems.append(f"{path}: {key} has no doi or url, and no arXiv eprint")
             problems += [f"{path}: {key} has an empty {name}" for name in ("doi", "eprint", "url")
                          if name in fields and not fields[name][1]]
@@ -794,7 +806,7 @@ def generate(report_dir, sets_dir):
     references = bibliography(report_dir, list(metas))
     (out / "references.bib").write_text(references)
     (out / "bibliography.tex").write_text(
-        "\\bibliographystyle{unsrtnat}\n\\bibliography{generated/references}\n" if references else "")
+        "\\bibliographystyle{unsrturl}\n\\bibliography{generated/references}\n" if references else "")
     (out / "noise.tex").write_text(noise_table(report_dir))
     index = []
     for (name, run_id), (run, _) in sorted(runs.items(), key=lambda item: item[0][1]):

@@ -73,7 +73,7 @@ class ChapterTest(ReportCase):
         self.assertEqual(positions, sorted(positions))
         for text in ("Implementation only", "SCIP: narrower form in the baseline. SCIP's product detection",
                      "Reformulation", "Part of model", "SCIP: presolve", "Decision & SCIP: on",
-                     r"presolving/binaryproducts/enabled=TRUE", r"scip-dev \#1"):
+                     r"\texttt{presolving/\allowbreak{}binaryproducts/\allowbreak{}enabled=\allowbreak{}TRUE}", r"scip-dev \#1"):
             self.assertIn(text, chapter)
         self.assertNotIn("Every product term", chapter)  # the gate is in the appendix
 
@@ -194,10 +194,13 @@ class BibliographyTest(ReportCase):
         self.assertIn("@article{mccormick1976computability,", merged)
         self.assertIn(r"\bibliography{generated/references}", (self.report / "generated/bibliography.tex").read_text())
 
-    def test_an_arxiv_only_entry_gets_its_url(self):
-        self.second_topic("@misc{smith2001book, title = {T}, eprint = {2101.00001},\n}\n", r"\cite{smith2001book}")
-        self.assertIn("eprint = {2101.00001}, url = {https://arxiv.org/abs/2101.00001}}",
-                      (self.generate() / "references.bib").read_text())
+    def test_an_arxiv_only_entry_is_accepted_and_urldate_becomes_lastchecked(self):
+        self.second_topic("@misc{smith2001book, title = {T}, eprint = {2101.00001},\n}\n"
+                          "@misc{smith2002page, title = {P}, url = {https://example.org}, urldate = {2026-11-17}}\n",
+                          r"\cite{smith2001book,smith2002page}")
+        merged = (self.generate() / "references.bib").read_text()
+        self.assertNotIn("url = {https://arxiv.org/abs/2101.00001}", merged)
+        self.assertIn("lastchecked = {2026-11-17}", merged)
 
     def test_without_references_there_is_no_bibliography(self):
         shutil.rmtree(self.report / "topics/new-layout-topic")
@@ -354,3 +357,11 @@ class CurrentReportTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SwitchCellTest(unittest.TestCase):
+    def test_settings_wrap_and_escape_underscores_once(self):
+        cell = tables.switch_cell("DISCOPT_FOO=1 presolving/x/enabled=TRUE")
+        self.assertEqual(cell, r"\texttt{DISCOPT\_\allowbreak{}FOO=\allowbreak{}1}\newline "
+                               r"\texttt{presolving/\allowbreak{}x/\allowbreak{}enabled=\allowbreak{}TRUE}")
+        self.assertIsNone(tables.switch_cell(""))
