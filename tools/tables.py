@@ -17,7 +17,7 @@ From report/decisions.csv and the runs in report/data/<solver>-<feature>/<run-id
 - run-index.tex: every run with its commits, the only table with commit IDs.
 
 A topic is in the new layout when its folder has contribution.tex (report/README.md has the rules).
-The tables need the LaTeX packages adjustbox, array, booktabs and longtable.
+The tables need the LaTeX packages adjustbox, array, booktabs, longtable and xltabular.
 """
 import csv
 import json
@@ -37,11 +37,31 @@ AFFECTED_ROWS = 40
 CURRENT_OUTCOMES = ("on", "off", "not-merged", "fail-correctness")
 
 # The classification of topics (report/README.md), as {value: name shown}. The mechanisms are in Part order.
-CONTRIBUTIONS = {"new-result": "New mathematical result", "generalization": "Generalization",
-                 "combination": "New combination", "application": "New application",
-                 "integration": "Solver integration", "implementation": "Implementation only"}
-PRECEDENTS = {"narrower-here": "narrower form in the baseline", "other-solver": "in another solver",
-              "specialist": "specialist code only", "none-found": "none found"}
+CONTRIBUTIONS = {"new-result": "New theorem or algorithm", "generalization": "Extends a published result",
+                 "combination": "New combination of published results",
+                 "application": "Known method, new problem class",
+                 "integration": "Known method, first automated in a general solver",
+                 "implementation": "Known method, already in another general solver"}
+PRECEDENTS = {"narrower-here": "Weaker form in the baseline solver", "other-solver": "Another general solver",
+              "specialist": "Only problem-specific research code", "none-found": "Nobody we found"}
+# The meaning of each contribution and precedent, for the legend of the topic overview. Methods, section
+# "Classification of topics", gives the full definitions.
+MEANINGS = {
+    "new-result": "a theorem, valid inequality, bound, exact reformulation or algorithm with a proved guarantee "
+                  "that our literature search did not find published.",
+    "generalization": "the result contains a published result as a special case, for a larger class, under weaker "
+                      "assumptions or with a tighter bound, and is proved along the same lines.",
+    "combination": "the method joins published pieces and is not published as a whole.",
+    "application": "the method is published, but not for this kind of model.",
+    "integration": "the method is known for this kind of model, but only hand-built or problem-specific codes used it; "
+                   "here a general solver recognizes and applies it automatically.",
+    "implementation": "another general MINLP or MIP solver already does it automatically; the topic adds it to SCIP "
+                      "or Discopt and measures it.",
+    "narrower-here": "the solver's baseline already has the capability in a narrower or weaker form.",
+    "other-solver": "another general MINLP or MIP solver has it; for closed-source solvers, by their public documentation.",
+    "specialist": "only problem-specific or research code has it.",
+    "none-found": "our search, on the date the chapter gives, found no implementation.",
+}
 MECHANISMS = {"reformulation": "Reformulation", "domain-reduction": "Domain reduction",
               "relaxation": "Relaxation strengthening", "cuts": "Cutting planes", "certified-bound": "Certified bound",
               "exact-algorithm": "Specialized exact algorithm", "branching": "Branching and search"}
@@ -421,6 +441,15 @@ def per_solver_text(topic_meta, key, names):
     return "; ".join(f"{SOLVER_NAMES[s]}: {names[values[s]] if s in values else UNCLASSIFIED}" for s in solvers_of(topic_meta))
 
 
+def precedent_text(topic_meta):
+    """The precedent as one name when it is the same in every declared solver, else as per_solver_text gives it."""
+    values = (topic_meta.get("classification") or {}).get("precedent") or {}
+    shown = {values.get(s) for s in solvers_of(topic_meta)}
+    if len(shown) == 1 and None not in shown:
+        return PRECEDENTS[shown.pop()]
+    return per_solver_text(topic_meta, "precedent", PRECEDENTS)
+
+
 def outcome_text(topic, topic_meta, outcomes):
     return "; ".join(f"{SOLVER_NAMES[s]}: {outcomes.get((topic, s), 'no decision')}" for s in solvers_of(topic_meta))
 
@@ -439,7 +468,7 @@ def glance_box(topic, topic_meta, outcomes):
     if c.get("elementary"):
         contribution += ", elementary"
     if c.get("contribution_secondary"):
-        contribution += "; also " + ", ".join(CONTRIBUTIONS[v].lower() for v in c["contribution_secondary"])
+        contribution += "".join("; also " + CONTRIBUTIONS[v].lower() for v in c["contribution_secondary"])
     mechanism = classified(topic_meta, "mechanism", MECHANISMS)
     if c.get("mechanism_secondary"):
         mechanism += "; also " + MECHANISMS[c["mechanism_secondary"]].lower()
@@ -562,38 +591,56 @@ def chapter_list(parts):
 
 
 def topic_summary(parts, metas, outcomes):
-    """The topic overview and the count of topics by mechanism and outcome, for the Summary."""
-    def cell(width):  # \hspace{0pt} lets TeX hyphenate a cell's first word, so long labels do not overflow
-        return f">{{\\raggedright\\arraybackslash\\hspace{{0pt}}}}p{{{width}}}"
-
-    rows, counts = [], {}
-    for _, topics in parts:
+    """The topic overview with its legend, and the count of topics by mechanism and outcome, for the Summary."""
+    columns = ["Topic", "What is new", "Already done by", "Acts on", "SCIP", "Discopt", "Ch."]
+    lines, counts, total = [], {}, 0
+    for title, topics in parts:
+        lines.append(("\\addlinespace[4pt]\n" if lines else "")
+                     + f"\\multicolumn{{{len(columns)}}}{{@{{}}l}}{{\\textbf{{\\textit{{{tex(title)}}}}}}} \\\\*")
         for topic in topics:
             m = metas[topic]
             outcome = [outcomes.get((topic, s), "no decision") if s in solvers_of(m) else None for s in SOLVERS]
-            rows.append([topic, classified(m, "contribution", CONTRIBUTIONS), per_solver_text(m, "precedent", PRECEDENTS),
-                         classified(m, "mechanism", MECHANISMS), classified(m, "scope", SCOPES), classified(m, "structure"),
-                         *outcome, Raw(f"\\ref{{ch:{topic}}}")])
-            row = counts.setdefault(classified(m, "mechanism", MECHANISMS), [0] * len(OUTCOME_GROUPS))
-            row[outcome_group(topic, m, outcomes)] += 1
-    overview = small_long_table(
-        ["Topic", "Contribution", "Precedent", "Mechanism", "Scope", "Structure", "SCIP", "Discopt", "Ch."], rows,
-        "@{}" + cell("2.3cm") + cell("1.7cm") + cell("2.2cm") + cell("1.7cm") + cell("1cm") + cell("1.8cm") + "llr@{}",
-        column_gap=2)
+            row = [topic, classified(m, "contribution", CONTRIBUTIONS), precedent_text(m), classified(m, "scope", SCOPES),
+                   *outcome, Raw(f"\\ref{{ch:{topic}}}")]
+            lines.append(" & ".join(tex(c) for c in row) + " \\\\[2pt]")
+            group = counts.setdefault(classified(m, "mechanism", MECHANISMS), [0] * len(OUTCOME_GROUPS))
+            group[outcome_group(topic, m, outcomes)] += 1
+            total += 1
+    text = "\\raggedright\\arraybackslash\\hspace{0pt}"  # \hspace{0pt} lets TeX hyphenate a cell's first word
+    spec = (f"@{{}}>{{{text}\\hsize=0.8\\hsize}}X>{{{text}\\hsize=1.05\\hsize}}X>{{{text}\\hsize=1.15\\hsize}}X"
+            "lllr@{}")
+    overview = ("{\\footnotesize\\setlength{\\tabcolsep}{3pt}\n"
+                f"\\begin{{xltabular}}{{\\textwidth}}{{{spec}}}\n\\toprule\n{' & '.join(columns)} \\\\\n\\midrule\n"
+                "\\endhead\n" + "\n".join(lines) + "\n\\bottomrule\n\\end{xltabular}}\n")
+
+    scopes = " or ".join(f"\\textit{{{name}}}" for name in SCOPES.values())
+    legend = [("What is new", [(f"\\textit{{{tex(name)}}}", MEANINGS[v]) for v, name in CONTRIBUTIONS.items()]),
+              ("Already done by", [(f"\\textit{{{tex(name)}}}", MEANINGS[v]) for v, name in PRECEDENTS.items()]),
+              ("Acts on", [(scopes, "whether the feature works on the whole model or only on a part of it, such as a "
+                                    "block of rows or a set of variables.")])]
+    legend = ("{\\small\\setlength{\\parindent}{0pt}\\setlength{\\parskip}{0pt}\n"
+              + "\\smallskip\n".join(f"\\textbf{{{heading}}}\\par\n"
+                                     + "".join(f"\\hangindent=1.5em {name}: {tex(meaning)}\\par\n" for name, meaning in items)
+                                     for heading, items in legend)
+              + "}\n")
     order = [*MECHANISMS.values(), UNCLASSIFIED]
     count_rows = [[name] + counts[name] + [sum(counts[name])] for name in order if name in counts]
-    count_rows.append(["All topics"] + [sum(c[i] for c in counts.values()) for i in range(len(OUTCOME_GROUPS))] + [len(rows)])
+    count_rows.append(["All topics"] + [sum(c[i] for c in counts.values()) for i in range(len(OUTCOME_GROUPS))] + [total])
     return ("\\section{Topics}\n\\label{sec:summary-topics}\n"
-            "The first table classifies each topic as Section~\\ref{sec:classification} defines: the kind of contribution, "
-            "the precedent in each solver it declares, the primary mechanism, the scope and the recognized structure. "
+            "The first table classifies each topic as Section~\\ref{sec:classification} defines, with one block of rows "
+            "for each primary mechanism, in the order of the Parts. \\emph{What is new} is the kind of contribution. "
+            "\\emph{Already done by} is the precedent: where the capability already exists. It is given once when it is "
+            "the same in every solver the topic declares, and for each solver otherwise. \\emph{Acts on} is the scope. "
+            "The legend below gives the meaning of each label. "
             "The columns SCIP and Discopt give the current outcome in each solver, and Ch.\\ the chapter. "
+            "The box at the head of each chapter also gives the recognized structure and the stage of the solve. "
             "A question mark marks a field not yet classified, \\emph{no decision} a solver not yet decided, "
             "and a dash a solver the topic does not declare. "
             "The second table counts the topics by primary mechanism and outcome. A topic is \\emph{on in all} when "
             "it declares at least one solver and is on in each, and \\emph{on in one} when it is on in one of two. It is "
             "\\emph{off} when it is on in no solver and off in at least one. The remaining topics count as \\emph{not merged}: "
             "those not merged, those that failed a correctness check and those not yet decided. The chapters follow the same order within "
-            "each Part.\n\n" + overview + "\n"
+            "each Part.\n\n\\medskip\n" + legend + "\\medskip\n" + overview + "\n"
             + table(["Mechanism"] + list(OUTCOME_GROUPS) + ["Total"], count_rows, "l" + "r" * (len(OUTCOME_GROUPS) + 1)))
 
 

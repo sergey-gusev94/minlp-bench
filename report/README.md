@@ -5,7 +5,7 @@ rules for what it contains; this file gives the rules for writing it.
 
 Build it with `make report` in this directory. It generates the tables and writes `build/main.pdf` and
 `build/roadmap.pdf`, which are not committed. It needs `latexmk`, BibTeX and a TeX distribution with the
-`adjustbox` and `natbib` packages. The build fails on a problem with the bibliography or the classification,
+`adjustbox`, `natbib` and `xltabular` packages. The build fails on a problem with the bibliography or the classification,
 and on an undefined citation or reference.
 
 - **Generated:** everything in `generated/` comes from `tools/tables.py`, which reads `decisions.csv`, `data/`,
@@ -129,18 +129,21 @@ Per-solver keys appear only for solvers the topic declares. `statement`, `preced
 are plain text: the generator escapes them, so they hold no LaTeX commands or mathematics. A missing field is shown as `?`; omit a field
 whose search or decision is not finished. The build fails on an unknown field or value. The names shown in
 the report come from `tools/tables.py`, and Methods, section "Classification of topics", defines them for
-the reader.
+the reader. The topic table in the Summary heads the contribution, precedent and scope columns *What is new*,
+*Already done by* and *Acts on*, shows the precedent once when it is the same in every declared solver, and
+groups its rows by mechanism. Its legend takes one-line meanings from `MEANINGS` in `tools/tables.py`; keep
+them in line with Methods. Scope is shown as Whole model or Part of model.
 
 ### Contribution: what kind of thing is new (one primary label)
 
 | Label | Shown as | Rule |
 |---|---|---|
-| `new-result` | New mathematical result | A theorem, valid inequality, bound, exact reformulation, or algorithm with a proved guarantee that the search did not find published, even if built from known tools |
-| `generalization` | Generalization | A published result is a special case of ours (larger class, weaker assumptions, tighter bound), proved along the same lines |
-| `combination` | New combination | Each piece is published; the combined method is not |
-| `application` | New application | A published method used on a problem class where it has not been used |
-| `integration` | Solver integration | The method is known for this class; what is new is making it work inside a general solver: automatic recognition, safe tolerances, certificates |
-| `implementation` | Implementation only | Known method already available in other general solvers; the contribution is adding it to SCIP or Discopt and measuring it |
+| `new-result` | New theorem or algorithm | A theorem, valid inequality, bound, exact reformulation, or algorithm with a proved guarantee that the search did not find published, even if built from known tools |
+| `generalization` | Extends a published result | A published result is a special case of ours (larger class, weaker assumptions, tighter bound), proved along the same lines |
+| `combination` | New combination of published results | Each piece is published; the combined method is not |
+| `application` | Known method, new problem class | The method is published, but not for this kind of model |
+| `integration` | Known method, first automated in a general solver | The method is known for this kind of model, but only hand-built or problem-specific codes used it; here a general solver recognizes and applies it automatically, with safe tolerances and certificates |
+| `implementation` | Known method, already in another general solver | Another general MINLP or MIP solver already does it automatically; the topic adds it to SCIP or Discopt and measures it |
 
 Decision questions, in order:
 
@@ -159,10 +162,10 @@ field).
 
 | Value | Shown as | Meaning |
 |---|---|---|
-| `narrower-here` | narrower form in the baseline | This solver's baseline already has the capability in a narrower or weaker form (name the component) |
-| `other-solver` | in another solver | Another general MINLP or MIP solver has it (name it; closed solvers only from public documentation, phrased "documented in") |
-| `specialist` | specialist code only | Only problem-specific or research code has it (name it) |
-| `none-found` | none found | The search found no implementation (give the search date) |
+| `narrower-here` | Weaker form in the baseline solver | This solver's baseline already has the capability in a narrower or weaker form (name the component) |
+| `other-solver` | Another general solver | Another general MINLP or MIP solver has it (name it; closed solvers only from public documentation, phrased "documented in") |
+| `specialist` | Only problem-specific research code | Only problem-specific or research code has it (name it) |
+| `none-found` | Nobody we found | The search found no implementation (give the search date) |
 
 ### Mechanism (one primary, at most one secondary)
 
