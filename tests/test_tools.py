@@ -926,7 +926,7 @@ class TableDecisionTest(unittest.TestCase):
         self.write_run("6", 60, [row("a", 60.0, 20.0, "limit", "solved"), row("b")])
         tables.generate(self.report, self.lists)
         summary = (self.report / "generated/summary-scip.tex").read_text()
-        self.assertIn("Recommended & Final", summary)
+        self.assertIn(r"\shortstack{Recom-\\mended} & Final", summary)
         self.assertIn("on & off * &", summary)
         self.ledger(self.row("6", "on"))
         tables.generate(self.report, self.lists)

@@ -578,7 +578,8 @@ the tables and builds `report/build/main.pdf`, which is not committed. It shows 
 current state:
 
 1. a summary table per solver, with the recommended outcome and the final decision,
-   differences marked, and a table that classifies the topics;
+   differences marked, a table that classifies the topics, and a count of topics by
+   mechanism and outcome;
 2. methods: the harness, this rule, the measured noise and the classification of topics;
 3. one short section per baseline;
 4. one chapter per measured topic, for every outcome except `withdrawn`, in Parts by

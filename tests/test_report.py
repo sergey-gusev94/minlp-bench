@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from tools import check_repo, tables
+from tools.metrics import latest_decisions
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests/data/new-layout-topic"
@@ -70,17 +71,25 @@ class ChapterTest(ReportCase):
         positions = [chapter.find(text) for text in order]
         self.assertNotIn(-1, positions, dict(zip(order, positions)))
         self.assertEqual(positions, sorted(positions))
-        for text in ("Implementation only, elementary", "SCIP: narrower form in the baseline. SCIP's product detection",
-                     "Reformulation", "part of model", "SCIP: presolve", "Decision & SCIP: on",
+        for text in ("Implementation only", "SCIP: narrower form in the baseline. SCIP's product detection",
+                     "Reformulation", "Part of model", "SCIP: presolve", "Decision & SCIP: on",
                      r"presolving/binaryproducts/enabled=TRUE", r"scip-dev \#1"):
             self.assertIn(text, chapter)
         self.assertNotIn("Every product term", chapter)  # the gate is in the appendix
 
     def test_a_legacy_topic_keeps_the_old_chapter(self):
-        generated = self.generate()
-        self.assertEqual((generated / "topic-legacy.tex").read_text(), tables.topic_chapter(
-            "legacy", json.loads((self.report / "topics/legacy/meta.json").read_text())))
-        self.assertNotIn(r"\fbox", (generated / "topic-legacy.tex").read_text())
+        chapter = (self.generate() / "topic-legacy.tex").read_text()
+        self.assertEqual(chapter.splitlines(), [
+            r"\chapter{A legacy topic}", r"\label{ch:legacy}", r"\input{topics/legacy/method}", r"\section{Results}",
+            r"\subsection{SCIP}", r"\input{generated/legacy-scip-meta}", r"\subsubsection*{Results}",
+            r"\input{generated/legacy-scip-results}", r"\subsubsection*{Affected instances}",
+            r"\input{generated/legacy-scip-affected}", r"\input{topics/legacy/decision}", r"\section{History}",
+            r"\subsection*{SCIP}", r"\input{generated/legacy-scip-history}"])
+
+    def test_a_new_layout_topic_needs_its_section_files_and_a_solver(self):
+        (self.report / "topics/new-layout-topic/priorwork.tex").unlink()
+        with self.assertRaisesRegex(SystemExit, "needs priorwork.tex"):
+            self.generate()
 
     def test_the_appendix_holds_the_details_and_the_gate_of_new_layout_topics_only(self):
         details = (self.generate() / "details.tex").read_text()
@@ -100,15 +109,15 @@ class ChapterTest(ReportCase):
         (self.report / "topics/new-layout-topic/meta.json").write_text(json.dumps(meta))
         chapter = (self.generate() / "topic-new-layout-topic.tex").read_text()
         self.assertIn("Mechanism & ?", chapter)
-        self.assertIn("Precedent & ?. SCIP's product", chapter)
+        self.assertIn("Precedent & ?; SCIP's product", chapter)
 
     def test_invalid_classification_values_are_reported(self):
         meta = {"solvers": {"scip": {}}, "classification": {
             "contribution": "new", "contribution_secondary": ["bogus"], "mechanism": "cuts",
             "mechanism_secondary": "cuts", "elementary": "no", "precedent": {"discopt": "none-found"},
-            "stage": {"scip": "later"}, "written_against": {"scip": "x"}, "extra": 1}}
+            "stage": {"scip": "later"}, "written_against": {"scip": "\u00b2"}, "extra": 1}}
         problems = "\n".join(tables.classification_problems(meta))
-        for text in ("contribution 'new'", "contribution_secondary", "mechanism_secondary repeats", "elementary",
+        for text in ("contribution 'new'", "precedent needs a precedent_note", "contribution_secondary", "mechanism_secondary repeats", "elementary",
                      "precedent names 'discopt'", "stage for scip 'later'", "written_against for scip", "unknown field 'extra'"):
             self.assertIn(text, problems)
         self.assertEqual(tables.classification_problems(json.loads((FIXTURE / "meta.json").read_text())), [])
@@ -143,14 +152,15 @@ class ChapterTest(ReportCase):
         self.assertEqual([part or topic for part, topic in order],
                          ["Reformulation", "new-layout-topic", "a-off", "b-off", "Cutting planes", "cut",
                           "Other topics", "legacy", "unlisted"])
-        (self.report / "topics/legacy-order.txt").write_text("gone\n")
-        with self.assertRaisesRegex(SystemExit, "gone"):
-            self.generate()
+        for text in ("gone\n", "legacy\nlegacy\n"):
+            (self.report / "topics/legacy-order.txt").write_text(text)
+            with self.assertRaisesRegex(SystemExit, text.split()[0]):
+                self.generate()
 
     def test_the_summary_tables_classify_and_count_the_topics(self):
         summary = (self.generate() / "summary-topics.tex").read_text()
         self.assertIn("new-layout-topic & Implementation only & SCIP: narrower form in the baseline & Reformulation & "
-                      r"part of model & products of a binary and a bounded variable & on & -- & \ref{ch:new-layout-topic}",
+                      r"Part of model & products of a binary and a bounded variable & on & -- & \ref{ch:new-layout-topic}",
                       summary)
         self.assertIn("legacy & ? & ? & ? & ? & ? & no decision & -- &", summary)
         self.assertIn("Reformulation & 0 & 1 & 0 & 0 & 1", summary)
@@ -173,11 +183,16 @@ class BibliographyTest(ReportCase):
         return entry.replace("10.1287/mnsc.22.4.455", doi)
 
     def test_topic_files_merge_and_identical_duplicates_appear_once(self):
-        self.second_topic(self.glover().replace("  ", "    "))
+        self.second_topic(self.glover().replace("  ", "    ").replace(" = {", "={").replace("{1975}", '"1975"'))
         merged = (self.generate() / "references.bib").read_text()
         self.assertEqual(merged.count("@article{glover1975improved,"), 1)
         self.assertIn("@article{mccormick1976computability,", merged)
         self.assertIn(r"\bibliography{generated/references}", (self.report / "generated/bibliography.tex").read_text())
+
+    def test_an_arxiv_only_entry_gets_its_url(self):
+        self.second_topic("@misc{smith2001book, title = {T}, eprint = {2101.00001},\n}\n", r"\cite{smith2001book}")
+        self.assertIn("eprint = {2101.00001}, url = {https://arxiv.org/abs/2101.00001}}",
+                      (self.generate() / "references.bib").read_text())
 
     def test_without_references_there_is_no_bibliography(self):
         shutil.rmtree(self.report / "topics/new-layout-topic")
@@ -195,6 +210,19 @@ class BibliographyTest(ReportCase):
         with self.assertRaisesRegex(SystemExit, "smith2001book has no doi, eprint or url"):
             self.generate()
 
+    def test_an_empty_identifier_stops_the_build(self):
+        self.second_topic(self.glover("").replace("Management Science", "Notes, doi = x"))
+        with self.assertRaisesRegex(SystemExit, "glover1975improved has no doi"):
+            self.generate()
+
+    def test_string_macros_and_parentheses_stop_the_build(self):
+        for text in ('@string{ms = "Management Science"}\n', "@misc(smith2001book, url = {https://a.org})\n"):
+            with self.subTest(text=text):
+                shutil.rmtree(self.report / "topics/second", ignore_errors=True)
+                self.second_topic(text, r"\cite{smith2001book}")
+                with self.assertRaisesRegex(SystemExit, "with braces, and without @string"):
+                    self.generate()
+
     def test_an_uncited_entry_stops_the_build(self):
         self.references().write_text(self.references().read_text() + "\n@misc{scip2025manual, url = {https://scipopt.org}}\n")
         with self.assertRaisesRegex(SystemExit, "scip2025manual is not cited by the topic"):
@@ -202,7 +230,7 @@ class BibliographyTest(ReportCase):
 
     def test_a_citation_without_an_entry_stops_the_build(self):
         path = self.report / "topics/new-layout-topic/method.tex"
-        path.write_text(path.read_text() + "See~\\cite[Thm.~2]{glover1975improved, missing2020key}.\n% \\cite{commented2020out}\n")
+        path.write_text(path.read_text() + "See~\\Citet[Thm.~2]{glover1975improved, missing2020key}.\n% \\cite{commented2020out}\n")
         with self.assertRaises(SystemExit) as stop:
             self.generate()
         self.assertIn("missing2020key", str(stop.exception))
@@ -235,7 +263,7 @@ class ProseCheckTest(unittest.TestCase):
                  r"in \texttt{tools/tables.py}": "file path", "Phase 2 measures": "phase number",
                  "fast---and exact": "em dash", "fast\u2014and exact": "em dash",
                  "This is a new topic.": "about the project", "The first version used": "about the project",
-                 "It does not claim more.": "about the project"}
+                 "It does not\nclaim more.": "about the project", r"see PR~\#12": "pull request", r"\section{Decision}": "section heading"}
         for text, message in cases.items():
             with self.subTest(text=text):
                 found = check_repo.problems(self.repo({"new/contribution.tex": "x\n", "new/method.tex": f"{text}\n",
@@ -244,8 +272,18 @@ class ProseCheckTest(unittest.TestCase):
                 self.assertIn("report/topics/new/method.tex:1:", found[0])
                 self.assertIn(message, found[0])
 
+    def test_the_classification_text_is_checked(self):
+        meta = json.loads((FIXTURE / "meta.json").read_text())
+        meta["classification"]["precedent_note"] = r"Added in PR \#4."
+        found = check_repo.problems(self.repo({"new/contribution.tex": "x\n", "new/meta.json": json.dumps(meta),
+                                               "old/meta.json": json.dumps(meta)}))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("report/topics/new/meta.json, precedent_note", found[0])
+
     def test_plain_numbers_comments_and_dashes_in_ranges_pass(self):
-        text = "In 1609 instances, 10--20 s, and 1234567 nodes, on 2026-11-17. % Phase 2, 1a2b3c4d5e\n"
+        text = ("In 1609 instances, 10--20 s, and 1234567 nodes, on 2026-11-17. % Phase 2, 1a2b3c4d5e\n"
+                "A line break\\\\% Phase 2\n50\\% of \\url{https://scipopt.org/doc/a.html}\n"
+                "\\includegraphics[width=5cm]{figures/a.pdf}\n")
         self.assertEqual(check_repo.problems(self.repo({"new/contribution.tex": text})), [])
 
 
@@ -264,10 +302,16 @@ class CurrentReportTest(unittest.TestCase):
         self.assertEqual(sorted(listed), sorted(self.metas))
 
     def test_every_current_decision_reaches_its_chapter(self):
-        for (topic, solver), row in self.current.items():
+        ledger = (self.report / "decisions.csv").read_text()
+        for row in latest_decisions(ledger, tables.CURRENT_OUTCOMES):
+            topic, solver = tables.topic_of(row, self.report), row["solver"]
+            if row["outcome"] == "not-merged" and topic not in self.metas:
+                continue  # older not-merged rows have no chapter
             with self.subTest(topic=topic, solver=solver):
+                self.assertEqual(self.current[topic, solver], row)
                 self.assertIn(topic, self.metas)
-                self.assertEqual(f"topics/{topic}", row["chapter"].removesuffix(".tex").rstrip("/"))
+                if row["chapter"]:
+                    self.assertEqual(f"topics/{topic}", row["chapter"].removesuffix(".tex").rstrip("/"))
                 self.assertIn(solver, self.metas[topic]["solvers"])
                 heads = re.findall(r"\\decisionfor\{([^}]*)\}\{[^}]*\}\{([^}]*)\}",
                                    (self.report / "topics" / topic / "decision.tex").read_text())
