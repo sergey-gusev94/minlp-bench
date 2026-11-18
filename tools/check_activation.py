@@ -200,7 +200,7 @@ def solve_discopt(case, args):
     command, env, hard = discopt_invocation(args.binary, args.nl_dir / (instance + ".nl"),
                                             limit, record, {"PYTHONUNBUFFERED": "1"})
     command = [str(Path.home() / "agent-tools/solver.sh"), str(hard), *command]
-    row = dict(feature=name, instance=instance, marker=marker, passed=False, log=str(log))
+    row = dict(feature=name, instance=instance, marker=marker, passed=False, log=str(log), time_limit=limit)
     exception = args.preemptions.get(name)
     if exception is not None:
         row["preemption"] = exception

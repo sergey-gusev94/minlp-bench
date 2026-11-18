@@ -263,15 +263,15 @@ def test_preemption_rejects_a_reached_feature(tmp_path, monkeypatch, applicable,
 def test_budgeted_witness_runs_at_its_minimum_limit(monkeypatch, tmp_path):
     seen = {}
 
-    def fake_invocation(binary, nl, limit, record, env):
-        seen["limit"] = limit
-        raise RuntimeError("stop after capturing the limit")
+    def fake_run(command, **kwargs):
+        seen["command"], seen["timeout"] = command, kwargs.get("timeout")
+        raise smoke.subprocess.TimeoutExpired(command, kwargs.get("timeout"))
 
-    monkeypatch.setattr(smoke, "discopt_invocation", fake_invocation)
+    monkeypatch.setattr(smoke.subprocess, "run", fake_run)
     args = type("A", (), dict(out=tmp_path, binary=tmp_path / "python", nl_dir=tmp_path,
                               time_limit=10.0, preemptions={}))()
-    try:
-        smoke.solve_discopt(("chordal-shor", "powerflow0057p", "chordal-shor"), args)
-    except RuntimeError:
-        pass
-    assert seen["limit"] == 60
+    row = smoke.solve_discopt(("chordal-shor", "powerflow0057p", "chordal-shor"), args)
+    assert row["time_limit"] == 60
+    assert seen["command"][1] == "120.0"          # solver.sh wall-clock limit
+    assert seen["command"][-2] == "60"            # the worker's time limit
+    assert seen["timeout"] == 130.0
