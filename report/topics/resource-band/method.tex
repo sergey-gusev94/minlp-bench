@@ -1,22 +1,4 @@
-\section{What the method does and why it should help}
-
-The method targets binary models whose objective is a linear fee plus a positive
-multiple of the square of a resource $r=\sum_iw_iz_i$, with a capacity $r\le C$.
-Generic search branches over the $2^n$ assignments, although the problem is
-essentially one-dimensional in the resource.
-
-When the weights form a dense mixed-radix system, each resource value has one
-vector of group counts, and the cheapest choice within each group gives one
-canonical assignment per resource. Exact bounds on the fee jumps at carries can
-discard all but a few resource values, without listing them. If at most three
-remain, the method evaluates them; otherwise it refuses. If the best one satisfies every
-original row, it is a global optimum, and the solver can stop or fix the model at
-the root. The expected instances are small pure binary models of this form. Other
-models are refused quickly.
-
-\section{Mathematics}
-
-\subsection{The containing problem}
+\subsection{Model class}
 
 After normalizing to minimization, consider
 \begin{equation}\label{resource-band:eq:problem}
@@ -24,7 +6,8 @@ After normalizing to minimization, consider
  r=\sum_{i=1}^nw_iz_i\le C,\; z\in\{0,1\}^n\Bigr\},\qquad A>0,
 \end{equation}
 with exact rational $p_i$, $A$, $D$, nonnegative integer weights $w_i$ and an
-integer $C\ge0$. A linear term $Br$ is absorbed by replacing $p_i$ with $p_i+Bw_i$.
+integer $C\ge0$. We call $p_i$ the \emph{fee} of item $i$ and $r$ the
+\emph{resource}. A linear term $Br$ is absorbed by replacing $p_i$ with $p_i+Bw_i$.
 A binary objective with coefficients $\ell_i$ on $z_i$ and $q_{ij}$ on $z_iz_j$
 has this form exactly when
 \[
@@ -37,13 +20,19 @@ including pairs with zero weight.
 A variable with $w_i=0$ is independent of the rest: choose $z_i=1$ exactly when
 $p_i<0$, and absorb the result into $D$. Assume at least one positive weight
 remains. Let the distinct positive weights be $v_0<\dots<v_{s-1}$ with
-multiplicities $m_k$. Sort the fees of group $k$ as
-$f_{k,1}\le\dots\le f_{k,m_k}$ and define the prefix fee
+multiplicities $m_k$; the items of weight $v_k$ form \emph{group} $k$. Sort the
+fees of group $k$ as $f_{k,1}\le\dots\le f_{k,m_k}$ and define the prefix fee
 $P_k(c)=\sum_{a=1}^cf_{k,a}$.
 
 \begin{definition}\label{resource-band:def:dense}
 The weights are \emph{dense} if $v_k=v_0+\sum_{j<k}m_jv_j$ for every $k$.
 \end{definition}
+
+For example, the weights $1,1,3,3,9$ are dense: $v_0=1$ and $m_0=2$ give
+$v_1=1+2=3$, and $m_1=2$ gives $v_2=1+2+6=9$. Every resource $r\in\{0,\dots,17\}$ is
+then written in exactly one way as $r=c_0+3c_1+9c_2$ with digits $c_0,c_1\in\{0,1,2\}$ and $c_2\in\{0,1\}$,
+that is, in base three, and the digit $c_k$ says how many items of group $k$ are
+chosen. The next lemma states this in general.
 
 \begin{lemma}[Mixed radix]\label{resource-band:lem:radix}
 If the weights are dense, then $v_k/v_0=\prod_{j<k}(m_j+1)$, and the map
@@ -65,9 +54,10 @@ Among assignments with fixed group counts, the cheapest is the one taking a pref
 of the sorted fees in each group, and the resource is unchanged. So
 \eqref{resource-band:eq:problem} reduces to minimizing
 \[
- F(q)=D+\sum_kP_k\bigl(c_k(q)\bigr)+Av_0^2q^2,\qquad q=0,\dots,Q.
+ F(q)=D+\sum_kP_k\bigl(c_k(q)\bigr)+Av_0^2q^2,\qquad q=0,\dots,Q,
 \]
-The sequence $F$ need not be convex, because fee sums can jump at carries.
+where $c_k(q)$ is digit $k$ of $q$. The sequence $F$ need not be convex, because
+fee sums can jump at carries.
 
 \subsection{The window theorem}
 
@@ -78,7 +68,11 @@ every lower digit from its maximum to zero. Therefore
 \end{equation}
 where
 $\Delta(q)=f_{k,c}-\sum_{j<k}\sum_{a=1}^{m_j}f_{j,a}$ is the fee change of the
-edge.
+edge: the fee of the item added, less the fees of all items removed. The quadratic
+part of each increment grows by $T$ per step, and the fee part stays between the
+smallest and the largest fee change. So far to the left every increment is
+negative, far to the right every increment is positive, and the minimizers lie in
+the window between.
 
 \begin{theorem}[Window]\label{resource-band:thm:window}
 Let $0\le L<H\le Q$ be integers, and let $\Delta_{\min}$, $\Delta_{\max}$ be the
@@ -112,40 +106,23 @@ $q+1\le\lfloor y'\rfloor+1$, and with $L\le q+1\le H$ this gives $q+1\le h$.
 \end{proof}
 
 The two end points must be clipped independently, and no convexity is used. The
-deletions follow from the strict signs of the edges alone.
+deletions follow from the strict signs of the edges alone. Because
+$\lfloor y\rfloor+\lfloor y'\rfloor\le\lfloor y+y'\rfloor$ and clipping does not
+increase the distance between the end points,
+\begin{equation}\label{resource-band:eq:width}
+ h-\ell\le\Bigl\lfloor\frac{\Delta_{\max}-\Delta_{\min}}{T}\Bigr\rfloor+1 .
+\end{equation}
+So the window has at most three values whenever the fee changes vary by less than
+$2T=4Av_0^2$: the method applies when the curvature of the square dominates the
+variation of the fees across carries.
 
-\subsection{Exact extrema without scanning}
-
-The extrema need no pass over the ordinals. Fix group $k$ and put $P=v_k/v_0$,
-$R=m_k+1$.
-
-\begin{proposition}\label{resource-band:prop:carry}
-An edge $q\to q+1$ with $L\le q<H$ raises digit $k$ to $c$ if and only if $q+1=Pt$
-with $t\equiv c\pmod R$ and $c\in\{1,\dots,m_k\}$. Such an edge exists if and only
-if
-\[
- \Bigl\lceil\frac{t_L-c}R\Bigr\rceil\le\Bigl\lfloor\frac{t_U-c}R\Bigr\rfloor,
- \qquad t_L=\Bigl\lceil\frac{L+1}P\Bigr\rceil,\quad t_U=\Bigl\lfloor\frac HP\Bigr\rfloor.
-\]
-On the whole range $[0,Q]$ this reduces to $1\le c\le\min(m_k,\lfloor C/v_k\rfloor)$.
-\end{proposition}
-
-\begin{proof}
-The incremented digit of $q+1$ is the lowest nonzero one. Digit $k$ is that digit
-exactly when $P$ divides $q+1$ and the quotient $t$ is not a multiple of $R$, and
-its value is then $t\bmod R$. Writing $t=c+Rj$ and asking for an integer $j$ with
-$t_L\le t\le t_U$ gives the test. For the whole range, the smallest multiple with
-digit $c$ is $q+1=cP$, so digit $c$ occurs exactly when $cP\le Q$. Now $cPv_0=cv_k$,
-which is at most $\sum_iw_i$ because $c\le m_k$, and $cP\le\lfloor C/v_0\rfloor$ is
-equivalent to $cv_k\le C$ because $cP$ is an integer.
-\end{proof}
-
-Fees in a group are sorted, so the extrema of $\Delta$ over group $k$ are attained
-at the smallest and the largest occurring digit. When $t_L\le t_U$, these digits can
-also be read directly from $t_L=R\alpha+\rho$ and $t_U=R\beta+\sigma$. If $\alpha=\beta$, they
-are $\max(\rho,1)$ and $\sigma$, with no edge when $\sigma=0$. If $\alpha<\beta$,
-the largest is $R-1$. The smallest is $1$ when $\beta\ge\alpha+2$ or $\sigma\ge1$,
-and otherwise $\max(\rho,1)$.
+The extrema $\Delta_{\min}$ and $\Delta_{\max}$ need no pass over the values of $q$.
+Fees in a group are sorted, so for each group the extreme fee changes are attained at
+the smallest and the largest digit value that the group's carries reach in
+$\{L,\dots,H-1\}$. These digit values follow from integer division and residues
+(Proposition~\ref{resource-band:prop:carry} in Appendix~\ref{app:resource-band}). On
+the whole range $\{0,\dots,Q\}$, group $k$ reaches every digit
+$c=1,\dots,\min(m_k,\lfloor C/v_k\rfloor)$.
 
 \subsection{Algorithm and the optimality conclusion}
 
@@ -181,50 +158,17 @@ objective on binary points and a subset of the feasible points of
 point attaining it is optimal.
 \end{proof}
 
-A refusal proves nothing: it may be caused by a flat region of more than three
+The method has two outcomes. It either returns an exact global optimum of the
+original model, or it refuses and the ordinary solver continues unchanged. A
+refusal proves nothing: it may be caused by a flat region of more than three
 values, and a best candidate that violates another original row does not show that
-the original model is infeasible. The ordinary solver then continues unchanged.
+the original model is infeasible. The method never returns a bound alone. In Discopt, a
+disagreement between the window's optimum and the exact evaluation of the decoded point,
+which Theorem~\ref{resource-band:thm:optimal} excludes, stops the solve with an error
+instead (Section~\ref{sec:resource-band-implementation}).
 
 Checking the objective identity takes $O(n^2)$ exact operations. The method also sorts
 fees in $O(n\log n)$ time, uses at most two extrema passes of at most $O(n)$ exact
-operations each, and decodes at most three masks in $O(n)$ each. This gives $O(n^2)$
-overall before the final check. Checking the candidate costs one pass over the original rows and objective. It does
-not build an array of size $C$.
-
-\subsection{Numerical contract}
-
-Discopt reads stored binary64 data as exact rationals. SCIP accepts only integer
-data and uses 64-bit integer arithmetic, refusing any value above $2^{40}$ in
-magnitude. All comparisons, floors and ceilings are exact, so no tolerance enters the
-proof. A result is accepted only if the optimal value is exactly representable in
-binary64, so the reported bound and objective coincide. SCIP also evaluates the
-nonlinear row at the point through its expression graph, in the same integer
-arithmetic, and requires the value zero.
-
-\section{Implementation}
-
-\paragraph{SCIP.}
-A presolver named \texttt{resourceband} in \texttt{src/scip/presol\_resourceband.c},
-switched by \texttt{presolving/resourceband/enabled}. It runs in the first
-presolving round only, and needs a minimization model with 3--33 variables and
-2--64 constraints, unchanged in number since transformation, strong dual reductions
-allowed, and no active pricers or Benders decomposition. The model must have binary
-columns, one free continuous objective carrier $e$ with coefficient one, and one
-nonlinear row $f(z)-e\le0$. Native linear objective terms on binary columns count
-as part of the objective. At most four affine rows are tried as capacity, each with
-an integral capacity in $[257,8190]$, and work is capped at $200{,}000$ operations.
-On success, after checking the live model against the captured original, the
-presolver fixes every variable at the optimum. This removes other optima, which is
-why strong dual reductions are required.
-
-\paragraph{Discopt.}
-The module \texttt{python/discopt/solvers/resource\_band.py} is called from the start
-of \texttt{solve\_model}, switched by the environment variable
-\texttt{DISCOPT\_RESOURCE\_BAND}, and only on the default solver path with default
-options. It needs 2--32 scalar variables, all binary or integer with box $[0,1]$,
-and 1--64 ordinary rows. The objective may be minimized or maximized and is read
-directly as an exact polynomial. At most four affine rows with an upper side are
-tried as capacity, with capacity at most $10^6$. Work is capped at $200{,}000$
-operations and $0.25$ seconds. On success it returns an optimal result with zero
-nodes and equal objective and bound, after confirming that the model did not change
-during the check. On refusal, the ordinary solver continues.
+operations each, and decodes at most three assignments in $O(n)$ each. This gives
+$O(n^2)$ overall before the final check. Checking the candidate costs one pass over
+the original rows and objective. The method does not build an array of size $C$.
