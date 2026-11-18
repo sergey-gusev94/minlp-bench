@@ -1,269 +1,223 @@
-\section{What the method does and why it should help}
+A trim-loss model cuts rolls by patterns placed in numbered slots. When all slots share
+one pattern set and the fees of the slots increase as their multiplicity caps decrease, the
+slot labels carry no information about the optimum: any set of used slots can be moved to
+the first slots in decreasing order of multiplicity without violating a cap or raising the
+fees. The optimum therefore depends only on the total multiplicity $R$, the number of rolls,
+and the number $K$ of used slots (Theorem~\ref{trim-loss-cells:cells}), and each pair
+$(R,K)$ can be decided by a search that ignores labels. This section makes the model class
+precise, shows how it is recognized, proves the reduction and the search, and gives the
+rounding argument that makes the result valid in the solvers.
 
-A pattern model chooses an integer content vector for each of several slots and
-an integer multiplicity for that content. Demand is the sum of multiplicity times
-content. When slots share their content restrictions, and their fees increase as
-their multiplicity caps decrease, slot labels carry no useful optimization
-information. The least possible objective is determined by two integers: total
-multiplicity $R$ and number of used slots $K$.
+\subsection{Model class}
 
-This method enumerates those objective cells in increasing exact cost. A bounded
-search decides each cell by listing sorted multisets of multiplicity--pattern
-columns. Material and support counts prune the search. A complete witness and
-refutations of every cheaper cell certify the exact original optimum. Interruption
-leaves a proved lower bound at the cheapest undecided cell. The closed-form
-capacity bounds and the search form one capability with one switch.
-
-The method is implemented for both solvers. Local checks establish activation
-and certificate behavior; they make no server speed claim. An exact-state optimum and a native tolerance-safe dual
-bound are separate outputs. The latter needs the outward allowances below.
-SCIP can nevertheless finish with its own integral-objective cutoff when that
-allowance is smaller than the reported objective step. Otherwise the ordinary
-solve continues with the checked witness and safe bound.
-
-\section{Mathematics}
-\subsection{The admitted decoded model}
-
-There are $I\ge1$ item types and $J\ge1$ slots. Each slot has a distinct binary
-$y_j$, an integer multiplicity $m_j$, and an integer content vector $a_j$. All
-slot blocks and their encoding variables are disjoint. After decoding, the entire
-model is
+There are $I\ge1$ item types and $J\ge1$ slots. Slot $j$ has a binary $y_j$, an
+integer multiplicity $m_j$ and an integer content vector $a_j$, the pattern cut
+$m_j$ times. All slot blocks and their encoding variables are disjoint. After
+decoding (Section~\ref{sec:trim-loss-cells-decoding}), the whole model is
 \begin{align}
  \min\quad & c_0+\alpha\sum_j m_j+\sum_j c_jy_j,\label{trim-loss-cells:obj}\\
  &\sum_jm_ja_{ij}\ge d_i &&(i=1,\ldots,I),\label{trim-loss-cells:demand}\\
  &(y_j,m_j)\in\{(0,0)\}\mathbin{\cup}
-           \{(1,1),\ldots,(1,U_j)\},\qquad a_j\in P.
+           \{(1,1),\ldots,(1,U_j)\},\qquad a_j\in P,
  \label{trim-loss-cells:domain}
 \end{align}
-Here $\alpha>0$, $c_j$ may have either sign, and $U_j\ge1$.
-The common, finite, nonempty set $P\subseteq\mathbb Z_{\ge0}^I$ is defined by
-the actual local rows and bounds. In particular it has
+with $\alpha>0$, fees $c_j$ of either sign and caps $U_j\ge1$. The finite, nonempty
+pattern set $P\subseteq\mathbb Z_{\ge0}^I$ is common to all slots and is defined by
+the slot's own rows and bounds. In particular
 \[
  L\le w^{\mathsf T}a\le W,\qquad
- \sum_i a_i\le q\quad\hbox{if a knife row is present},
+ \sum_i a_i\le q\quad\text{if a knife row is present},
 \]
-where $w_i>0$, $0\le L\le W$, $W\ge1$, and $q\ge1$.
-Omit every test involving $q$ when that row is absent. All data except
-$c_0,\alpha,c_j$ are integers. The latter are exact rationals representing their
-stored binary64 values; $\alpha$ need not be an integer.
-Negative covering demands may be replaced by zero, since every product is
-nonnegative. Require some resulting $d_i>0$.
-
-Require a single ordering of slots with
+with weights $w_i>0$, $0\le L\le W$, $W\ge1$ and $q\ge1$. Every test involving $q$ is
+omitted when the knife row is absent. All data except $c_0$, $\alpha$ and the $c_j$
+are integers; these three are the exact rationals of their stored binary64 values,
+and $\alpha$ need not be an integer. A negative demand is replaced by zero, because
+every product is nonnegative, and at least one resulting $d_i$ must be positive.
+The caps and fees must admit one slot order with
 \[
- U_1\ge\cdots\ge U_J,\qquad c_1\le\cdots\le c_J.
+ U_1\ge\cdots\ge U_J,\qquad c_1\le\cdots\le c_J .
 \]
-Sorting by decreasing cap and then increasing fee, followed by checking the fee
-order, suffices. Index ties have no mathematical significance. A closed slot
-still needs a member of $P$: the content rows are unconditional. Giving it zero
-content is generally wrong when $L>0$.
+Sorting by decreasing cap and then increasing fee, and then checking the fee order,
+decides this; ties between indices do not matter. A closed slot still needs a pattern
+in $P$, because the content rows hold unconditionally; zero content is in general
+not in $P$ when $L>0$.
 
-\subsection{Exact recognition and decoding}
+\subsection{Recognition and decoding}
+\label{sec:trim-loss-cells-decoding}
 
-The first version admits direct products and finite level encodings, with a
-linear minimization objective. In the direct form the factors
-in~\eqref{trim-loss-cells:demand} are nonnegative integer variables, including
-binaries. Each covering row has precisely one unit-coefficient
-product per slot, and no other terms. The activation links are precisely
-$y_j\le m_j$ and $m_j\le C_jy_j$, with integer $C_j\ge1$; no additional term may
-relax either link. Bounds may tighten the resulting domains.
+Two encodings of the integers are admitted. In the \emph{direct} form the factors in
+\eqref{trim-loss-cells:demand} are nonnegative integer or binary variables. Each
+covering row has exactly one unit-coefficient product per slot and no other terms, and
+the activation links are exactly $y_j\le m_j$ and $m_j\le C_jy_j$ with an integer
+$C_j\ge1$; no further term may relax either link. Bounds may tighten the resulting
+domains.
 
-For a level encoding, enumerate the all-zero and single-selected states of
-distinct binaries $b_k$ satisfying $\sum_k b_k\le1$. An affine definition
-$X=c+\sum_k g_kb_k$ with integer $c,g_k$ gives a finite table of values.
-Recover a candidate nonnegative integer count $v=v_0+\sum_k t_kb_k$, with
-integer $v_0,t_k$, from its affine uses; require
-distinct integer count levels, a unique reverse encoding, and that every
-ordinary affine use factors through this count. Thus its selector coefficients
-must equal $\lambda t_k$ for one common $\lambda$ within that use, including
-zero coefficients; account for the constant term $\lambda v_0$ when rewriting
-the use in $v$. The defining row and the bounds on $X$ are exceptions and
-remain restrictions. $X$ may be
-integer or continuous: its defining equality and acceptance envelope, rather
-than its declared type, justify reconstruction. Groups cannot be shared
-between counts. Fixed selectors and every declared bound and type remain
-restrictions.
+In a \emph{level} encoding, distinct binaries $b_k$ with $\sum_kb_k\le1$ select one
+of finitely many values of an affine variable $X=c+\sum_kg_kb_k$ with integer $c$ and
+$g_k$; the all-zero state is admitted. A candidate nonnegative integer count $v=v_0+\sum_kt_kb_k$ with
+integer $v_0,t_k$ is recovered from the affine uses of the selectors. The count levels
+must be distinct integers with a unique reverse encoding, and every ordinary affine use
+must factor through the count: its selector coefficients equal $\lambda t_k$ for one
+common $\lambda$ within that use, including zero coefficients, and its constant term
+accounts for $\lambda v_0$. The defining row and the bounds on $X$ are exceptions and
+remain restrictions. $X$ may be integer or continuous, because its defining equality,
+not its declared type, justifies the reconstruction. Groups cannot be shared between
+counts, and fixed selectors and every declared bound and type remain restrictions.
+A continuous image $X$ must have integral finite bounds. A fractional bound can exclude
+an exact level that the solver's checker still accepts within its bound tolerance, so
+exact filtering of the level table would not prove the exclusion.
 
-Both adapters require integral finite bounds on a continuous image $X$.
-Otherwise they refuse before filtering its level table. A fractional bound can
-exclude an exact level while the native checker still accepts that level within
-its bound tolerance; exact filtering alone does not certify its exclusion.
+Each covering row is partitioned into exactly one two-count term per slot, with its
+paired affine terms and no other nonconstant terms. That term is evaluated exactly on
+its whole grid of scalar states, inactive states included, and must satisfy
+$T_{ij}(\mu,a)=\mu a+\kappa_{ij}$ with an integer $\kappa_{ij}$ independent of both
+counts. Square roots of perfect-square rationals are evaluated by exact integer square
+roots, and an unsupported evaluation or a failed identity refuses. The decoded demand
+is $d_i=\max\bigl(0,D_i-\sum_j\kappa_{ij}\bigr)$ for the written side $D_i$. This
+finite-table test does not depend on the syntax of one particular encoding.
 
-Partition each covering row into precisely one two-count term per slot,
-including its paired affine terms, with no other nonconstant terms. Evaluate
-that term exactly on its entire scalar-state grid, including inactive states,
-and require the identity $T_{ij}(\mu,a)=\mu a+\kappa_{ij}$ with integer
-$\kappa_{ij}$ independent of both counts. Perfect-square rational radicals
-are evaluated by exact integer square roots; an unsupported evaluation or a
-failed identity refuses. Grid evaluation is budgeted. The decoded side is
-$d_i=\max(0,D_i-\sum_j\kappa_{ij})$. This finite-table test avoids matching
-one particular square encoding by syntax.
-
-For example, the square-level files use
+For example, the \texttt{tls} models use
 \begin{equation}\label{trim-loss-cells:square}
- X=1+\sum_{k=1}^{H}((k+1)^2-1)b_k,\qquad
- \sum_{k=1}^{H}b_k\le1,\qquad v=\sum_{k=1}^{H}k b_k.
+ X=1+\sum_{k=1}^{H}\bigl((k+1)^2-1\bigr)b_k,\qquad
+ \sum_{k=1}^{H}b_k\le1,\qquad v=\sum_{k=1}^{H}k b_k .
 \end{equation}
-The all-zero encoding represents zero. At binary points $X=(v+1)^2$, hence
+The all-zero selector state represents $v=0$. At binary points $X=(v+1)^2$, hence
 \[
- \sqrt{X_jX_{ij}}-(m_j+a_{ij})=m_ja_{ij}+1.
+ \sqrt{X_jX_{ij}}-(m_j+a_{ij})=m_ja_{ij}+1 .
 \]
-Thus a written covering row
-$\sum_j\sqrt{X_jX_{ij}}-\sum_j(m_j+a_{ij})\ge D_i$ gives
-$d_i=\max(0,D_i-J)$. The shift by $J$ requires exactly one root per slot
-in every covering row, including closed slots. Matching roots without their
-paired linear coefficients is insufficient; the whole term must pass the grid
-identity above.
+A written covering row $\sum_j\sqrt{X_jX_{ij}}-\sum_j(m_j+a_{ij})\ge D_i$ therefore
+gives $d_i=\max(0,D_i-J)$. The shift by $J$ requires exactly one root per slot in
+every covering row, closed slots included, and matching the roots without their paired
+linear coefficients is not enough: the whole term must pass the grid identity.
 
-Recognition uses the expression forms SCIP and Discopt actually store after
-reading the benchmark NL files. A root may be a square root or power $1/2$,
-with affine terms merged into a sum expression. Traverse those stored forms
-without changing their evaluation-error contract. The OSiL prototype's syntax
-is evidence about the model, not the native parser specification.
+Every scalar domain is computed from the model. A finite enclosing range is first
+intersected from the declared bounds, the level range and propagation of the activation
+links. For each value in this range, and for $y=0,1$ for a multiplicity, the unique
+encoding is built and all bounds and rows of that block are tested. The surviving
+multiplicity pairs must be exactly \eqref{trim-loss-cells:domain}; a hole, a positive
+multiplicity with $y=0$, an open zero-multiplicity state or an empty active interval
+refuses. For example, a square bound $X\le100$ admits only $v\le9$, whatever $H$ or
+the link coefficient. Square bounds are computed by integer square roots and
+enumeration, never by a rounded floating-point square root.
 
-Every scalar domain is computed from its own file. First intersect a finite
-enclosing range from the declared bounds, level range, and primal link
-propagation. For each value in this range, and for $y=0,1$ for a multiplicity,
-construct its unique encoding and test all bounds and all rows contained in that
-block. The surviving multiplicity pairs must be exactly
-\eqref{trim-loss-cells:domain}. Holes, a positive multiplicity with $y=0$, an
-open zero-multiplicity state, and an empty active interval refuse. Domain
-construction is budgeted, including evaluations of values subsequently excluded.
-For example, a square bound $X\le100$ permits only $v\le9$, irrespective of $H$
-or the link coefficient. Compute square bounds by integer square roots and
-enumeration, never a rounded floating square root.
+Content domains may differ between slots. The union of their enclosing integer domains
+is enumerated by depth-first search, with prefix pruning by the upper width and knife
+sums, whose remaining contributions are nonnegative. At every leaf \emph{all} local
+rows and bounds are evaluated separately for every slot, and the resulting sets must be
+identical and nonempty. This equality of feasible pattern sets is the
+interchangeability test; equal representation ranges would be an unnecessary
+restriction. Other local rows may be integer linear rows with coefficients matched
+exactly across slots; they are tested at the leaves and give no prefix pruning.
 
-Content domains may differ between slots. Enumerate the union of their enclosing
-integer domains by depth-first search. Upper width and knife sums, whose future
-contributions are nonnegative, permit prefix pruning. At every leaf evaluate
-\emph{all} local rows and bounds separately for every slot. Require the resulting
-sets to be identical and nonempty. This equality of feasible pattern sets is the
-interchangeability test; equality of representation ranges is unnecessarily
-restrictive. Other local rows may be integer linear rows with exactly matched
-coefficients across slots and must be tested at leaves. They supply no prefix
-pruning unless its validity is separately established.
+The recognizer accounts for every original variable, bound, row and objective term.
+Roles follow from the product incidences, the activation links and the content rows,
+not from the order of factors inside a product or the number of rows that share a
+factor; this matters when there is only one item type.
 
 \begin{lemma}\label{trim-loss-cells:decode}
-Under these tests the decoded model and the original exact model have the same
-feasible states and objective values, with an explicit lift in both directions.
-The enumerated pattern set is complete.
+Under these tests the decoded model \eqref{trim-loss-cells:obj}--\eqref{trim-loss-cells:domain}
+and the original model have the same feasible states and objective values, with an
+explicit lift in both directions, and the enumerated pattern set is complete.
 \end{lemma}
 \begin{proof}
-An original exact feasible point has integral direct factors or an at-most-one
-choice in each group. In the latter case~\eqref{trim-loss-cells:square} fixes the
-encoded value and its count uniquely, including the all-zero selector state.
-The finite table supplies the same uniqueness for other admitted encodings.
-All its scalar values
-survive evaluation of the block rows and bounds, so no domain state is lost.
-No prefix of a feasible nonnegative pattern exceeds an upper width or knife
-bound: omitted terms are nonnegative. The enumeration therefore reaches every
-feasible vector. Leaf checks give the reverse inclusion. Equality of the slot
-sets now supplies exactly $P$. Coefficient matching makes every remaining row
-and objective an identity in the decoded values; the verified grid identities
-prove the demand translation. Conversely assign each count its direct integer
-or its unique level encoding and defined value. All block rows, bounds, local rows,
-links, demands and the objective then hold as claimed.
+An original exactly feasible point has integral direct factors or an at-most-one choice
+in each group. In the latter case \eqref{trim-loss-cells:square} fixes the encoded value
+and its count uniquely, including the all-zero selector state, and the finite table
+gives the same uniqueness for other admitted encodings. All of its scalar values
+survive the evaluation of the block rows and bounds, so no domain state is lost. No
+prefix of a feasible nonnegative pattern exceeds an upper width or knife bound, because
+the omitted terms are nonnegative, so the enumeration reaches every feasible vector.
+The leaf checks give the reverse inclusion, and equality of the slot sets gives exactly
+$P$. Coefficient matching makes every remaining row and the objective an identity in
+the decoded values, and the verified grid identities prove the translation of the
+demands. Conversely, assigning each count its direct integer or its unique level
+encoding and defined value satisfies all block rows, bounds, local rows, links,
+demands and the objective.
 \end{proof}
 
-The recognizer must account for every original variable, bound, row, and objective
-term. The product incidence, activation links and content rows determine roles;
-factor order inside a product or the number of rows sharing a factor does not.
-This matters with one item. Unowned variables, extra cross-slot rows, nonlinear
-objectives, non-unit demand coefficients, conditional content rows, ordering
-chains, or heterogeneous width sets refuse in this version. Repeated entries
-of a column in a stored linear row refuse before algebraic simplification.
-Infinite sides are identified using native infinity semantics, not equality of
-two floating sentinels. A nonlinear affine row is a premise only if its stored
-evaluation is also certified. Unsupported subexpressions refuse even if
-multiplied by zero. A normalized polynomial alone is not the numerical contract.
+\subsection{Objective cells}
 
-\subsection{Cells and the sorted-cap test}
-
-Let $h(K)=\sum_{j=1}^Kc_j$, $h(0)=0$. A column is $(\mu,p)$ with
-$p\in P$ and $1\le\mu\le U_1$; repetitions are allowed.
+Let $h(K)=\sum_{j=1}^Kc_j$ with $h(0)=0$. A \emph{column} is a pair $(\mu,p)$ with
+$p\in P$ and $1\le\mu\le U_1$; a multiset of columns may repeat a column.
 
 \begin{lemma}\label{trim-loss-cells:caps}
-A multiset of $K$ positive multiplicities, sorted as
-$\mu_1\ge\cdots\ge\mu_K$, fits distinct slots if and only if $K\le J$ and
-$\mu_t\le U_t$ for every $t$. Its sorted assignment to the first $K$ slots
-has the smallest possible fee $h(K)$.
+A multiset of $K$ positive multiplicities, sorted as $\mu_1\ge\cdots\ge\mu_K$, can be
+assigned to distinct slots within their caps if and only if $K\le J$ and $\mu_t\le U_t$
+for every $t$. Its sorted assignment to the first $K$ slots has the smallest possible
+fee, $h(K)$.
 \end{lemma}
 \begin{proof}
-The stated inequalities make the sorted assignment feasible. Conversely the $t$
-largest multiplicities need $t$ distinct slots of cap at least $\mu_t$. Since
-caps are decreasing there must be at least $t$ such slots, so $U_t\ge\mu_t$.
-Any $K$ slots pay at least the sum of the $K$ smallest fees, which is $h(K)$.
-The feasible sorted assignment attains it.
+The stated inequalities make the sorted assignment feasible. Conversely, the $t$
+largest multiplicities need $t$ distinct slots with cap at least $\mu_t$; since the caps
+decrease, $U_t\ge\mu_t$. Any $K$ slots pay at least the sum of the $K$ smallest fees,
+which is $h(K)$, and the sorted assignment attains it.
 \end{proof}
 
-A cell $(R,K)$ is feasible if $K$ columns satisfy
+A \emph{cell} $(R,K)$ is feasible if there are $K$ columns, sorted by decreasing
+multiplicity, with
 \[
  \sum_{t=1}^K\mu_t=R,\qquad
- \sum_{t=1}^K\mu_t p_{ti}\ge d_i\ (\hbox{all }i),\qquad \mu_t\le U_t
+ \sum_{t=1}^K\mu_t p_{ti}\ge d_i\ (\text{all } i),\qquad \mu_t\le U_t\ (\text{all } t).
 \]
-after sorting. Its cost is $C(R,K)=c_0+\alpha R+h(K)$.
-Candidate cells have $1\le K\le J$ and
-$K\le R\le\sum_{t=1}^KU_t$. The empty cell $(0,0)$ is infeasible because
-some demand is positive. If that gate condition were removed, this cell would
-have to be retained; a zero-demand instance must not receive a positive floor.
+Its cost is $C(R,K)=c_0+\alpha R+h(K)$. Candidate cells have $1\le K\le J$ and
+$K\le R\le\sum_{t=1}^KU_t$. The empty cell $(0,0)$ is infeasible because some demand
+is positive; without that condition it would have to be kept, and a model with zero
+demand must not receive a positive lower bound.
 
 \begin{theorem}\label{trim-loss-cells:cells}
-The original exact optimum is the least cost of a feasible cell. Excluding any
-proved infeasible cells leaves a valid lower bound at the least remaining cost.
+The optimal value of the original model equals the least cost of a feasible cell.
+After any set of cells has been proved infeasible, the least cost of the remaining
+candidate cells is a lower bound on the optimal value.
 \end{theorem}
 \begin{proof}
-Take an original feasible point, decode it, and retain its used slots. Their
-columns form a feasible cell by Lemma~\ref{trim-loss-cells:caps}, with the same
-roll count and a fee no greater than the original fee. Conversely a feasible
-cell is assigned in sorted order to the first $K$ slots. Give each closed slot
-any fixed member of $P$ and multiplicity zero, then reverse every encoding.
-Lemma~\ref{trim-loss-cells:decode} gives an original feasible point of precisely
-$C(R,K)$. These two inequalities establish equality of optimal values.
-Every original feasible point has an associated feasible, hence unexcluded,
-cell of no larger cost. Its cost bounds the original objective from below.
+Take an original feasible point, decode it and keep its used slots. Their columns form
+a feasible cell by Lemma~\ref{trim-loss-cells:caps}, with the same roll count and a fee
+no greater than the original fee. Conversely, assign the columns of a feasible cell in
+sorted order to the first $K$ slots, give each closed slot a fixed member of $P$ and
+multiplicity zero, and reverse every encoding; Lemma~\ref{trim-loss-cells:decode}
+gives an original feasible point with objective exactly $C(R,K)$. These two
+inequalities prove equality of the optimal values. Every original feasible point has an
+associated feasible, hence not excluded, cell of no larger cost, which bounds its
+objective from below.
 \end{proof}
 
-The objective of an arbitrary labelled feasible point need not equal its cell
-cost: it may use expensive slots. The theorem concerns the optimum and an
-optimum-preserving reassignment. This is why compatible fee and cap orders are
-essential. Counting the same activation binary twice invalidates the argument.
+The objective of an arbitrary feasible point need not equal its cell cost, because it
+may use expensive slots; the theorem concerns the optimum and an optimum-preserving
+reassignment. This is why the fee and cap orders must be compatible. Counting the same
+activation binary for two slots would invalidate the argument, and the recognizer
+refuses shared activations.
 
-\subsection{Capacity floors and complete cell decisions}
+\subsection{Capacity floors and the cell search}
 
-The shared first stage computes
+Closed-form bounds exclude cells before any search. Let
 \[
- R_0=\max\left(1,\left\lceil\frac{w^{\mathsf T}d}{W}\right\rceil\right),
- \quad r_i=\left\lceil\frac{d_i}{U_1}\right\rceil,
- \quad k_H=\left\lceil\frac{\sum_iw_ir_i}{W}\right\rceil,
- \quad k_q=\left\lceil\frac{\sum_i r_i}{q}\right\rceil.
+ R_0=\max\Bigl(1,\Bigl\lceil\frac{w^{\mathsf T}d}{W}\Bigr\rceil\Bigr),
+ \quad r_i=\Bigl\lceil\frac{d_i}{U_1}\Bigr\rceil,
+ \quad k_H=\Bigl\lceil\frac{\sum_iw_ir_i}{W}\Bigr\rceil,
+ \quad k_q=\Bigl\lceil\frac{\sum_i r_i}{q}\Bigr\rceil .
 \]
-Omit $k_q$ without a knife row. Every solution has $R\ge R_0$ and
-$K\ge\max(1,k_H,k_q)$, and must satisfy
-$R\le\sum_{t\le K}U_t$. Indeed
-$w^{\mathsf T}d\le\sum_jm_jw^{\mathsf T}a_j\le WR$, and
-$d_i\le U_1\sum_{j:m_j>0}a_{ij}$. Integer rounding and the pattern bounds
-give all the displayed floors. These are mathematical exclusions of cells.
-They need no new model rows. The single-slot case is decided by checking all
-admissible $(\mu,p)$ for that cell; no separate single-slot formula is needed.
-The objective floor is the minimum of
-$c_0+\alpha\max(R_0,K)+h(K)$ over every surviving $K$ for which
-$\max(R_0,K)\le\sum_{t\le K}U_t$. Do not assume the least admissible $K$
-is cheapest when fees can be negative.
+Every feasible point has $R\ge R_0$ and $K\ge\max(1,k_H,k_q)$, and must satisfy
+$R\le\sum_{t\le K}U_t$. Indeed $w^{\mathsf T}d\le\sum_jm_jw^{\mathsf T}a_j\le WR$
+and $d_i\le U_1\sum_{j:m_j>0}a_{ij}$, and integer rounding together with the pattern
+bounds gives the floors. They exclude cells and add no rows to the model. The
+\emph{capacity floor} is the minimum of $c_0+\alpha\max(R_0,K)+h(K)$ over every
+surviving $K$ with $\max(R_0,K)\le\sum_{t\le K}U_t$; because fees can be negative, the
+least admissible $K$ need not be the cheapest.
 
-Fix $(R,K)$ and $E=WR-w^{\mathsf T}d$. Negative $E$ refutes it. List columns by
-decreasing $\mu$, then increasing
+To decide a cell $(R,K)$, let $E=WR-w^{\mathsf T}d$; a negative $E$ refutes the
+cell. Columns are listed by decreasing $\mu$, then increasing \emph{excess}
 \[
  e(\mu,p)=W\mu-\sum_i w_i\min(\mu p_i,d_i),
 \]
-then lexicographic $p$. Keep only $e(\mu,p)\le E$. A canonical sequence uses
-nondecreasing column indices, including equality for repeated columns.
-For a prefix of length $t$, define
+then lexicographically in $p$, and only columns with $e(\mu,p)\le E$ are kept. A
+canonical sequence uses nondecreasing column indices, with repeated columns allowed. For
+a prefix of length $t$ let
 \[
  R'=R-\sum_{s\le t}\mu_s,\qquad
- \rho_i=\max\left(0,d_i-\sum_{s\le t}\mu_sp_{si}\right),\qquad \mu_0=U_1.
+ \rho_i=\max\Bigl(0,d_i-\sum_{s\le t}\mu_sp_{si}\Bigr),\qquad \mu_0=U_1 .
 \]
-Require $\mu_t\le U_t$ at each chosen position. Before extending a nonterminal
-prefix require
+Each chosen position must satisfy $\mu_t\le U_t$. A nonterminal prefix is extended
+only if
 \begin{align*}
  K-t&\le R'\le\sum_{s=t+1}^K\min(\mu_t,U_s),\\
  \sum_iw_i\rho_i&\le WR',\\
@@ -272,632 +226,147 @@ prefix require
  \sum_i\left\lceil\rho_i/\bar\mu\right\rceil\le(K-t)q,
  \qquad \bar\mu=\min(\mu_t,U_{t+1}).
 \end{align*}
-Use the same tests at the empty prefix. At $t=K$ accept precisely when
-$R'=0$ and $\rho=0$. Do not compute $\bar\mu$ at a terminal prefix.
+The same tests apply to the empty prefix. At $t=K$ the prefix is accepted exactly when
+$R'=0$ and $\rho=0$; $\bar\mu$ is not computed at a terminal prefix.
 
 \begin{theorem}\label{trim-loss-cells:search}
-Exhaustion of this search refutes the cell. A successful leaf is a cell witness.
+If the search is exhausted without a successful leaf, the cell is infeasible. A
+successful leaf gives a feasible multiset, so the cell is feasible.
 \end{theorem}
 \begin{proof}
-Every multiset has one canonical sequence. Consider a feasible witness and any
-prefix of that sequence. Each $e$ is nonnegative by the width bound. For
-nonnegative $x_s$, $\sum_s\min(x_s,d_i)\ge\min(\sum_sx_s,d_i)=d_i$ when
-the witness covers the demand. Thus $\sum_s e(\mu_s,p_s)\le E$, and no
-witness column is filtered out. The sorted-cap tests hold by
-Lemma~\ref{trim-loss-cells:caps}. Remaining multiplicities lie between 1 and
-$\min(\mu_t,U_s)$, proving the residual roll tests. Remaining production
-covers $\rho$ and uses width at most $WR'$, proving the material test.
-All remaining multiplicities are at most $\bar\mu$, so their unmultiplied
-integer contents sum to at least $\lceil\rho_i/\bar\mu\rceil$. Their width
-and knife bounds prove both support tests. No witness prefix is pruned. At a
-successful leaf the demand, total multiplicity, pattern and sorted-cap tests
-are precisely the definition of a feasible cell. Conversely, if there is no
-successful leaf, the complete finite enumeration contains no witness.
+Every multiset has one canonical sequence. Consider a feasible multiset and any prefix
+of its canonical sequence. Each excess is nonnegative by the width bound. For
+nonnegative $x_s$, $\sum_s\min(x_s,d_i)\ge\min(\sum_sx_s,d_i)=d_i$ when the multiset
+covers the demand, so $\sum_s e(\mu_s,p_s)\le E$ and no column of the multiset is
+filtered out. The cap tests hold by Lemma~\ref{trim-loss-cells:caps}. The remaining
+multiplicities lie between 1 and $\min(\mu_t,U_s)$, which proves the residual roll
+tests. The remaining production covers $\rho$ and uses width at most $WR'$, which
+proves the material test. All remaining multiplicities are at most $\bar\mu$, so their
+unmultiplied integer contents sum to at least $\lceil\rho_i/\bar\mu\rceil$, and their
+width and knife bounds prove both support tests. No prefix of a feasible multiset is
+pruned. At a successful leaf the demand, roll, pattern and cap tests are exactly the
+definition of a feasible cell. Conversely, without a successful leaf the complete finite
+enumeration contains no feasible multiset.
 \end{proof}
 
-For fixed $K$, cell cost strictly increases with $R$. A heap containing the
-least remaining $R$ for each $K$ lists cells in increasing exact cost. Ties use
-smaller $R$, then smaller $K$. Remove a cell only after a complete refutation;
-an interrupted active cell stays on the unresolved frontier. The minimum of
-that frontier, including untouched heap streams, is $z$. The first feasible
-cell proves the exact optimum $z$ if all cheaper cells were refuted. An empty
-frontier would prove exact infeasibility, but the first solver version refuses
-that outcome rather than publishing it.
+For fixed $K$ the cell cost increases strictly with $R$. A heap that holds, for each $K$,
+the least $R$ not yet refuted therefore lists the cells in increasing exact cost; ties
+take the smaller $R$, then the smaller $K$. A cell leaves the heap only after a complete
+refutation. The method returns one of three results.
+\begin{itemize}
+\item \emph{Exact optimum.} The first feasible cell, reached after all cheaper cells are
+refuted, gives the optimal value $z=C(R,K)$ and, through the sorted lift, a witness.
+\item \emph{Lower bound.} If the work or time limit interrupts the search, the cell
+being decided stays on the frontier, and the least cost $z$ on the frontier, untouched
+heap entries included, is a lower bound by Theorem~\ref{trim-loss-cells:cells}. Before
+the heap is complete only the capacity floor is available.
+\item \emph{Refusal.} A failed recognition, an interruption before the pattern set and
+the numerical certificate are complete, and the refutation of every candidate cell
+publish nothing. An empty frontier would prove infeasibility, but the method refuses it.
+\end{itemize}
+Deciding a cell is an exhaustive search whose size grows exponentially with $K$ in the
+worst case; the work and time limits of the implementation bound it.
 
-\subsection{Numerical contract and the two certificates}
+The two largest declared models show the roles of the floor and the search. In
+\texttt{tln12}, $w^{\mathsf T}d=178710$ and $W=2100$, so $R_0=86$, and the weighted
+support count forces at least five slots; nine cheaper cells are refuted before the
+feasible cell $(86,9)$, with objective 90.5. In \texttt{tls12} the caps are nine copies
+of 9 and three copies of 8. The weighted support total is 23720, which exceeds
+$11\cdot2100$, so twelve slots are needed, and the cell $(86,12)$ is feasible with
+objective 93.8, equal to the capacity floor. Both values are displayed to one decimal;
+the exact dyadic values decide the order and the certificates. The pattern sets of the
+six data sets, with suffixes 2, 4, 5, 6, 7 and 12, have 2, 34, 78, 51, 94 and 63
+members.
 
-Proof arithmetic uses exact integers and rationals. No decimal fee is silently
-replaced by a multiple of $0.1$; use exact dyadic sums and compare ties exactly.
-The source constants, finite sides and bounds treated as integers must be
-exact integers of magnitude below $2^{53}$. Every integer product and sum is
-checked for overflow; exceeding an arithmetic cap refuses rather than wraps.
-Bound conversion is directed outward, including objective offsets and scales.
+\subsection{Numerical safety}
+\label{sec:trim-loss-cells-numerics}
 
-\paragraph{Accepted points and rounded states.}
-For each source variable let $\eta_v$ bound its distance from the reconstructed
-exact integer coordinate at every point accepted by the relevant native checks.
-For a retained integer variable use the actual integrality radius, not a generic
-constant assumed from another route. For a continuous variable defined by
-$x=b+\sum_k a_kb_k$, use
+The method follows the common contract of Section~\ref{sec:numerical-safety}. This
+section states what is specific to it: why every accepted point rounds to an exactly
+feasible state, the error of the objective, and how the bound is published.
+
+All proof arithmetic uses exact integers and rationals, with checked overflow and a
+2048-bit size limit. Constants, finite sides and bounds treated as integers must be
+exact integers of magnitude below $2^{53}$. For each source variable $v$, $\eta_v$ bounds
+the distance between any point accepted by the solver's checks and the reconstructed
+exact integer coordinate: for a retained integer variable it is the integrality radius of
+the check the certificate covers, and for a continuous variable defined by $x=b+\sum_k a_kb_k$ it is
 \[
- \eta_x=\tau_{\rm def}+e_{\rm def}+\sum_k|a_k|\eta_{b_k},
+ \eta_x=\tau_{\mathrm{def}}+e_{\mathrm{def}}+\sum_k|a_k|\eta_{b_k},
 \]
-where $\tau$ bounds native acceptance and $e$ bounds stored floating evaluation
-error. A certified direct substitution makes that definition exact; otherwise
-its error remains. Bounds, source evaluation order, and transformed-space
-acceptance must be covered. The adapter refuses if it cannot establish these
-quantities. Large margins observed on sample instances do not prove an adapter.
+where $\tau$ bounds the solver's acceptance allowance of the defining row and $e$ the
+error of its floating-point evaluation. For every scalar and pattern row, after the
+encoded affine uses are collapsed, every coefficient, the constant and each finite side
+must be integers. Then the activity at the rounded point and the side are integers, and
+an integer linear row with
+\[
+ \Delta_r=\tau_r+e_r+\sum_v|a_{rv}|\eta_v<1
+\]
+holds exactly at the rounded point, because a positive violation of an integer row is at
+least one. An integral side alone does not suffice: the stored binary64 coefficient
+$0.1$ times ten exceeds one in exact rational arithmetic, although the solver's
+floating-point evaluation accepts it as one. The same test covers integer bounds,
+links, at-most-one rows and integer square equalities. These linear facts and the
+decoded caps are established first and the demand rows are certified afterwards, so the
+proof that a cap survives rounding does not assume the cap. For a demand row the
+products and square roots contribute variation bounds, and the whole-row total, with
+the row's own $\tau_r+e_r$, must again be below one
+(Appendix~\ref{app:trim-loss-cells} gives the bounds). Every accepted point therefore
+rounds to an exactly feasible decoded state, and Theorem~\ref{trim-loss-cells:cells}
+applies to it. A state is kept when it is exactly feasible and excluded when it violates
+a row by more than the certified margin; an unresolved margin refuses the attempt.
 
-For an integer linear row of side $b$ require
+Let $f$ be the exact stored objective and $f_{\mathrm{native}}$ the solver's evaluation.
+The certified objective error
 \[
- \Delta_r=\tau_r+e_r+\sum_v|a_{rv}|\eta_v<1.
+ \delta_f=e_f+\sum_v|f_v|\eta_v
 \]
-For every scalar and pattern row, first collapse encoded affine uses and
-require that every resulting coefficient and its constant are integers, as
-well as each finite side. Refuse otherwise. With these premises both the
-rounded activity and side are integers, so every positive violation is at
-least one. An integral side alone does not suffice: the stored binary64
-coefficient $0.1$ times ten exceeds one in exact rational arithmetic even
-though native floating evaluation accepts it as one.
-This also applies to integer bounds, links, and at-most-one and integer square
-equalities. For a continuous defining equality reconstruction enforces the
-equality itself; use the inequality only for its remaining bounds and uses.
-At the reconstructed point every such activity is an integer; a violation
-strictly below 1 is therefore zero. First establish these linear facts and the
-decoded caps, then certify the demand rows. This order avoids assuming a cap
-in the proof that the cap survives rounding.
-
-For a direct product use the variation bound
-\[
- |ma-\widehat m\widehat a|
- \le \eta_m(\nu_i+\eta_a)+U_j\eta_a,
-\]
-where the reconstructed factors are in $[0,U_j]$ and $[0,\nu_i]$.
-The direct demand-row test is explicitly
-\[
- \tau_i+e_i+\sum_j\bigl[
- \eta_{m_j}(\nu_i+\eta_{a_{ij}})+U_j\eta_{a_{ij}}\bigr]<1.
-\]
-For a square variable with reconstructed value at least 1 and $\eta_X<1$,
-\[
- |\sqrt X-\sqrt{\widehat X}|
- \le s_X:=\frac{\eta_X}{1+\sqrt{1-\eta_X}}.
-\]
-Use outward interval arithmetic for the square root in this bound. A product
-of roots has variation at most
-$(U_j+1+s_{X_j})s_{X_{ij}}+(\nu_i+1)s_{X_j}$.
-Add variations of the written linear level sums and the demand row's
-$\tau_r+e_r$. Require the total to be below 1. The reconstructed demand
-activity is an integer by the square identity, so it then holds exactly.
-For another admitted level table, propagate variation bounds through its actual
-stored expression. If a reconstructed root can be zero, use
-$|\sqrt X-\sqrt{\widehat X}|\le\sqrt{\eta_X}$ for nonnegative arguments,
-rather than the positive-root formula. Bound root-product variation by
-$A_Xs_Y+A_Ys_X+s_Xs_Y$, where $A_X,A_Y$ bound the reconstructed roots.
-Include every affine term and require the same whole-row margin below one.
-Refuse if nonnegativity of each factor in the root-product decomposition,
-an accepted argument's domain, or any variation is unproved.
-
-These tests prove that every accepted point rounds to an exactly feasible state.
-They also implement the protocol's three outcomes: exact satisfaction permits
-a state; violation by more than the certified acceptance and reconstruction
-margin excludes it; any unresolved band refuses the entire attempt. Pruning
-uses the proved rounded-state model only after this certificate is complete.
-
-\paragraph{What can be published.}
-Let $f$ be the exact stored objective and $f_{\rm native}$ its native evaluation.
-Certify
-\[
- \delta_f=e_f+\sum_v|f_v|\eta_v,
- \qquad |f_{\rm native}(x)-f(\widehat x)|\le\delta_f.
-\]
-If $z$ is the frontier bound or exact optimum, the publishable native bound is
+satisfies $|f_{\mathrm{native}}(x)-f(\widehat x)|\le\delta_f$ for every point $x$
+covered by the certificate, with rounded state $\widehat x$. If $z$ is the exact optimum or
+the frontier bound, the paid bound is
 \begin{equation}\label{trim-loss-cells:safe}
- B=\operatorname{roundDown}(z-\delta_f).
+ B=\operatorname{roundDown}(z-\delta_f-e_{\mathrm{pub}}),
 \end{equation}
-Indeed the rounded point is exactly feasible, its objective is at least $z$,
-and the accepted objective is at least $z-\delta_f$. This is a complete proof
-for interrupted searches as well as successful ones.
+where $e_{\mathrm{pub}}\ge0$ bounds two solver-specific terms, stated in the Implementation
+section: the error of converting the bound into the solver's objective units, and the
+difference in objective between the point the certificate covers and the point the solver
+stores and prices. The rounded state is exactly feasible with objective at least $z$, so
+every covered point has objective at least $z-\delta_f$ and every point the solver prices
+has objective at least $z-\delta_f-e_{\mathrm{pub}}$, which proves
+\eqref{trim-loss-cells:safe} for interrupted and complete searches alike. A witness is
+lifted to the original variables, with a feasible pattern for each closed slot, and
+checked exactly against every original bound, type, row and objective by a separate
+evaluator, with square roots certified as perfect squares; its coordinates must be
+representable in binary64, and it must also pass the solver's own check of the original
+model. A failed check discards the witness and every bound of the attempt.
 
-SCIP will publish $B$ as a root lower bound after presolve, avoiding a row
-parallel to the objective when the ordinary solve continues. Certify the
-objective map at publication and round its conversion downward. Discopt will
-carry an independent bound with its provenance and, if it continues, a safe
-objective row. Such a row must additionally subtract a certified error of its
-stored evaluation, which can differ from $f_{\rm native}$. Scale it by an exact
-power of two, keep it global and nonmodifiable, and round final sides outward.
-Do not promote an invalid ordinary tree bound. Roll and support counts remain
-search pruning rules, without new model rows.
-
-For a witness, reverse every encoding, including a feasible inactive pattern.
-Check \emph{every} original bound, type, row and objective exactly, using a
-separate evaluator of the original expressions. Square roots must be certified
-perfect squares, with exact integer square roots. Require representable source
-coordinates and check the native original evaluator too. The primal value is
-rounded upward. A failed original or current check discards both the candidate
-and all bounds from that attempt: it is evidence of a decoder or adapter error.
-
-The exact certificate may state that the original exact optimum is $z$.
-Discopt may return optimality only if the validated upper bound and $B$ satisfy
-its requested absolute or relative gap criterion. Report their actual gap,
-never zero by fiat. SCIP also has its own integral-objective cutoff, which can
-finish a solve even with a strictly weakened bound and a requested gap of zero.
-
-\paragraph{SCIP's native closure condition.}
-Let $F_t$ be SCIP's internal minimization objective after presolve, and let
-$s>0$ be its reported objective scale in original objective units per internal
-unit. Include the original scale and offset in the map. Multiplication of the
-coefficients by 10 therefore gives $s=0.1$, not $s=10$. Certify any coefficient
-rounding or map discrepancy as part of the publication error. Let $u_t$ be
-the stored incumbent value, $\ell_t$ the safely converted lower bound, and
-$\gamma=\texttt{cutoffbounddelta}$. If SCIP reports its objective integral,
-its own cutoff is
+\paragraph{SCIP's integral-objective cutoff.}
+SCIP publishes $B$ as a paid root bound, and it can still close the root through its own
+cutoff when $\delta_f+e_{\mathrm{pub}}$ is below the objective step, in the sense of
+\eqref{trim-loss-cells:closure}. Let $s>0$ be SCIP's reported objective scale, in original
+units per internal unit (multiplying the coefficients by 10 gives $s=0.1$). The certified map
+from original to internal objective includes the original scale and offset, and $a$ is its
+offset. Let $u_t$ be the stored incumbent
+value, $\ell_t$ the published internal bound and
+$\gamma=\min(100\,\varepsilon_{\mathrm{feas}},10^{-4})$ SCIP's cutoff-bound delta, where
+$\varepsilon_{\mathrm{feas}}$ is its feasibility tolerance. If SCIP reports its objective integral,
+the cutoff that its primal-bound update sets is~\cite{hojny2025scip}
 \[
- c_t=\min\{u_t,\operatorname{FeasCeil}(u_t)-(1-\gamma)\}.
+ c_t=\min\{u_t,\operatorname{FeasCeil}(u_t)-(1-\gamma)\},
 \]
-The decisive operational check is $\ell_t\ge c_t$ under SCIP's native bound
-comparison. A root update then cuts off the root and all its descendants;
-with the stored feasible incumbent, SCIP reports optimality itself.
-
-To see the margin, write $n=\operatorname{FeasCeil}(u_t)$ and
-$z_t=(z-a)/s$, where $a$ is the offset in the certified original-to-internal
-objective map. Let
-$e_{\rm pub}$ include map, conversion and downward-rounding errors in original
-units, and any row-evaluation loss (zero for the direct root update).
-Then $\ell_t\ge z_t-(\delta_f+e_{\rm pub})/s$. The sufficient condition
+and the root and all its descendants are cut off when $\ell_t\ge c_t$ in SCIP's own
+comparison; with the stored incumbent, SCIP then reports optimality itself. With
+$n=\operatorname{FeasCeil}(u_t)$ and $z_t=(z-a)/s$, the published bound satisfies
+$\ell_t\ge z_t-(\delta_f+e_{\mathrm{pub}})/s$ up to the at most two binary64 steps of the
+downward conversion into internal units, so up to that rounding the condition
 \begin{equation}\label{trim-loss-cells:closure}
- \delta_f+e_{\rm pub}+s\max(0,n-z_t)<s(1-\gamma)
+ \delta_f+e_{\mathrm{pub}}+s\max(0,n-z_t)<s(1-\gamma)
 \end{equation}
-implies $\ell_t>n-(1-\gamma)\ge c_t$. When $z_t=n$, this is the stated
-rule that $\delta_f$ plus publication and row-evaluation errors must be below
-$s(1-\gamma)$. Check alignment and the actual cutoff rather than inferring an
-exact decimal lattice from displayed costs. SCIP's objective integrality and
-cutoff are unchanged from the baseline; the feature neither declares them nor
-rounds its own bound up to a lattice.
-
-No strong-dual fixing fallback is included. If the native cutoff comparison
-fails, continue with the safe bound and any checked witness. Even without
-objective integrality, SCIP's absolute epsilon comparison can close the root
-when $\ell_t\ge u_t-10^{-9}$ at its default epsilon; an allowance
-$(\delta_f+e_{\rm pub})/s$ within that epsilon can therefore still close
-an aligned pair natively.
-Fixing coordinates to one optimum would also remove worse feasible points and
-other tied optima; it cannot claim to remove only accepted points with
-objectives in $[z-\delta_f,z)$. Even an optimum-preserving argument about exact
-states does not prove preservation of the best native accepted objective.
-The safe-bound route handles nonintegral objectives without that extra contract.
-
-\paragraph{Acceptance space.}
-For SCIP the certificate must cover the checks actually enforced on transformed
-rows. Capture before reductions, verify a one-to-one variable and constraint map,
-and account for any normalization already performed by transformation. Refuse
-aggregation before capture or an unproved change of acceptance space. Later
-presolve aggregations are admissible only with a certified root revalidation.
-For the level encodings this must cover continuous squares substituted exactly
-by their defining equalities, other affine substitutions and fixed selectors,
-and binaries multi-aggregated over integer variables with integer coefficients
-and an integer constant. Propagate $\eta$ through every substitution, including
-evaluation error, and prove that each eliminated variable's bounds, integrality
-and relevant source-row restrictions are implied by the retained checks and
-map. In particular an eliminated binary needs its reconstructed bounds in
-$[0,1]$; integer affine coefficients alone do not prove binarity. Preserve
-original rows unless their certified substitutions preserve the required
-envelope; do not assume later presolve retains the same tolerance region.
-\texttt{SCIPtrySol}'s original-solution check and an early one-to-one map do
-not establish the envelope for later transformed-solution adoption. At root
-publication certify all later acceptance/lift routes, or retain an effective
-original acceptance check on every later adoption; otherwise refuse. Retaining
-original constraint objects alone is insufficient. For Discopt use the original model before reformulation
-and include each enabled adoption route's row, bound and integrality rules.
-Unknown routes, callbacks and unsupported solve options refuse. Confirmed
-native acceptance envelopes are a prerequisite for action, not an assumption
-borrowed from the source notes.
-
-\subsection{Budgets and transactional outcomes}
-
-The proposed initial limits are 20\,000 variables and rows, 200\,000 source
-entries or expression nodes inspected, 200\,000 domain evaluations, 200\,000
-patterns, 512 MiB of additional storage, and 2048-bit exact rationals. Refuse a
-scalar enclosing range longer than 10\,000 after cheap primal propagation.
-The whole attempt allows $10^{10}$ charged scalar work units. One unit is one
-source-level scalar arithmetic operation or comparison, one logical entry
-read or write, or one loop-control test or increment. Charge each operation
-separately, including failed tests and short-circuit branches actually taken;
-a vector coordinate is not one unit. For example, the support loop's
-$w_i\rho_i$ accumulation, ceiling quotient, count accumulation and weighted
-support accumulation cost eight arithmetic operations per coordinate, before
-entry access and loop control. The residual update costs three arithmetic or
-comparison operations before those other charges. Exact rational operations
-and integer square roots count as scalar operations with the separate 2048-bit
-size cap; internal multiprecision instructions are not separate units.
-
-Library collection traversals charge every scalar entry visited or copied.
-Sorting and heap comparisons charge every compared scalar field and logical
-copy. A fixed conservative tariff may overcharge a library operation: the
-prototype charges two full column read/write copies per C++ sort comparison,
-and uses a quadratic comparison bound for Python's setup sorts. Grid checks,
-pattern prefixes, column construction, recognition and verification all count.
-Counter maintenance, allocation, I/O and language-runtime pointer bookkeeping
-are excluded from the scalar count but remain inside the time and memory
-limits. Pin the charges and conservative tariffs in executable tests; no
-$O(I+J)$ data pass is free.
-Prepayment does not replace deadline or cancellation polling. Poll inside
-each prepaid candidate pass, including rejected lower and upper activation
-links and at-most-one candidates, so an unsuccessful pass cannot hide an
-expired share or cancellation until it ends.
-
-Fresh instrumentation of the complete prototype gives the following cumulative
-counts, including original-source decoding and pattern enumeration, floors,
-cell ordering, all cheaper refutations and column construction/sorting:
-\begin{center}
-\begin{tabular}{lrr}
-\toprule
-Source & At first witness & End of verified attempt\\
-\midrule
-\texttt{tln12} & 4\,400\,798\,927 & 4\,400\,828\,219\\
-\texttt{tls12} & 5\,801\,027\,023 & 5\,801\,437\,896\\
-\bottomrule
-\end{tabular}
-\end{center}
-The end includes the reverse lift and exact check of every original OSiL row,
-bound and objective, and return of the certificate. The full search ends at
-that first feasible cell: all cheaper cells are refuted, and more expensive
-cells need no decision. These are charged source-operation counts, not visits
-or hardware instructions. The cap leaves about 72\% above the larger complete
-attempt, rather than stopping both witnesses as $10^9$ does. Native acceptance
-certification and publication remain additional implementation work; their
-charges must fit the same cap and a reserved verification allowance.
-
-Also limit feature time to the smaller of 5 seconds and 10\% of the solve's
-remaining allowance, including recognition, verification and publication.
-Check cancellation regularly and reserve verification work in advance. These
-are protective limits, not promised timings; the native kernel's counters
-will differ from the prototype's visit counts.
-The broad scalar cap is a runaway guard, independent of this unchanged time
-share. The charged compiled search portions took about 0.92 and 1.16 seconds
-locally for \texttt{tln12} and \texttt{tls12}. The complete instrumented
-Python/C++ attempts took about 1.65 and 11.88 seconds respectively; Python
-decoding is not evidence that a complete native attempt fits five seconds.
-The compiled observations support an expectation of reaching both witnesses,
-conditional on the fully charged native recognition, certification, verification
-and publication fitting the time share. Neither resource limit overrides the other.
-For \texttt{tls12}, SCIP uses about 83\% of the work cap and about 2 seconds
-of the 5-second share locally; discopt uses about 87\% and 2.6 seconds.
-A slower host can therefore return only its safe
-frontier bound; neither limit is increased for this input.
-If \texttt{tls12} stops without a witness, its completed floor certificate
-still gives $93.8-\delta_f$ to displayed precision before publication errors.
-SCIP has no incumbent in its reference runs, so this is bound progress only
-unless the ordinary solve later finds a suitable point. A floor alone never
-claims completion.
-
-Exhausting either the scalar cap or the time share stops the attempt. Recognition,
-numerical certification and complete pattern enumeration are a
-transaction. Their interruption publishes nothing. Once they complete, a
-certified capacity floor is available. Interruption of a cell leaves that cell
-undecided and may publish its safe frontier bound. If interrupted before heap
-initialization completes, use only the already fully certified floor.
-An interrupted witness check supplies no incumbent or completion.
-Cancellation, arithmetic refusal, a failed witness check, an unsupported current
-model, or refutation of every candidate cell publishes nothing. An ordinary
-budget exit after a certified frontier is available is distinct from a
-mathematical or numerical refusal. No partial enumeration may be mistaken for
-a complete pattern pool or a refutation.
-
-\section{Evidence, scope and extensions}
-
-A structural screen of all 1609 members of \texttt{sets/full.txt} identifies
-the six \texttt{tln} and six \texttt{tls} models with suffixes 2, 4, 5, 6, 7,
-and 12 as the evidenced affected set. These are six data sets in two encodings,
-not twelve independent families; gains must respect the protocol's family
-counting. The prototype screen used a narrower declared-type prefilter; the
-native census must also test binary factors and continuous defined squares
-before declaring the final affected set. The prototype parses each model's own
-OSiL source, classifies all rows, and constructs its own domains and patterns.
-The six pattern counts are 2, 34, 78, 51, 94 and 63; an independent dynamic
-program over load and knife count agrees. All twelve exact search witnesses
-pass every original OSiL row and bound and SCIP's original-model feasibility
-check. These checks establish feasibility; the completeness proofs and
-regression tests remain essential to establish optimality.
-
-The two 12-item cases show the different roles of search and floor.
-For \texttt{tln12}, $w^{\mathsf T}d=178710$, $W=2100$, and $R_0=86$.
-The weighted support count forces at least five slots. Nine cheaper cells
-are refuted before a feasible $(86,9)$ cell, giving objective 90.5 to displayed
-precision. For \texttt{tls12}, the actual caps are nine copies of 9 followed
-by three copies of 8. The weighted support total is 23720, exceeding
-$11\cdot2100$, so twelve slots are necessary. Cell $(86,12)$ is feasible,
-giving 93.8 to displayed precision. Its full original point is feasible;
-the reference primal value 96.8 is therefore not the optimum of this source.
-The exact dyadic objective values, rather than their decimal displays, govern
-all ordering and certificates.
-
-A fresh compiled prototype decides the expensive \texttt{tln12} cells and
-the \texttt{tls12} witness cell in roughly one and two seconds locally,
-respectively. Python takes tens of seconds. These observations justify a
-compiled inner search in both solvers, not a solver speed claim. A labelled
-column MILP tested on \texttt{tls5} and \texttt{tls7} finds matching exact-checked
-points but does not certify optimality in 30 seconds; its floating bounds
-are not used by the method.
-
-The specified SCIP references leave six affected instances unfinished at
-both 60 and 600 seconds: \texttt{tls5}--\texttt{tls7}, \texttt{tls12},
-\texttt{tln7}, and \texttt{tln12}. None is a timeout with relative gap below
-$10^{-4}$. \texttt{tls4} finishes in about 55--57 seconds. The specified
-Discopt 600-second reference leaves seven unfinished: these six and
-\texttt{tls4}; \texttt{tln6} finishes in 44.83 seconds. These are headroom
-ceilings, not guaranteed gains. The requested reference metadata match the
-current Discopt baseline, and a later full-run base arm also leaves eight
-affected instances unfinished at 60 seconds. Both solvers have sufficient headroom to
-justify implementation, subject to the numerical publication gate.
-The native closure condition makes all six SCIP timeouts completion candidates,
-subject to acceptance certification and the search budget. The four \texttt{tls}
-candidates additionally require certification of the post-presolve substitution
-and multi-aggregation routes above; the two \texttt{tln} candidates do not
-depend on those level-encoding routes. Unknown routes refuse publication,
-rather than refusing every aggregation. No additional
-finishing reduction is needed when the integral-objective cutoff test passes.
-
-\paragraph{Relationship to existing topics.}
-The capacity floors and square-level identity correspond to the proposed
-pattern-capacity floor idea; they are the first stage here, with no separate
-feature or switch. The existing \texttt{finite-log-images} topic adds
-finite-image graph links and bounded-product relaxations while retaining the
-original model. It does not decide objective cells. Its recorded SCIP decision
-is off, available, with speed on \texttt{tls4} and no completion gain; its
-Discopt extension is not merged. Thus overlap on \texttt{tls4}--\texttt{tls7}
-does not establish that the search is redundant. The new recognizer should run
-on the original structure before optional graph additions, and interactions
-must be tested separately. Do not enable finite-log-images implicitly.
-
-The private binary-expansion decoder in \texttt{finite-fibers} proves
-$x=\delta+\sum_{k=0}^{H-1}2^kb_k$ has precisely the integers
-$\delta,\ldots,\delta+2^H-1$, with unique binary digits: the usual binary
-representation proves existence and uniqueness. Bounds must still be applied,
-and digits must occur nowhere else. Reuse its certified occurrence ownership,
-reverse-lift and exact-arithmetic machinery where the interface fits; the TLS
-level binaries are not private digits. Their finite-table certificate uses the
-general at-most-one choice-group principle also used by finite-log-images,
-without enabling that feature. More directly, finite-fibers is a precedent for
-finishing both solvers through complete exact enumeration. Its SCIP strong-dual
-fixing action preserves an exact optimum but does not assert preservation of
-the tolerance region. Here the native cutoff already supplies the finishing
-route on integral objectives, while the safe bound remains valid for accepted
-points when that cutoff is unavailable. The initial
-gate does not admit the expansion, conditional-content and chain formulations
-of \texttt{ex1263}--\texttt{ex1266} and \texttt{tloss}. They offer speed
-headroom only and add recognition and acceptance cases. No dependency on a
-currently installed Discopt finite-fibers hook is assumed: its inspected
-implementation is preserved in an earlier epoch.
-
-\paragraph{Extensions considered.}
-An aggregated pattern MILP uses nonnegative integer counts $x_{\mu,p}$ instead of labelled
-slot columns. For fixed $K$ it imposes $\sum x=K$, the production rows, and
-the nested-cap inequalities
-$\sum_{\mu>U_t,p}x_{\mu,p}\le t-1$ for $t=1,\ldots,K$.
-The sorted-cap lemma proves these rows are equivalent to assignability; add
-the fee $h(K)$ and roll cost $\alpha\sum\mu x$. Enumerating $K$ handles
-signed fees as well. A separate HiGHS comparison on these data finished
-\texttt{tls4}, \texttt{tls5}, \texttt{tls6}, \texttt{tls7} and \texttt{tln7}
-in 0.1, 8.6, 0.6, 7.2 and 7.0 seconds. At 60 seconds, \texttt{tln12}
-had incumbent 90.5 and bound 89.21; \texttt{tls12} had incumbent 94.8 and
-bound 93.40. Its LP bounds, 85.83 and 90.64, were below the cell capacity
-floors 87.5 and 93.8. These floating results corroborate feasibility and the
-choice of cell search; they supply no exact refutation. A native MILP backend
-would add a dependency and a second certification path, so it is deferred.
-
-Ordering rows $y_1\ge\cdots\ge y_J$ and $m_1\ge\cdots\ge m_J$ preserve
-an optimum by the sorted lift. Different caps and fees prevent treating slot
-permutations as ordinary model symmetries. The rows are cheap but have no
-established completion benefit here, and the cell search already removes slot
-labels internally. Defer them rather than add another tolerance contract.
-
-The cell theorem also handles a full activation or multiplicity chain forcing
-a prefix, even with nonmonotone fees, provided caps decrease along that chain.
-The chain forces every used later slot to have a used predecessor; the sorted
-lift obeys it and pays the prefix sum. Private binary expansions and
-conditional content sets can likewise be included with separate inactive
-patterns and the same completeness proof. Leave these out initially: their
-additional test-bed models already finish quickly in SCIP and finish in the
-specified Discopt reference.
-
-Positive common row scaling can be divided out with exact integer rounding.
-Equality demands require rejecting any partial overproduction and testing
-equality at leaves; all displayed necessary tests still hold. Several resource
-rows with nonnegative coefficients can each supply a support and residual
-capacity test by the same proof. These are plausible extensions for other
-cutting-stock and bounded loading families, but lack additional established
-headroom here and are deferred. Continuous pattern entries lose the finite
-pattern certificate and integer support rounding; heterogeneous stock classes
-need multiple roll totals and an assignment proof. Neither is admitted.
-In particular \texttt{tltr}, \texttt{carton7} and \texttt{carton9} are
-refusals, not extra affected instances. The sorting, capacity counting and
-cost-ordered exhaustive search are elementary existing techniques; no claim
-of new cutting-stock mathematics or priority over specialized algorithms is
-needed for this solver capability.
-
-\section{Per-solver implementation plan and required validation}
-
-\paragraph{SCIP.}
-Use an optional \texttt{presol\_trimlosscells.cpp} module and header,
-included in the default parameter setup and build lists, with
-\texttt{presolving/trimlosscells/enabled=FALSE}. Run once in the main problem,
-before presolve reductions, outside exact mode and sub-SCIPs, at most once
-including restarts. Use a gated entry step before plugin initialization and a
-root step before ordinary node processing. Register only the parameter: no
-new sorted plugin can reorder existing priority ties. Include the C++ object
-in CMake and the legacy Makefile. Use exact Boost rationals and a C++ search kernel.
-The parameter's presolving namespace does not denote a registered presolver;
-the feature uses the capture, root and incumbent-adoption entry steps.
-The complete acceptance map is checked, not inferred from nominal priority.
-Create an original-space solution, verify it exactly and with
-\texttt{SCIPcheckSolOrig} and the current check, then submit it through the
-native original-solution path. Retain the bound certificate privately until
-an associated root callback runs in the solving stage, before branching.
-Revalidate the persistent acceptance envelope and objective map after presolve,
-then call \texttt{SCIPupdateNodeLowerbound} on the focus root with the safely
-converted internal bound. The root step submits no LP row. Skip publication if the solve ended during presolve, and
-invalidate pending certificates on an unsupported restart or map change.
-Do not call a node-bound API during presolve. Refuse aggregation before capture,
-unmapped variables, or an objective change without a certified error envelope.
-Certify later square substitutions, affine aggregations, fixed selectors and
-integer-affine binary multi-aggregations at root revalidation as specified above.
-The callback must run on every accepted target even if ordinary presolve makes
-no reductions; scheduling is part of the activation test. Original capture
-alone never licenses publication after later transformed-solution adoption.
-Native cutoff termination follows the condition above, without strong-dual
-fixing or feature-side objective lattice rounding.
-
-\paragraph{Discopt.}
-Implement \texttt{discopt.solvers.trim\_loss\_cells} with a Rust search kernel
-called before ordinary routing on the original scalar model. Use
-\texttt{DISCOPT\_TRIM\_LOSS\_CELLS=1}, default off. The module owns detection,
-verification and the bound transaction. Select the feature step at import time. Call it from the existing model-ownership
-boundary and return from it before ordinary solving starts, including on refusals.
-Keep their existing wrapper chains, hot-frame locals, and frame stack sizes
-unchanged in both switch arms. Model.solve charges the returned step time through
-its existing prework clock, so route and fallback budgets use the caller's full
-allowance consistently; direct \texttt{solve\_model} calls receive the remaining time. Do not enable cut-pool reuse or other general behavior.
-With a checked witness and a closed native gap, return a \texttt{SolveResult}
-with the actual outward objective, bound and gap, \texttt{bound\_valid=True},
-\texttt{gap\_certified=True}, zero search nodes and explicit proof provenance.
-With an open gap or interrupted search, carry the safe row and checked start
-into the ordinary solve. Merge an independent valid bound with the ordinary
-bound even if that bound is missing or invalid, without marking the ordinary
-tree certified. Handle None objectives, cancellation and every result path.
-Add \texttt{trim\_loss\_cells} to the closed \texttt{BOUND\_SOURCES} vocabulary
-in \texttt{modeling/core.py}. Use \texttt{SolveResult.\_set\_bound} to move
-the independent bound, validity and source together; preserve the distinction
-between \texttt{bound\_valid} and \texttt{gap\_certified}.
-
-Both adapters require x86\_64 binary64 arithmetic, round-to-nearest and
-gradual underflow at runtime. The supported glibc releases are 2.34 through
-2.39, including the EL9 decision server's 2.34. Their double-precision
-\texttt{pow} implementation states a worst-case error of 0.54 ulp, with
-and without FMA; the envelope uses 32 binary64 epsilons per operation,
-including an absolute allowance for subnormals.\footnote{\url{https://github.com/bminor/glibc/blob/glibc-2.34/sysdeps/ieee754/dbl-64/e_pow.c}; the same error bound appears in releases 2.35 through 2.39.}
-Check the loaded glibc version and floating environment, and probe powers,
-square roots and gradual underflow before certification. A probe is a runtime
-consistency check, not a replacement for the implementation error bound.
-The outward square-root enclosure itself is checked by exact squaring.
-Unsupported environments refuse. SCIP rechecks the floating state before
-publication and incumbent adoption. These checks cover the stated server
-platform; local timings are not server measurements.
-
-SCIP treats implied-integral continuous coordinates through their defining-row
-allowances; direct factors and selectors require checked integer types.
-SCIP retains the original-model feasibility check at every incumbent adoption,
-including unchecked addition routes. It separately checks eliminated original
-integer coordinates against their certified radii. Increasing feasibility
-allowances or enabling a larger linear zero-side allowance after publication
-rejects that candidate. Expanded substitutions must have integral coefficients
-for original integer coordinates; the original bounds and rows remain effective
-through the adoption check. Expand every aggregation path over its stored dyadics,
-with a rounding envelope at every product and sum, including nested cancellation;
-a flattened floating coefficient list alone is insufficient. Include current-objective
-evaluation in the conversion allowance. Once a bound is published, disable further
-presolve restarts to retain this certified map and restore the caller's restart
-setting when the transformed problem is freed. Refuse reoptimization, active
-pricing and active Benders models. Tests inject an improving unchecked point that
-violates an eliminated binary bound after actual multi-aggregation.
-The adoption hook compares integrality distances against exact rational
-radii, and checks active transformed bounds with their certified relative
-allowances even on unchecked addition routes. Objective coefficient-map
-errors use those same outward bound allowances.
-
-The SCIP continuous-definition envelope also covers the optional linear
-zero-side check scaled by the largest term. Its allowance includes the unknown
-defined coordinate itself; solve that inequality outward before deriving its
-radius. A native accepted-point test combines selector rounding and a scaled
-zero-side residual, with surplus production so the demand row cannot hide a
-missing allowance.
-
-Discopt certifies the point after its native integer snapping. Its continuous
-defining rows retain their native acceptance allowances. A continuation row
-also covers unsnapped integer coordinates and uses an exact power-of-two scale;
-this allowance is separate from the objective allowance used for the final gap.
-Discopt reserves native tape construction and value-check work, with extra
-storage for native expressions, sparse supports and name encodings. It requires
-the double-precision tape backend and checks the witness against the native
-Jacobian-free acceptance thresholds before calling the native verifier; a
-witness that would require derivative evaluation refuses. This bounds the
-verification path without silently building a dense Jacobian. The pinned tape
-implementation reuses variable sets after their last use, avoiding quadratic
-storage along additive chains.\footnote{\url{https://github.com/jkitchin/pounce/blob/v0.14.0/crates/pounce-nl/src/nl_tape.rs}}
-SCIP counts current constraint entries and preflights the current expression
-graph before native evaluation; presolve expansion cannot escape the entry or
-work limits.
-Both native implementations charge conservative setup/library tariffs. SCIP
-limits recursive pattern/search depth to 768 and search-stack storage to 1 MiB;
-resource exhaustion preserves only a completed certificate or refuses.
-
-Both plans conservatively use class C: enumeration and numerical certification
-are part of detection and can be costly on a refusal. The structural affected
-set is the admitted whole-model class above, expected to contain the twelve
-screened sources before numerical and budget refusals. Declare the final
-native gate and affected lists before a run; report refusals within this set.
-Report activity with
-\begin{verbatim}
-[feature] name=trim-loss-cells applicable=<0|1> acted=<0|1> seconds=<float>
-\end{verbatim}
-and put counters and refusal reasons on separate lines. Acting means publishing
-a verified bound or certified result, not merely finding an incumbent.
-With the switch off or a refusal, no solver model is changed.
-
-Required tests in each solver must pin all twelve decoded caps, their scalar
-domains and demands, complete pattern counts against an independent dynamic
-program, exact objective costs, and every decisive cell verdict. Pin the nine
-cheaper \texttt{tln12} refutations, the $(86,9)$ witness, the $(86,12)$
-\texttt{tls12} witness and their full original-model checks. Check all claimed
-optima on the benchmark's original NL inputs as well as OSiL; a matching value
-against a loose reference interval is insufficient. Tiny models must compare
-the search with unpruned labelled enumeration, including repeated columns,
-one-item roles, unequal caps, fee ties, zero fees and closed nonempty patterns.
-Include negative sorted fees, binary product factors, continuous defined
-multiplicity squares and an alternative at-most-one level encoding. Verify
-each decoded grid identity and its whole-row tolerance margin.
-
-Mutation tests must expose a lost cap or pattern: alter a square upper bound,
-remove a level, fix a selector, add an extra link term, share an activation
-binary, change a paired demand coefficient, change one slot's width, and add
-an unclassified cross-slot row. Exercise every budget boundary, especially
-interruption during domain and pattern enumeration, column construction and
-cell refutation. Exercise objective offsets, scaled current objectives,
-infinite sides, repeated stored columns, floating cancellation and native
-near-tolerance accepted points. Verify the safe bound lies below every such
-accepted objective and that an unresolved margin refuses. Test that an open
-certified interval cannot become a false zero-gap result.
-
-For SCIP, test the finishing contract first with the unmodified pinned baseline
-build and benchmark NL inputs: a test driver submits an independently checked
-witness and the certified root bound. Require native \emph{optimal} status on
-all six targets: \texttt{tls5}, \texttt{tls6},
-\texttt{tls7}, \texttt{tls12}, \texttt{tln7} and \texttt{tln12}. Record
-the reported objective-integrality flag, scale, incumbent, cutoff, published
-root bound; verify the cutoff condition without asserting status in the driver.
-Repeat on the feature-enabled candidate built from that baseline, recording
-fully charged work as well. Repeat publication with an allowance above
-the objective step as a nonclosing control. A separate admitted model with
-coefficients outside SCIP's bounded integral-scaling recognition must retain
-a nonintegral objective after default scaling (assert the native flag). With zero requested
-gap and an allowance larger than bound-comparison epsilon, its published pair
-must remain open after the root update; stop ordinary search at that boundary
-so a later independent proof cannot mask the test. Verify unchanged integer
-bounds and no feature-induced optimal status. Force a witness-free
-\texttt{tls12} budget exit too: publish its safe floor without inventing an
-incumbent or completion.
-
-For Discopt, test its actual requested-gap predicate with the computed
-$\delta_f$, upward witness value and downward bound on every target. The
-default relative tolerance is $10^{-4}$; the anticipated $\delta_f/|z|$ is
-about $10^{-5}$, so the pair should close, subject to the certified envelopes.
-Also request a tighter gap than that pair achieves: return the open interval
-to ordinary solving, including invalid or missing ordinary-bound exits.
-
-Before a decision run, full 60-second solves on the affected set with the
-switch on and off must compare original feasibility, optima, bounds and
-statuses, including all refusals. The normal deterministic off-check and
-outside-structure identity checks remain required. Discopt also needs its full
-switch-on test suite and switch-off versus baseline timing on the documented
-NLP callback cases. Local prototype speed and exact-state certificates do
-not replace any of these checks.
+implies $\ell_t>n-(1-\gamma)\ge c_t$. When $z_t=n$ this says that $\delta_f$ plus the
+publication errors must be below $s(1-\gamma)$. The implementation checks the alignment
+and the actual cutoff instead of inferring an objective lattice from displayed costs.
+Objective integrality and the cutoff are SCIP's baseline behaviour: the method neither
+declares them nor rounds its bound up to a lattice. Without objective integrality, SCIP's
+absolute comparison can still close the root when $\ell_t\ge u_t-10^{-9}$ at the default
+\texttt{numerics/epsilon}. Otherwise the solve continues with the paid bound and the
+checked witness.
