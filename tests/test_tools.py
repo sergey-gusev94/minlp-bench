@@ -681,7 +681,7 @@ class TablesTest(unittest.TestCase):
             self.assertNotIn(r"inst\_9", affected)  # names sort as text, so inst_5 to inst_9 are cut
             history = (out / "boolean-exact-scip-history.tex").read_text()
             self.assertIn(" 5 ", history)
-            self.assertNotIn("6 7", history)  # the current decision is not its own history
+            self.assertIn("6 7", history)  # the current decision is part of the history
             self.assertNotIn("bbbbbbbb", history)  # commit IDs stay in the run index
             self.assertIn("No run data", (out / "no-data-scip-results.tex").read_text())
             self.assertIn("no-data", (out / "summary-scip.tex").read_text())
