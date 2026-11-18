@@ -1,18 +1,19 @@
 Both solvers recognize the model class of Section~\ref{sec:shared-service-models-method} on the
 stored rows and expressions, never on model names or data values. Recognition reads the
 capacity row as a rational function, clears a positive denominator, accepts positive row scaling
-and reversed orientation, and requires one of the forms \eqref{ssm:capacity} exactly, with the
+and either orientation of its one finite side, and requires one of the forms \eqref{ssm:capacity} exactly, with the
 selector of the row equal to the selector of its off link and packing row. Assignment and mode
 selectors must be integer columns with bounds exactly $[0,1]$, which includes the selectors that
-the NL reader stores as general integers; service and utilization columns must be continuous.
+the NL reader stores as general integers; service and utilization columns must be continuous, utilizations with lower bound zero and a
+positive effective upper bound. Item and packing rows may be scaled by a positive factor.
 A capacity row with two finite sides, an equality packing row, an extra row or variable, a
 nonlinear objective or a fixed binary refuses. A source census of the 1609 benchmark models finds
 the 26 \texttt{sssd} models and no other model, and these 26 form the affected set of both
 solvers. Both solvers share a cooperative deadline of 2~s for recognition and proof, capped by the
 remaining time limit, and the same work limits: 100\,000 expression visits and 200\,000
 operations for recognition, two million units each for setup and for search nodes, at most 128
-proposal rounds, and at most 100\,000 retained patterns within a fixed storage envelope; SCIP
-also refuses models with more than 1024 items. Native calls and cleanup can overrun the
+proposal rounds, at most 100\,000 retained patterns within a fixed storage envelope, and at most
+1024 items. Native calls and cleanup can overrun the
 deadline. In SCIP an exhausted limit refuses; in Discopt an interrupted pricing search still yields
 a paid bound, and the other limits refuse. Appendix~\ref{app:shared-service-models} has the
 full gates and the allowance derivations.
@@ -20,9 +21,10 @@ full gates and the allowance derivations.
 \paragraph{SCIP.} A relaxator reads the original model when the solve is initialized, before
 presolve, and runs once at the root node before the first LP. It first builds a feasible choice
 by a greedy assignment of the items in order of decreasing demand. It then alternates, for at
-most 128 rounds and until three quarters of the node limit are used, between solving the master
+most 128 rounds, between solving the master
 \eqref{ssm:master} over a pool of patterns with SCIP's LP solver and proposing one pattern per
-station by a floating-point version of the pricing search; it stops when the pool stops growing.
+station by a floating-point version of the pricing search; it stops when the pool stops growing, or at
+the first check between rounds after three quarters of the node limit are used.
 The greedy start matters for the work limit: on \texttt{sssd20-08}, this proposal phase needs
 about 0.43 million nodes from a greedy choice and 5.0 million, beyond the limit, from big-$M$
 duals. The final prices are then read as exact rationals, and the exact pricing, threshold and
@@ -34,15 +36,16 @@ or proves.
 A complete certificate is published under the exact-optimum exception of
 Section~\ref{sec:numerical-safety-publication}. The relaxator checks the rational witness exactly
 against every original row, bound and integrality condition and its objective against the proved
-optimum $v^*$ (called $m$ in the common section), maps
-$v^*$ into SCIP's transformed objective units with an outward lower enclosure, refuses if any
+optimum $v^*$ (called $m$ in the common section), maps $v^*$ to a binary64 lower enclosure $m^-$
+in SCIP's transformed objective units, refuses if any
 stored incumbent lies below $v^*-\min\{\texttt{numerics/epsilon},10^{-9}\}$, and submits the
 binary64 rounding of the witness through SCIP's check of the original model. After SCIP stores
 it, the relaxator finds the stored point by its exact coordinates, checks it again, repeats the
 incumbent check, requires it to be SCIP's best solution, and applies SCIP's shared publication
 check, which compares the reported and exact objectives of every stored solution in both
-objective units and checks SCIP's cutoff test at the optimum. It then returns $v^*$, rounded down, as the root
-lower bound, at or above the cutoff, so the root node is pruned and the solve ends on the witness.
+objective units, including their transport back to the original units, requires SCIP's upper
+bound to be the witness objective, and checks SCIP's cutoff test at the optimum. It then returns
+$m^-$ as the root lower bound, at or above the cutoff, so the root node is pruned and the solve ends on the witness.
 Any failed condition publishes no bound, and a witness that SCIP has already stored stays in its
 solution store as an ordinary incumbent; there is no paid fallback, and the method
 changes no bound, row or objective offset and fixes no variable. The deadline is checked last
@@ -53,15 +56,22 @@ run the relaxator.
 
 \paragraph{Discopt.} The measured implementation is a preparation step in Discopt's dispatcher
 of solve features, which runs before the ordinary solve and before the existing shared-service
-perspective step. It builds the same greedy choice, checks its point with Discopt's verifier of
-the original model, and derives from the checked objective a finite box for the service values
+perspective step. It acts only on the outermost solve with a finite positive time limit and with
+incumbent verification on, and not when the caller supplies a solver choice, callbacks, lazy
+constraints, streaming or debug mode. It builds the same greedy choice, checks its point with Discopt's verifier of
+the original model, and derives from $U$, the larger of the exact and the verified objective of that point plus one, a
+finite box for the service values
 of every point below it, and the allowances of the rows on that box, within 20\,000 expression
 visits (Appendix~\ref{app:shared-service-models}). It computes item prices with
 the same restricted master, solved by the HiGHS dual simplex through SciPy, and the paid bound
 of Section~\ref{sec:shared-service-models-method} by an exact-integer pricing search over the
-convex minorant of the relaxed service law, with 49 supports per mode. An interrupted search
+convex minorant of the relaxed service law, with 49 supports per mode. An interrupted pricing search
 returns the minimum of its checked leaves and open frontier bounds, which is still a paid
-bound. The step appends one row, the objective scaled by an exact power of two at least the paid
+bound, but the step must still price every station and build the row before its deadline;
+otherwise it adds nothing. The allowances cover both of Discopt's row checks, the ordinary
+absolute check during the search and the final scaled verifier. The bound subtracts the
+evaluation error of the objective, and the minimum of the bound with $U$ is reduced by this
+error again when it becomes the side of an affine row. The step appends one row, the objective scaled by an exact power of two at least the paid
 bound, with the side moved down by the evaluation error of the row and its conversion to binary64.
 Every route of the ordinary solve then sees this floor; the original objective and its checks are
 unchanged. The step submits no incumbent, substitutes no integer value and never claims an
