@@ -16,13 +16,13 @@ The allowance is needed. Take the packing witness $(x_1,x_2,x_3)=(1,0,0)$ with $
 and three checked AND resultants, and lower each resultant by $0.9\tau$. SCIP accepts each
 premise, but their sum violates the unrelaxed lower row by $2.7\tau$.
 
-A stored set row with $n$ members, common coefficient $c$ and side scale
+A stored set row with $n$ members, common coefficient $\kappa$ and side scale
 $s=\max\{1,|\ell|,|r|\}$ over its finite sides is a premise only if
 \[
- |c|\,(1-n\eta)>\bigl(\tau+16\epsilon(n+1)\bigr)\max\bigl\{s,\;n|c|(1+\eta)(1+8\epsilon)\bigr\},
+ |\kappa|\,(1-n\eta)>\bigl(\tau+16\epsilon(n+1)\bigr)\max\bigl\{s,\;n|\kappa|(1+\eta)(1+8\epsilon)\bigr\},
 \]
 where $\epsilon$ is the binary64 machine epsilon. This is the margin of
-Lemma~\ref{numerical-safety:lem-rounding} with $\delta=|c|$, the relative allowance of
+Lemma~\ref{numerical-safety:lem-rounding} with $\delta=|\kappa|$, the relative allowance of
 Lemma~\ref{numerical-safety:lem-relative} at the largest activity of the row, and an
 evaluation error. Rows with repeated columns, modifiable rows and rows whose coefficients
 or activity reach SCIP's infinity are refused. A linear row certifies a partition only if
@@ -30,9 +30,10 @@ both sides are finite and equal to the common coefficient; a packing row may als
 finite opposite side if it passes the same test.
 
 After duplicate coefficients are merged, let $n$ be the support size of an added row,
-$A=\sum_i|a_i|$, $c$ the accumulated constant and $r$ the shifted upper side. With
+$A=\sum_i|a_i|$, $c_0$ the accumulated constant, which is zero because every product
+term is a column, and $r$ the shifted upper side. With
 $\gamma=(2n+8)\epsilon/[1-(2n+8)\epsilon]$, the side is raised by
-$2\gamma[1+|r|+|c|+(1+\eta)A]$ and then by one unit in the last place. This covers the
+$2\gamma[1+|r|+|c_0|+(1+\eta)A]$ and then by one unit in the last place. This covers the
 evaluation of the premises and of the final row as well as the assembly of the side; the
 coefficient sums are exact small integers. Every added row is then scaled by an exact power
 of two so that its largest coefficient lies in $[1,2)$, with both sides rounded outward.
@@ -47,20 +48,24 @@ and checks rows with a scaled tolerance of $10^{-6}$
 (Section~\ref{sec:numerical-safety-points}). The implementation uses $\eta=\iota$ for
 accepted coordinates and $e=2\eta+\eta^2$ for the true products of accepted coordinates;
 product columns exist only in the relaxation. The upper side is relaxed by $\eta+|K|e$
-and the lower side of a row that is not a complete partition additionally by $|H|\eta$.
+and the lower side of a row that is not a complete partition additionally by $|H|\eta$;
+a zero upper row for an incompatible pair with a product column is $y_{kj}\le e$. Each side
+is then rounded up by one unit in the last place.
 The margins use global domains and fixed verifier constants, so they do not depend on the
 box of a node.
 
 A declared row is evaluated by an independent walk of the declared scalar expression,
 which admits sums, negation, scalar variables and indices, and products with power-of-two
-scalars; other forms refuse. For $m$ visited nodes and absolute leaf magnitude $M$,
-including constants and coordinates enlarged by $\eta$, let $S$ be the sum of the absolute
+scalars; other forms refuse. For $m$ visited nodes, let $M$ be the sum of the absolute
+bounds of the scaled leaves, with constants and coordinates enlarged by $\eta$, and let $S$ be the sum of the absolute
 outer power-of-two scales at all visited nodes. The evaluation error is enclosed by
-$2\gamma_mM+2\,\mathrm{DBL\_MIN}\,S$, rounded outward, with
-$\gamma_m=(2m+8)\epsilon/[1-(2m+8)\epsilon]$. Intermediate scales must remain finite and
+$2\gamma_mM+2\nu S$, rounded outward, with
+$\gamma_m=(2m+8)\epsilon/[1-(2m+8)\epsilon]$ and $\nu$ the smallest positive normal
+binary64 number. Intermediate scales must remain finite and
 normal; the $S$ term covers the amplification of an underflow by later scaling. The
 enclosure also covers cancellation of constants that a canonical form would hide. A
-declared row with $n$ members, common coefficient $a$ and side $r$ is a premise only if
+declared row with $n$ members, common coefficient $a$ and declared side $r$, whose value
+minus the row's constant must equal $a$, is a premise only if
 \[
  |a|(1-n\iota)>10^{-6}\max\{1,|r|,|a|(1+\iota)\}+\text{evaluation error}.
 \]
@@ -77,16 +82,15 @@ $z=\sum_kc_ky_{kj}$:
 \]
 Signed summation of upper and lower envelopes proves each side, and $L$ and $U$ add when
 a star is split on its original anchor. Reassigning terms to new anchors does not preserve
-this implication: for a star of 100 terms on one anchor and one of 50 terms on another,
-refactoring permits the value $24.5$ where the original forces $25$, and a split on fixed
-anchors would release 51 protected and 49 induced pairwise terms. The implementation
-therefore leaves compact factors unchanged.
+this implication, so a refactored graph can permit values of $z$ that the original stars
+exclude. The implementation therefore leaves compact factors unchanged.
 
 \subsection{Certified LP bounds of the prototype}
 
 The bounds of complete product graphs reported in the decision come from minimization LPs
-with rows $l\le Az\le u$ and a finite variable box $L\le z\le U$. Any row multipliers
-$\pi$ give the bound
+$\min\{c_0+c^{\mathsf T}z: l\le Az\le u,\ L\le z\le U\}$ with objective constant $c_0$ and a
+finite box for every column with a nonzero reduced cost. Any row multipliers $\pi$, exact or
+not, give the lower bound
 \[
  c_0+\sum_i\pi_i b_i+\sum_j\min\{r_jL_j,r_jU_j\},\qquad
  r=c-A^{\mathsf T}\pi,
@@ -94,8 +98,7 @@ $\pi$ give the bound
 where $b_i=l_i$ for $\pi_i\ge0$ and $b_i=u_i$ otherwise. Unsupported infinite sides force
 the corresponding multiplier to zero, and a nonzero residual on an unbounded column refuses
 the certificate. The proof is $\pi^{\mathsf T}Az\ge\pi^{\mathsf T}b$ followed by a box
-minimum. The bound is evaluated in exact dyadic arithmetic and rounded down, so it does not
-depend on the stationarity residuals of the LP solve~\cite{neumaier2004safe}. It is exact
-for the floating-point LP supplied to it; the assembly of the LP was compared exactly with
-the source model for the color, qap and mbtd models, and qap has integer data and no
-constants.
+minimum~\cite[Section~3]{neumaier2004safe}. Multipliers from a floating-point LP solve only
+weaken the bound, which is evaluated in exact dyadic arithmetic and then rounded down. It is exact
+for the floating-point LP supplied to it; for qap, the assembly of the LP was compared exactly with the
+source model, which has integer data and no constants.
