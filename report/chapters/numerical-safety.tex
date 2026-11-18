@@ -1,0 +1,129 @@
+\section{Numerical safety of published results}
+\label{sec:numerical-safety}
+
+Most features compute something that the solver then treats as proved: a dual bound, an optimal solution, a proof of infeasibility, a valid inequality, or a fixing or bound tightening. The solver stores the model in binary64 floating point and accepts a point when it satisfies the rows within a tolerance. A result that is proved for exact points of the stored model can therefore exclude points that the solver accepts. When such a point is, or would become, the solver's incumbent, the solver reports a bound above its own incumbent, or an optimum or an infeasibility that the reference contradicts. This section states the contract that every topic follows to prevent this. Topic chapters refer to it and state only their own allowances and premises.
+
+\subsection{An example}
+\label{sec:numerical-safety-example}
+
+Take two binary variables, the objective $\min\,-x_1-x_2$ and the stored row $0.1x_1+0.2x_2\leq0.3$. The three constants are stored as the binary64 numbers nearest to them. With these exact values, $0.1+0.2-0.3=2^{-55}\approx2.8\times10^{-17}$, so the point $(1,1)$ violates the stored row by $2^{-55}$, and the exact optimum of the stored model is $-1$. In floating point, the activity at $(1,1)$ is computed as $0.30000000000000004$, and SCIP accepts the point because the relative violation, about $5.6\times10^{-17}$, is below its feasibility tolerance $10^{-6}$. A feature that proves the bound $-1$ for the exact points of the stored model and publishes it to the solver would therefore contradict the accepted point $(1,1)$ with value $-2$.
+
+\subsection{Exact points and accepted points}
+\label{sec:numerical-safety-points}
+
+\begin{definition}\label{numerical-safety:def-points}
+The \emph{stored model} is the model as the solver holds it: its rows, variable bounds, integrality conditions and objective, with every coefficient a binary64 number. Each binary64 number is a dyadic rational, and \emph{exact arithmetic} computes with these rational values. A point is \emph{exactly feasible} if it satisfies every stored row, bound and integrality condition in exact arithmetic. A point is \emph{accepted} if the solver's own feasibility check accepts it. The \emph{covered set} of a published result is the set of points for which the result is proved.
+\end{definition}
+
+The theorems in the topic chapters are statements about the stored model, which can differ from the decimal data of the modeling source; the example of Section~\ref{sec:numerical-safety-example} shows a case in which the two models have different optima. An exactly feasible point need not be accepted, because the solver evaluates rows in floating point, and an accepted point need not be exactly feasible, because the check has a tolerance. The two solvers check points as follows.
+
+\paragraph{SCIP.} A linear row $\ell\leq a^{\mathsf T}x\leq r$ and a variable bound are checked with a relative comparison: the computed activity $\widehat g$ violates an upper side $b$ if $(\widehat g-b)/\max\{1,|\widehat g|,|b|\}$ exceeds the feasibility tolerance \texttt{numerics/feastol}~\cite{scip2026pubmisc}, and a lower side in the same way. A nonlinear row is checked with an absolute comparison of its computed violation against the same tolerance, and an integer variable is accepted when its distance to the nearest integer is at most the tolerance. Objective values are compared with an absolute tolerance, \texttt{numerics/epsilon}. The defaults are $10^{-6}$ and $10^{-9}$~\cite{scip2026parameters}, and the benchmark uses them. An optional rule for linear rows, \texttt{constraints/linear/checkrelmaxabs}, measures violations relative to the largest term of the row; it is off by default, and a chapter that admits it states the allowance it needs.
+
+\paragraph{Discopt.} Discopt accepts points on several routes with different tests. Its original-model verifier accepts a row violation of up to $10^{-6}\max\{1,|b|,\max_j|J_{j}x_j|\}$, where $J$ is the row's gradient, or less where a cap derived from the gradient is smaller; it accepts a bound violation of up to $10^{-6}+10^{-4}|b|$ for a bound $b$, and an integrality distance of up to $10^{-5}$. The verifier rounds integer variables before it checks rows. The tests inside the search tree use an absolute row tolerance of $10^{-4}$ and do not always round integer variables first. These are the defaults of the measured baseline.
+
+The covered set of a result that excludes points must contain every point that a route left enabled by the feature can accept. A chapter states which routes it covers and refuses on the others.
+
+\subsection{Allowances and the acceptance relaxation}
+\label{sec:numerical-safety-allowances}
+
+\begin{definition}\label{numerical-safety:def-allowance}
+An \emph{allowance} for a stored row $g(x)\leq b$ is a number $\varepsilon\geq0$ such that every accepted point satisfies the exact inequality $g(x)\leq b+\varepsilon$. An equality row has an allowance for each side, and a variable bound has one in the same sense. An \emph{integrality allowance} $\iota<1/2$ bounds the distance $|x_j-\operatorname{round}(x_j)|$ of every accepted point. The \emph{acceptance relaxation} of the stored model replaces every row and bound by the row or bound relaxed by its allowance, and every integrality condition by the condition that the distance to an integer is at most $\iota$.
+\end{definition}
+
+An allowance is a property of the solver's check and of how the solver computes the row, so it is derived from both. It is not the nominal feasibility tolerance. Two parts enter it: the threshold of the comparison and the floating-point error of the computed activity.
+
+The floating-point error follows from the standard model of binary64 arithmetic. In round-to-nearest mode each basic operation returns its exact result rounded to binary64~\cite{ieee2019standard}, so that $|\operatorname{fl}(z)-z|\leq u|z|+\eta$ with unit roundoff $u=2^{-53}$ and an absolute term $\eta$ that covers gradual underflow; $\eta=2^{-1074}$ is a safe choice. Without underflow, the rounding errors of $n$ operations along one path of a computation combine into a factor $1+\theta_n$ with $|\theta_n|\leq\gamma_n=nu/(1-nu)$, for $nu<1$. In particular, a computed sum $\widehat s$ of $x_1,\dots,x_m$ satisfies $|\widehat s-\sum_ix_i|\leq\gamma_{m-1}\sum_i|x_i|$~\cite{higham2002accuracy}. These bounds are applied to the stored expression in the order in which the solver evaluates it, and before any algebraic cancellation: in $(q+10^{16})-10^{16}$ the solver rounds $q+10^{16}$, so its error is of the order of $10^{16}u$ even though the expression simplifies to $q$. A fused multiply-add is counted as two operations.
+
+\begin{lemma}\label{numerical-safety:lem-relative}
+Let the computed activity $\widehat g$ of a row $g(x)\leq b$ satisfy $|\widehat g-g(x)|\leq\eta_g$, and let the check accept the point when $(\widehat g-b)/\max\{1,|\widehat g|,|b|\}\leq\tau$, where $0\leq\tau<1$. Then every accepted point satisfies
+\begin{equation}\label{numerical-safety:eq-relative}
+ g(x)\leq b+\frac{\tau\max\{1,|b|\}}{1-\tau}+\eta_g .
+\end{equation}
+An absolute check $\widehat g-b\leq\tau$ gives the allowance $\tau+\eta_g$.
+\end{lemma}
+
+\begin{proof}
+If $\widehat g\leq b$, the claim follows from $g(x)\leq\widehat g+\eta_g$. Otherwise $\widehat g-b>0$. If $|\widehat g|\leq\max\{1,|b|\}$, the check gives $\widehat g-b\leq\tau\max\{1,|b|\}$. If $|\widehat g|>\max\{1,|b|\}$, the check gives $\widehat g-b\leq\tau|\widehat g|\leq\tau(|b|+\widehat g-b)$, so $(1-\tau)(\widehat g-b)\leq\tau|b|$. In both cases $\widehat g-b\leq\tau\max\{1,|b|\}/(1-\tau)$, and adding $\eta_g$ proves~\eqref{numerical-safety:eq-relative}.
+\end{proof}
+
+The relative allowance grows with the side: for $b=100$ and $\tau=10^{-6}$ it is about $10^{-4}$. The comparison is itself computed in floating point, so the lemma is applied with $\tau$ replaced by an upper bound on the threshold that the computed comparison effectively uses. A chapter derives $\eta_g$ for the expressions it admits and refuses an expression for which it has no bound.
+
+When the exact residuals of a row at integral points are multiples of a fixed number, an allowance below that number cannot change the row's outcome at a rounded point. This is the usual way to recover exact combinatorial structure from an accepted point.
+
+\begin{lemma}\label{numerical-safety:lem-rounding}
+Let $a^{\mathsf T}y\leq b$ be a stored row in integer variables, and let $\delta>0$ be such that $a^{\mathsf T}z-b\in\delta\mathbb Z$ for every integral $z$; when $a$ and $b$ are integers, $\delta$ can be their greatest common divisor. If an accepted point $y$ satisfies $a^{\mathsf T}y\leq b+\varepsilon$ and $|y_j-\widehat y_j|\leq\iota_j$ for an integral $\widehat y$, and $\varepsilon+\sum_j|a_j|\iota_j<\delta$, then $a^{\mathsf T}\widehat y\leq b$.
+\end{lemma}
+
+\begin{proof}
+$a^{\mathsf T}\widehat y-b\leq a^{\mathsf T}y-b+\sum_j|a_j|\iota_j<\delta$, and the left side lies in $\delta\mathbb Z$, so it is at most zero.
+\end{proof}
+
+The lemma applies to both sides of an equality. For example, if the accepted point satisfies an assignment row $\sum_jy_j=1$ within the strict margin, then its rounded point selects exactly one variable. When the margin cannot be certified, the attempt refuses.
+
+\subsection{Point tests}
+\label{sec:numerical-safety-tests}
+
+A feature that accepts or excludes points by testing rows must agree with the solver's check. A row test therefore has three outcomes.
+\begin{enumerate}
+\item The point satisfies the row exactly. It may be accepted.
+\item The point violates the row by more than its allowance. It may be excluded.
+\item Otherwise the whole attempt refuses and changes nothing.
+\end{enumerate}
+Each outcome is decided in exact or outward-rounded arithmetic. A larger allowance than needed only causes more refusals. In the example of Section~\ref{sec:numerical-safety-example}, the residual $2^{-55}$ of $(1,1)$ is positive and far below the allowance of about $10^{-6}$, so a test that would exclude $(1,1)$ refuses instead.
+
+\subsection{Arithmetic of certificates}
+\label{sec:numerical-safety-arithmetic}
+
+A \emph{certificate} is the data from which a result is checked, such as multipliers, a branching cover or a witness point. Its check uses exact arithmetic or outward rounding, under the following rules.
+
+\paragraph{Exact arithmetic.} Stored binary64 values are read as their exact rational values. Exact integers and rationals have a declared size limit, for example a range in which checked 64-bit integer operations are exact, or a bit length for numerators and denominators. A value beyond the limit causes refusal. No coefficient is rounded to fit a structure and no coefficient is dropped as small.
+
+\paragraph{Outward rounding.} Binary64 arithmetic also offers rounding toward $+\infty$ and toward $-\infty$~\cite{ieee2019standard}. Interval arithmetic that rounds each lower endpoint down and each upper endpoint up returns intervals that contain the exact result of every operation, and hence of every expression evaluated with them~\cite{moore2009introduction}. A comparison is decided only if the enclosures do not overlap; otherwise the check falls back to exact arithmetic or refuses.
+
+\paragraph{Floating-point proposals.} Ordinary floating-point computations, such as a relaxation solve, an eigenvalue computation or a local search, only propose multipliers, points or orders. The certificate is then evaluated again in exact or outward arithmetic, so an error in the proposal can weaken the result or cause refusal but cannot make it invalid. A safe dual bound for a linear relaxation is a standard example: given finite bounds on the variables, approximate multipliers yield a rigorous bound once their residuals are bounded with directed rounding or interval arithmetic~\cite{neumaier2004safe,jansson2004rigorous}.
+
+\paragraph{Conversion to binary64.} An exact lower bound $m$ is published as the largest binary64 number at most $m$, found by an exact comparison; an upper bound is rounded up in the same way. If no finite binary64 number lies on the safe side, the attempt refuses. A bound is transported into the solver's objective units, through the solver's objective scale and offset, with the same outward rounding.
+
+\paragraph{Library functions.} The GNU C library does not aim for correctly rounded results of functions such as $\exp$, $\log$, $\sin$, $\cos$ and $\mathrm{pow}$. Its manual lists, for each function and architecture, the largest error that its test suite has exposed, and states that the true maximum is often not reached~\cite{gnu2024errors}. These figures are observations and not proved bounds. A certificate therefore either avoids library functions, for example by bounding a series with an explicit tail, by bracketing square roots with integer arithmetic, or by using a correctly rounded decimal library, or it states an explicit premise: an error bound for named functions on named platforms and library versions. A premise is checked against the running platform, and the attempt refuses on any other platform. A chapter states each premise it uses.
+
+\paragraph{Floating-point environment.} The error bounds above assume round-to-nearest mode, gradual underflow and no contraction of operations across rounding steps. A chapter that relies on them checks the mode at run time and refuses under flush-to-zero, denormals-are-zero or compiler settings that change the rounding.
+
+\subsection{What may be published}
+\label{sec:numerical-safety-publication}
+
+A result is published only in one of the following forms. Each form names its covered set and the condition under which it is published.
+
+\paragraph{Paid bound.} A \emph{paid bound} is a dual bound that holds for every accepted point: it is proved for the acceptance relaxation, and it also pays the error of the solver's evaluation of the objective, including the allowance of an objective epigraph row. A paid bound may be installed as a global dual bound, used to prune and passed to a continuing search. In the example of Section~\ref{sec:numerical-safety-example}, the acceptance relaxation of the row contains $(1,1)$, so the paid bound is $-2$.
+
+\paragraph{Optimum within objective-comparison precision.} A feature that proves the optimum may publish an objective bound $m$ without paying allowances. This is the only exception to the paid rule, and all of the following conditions must hold.
+\begin{enumerate}
+\item A checked certificate proves that every exactly feasible point of the stored model has objective at least $m$.
+\item A \emph{witness} is given: a rational point that satisfies the stored rows exactly and whose binary64 rounding, the point the solver stores, passes the solver's own check of the original model.
+\item The objective value $v$ of the stored witness satisfies $v-m\leq\epsilon_{\mathrm{obj}}$, where $\epsilon_{\mathrm{obj}}$ is the solver's absolute objective-comparison tolerance, at most $10^{-9}$. The inequality is verified in exact or outward-rounded arithmetic in the solver's objective units, including the transport of $m$ into those units. $\epsilon_{\mathrm{obj}}$ is never enlarged, and the feasibility tolerance does not enter this test.
+\item The bound is published only together with the stored witness, and only after checking that the solver closes the gap on it.
+\item The attempt refuses if the solver already holds an incumbent with value below $m-\epsilon_{\mathrm{obj}}$.
+\end{enumerate}
+The result is reported as optimal within objective-comparison precision. The solve ends on the witness, so the unpaid bound never prunes points in a continuing search, and the last condition covers accepted points that the solver found earlier. The result is the optimum of the stored model. Where binary64 storage removes points that the solver accepts, this optimum can be worse than the best accepted point: in the example of Section~\ref{sec:numerical-safety-example}, the exception publishes $-1$ with the witness $(1,0)$ unless the solver already holds $(1,1)$, in which case it refuses. If a method fixes all variables to an optimal point, the point is the witness and is stored before the fixing. A bound for a part of the model, a bound from an interrupted search and a derived row never use this exception: they are paid or they refuse.
+
+\paragraph{Infeasibility.} An infeasibility proof must cover every accepted point, so it is proved for the acceptance relaxation with a strict margin, for example a positive weighted sum of residuals after the allowances are subtracted. There is no exact-point exception. Before it reports infeasibility, and again immediately before it returns, the feature checks that the solver holds no incumbent and no previously validated feasible point of the same model; if one exists, it refuses. A failed search, an empty enumeration and an exhausted budget prove nothing.
+
+\paragraph{Derived rows.} A cut or another derived row is valid for every accepted point, so its validity proof is run on the acceptance relaxation. A row whose exact coefficients $a$ cannot be stored is exported with rounded coefficients $a'$ and the side moved by the rounding error. If $a^{\mathsf T}z\geq b$ holds on a set where $z_k\in[l_k,u_k]$, then $a'^{\mathsf T}z\geq b'$ holds there for any binary64 number
+\begin{equation}\label{numerical-safety:eq-cut}
+ b'\leq b+\sum_k\min\bigl\{(a'_k-a_k)l_k,\ (a'_k-a_k)u_k\bigr\},
+\end{equation}
+because $(a'_k-a_k)z_k$ is at least the smaller of its values at the two endpoints. The right side is computed exactly and rounded down.
+
+\paragraph{Reductions.} A fixing or bound tightening excludes points, so it is valid for every accepted point, or it fixes all variables to the witness of an optimum under the exception above. A reduction that keeps only one of several optima also needs the solver's permission for dual reductions.
+
+\paragraph{Feasible points.} A point that a feature offers to the solver as an incumbent goes through the solver's ordinary check. A point that is accepted only within tolerance may be offered in this way, but it is not a witness under the exception.
+
+\subsection{Incumbent guard, refusal and interruption}
+\label{sec:numerical-safety-guard}
+
+\paragraph{Incumbent guard.} Every accepted incumbent lies in the covered set of a paid bound, so a paid bound above an incumbent's value shows an error in the allowances. A feature compares its bound with every stored incumbent before it publishes and again immediately before it installs the bound, and refuses if the bound exceeds an incumbent; under the exception, it refuses if an incumbent lies below $m-\epsilon_{\mathrm{obj}}$. The bound is never capped at the incumbent, since capping would hide the contradiction. Where the solver can report later incumbents, the feature checks each of them against the published bound and reports a contradiction as a failure of the contract.
+
+\paragraph{Refusal.} A \emph{refusal} publishes nothing and leaves the solve as it would be without the feature: the model, the parameters and the solver's caches are unchanged. A refusal proves nothing about the model; in particular it is never a proof of infeasibility. Every condition above that cannot be verified, every arithmetic overflow or size limit, and every exhausted work or time limit leads to a refusal.
+
+\paragraph{Interruption.} An interrupted search publishes only what is complete. If every open region of an interrupted branch-and-bound search carries a paid bound, and every discarded region was discarded because its paid bound reached the pruning threshold, then the smallest of the open bounds and of the thresholds used is a paid bound for the whole model. A certificate checked before the interruption remains valid.
+
+\paragraph{Model space.} Allowances are derived for one representation of the model, either the original model or the presolved model in which the feature runs. A bound is valid only for the acceptance set of that representation. A restart that presolves the model again changes this set, so a bound derived before the restart is used after it only if its transport is proved.
