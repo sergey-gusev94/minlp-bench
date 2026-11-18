@@ -50,7 +50,7 @@ STAGES = {"presolve": "presolve", "root": "root", "separation": "separation", "p
           "tree": "tree", "separate-solve": "separate solve"}
 CLASSIFICATION_TEXT = ("statement", "precedent_note", "structure")
 # Topics by outcome, in chapter order within a Part.
-OUTCOME_GROUPS = ("On in both", "On in one", "Off", "Not merged")
+OUTCOME_GROUPS = ("On in all", "On in one", "Off", "Not merged")
 # The hand-written sections of a topic in the new layout, in chapter order.
 NEW_LAYOUT_SECTIONS = (("contribution", "Contribution"), ("priorwork", "Prior work"), ("method", "Method"),
                        ("implementation", "Implementation"))
@@ -387,10 +387,10 @@ def outcome_text(topic, topic_meta, outcomes):
 
 
 def outcome_group(topic, topic_meta, outcomes):
-    """The index in OUTCOME_GROUPS: on in both solvers, on in one, off, and not merged or not decided."""
+    """The index in OUTCOME_GROUPS: on in every declared solver, on in some, off, and not merged or not decided."""
     values = [outcomes.get((topic, s)) for s in solvers_of(topic_meta)]
     on = values.count("on")
-    return 0 if on >= 2 else 1 if on == 1 else 2 if "off" in values else 3
+    return 0 if values and on == len(values) else 1 if on else 2 if "off" in values else 3
 
 
 def glance_box(topic, topic_meta, outcomes):
@@ -537,8 +537,8 @@ def topic_summary(parts, metas, outcomes):
             "The columns SCIP and Discopt give the current outcome in each solver, and Ch.\\ the chapter. "
             "A question mark marks a field not yet classified, \\emph{no decision} a solver not yet decided, "
             "and a dash a solver the topic does not declare. "
-            "The second table counts the topics by primary mechanism and outcome. A topic is \\emph{on in both} when "
-            "it is on in SCIP and in Discopt, and \\emph{on in one} when it is on in exactly one solver. It is "
+            "The second table counts the topics by primary mechanism and outcome. A topic is \\emph{on in all} when "
+            "it is on in every solver it declares, and \\emph{on in one} when it is on in one of two. It is "
             "\\emph{off} when it is on in no solver and off in at least one. The remaining topics count as \\emph{not merged}: "
             "those not merged, those that failed a correctness check and those not yet decided. The chapters follow the same order within "
             "each Part.\n\n" + overview + "\n"

@@ -182,8 +182,8 @@ that can only return a bound is `certified-bound`, even if it searches internall
 ## Chapter list
 
 `generated/topics.tex` lists every topic folder with `meta.json`. Topics with a mechanism form one Part per
-primary mechanism, in the order of the table above. Within a Part, topics are ordered by outcome (on in both
-solvers, on in one, off, not merged or not yet decided), then by title. Topics without a mechanism follow in
+primary mechanism, in the order of the table above. Within a Part, topics are ordered by outcome (on in every
+solver the topic declares, on in one of two, off, not merged or not yet decided), then by title. Topics without a mechanism follow in
 a final Part, in the order of `topics/legacy-order.txt`, then any others by outcome and title. A topic
 leaves that Part when its `meta.json` gets a mechanism. Nothing else sets the order.
 
@@ -201,9 +201,10 @@ scope, structure, outcome per solver, chapter) and the count of topics by mechan
   bibliography comes before the appendices.
 - Keys: `firstauthorYEARfirstword`, lowercase ASCII (e.g. `dechter1999bucket`). Reuse a key already used by
   another topic when it is the same work, with an identical entry.
-- The style prints `doi` and `url`; for an arXiv entry whose only identifier is `eprint`, the generator adds
-  the arXiv URL. Other eprints need a `url`. Write each value in full, in braces or quotes: no `@string`
-  macros and no values joined with `#`.
+- The style prints `doi` and `url`, not `eprint`. For an arXiv entry whose only identifier is `eprint`, the
+  generator adds the arXiv URL; other eprints need a `url`.
+- The build rejects `@string` and `@preamble` entries and values joined with `#`. Write each value in full, in
+  braces or quotes.
 - Every entry is copied from the DOI record (Crossref), the publisher, arXiv, or the literature knowledge
   base's generated `~/repo/minlp-notes/literature/references.bib`, never typed from memory, and carries
   `doi`, `eprint` or `url`. Solver documentation and source code are `@manual` or `@misc` with `url` and

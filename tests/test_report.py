@@ -142,15 +142,20 @@ class ChapterTest(ReportCase):
         self.topic("b-off", "B", classification=reformulation)
         self.topic("a-off", "A", classification=reformulation)
         self.topic("cut", "Cut", classification={"mechanism": "cuts"})
+        self.topic("c-one", "C one", solvers=("scip", "discopt"), classification=reformulation)
+        self.topic("z-alone", "Z alone", classification=reformulation)
         self.topic("unlisted", "Unlisted")
         (self.report / "topics/legacy-order.txt").write_text("# comment\nlegacy\n")
         self.ledger(f"d,scip,feature,binary-products,,{'a' * 40},{'b' * 40},6,on,on,topics/new-layout-topic,",
                     f"d,scip,feature,b-off,,{'a' * 40},{'b' * 40},6,off,off,topics/b-off,",
-                    f"d,scip,feature,a-off,,{'a' * 40},{'b' * 40},6,off,off,topics/a-off,")
+                    f"d,scip,feature,a-off,,{'a' * 40},{'b' * 40},6,off,off,topics/a-off,",
+                    f"d,scip,feature,c-one,,{'a' * 40},{'b' * 40},6,on,on,topics/c-one,",
+                    f"d,discopt,feature,c-one,,{'a' * 40},{'b' * 40},6,off,off,topics/c-one,",
+                    f"d,scip,feature,z-alone,,{'a' * 40},{'b' * 40},6,on,on,topics/z-alone,")
         listing = (self.generate() / "topics.tex").read_text()
         order = re.findall(r"\\part\{([^}]*)\}|topic-([a-z-]+)\}", listing)
         self.assertEqual([part or topic for part, topic in order],
-                         ["Reformulation", "new-layout-topic", "a-off", "b-off", "Cutting planes", "cut",
+                         ["Reformulation", "new-layout-topic", "z-alone", "c-one", "a-off", "b-off", "Cutting planes", "cut",
                           "Other topics", "legacy", "unlisted"])
         for text in ("gone\n", "legacy\nlegacy\n"):
             (self.report / "topics/legacy-order.txt").write_text(text)
@@ -163,9 +168,9 @@ class ChapterTest(ReportCase):
                       r"Part of model & products of a binary and a bounded variable & on & -- & \ref{ch:new-layout-topic}",
                       summary)
         self.assertIn("legacy & ? & ? & ? & ? & ? & no decision & -- &", summary)
-        self.assertIn("Reformulation & 0 & 1 & 0 & 0 & 1", summary)
+        self.assertIn("Reformulation & 1 & 0 & 0 & 0 & 1", summary)
         self.assertIn("? & 0 & 0 & 0 & 1 & 1", summary)
-        self.assertIn("All topics & 0 & 1 & 0 & 1 & 2", summary)
+        self.assertIn("All topics & 1 & 0 & 0 & 1 & 2", summary)
 
 
 class BibliographyTest(ReportCase):
