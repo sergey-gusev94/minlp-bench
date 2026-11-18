@@ -29,9 +29,11 @@ sys.path.insert(0, str(ROOT))
 from bench import DATA, discopt_invocation, feature_columns, parse_features, parse_scip  # noqa: E402
 from tools.metrics import fnum, latest_decisions, tol  # noqa: E402
 
-# Witnesses were active in their recorded decision runs. They are checked with
+# Witnesses come from recorded decision runs; tests document the historical
+# location-allocation activity gap. Current checks require fresh action with
 # main defaults. Pre-emption requires an explicit, checked exception below.
 WITNESSES = {
+    "exclusive-region-points": ("p_ball_10b_5p_2d_h", "exclusive-region-points"),
     "binary-aliases": ("ising2_5-300_5555", "binaryaliases"),
     "boolean-lowreach": ("autocorr_bern20-03", "booleanlowreach"),
     "facility-lagrangian": ("supplychainr1_020306", "facility-lagrangian"),
@@ -41,6 +43,7 @@ WITNESSES = {
     "integer-energy": ("ball_mk4_10", "integerenergy"),
     "integer-quadratic": ("nvs10", "integerquadratic"),
     "log-space-monomials": ("cvxnonsep_nsig20", "logspace"),
+    "location-allocation": ("sfacloc2_4_80", "location-allocation"),
     "low-dimension-engine": ("kriging_peaks-red010", "low-dimension-engine"),
     "neighborhood-tours": ("tspn10", "neighborhoodtours"),
     "nuclear-root-bounds": ("nuclearva", "nuclear"),
@@ -48,6 +51,7 @@ WITNESSES = {
     "onehot-transport-floor": ("crossdock_15x7", "onehotfloor"),
     "option-zonotopes": ("rsyn0805m", "option-zonotopes"),
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
+    "pedigree-deep": ("pedigree_sim400", "pedigreedeep"),
     "pedigree-lifting": ("pedigree_ex485_2", "pedigreelift"),
     "polar-pair-cones": ("powerflow0009p", "polarpair"),
     "potts-elimination": ("graphpart_2g-0044-1601", "pottselimination"),
@@ -55,11 +59,13 @@ WITNESSES = {
     "rectangle-layouts": ("slay05m", "rectanglelayouts"),
     "reflection-rescue": ("autocorr_bern25-19", "reflectionrescue"),
     "shared-service-perspective": ("sssd15-04", "sharedservice"),
+    "shared-service-models": ("sssd12-05persp", "shared-service-models"),
     "termwise-convexity": ("chem", "termwiseconvexity"),
     "trim-loss-cells": ("tln2", "trim-loss-cells"),
 }
 
 DISCOPT_WITNESSES = {
+    "exclusive-region-points": ("p_ball_10b_5p_2d_h", "exclusive-region-points"),
     "allocation-projection": ("squfl010-080persp", "allocationprojection"),
     "binary-aliases": ("toroidal2g20_5555", "binary-aliases"),
     "boolean-exact": ("autocorr_bern20-03", "boolean-exact"),
@@ -79,6 +85,7 @@ DISCOPT_WITNESSES = {
     "nuclear-root-bounds": ("nuclearvd", "nuclear-root-bounds"),
     "onehot-transport-floor": ("qspp_0_10_0_1_10_1", "onehotfloor"),
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
+    "pedigree-deep": ("pedigree_sim400", "pedigree-deep"),
     "pedigree-lifting": ("pedigree_ex485", "pedigree-lifting"),
     "pump-floors": ("waterno2_01", "pumpfloors"),
     "rectangle-layouts": ("slay05h", "rectanglelayouts"),
@@ -178,15 +185,22 @@ def solve_scip(case, args):
         return dict(feature=name, instance=instance, marker=marker, passed=False, error=str(exc), log=str(log))
 
 
+# Witnesses whose feature budget is a share of the solve's time limit: run them at this limit
+# at least, so the check sees the budget a benchmark run gives (chordal-shor uses 10% of the
+# limit, capped at 5 s).
+MIN_TIME_LIMITS = {"chordal-shor": 60}
+
+
 def solve_discopt(case, args):
     name, instance, marker = case
     log = args.out / (name + ".log")
     record = args.out / (name + ".json")
     record.unlink(missing_ok=True)
+    limit = max(args.time_limit, MIN_TIME_LIMITS.get(name, 0))
     command, env, hard = discopt_invocation(args.binary, args.nl_dir / (instance + ".nl"),
-                                            args.time_limit, record, {"PYTHONUNBUFFERED": "1"})
+                                            limit, record, {"PYTHONUNBUFFERED": "1"})
     command = [str(Path.home() / "agent-tools/solver.sh"), str(hard), *command]
-    row = dict(feature=name, instance=instance, marker=marker, passed=False, log=str(log))
+    row = dict(feature=name, instance=instance, marker=marker, passed=False, log=str(log), time_limit=limit)
     exception = args.preemptions.get(name)
     if exception is not None:
         row["preemption"] = exception

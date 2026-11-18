@@ -1,0 +1,126 @@
+\subsection{Recognition and work limits common to both solvers}
+
+Both solvers read the complete scalar objective of the model as stored after the
+\texttt{.nl} import. They accept a private product-equality carrier or the correctly
+oriented private one-sided carrier of Lemma~\ref{ratio:one-sided} with a positive
+objective coefficient, and Discopt also accepts a quotient written directly in the
+objective, which SCIP's linear objective cannot hold. Division is recognized both as a
+quotient and as a product with exponent exactly $-1$, with the domain of the denominator
+kept. The denominator must be affine and nonconstant; a constant denominator gives an
+ordinary linear or convex objective. The oriented numerator must be affine or the
+production sum~\eqref{ratio:profit}, matched in full: every factor, child, coefficient,
+domain and sum. Extra nonlinear children, objective terms outside the ratio, other
+occurrences of the carrier and cancellation in carrier coefficients that cannot be
+traced to a single source term refuse. Only exact algebraic identities on the stored
+coefficients are normalized, and bounded integers with domain $\{0,1\}$ count as binaries
+whatever their declared type. No variable name, constraint name or instance name enters
+the test.
+
+The denominator bounds come from the declared box and at most twelve sweeps of affine
+propagation over the accepted rows (Appendix~\ref{app:ratio-objectives}); every retained
+coordinate needs a finite bound. Positivity is not sought by an LP that minimizes $D$, so
+\texttt{ex8\_3\_7} and \texttt{feedtray2}, whose propagated denominator floor is not
+positive, are refused even though such an LP might certify them. Unsupported side rows
+stay in the solver's model and are omitted only from the auxiliary LP.
+
+A scan of the source files of all 1609 benchmark models proposed nine candidates. The
+complete stored objective of \texttt{ex7\_2\_2} has an extra linear term outside the
+ratio, so both solvers refuse it; they admit the other eight: \texttt{milinfract},
+\texttt{csched1}, \texttt{csched1a}, \texttt{csched2}, \texttt{csched2a},
+\texttt{primary}, \texttt{st\_e32} and \texttt{super3t}. On the last three the
+homogenized bound gains little or nothing over the native bound; they stay in the
+affected set because the set is defined by structure. In Discopt the sum representation
+of \texttt{primary} is read as an ordinary scalar sum.
+
+The auxiliary LP starts with seventeen rational tangent anchors per production term and
+allows eight refinement rounds guided by the LP solution, so at most nine LPs. When a
+time and a count use the same column, both tangent coefficients are added to it.
+Recognition, construction, LP solves and verification share a deterministic work budget
+of eight million visits (one per expression node, row entry or arithmetic step that the
+attempt processes), 100000 simplex iterations and two million nonzeros, and coefficients
+are limited to 4096 bits. The remaining solve time is a safety cap for the whole attempt.
+A refusal leaves the solve unchanged, and a completed certificate survives a failed later
+refinement. The bound is a paid bound in the sense of
+Section~\ref{sec:numerical-safety-publication}, with the differences stated for each
+solver below; the allowances of each solver are derived in
+Appendix~\ref{app:ratio-objectives}.
+
+\subsection{SCIP}
+
+SCIP~\cite{hojny2025scip} computes the bound in a presolver's initialization, from the
+original rows and variables read before presolve, so the certificate covers the points
+that SCIP's checks of the original rows accept. SCIP's \texttt{.nl} reader stores a
+nonlinear objective as a free private carrier with $f-z\le0$ for minimization or
+$f-z\ge0$ for maximization, and stores divisions as products with exponent $-1$. A
+fixed variable that the reader adds to hold an objective constant gives a second nonzero
+objective coordinate, and this form is refused. The nondefault relative-to-largest-term
+check of linear rows is refused. The LP solves use SoPlex through SCIP's LP interface,
+and the safety deadline is at most one hour.
+
+The bound is published once, when the root node is first focused in the solving stage,
+as the root's local dual bound in original objective units. Publishing during presolve
+would be wrong: at that stage the baseline converts the published value as if it were
+in transformed units, which reverses a maximization bound and shifts an offset. A solve
+that ends before the root is focused publishes nothing. Before publication the bound is
+compared with the incumbent in original objective units, and with the stored local bound
+and the domain bound of the root (its pseudo objective value, which is not yet copied
+into the node at this point) in transformed minimization units. A bound that lies on the
+wrong side of the incumbent (above it in minimization, below it in maximization) by more
+than SCIP's objective-comparison tolerance, $10^{-9}$ by default, is refused and logged. The bound is published, and the feature counts as acting, only if it is stronger
+than both the local bound and the domain bound. A bound within $10^{-9}$ of the cutoff may
+let SCIP close the root itself; SCIP's ordinary stopping and node cutoff rules stay in
+charge. After a restart the saved bound remains in original units, without a new
+recognition or publication, and a new transformed problem clears the saved certificate.
+
+This differs from the common rules of Sections~\ref{sec:numerical-safety-points}
+and~\ref{sec:numerical-safety-guard} in four ways. A bound on the wrong side of the
+incumbent by at most $10^{-9}$ is published if it also improves both native bounds. The
+incumbent is not first checked by a covered route. The allowances cover the original rows
+only: presolve may
+upgrade or scale a row so that SCIP's checks in the transformed problem accept a point
+that violates the original row by more than its allowance, and the bound, which is
+installed in the tree, does not cover such points. Incumbents found after publication are
+not compared with the bound. SCIP's final check of the best solution in the original
+model, which can use a scaled tolerance, reports such a violation but changes nothing.
+
+\subsection{Discopt}
+
+Discopt~\cite{kitchin2026discopt} computes the bound in a separate step before its
+ordinary solve and combines it with the result afterwards. With the switch off the
+module is not imported. The native solve receives the original model and options,
+with the time already spent removed only on an admitted model. On \texttt{milinfract}
+the attempt uses about 94.5\% of the visit budget, so a somewhat larger representation
+of the same model could exhaust it and be refused. When the native solve returns, the
+certified bound replaces a missing, invalid or weaker native bound, and the gap is tested
+by Discopt's own rule against the native incumbent; the bound can thus certify the
+requested gap, by default an absolute gap of $10^{-6}$ or a relative gap of $10^{-4}$, and Discopt
+then reports the solve as optimal. It records the caller's gap tolerances, so that its
+final check of the reported solution judges this status under the same tolerances. The
+bound enters neither the search tree nor its pruning and creates no incumbent.
+
+A bound $B$ on the wrong side of the native incumbent $v$ (above it in minimization,
+below it in maximization) by more than Discopt's bound-inversion tolerance
+$\max\{10^{-5},10^{-8}\max(1,|B|,|v|)\}$ is refused and logged, and the native result is
+kept. The allowances cover Discopt's original-model verifier
+(Section~\ref{sec:numerical-safety-points}). This differs from the common rules in three
+ways. A bound on the wrong side of the incumbent within the bound-inversion tolerance is
+attached if it improves the native bound, and can close the gap; on \texttt{csched2} this
+tolerance is about $1.7\cdot10^{-3}$. The incumbent is not first checked by a covered
+route. Discopt's search tree also accepts incumbents with absolute row violations up to
+$10^{-4}$, which the allowances do not cover; the returned incumbent is the only one
+compared with the bound.
+
+The LP solves require Discopt's pivot-capped simplex backend; without it the feature
+refuses. Each call reserves its full remaining pivot grant. A call that ends optimal
+and reports a pivot count within its grant refunds the unused pivots; an optimal proposal
+that reports more pivots than its grant is refused, and every other call keeps the full
+grant charged and returns without recovery solves. The
+certificate uses Discopt's canonical binary64 expression tape and refuses if another
+evaluator is selected or if denominator coefficients cancel before normalization. It also
+refuses solve options other than the time limit, the gap tolerances, the thread count,
+the determinism flag and the node limit when they differ from their defaults; this
+includes an incumbent time extension that Discopt's preprocessing of the imported model
+supplies on some models outside the affected set. All eight affected models reach the
+feature in the benchmark profile, which runs one thread; a guard local to the calling
+thread keeps nested solves from repeating the recognition. On \texttt{super3t} the LP
+solve returns no usable dual and the feature publishes nothing.

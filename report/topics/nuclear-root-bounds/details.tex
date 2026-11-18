@@ -1,0 +1,512 @@
+\subsection{Tolerance-robust peaking bound}
+\label{nuclear-root-bounds:numerics}
+Only the peaking bound is published. The depletion theorem of
+Section~\ref{nuclear-root-bounds:app-depletion} is an exact-point result; its perturbed
+eigenvalue comparison is not derived for zero declared flux floors. Its values are not
+installed as variable bounds or used for cutoffs.
+
+\paragraph{Source acceptance and arithmetic.}
+The allowances are derived from the original stored rows and their original-space
+checkers: SCIP's relative linear and bound checks and absolute nonlinear check,
+and discopt's declared-bound, integrality, Jacobian-scaled and absolute row checks.
+They enclose every point accepted by those original checks, including unsnapped
+selectors. The gradient-distance cap can only reject points and is unnecessary here.
+This does not change SCIP's ordinary transformed-space solution checking. The
+original-to-presolved objective carrier must have unit scale and zero offset, so
+its global upper bound excludes no originally accepted point. A transformed point
+that fails the original checks need not be preserved. No assumption that arbitrary
+presolve transformations preserve residuals is made.
+
+Here is an explicit conversion to the row bands used below. Write a normalized
+witness as $P_r=\sum_m c_m x^m-b_r$ and its stored residual as $\sigma_rP_r$,
+$\sigma_r\ne0$. Let $B_r=\sum_m|c_m x^m|+|b_r|$. Capture also the
+\emph{uncancelled} expression majorant $A_r$, and certify coefficientwise
+$A_r\le M_r B_r+C_r$, $M_r,C_r\ge0$. This is a check on expressions, not just
+on their simplified coefficients. Refuse if their supports do not permit it.
+
+For supported sums, scalar products and squares, count the actual binary64
+operations, including residual subtraction and the derivative evaluation when
+used. A sum with $n$ terms counts at least $2n$ operations, and a fused multiply-add
+may conservatively count as two. Standard rounding error propagation gives
+\[
+ |\widehat{\sigma_rP_r}-\sigma_rP_r|\le g_r A_r+\omega_r,
+ \qquad g_r=\frac{D_r u}{1-D_r u},\quad u=2^{-53},\quad D_ru<1.
+\]
+$D_r$ bounds all operations on an expanded term's path; using the total count
+is conservative. Here is a direct construction that also pays underflow. For each
+node keep its nonnegative polynomial majorant $A$ and an error polynomial $F$ in
+$|x|$. Literal leaves have $F=0$. With $\eta=2^{-1074}$, addition and multiplication
+have the containing recurrences
+\begin{align*}
+ F_{+}&=F_1+F_2+u(A_1+A_2+F_1+F_2)+\eta,\\
+ F_{\times}&=A_1F_2+A_2F_1+F_1F_2
+                    +u(A_1+F_1)(A_2+F_2)+\eta.
+\end{align*}
+Subtraction uses the addition recurrence; a square uses the multiplication
+recurrence with the same operand twice. They follow directly from
+$|\operatorname{fl}(z)-z|\le u|z|+\eta$ and include error products.
+For the final node take the positive coefficient part of $F-g_rA_r$ and evaluate
+it with every coordinate equal to the largest finite binary64 value. This is an
+explicit $\omega_r$: the positive coefficient part dominates $F-g_rA_r$,
+and is monotone in every $|x_j|$. Thus $F\le g_rA_r+\omega_r$ on the entire
+finite-coordinate domain. Refuse if its computation or magnitude exceeds
+the budget. This calculation needs no prior fuel cap.
+The same construction for $x_j\widehat{\partial_j(\sigma_rP_r)}$ gives $g_{Jr},\omega_{Jr}$.
+It is a finite arithmetic calculation on the captured expression. Unsupported
+powers, evaluators with no such operation bound, overflow, nonfinite intermediate
+values, excessive majorants or work exhaustion refuse. No fixed epsilon replaces
+this calculation. Intermediate enclosures use the endpoint required by the
+inequality; the final upper bound is rounded upward.
+
+The native implementation uses a conservative specialization of these recurrences.
+It admits sums of scalar monomials of degree at most two, and refuses products
+of variable-dependent sums, squares, external evaluators and general powers.
+Every nonzero scalar literal and every uncancelled monomial coefficient is at
+least $2^{-500}$ in magnitude. Constant-only subprograms must evaluate exactly
+to a normal binary64 value (or zero). The captured product of all scalar
+amplification factors on any path, including reciprocal divisors, is $A_*\le10^{20}$.
+These checks prevent scalar-only underflow, including during scalar AD: any
+subproduct is bounded below by the checked monomial coefficient divided by
+$A_*$, hence remains normal. Underflow after a coordinate can be amplified by
+at most one remaining coordinate, since degree is at most two. The same holds
+for a derivative multiplied by its coordinate in the Jacobian scale.
+
+Let $E_r$ denote the unfolded expression visit count. Reserve
+$D_r=64(E_r+1)$ operations for value, scalar AD, weighted derivatives and row
+comparison. This exceeds the constant number of scalar operations per supported
+node; sums count each child occurrence, including repeated shared subtrees.
+Require $D_ru<1/8$. With $X_{\max}$ the largest finite binary64 value,
+$32\eta X_{\max}<2^{-45}$, so the recurrences are contained by
+\[
+ g_r=\operatorname{up}\frac{D_ru}{1-D_ru},\qquad
+ \omega_r=\operatorname{up}(D_r A_*2^{-45}).
+\]
+The factor 32 pays error products, summation and the weighted-derivative
+operations; $D_ru<1/8$ bounds their geometric rounding amplification by $8/7$.
+Use the same enclosing pair for value and Jacobian scale. This uniform allowance
+needs no fuel cap or coordinate box. Every rational comparison is exact;
+bound intermediates are enclosed upward or downward by decoding the resulting
+binary64 endpoint and checking its rational ordering. Overflow, nonfinite
+conversion, magnitude above $10^{20}$ or an unsupported runtime refuses.
+
+Let $v_r$ be a stored finite row side, and inflate comparison thresholds outward
+for their scalar arithmetic. For SCIP put
+$\varepsilon_{\rm cmp}\ge(\texttt{feastol}+\texttt{epsilon}+10^{-15})/(1-u)^8$.
+An absolute nonlinear check is contained by $a_r=\varepsilon_{\rm cmp}$, $b'_r=0$.
+For a linear check, including the optional zero-side maximum-term test,
+\[
+ a_r=\varepsilon_{\rm cmp}(1+|v_r|+2\omega_r),\qquad b'_r=2\varepsilon_{\rm cmp}(1+g_r)
+\]
+contains its allowance $a_r+b'_r A_r$: activity and the largest term are at most
+$(1+g_r)A_r+\omega_r$. This also contains the absolute linear-check option.
+Read the parameters; require $\varepsilon_{\rm cmp}<1/8$. In discopt let $t$ be an outward enlargement
+of \texttt{ABS\_TOL} ($10^{-6}$), and $t_a$ the largest absolute-check tolerance
+of the eligible route (default $10^{-4}$), both inflated by $(1-u)^{-8}$.
+Then a containing union is
+\[
+ a_r=t_a+t(1+|v_r|+\omega_{Jr}),\qquad
+ b'_r=2t(1+g_{Jr}).
+\]
+Indeed for degree at most two,
+$\max_j|x_j\partial_j(\sigma_rP_r)|\le2A_r$; the Jacobian-free fallback and
+the absolute checker are no looser than this union. User tolerances replace the
+defaults. A point with an overflowed or nonfinite row evaluation is outside the accepted
+source: SCIP must report the row value as invalid, and the eligible discopt
+evaluator/verifier must reject NaN and infinity. Confirm this runtime behavior
+for the selected backend; an evaluator that accepts a nonfinite row is ineligible.
+A finite error allowance above the magnitude cap $10^{20}$ also refuses.
+For the ordinary nuclear monomials only tiny constant or degree-one underflow
+remainders survive; an astronomical remainder is never considered usable.
+A route with an unknown larger threshold refuses, as does an unknown
+Jacobian evaluator. In either solver define
+\begin{equation}
+ \epsilon_r=\frac{a_r+\omega_r+(b'_r+g_r)C_r}{|\sigma_r|},\qquad
+ \tau_r=\frac{(b'_r+g_r)M_r}{|\sigma_r|}.
+ \label{nuclear-root-bounds:row-allowance}
+\end{equation}
+Triangle inequality proves the containing band
+$|P_r|\le\epsilon_r+\tau_r B_r$ for equalities, or
+$P_r\le\epsilon_r+\tau_r B_r$ for upper inequalities. Scaling a row changes
+these constants through its \emph{stored} expression and $|\sigma_r|$.
+All subsequent $\epsilon,\tau$ refer to these normalized bands. Require every
+used $\tau<1$.
+
+For a finite lower bound $l$, SCIP's relative comparison permits the containing
+slack $\delta(l)=\varepsilon_{\rm cmp}\max(1,|l|)/(1-\varepsilon_{\rm cmp})$; the upper-bound formula is the same.
+For discopt a containing bound, including threshold and endpoint rounding, is
+\[
+ \delta(l)=\frac{a_B+r_B|l|+4u\max(1,|l|)}{1-4u},
+ \qquad a_B=\texttt{ABS\_TOL},\quad r_B=\texttt{BOUND\_REL\_TOL}.
+\]
+Here the default relative coefficient is $10^{-4}$; enlarge the allowance if
+the route's absolute bound check is looser. These formulas give all physical lower floors and selector boxes.
+Require the binary box to lie inside $(-1/2,3/2)$, and use the solver's actual
+integrality distance $\iota<1/2$, enlarged for the check's scalar arithmetic
+(for binary coordinates, the parameter plus $8u$ is conservative: SCIP uses
+its feasibility tolerance and discopt uses \texttt{INT\_TOL}, default $10^{-5}$). Every selector has a unique rounded
+value $\widehat y\in\{0,1\}$ with $|y-\widehat y|\le\iota$.
+Snapped discopt points may use zero distance, but the bounds below remain valid
+for the larger unsnapped distance.
+
+For a continuous copy $x=y$ with normalized alias band
+$|x-y|\le\epsilon_A+\tau_A(|x|+|y|)$, $|y|\le1+\delta_y$ gives
+\begin{equation}
+ |x-y|\le\frac{\epsilon_A+2\tau_A(1+\delta_y)}{1-\tau_A},\qquad
+ |x-\widehat y|\le\rho_x:=\iota+
+        \frac{\epsilon_A+2\tau_A(1+\delta_y)}{1-\tau_A}.
+ \label{nuclear-root-bounds:alias-error}
+\end{equation}
+A direct selector has $\rho_y=\iota$. Copies are never silently exact.
+For each node or type-volume equation compute its band using the finite selector
+boxes. Add $\sum_j|c_j|\rho_j$ to enclose the residual after rounding.
+Require this sum to be strictly below the smallest positive spacing of
+$\sum_j c_j\widehat y_j-b$ (the rational gcd of coefficients and side is a
+conservative spacing). Then the rounded equation holds \emph{exactly}.
+Otherwise refuse. This proves one source per node and the exact type volumes
+for every accepted assignment, without changing its continuous coordinates.
+Selectors and alias roots within a node must be distinct, including the fresh
+selector and every F3 amount's selector.
+
+\paragraph{Power bounds before any fuel cap.}
+This step avoids assuming a finite fuel or flux box in order to prove that box.
+At each time let the peaking row have constants $\epsilon_{pi},\tau_{pi}$ and
+normalization constants $\epsilon_N,\tau_N$. Its actual product, of either sign,
+satisfies
+\[
+ p_i\le u_i:=\frac{(1+\tau_{pi})c_i+\epsilon_{pi}}{1-\tau_{pi}}.
+\]
+Let $P_+=\sum_iW_i\max(0,u_i)$ and set
+\[
+ N_-:=\max\left(0,\frac{(1+\tau_N)P_+-1+\epsilon_N+\tau_N}
+                              {1-\tau_N}\right),\quad
+ l_i=-N_-/W_i,\quad P_i=\max(|l_i|,|u_i|).
+\]
+To verify the lower bound, write positive and negative weighted power masses as
+$P,N$. Normalization gives
+$1-P+N\le\epsilon_N+\tau_N(1+P+N)$, so $N\le N_-$ since $P\le P_+$.
+Thus $l_i\le p_i\le u_i$ and $|p_i|\le P_i$ without a sign assumption on fuel
+or flux. An empty enclosing set refuses, rather than certifying infeasibility.
+
+\paragraph{Burn envelopes shared by F1 and F3.}
+Let $k_{it}\ge-\delta_k$ and $\phi_{it}\ge-\delta_\phi$, using maxima of the
+actual bound slacks. For a burn with constants $\epsilon_b,\tau_b$, put
+\[
+ q_{it}=\frac{1+\tau_b+a_{it}\delta_\phi}{1-\tau_b},\quad
+ e_{it}=\frac{\epsilon_b+\tau_b a_{it}P_{it}}{1-\tau_b},\quad
+ C_{it}=\frac{a_{it}(-l_{it})+\epsilon_b+
+                 \tau_b(\delta_k+a_{it}P_{it})}{1-\tau_b}.
+\]
+If both fuel values are nonnegative, $p_{it}\ge-\delta_\phi k_{it}$ yields
+$k_{i,t+1}\le q_{it}k_{it}+e_{it}$. If the preceding fuel is negative,
+$k_{i,t+1}\le C_{it}$ whenever the latter is positive. Negative fuel itself
+has absolute value at most $\delta_k$. Take
+$A=\max(K,\delta_k,\max_{it}C_{it})$. Use timewise maxima of $q_{it},e_{it}$
+and the recurrence $Q_0=1,E_0=0$,
+$Q_{t+1}=q_tQ_t$, $E_{t+1}=q_tE_t+e_t$.
+Since $q_t\ge1$, every time satisfies
+\begin{equation}
+ |k_{it}|\le Q_t\max(A,|k_{i0}|)+E_t.
+ \label{nuclear-root-bounds:burn-envelope}
+\end{equation}
+Write $q=Q_T\ge1$ and $E=E_T$; these also bound all earlier times.
+
+\paragraph{F1: explicit depth recursion and smallness test.}
+For a reload node define $R_i=\sum_\tau\rho_{i\tau}$, summing actual occurrences.
+For an average of predecessor type $g$ define
+$r_h=\sum_jV_j\rho_{jg}$. Use upper bounds over the respective rows, taking maxima over an empty
+collection as zero, and set
+\begin{align*}
+ \alpha_r&=\max_i\frac{\epsilon_{ri}}{1-\tau_{ri}},&
+ \beta_r&=\max_i\frac{2\tau_{ri}+(1+\tau_{ri})R_i}{1-\tau_{ri}},\\
+ \alpha_a&=\max_h\frac{\epsilon_{ah}}{1-\tau_{ah}},&
+ \beta_a&=\max_h\frac{2\tau_{ah}+(1+\tau_{ah})r_h}{1-\tau_{ah}}.
+\end{align*}
+Let $H_f=\max(A,\max_h|\kappa_h|)$ and $M_f=\max_{it}|k_{it}|$ at an arbitrary
+accepted point. Comparing its reload with the single rounded selection and
+absorbing the defining row's own residual gives a discrepancy at most
+$\alpha_r+\beta_r H_f$. Comparing an average with its rounded, unit-volume average
+gives discrepancy at most $\alpha_a+\beta_a M_f$. For example the latter error
+$d$ obeys
+$d\le\epsilon_a+\tau_a d+[2\tau_a+(1+\tau_a)r_h]M_f$;
+this proves the stated coefficient without assuming an upper bound on $\kappa$.
+Consequently $M_f\le c_fH_f+d_f$, where
+\[
+ c_f=q(1+\beta_r),\quad d_f=q\alpha_r+E,\quad
+ A_f=q\alpha_r+E+\alpha_a+\beta_a d_f,\quad
+ B_f=q\beta_r+\beta_a c_f,\quad J=\sum_{j=0}^{L-2}q^j.
+\]
+For $L=1$ set $J=0$. Along a predecessor edge,
+$\max(A,|\kappa_h|)\le q\max(A,|\kappa_{\pi(h)}|)+A_f+B_fH_f$,
+with a fresh predecessor bounded by $A$. This follows by applying
+\eqref{nuclear-root-bounds:burn-envelope} to nodes of that rounded type and
+then the two discrepancy bounds. At most $L-1$ old edges give
+$H_f\le q^{L-1}A+J(A_f+B_fH_f)$. Therefore require
+\begin{equation}
+ JB_f<1,\qquad
+ \overline H_f=\frac{q^{L-1}A+JA_f}{1-JB_f},\qquad
+ \overline K=c_f\overline H_f+d_f.
+ \label{nuclear-root-bounds:f1-tube}
+\end{equation}
+These are explicit uniform caps on the unbounded average and fuel variables.
+Failure of the smallness test refuses; exact acyclicity alone is insufficient.
+Off-support selectors pointing to later types are paid by $JB_f$.
+
+\paragraph{F2: explicit contraction with off-support donors.}
+Require the relaxed fuel lower bounds to be positive at every burn endpoint.
+Let $\underline\phi_{it}$ be the declared flux floor minus its bound slack;
+it may be negative at burns where no positive floor is available. Put
+\[
+ q_{it}^{(2)}=\frac{1+\tau_b-a_{it}\underline\phi_{it}}{1-\tau_b},\qquad
+ e_{it}^{(2)}=\frac{\epsilon_b+\tau_b a_{it}P_{it}}{1-\tau_b}.
+\]
+Require $q_{it}^{(2)}\ge0$. Rearranging the burn band gives
+$k_{i,t+1}\le q_{it}^{(2)}k_{it}+e_{it}^{(2)}$.
+Propagate each node separately and take $q_2=\max_i\prod_{t<T}q_{it}^{(2)}$,
+$E_2$ the largest propagated additive term. Only one burn with a positive flux
+floor per potential donor is needed in the exact limit; with tolerances the
+following stronger computed test decides.
+
+Let $\mathcal D$ be the nodes that occur as potential donors. Only these
+nodes enter the maxima defining $q_2,E_2$; partial-cycle fuel bounds still cover
+all nodes. An empty donor set needs only the fresh-reload case.
+The rounded node equation and $R_i=\rho_{f_i}+\sum_j\rho_{ij}$ give the
+absolute selector-mass bound $1+R_i$. There is also a tighter bound from the
+actual assignment row. With its constants $\epsilon_{Ai},\tau_{Ai}$ and
+negative selector slacks summing to $D_i$, set
+\[
+ S_i=\min\left(1+R_i,
+          \frac{1+\epsilon_{Ai}+\tau_{Ai}+2D_i}{1-\tau_{Ai}}+\Delta_i^{\rm copy}\right),\quad
+ g=\max_i\frac{(1+\tau_{ri})S_i}{1-\tau_{ri}},\quad
+ h=\max_i\frac{\epsilon_{ri}}{1-\tau_{ri}}.
+\]
+Indeed $\sum|y|\le\sum y+2D_i$ and the assignment band gives
+$(1-\tau_{Ai})\sum|y|\le1+\epsilon_{Ai}+\tau_{Ai}+2D_i$.
+Use declared negative slacks for direct selectors and the better of declared
+and alias-enclosed negative slacks for copies. This includes all off-support
+mass without paying its full integrality distance unnecessarily.
+The value $\Delta_i^{\rm copy}=0$ is valid when assignment and reload use the same
+actual selector occurrences. The implementation conservatively always takes
+$\Delta_i^{\rm copy}=2\sum_\tau\max(0,\rho_{i\tau}-\iota)$.
+Each copy differs from its binary root by at most $\rho-\iota$; triangle
+inequality therefore bounds the difference between assignment and reload
+absolute masses by $\Delta_i^{\rm copy}$. This pays for different continuous copies in the two
+rows. For direct selectors it is zero.
+For $M=\max_i k_{i0}$ the reload bands imply
+$M\le g\max(K,q_2 M+E_2)+h$. Require $gq_2<1$ and set
+\begin{equation}
+ \overline M=\max\left(gK+h,\frac{gE_2+h}{1-gq_2}\right),\qquad
+ \overline K=\max_{i,\,0\le t\le T}(Q_{it}^{(2)}\overline M+E_{it}^{(2)}).
+ \label{nuclear-root-bounds:f2-tube}
+\end{equation}
+Here $Q_{it}^{(2)},E_{it}^{(2)}$ are the per-node partial-cycle recurrence
+coefficients, including $Q_{i0}^{(2)}=1,E_{i0}^{(2)}=0$. Taking all times
+covers temporary growth before a donor's positive-loss burn. The two cases of
+the maximum prove the formula. Every off-support donor times
+unbounded terminal fuel is included in $R_i$ and hence in $gq_2$.
+No terminal fuel cap was assumed to establish contraction. If any test fails,
+refuse; there is no fallback to the exact-point $K$.
+
+\paragraph{F3: direct amount cap with distinct selectors.}
+For each amount's inequality $z\le K y$, use its own constants
+$\epsilon_z,\tau_z$ and its selector distance $\rho_z$. Define
+\[
+ \chi_z=\frac{1+\tau_z}{1-\tau_z},\qquad
+ d_z=\frac{K(1+\tau_z)\rho_z+\epsilon_z}{1-\tau_z}.
+\]
+For $z\ge0$, rearrangement gives $z\le K\chi_z\widehat y+d_z$;
+for $z<0$ this upper bound is automatic. Let $\delta_z$ be its negative bound
+slack and $\delta_f$ the fresh selector's negative slack. Distinct selectors in
+the exact rounded node equation imply
+$K f_i+\sum_jz_{ij}\le B_i:=K\max(1,\max_j\chi_{ij})+
+K\rho_{f_i}+\sum_jd_{ij}$. Since $|z|\le z+2\delta_z$ and
+$|f|\le f+2\delta_f$, a positive initial fuel satisfies
+\[
+ k_{i0}\le M_i:=
+ \frac{(1+\tau_{ri})B_i+\epsilon_{ri}+
+        2\tau_{ri}(K\delta_f+\sum_j\delta_{z_{ij}})}{1-\tau_{ri}}.
+\]
+A negative initial value already has magnitude at most $\delta_k$. Thus
+$\overline K=q\max(A,\max_i M_i)+E$ is a cap at every time. No donor-cycle
+or conservation assumption is used. If two amounts share a selector the proof
+fails: two amounts can each equal $K$ when that one selector equals one.
+The recognizer must reject this case before forming a selector-keyed dictionary.
+
+\paragraph{Fuel floor and finite flux, without a positive flux declaration.}
+For F2 and F3 use their relaxed declared positive fuel floors. F1 can derive
+one after \eqref{nuclear-root-bounds:f1-tube}. Put
+\[
+ d_r=\alpha_r+\beta_r\overline H_f,\quad
+ d_a=\alpha_a+\beta_a\overline K,\quad
+ Q_+=\sum_{t<T}\max_i\{a_{it}u_{it}+\epsilon_{bit}
+                     +\tau_{bit}(2\overline K+a_{it}P_{it})\}.
+\]
+Each actual burn loses at most its contribution to $Q_+$. Induction down the
+\emph{rounded} type graph, paying each reload and average discrepancy, gives
+$k_{it}\ge K-L(d_r+Q_+)-(L-1)d_a$ for every time, including $T$.
+Combine with the declared lower bounds and require a uniform $\ell>0$.
+Failure refuses the present native peaking adapter, even though its exact-point
+theorem needs no fuel floor. Now the actual terminal flux satisfies
+$-\delta_\phi\le\phi_i\le u_i/\ell$ and
+$p_i\ge-\overline K\delta_\phi$. This proves a finite flux box from zero
+\emph{declared} flux floors, without a Perron or positive-flux argument.
+
+\paragraph{Explicit terminal allowances and publication.}
+Tighten the outer product box with
+$l_i\leftarrow\max(l_i,-\overline K\delta_\phi)$ and put
+$P_i=\max(|l_i|,|u_i|)$,
+$\eta_N=\epsilon_N+\tau_N(1+\sum_iW_iP_i)$ and $n_\pm=1\pm\eta_N$.
+Let
+\[
+ \overline{\mathcal P}=\{p:l\le p\le u,\ n_-\le W_T^{\mathsf T}p\le n_+\},
+ \quad \Phi_i=\max(\delta_\phi,|u_i|/\ell),\quad
+ C_i=\sum_jG_{ijT}P_j.
+\]
+The eigen row's balanced band implies, for $\lambda_T\ge0$,
+\[
+ \lambda_T\phi_i\le(G_Tp)_i+e_{0i}+\lambda_T e_{1i},\qquad
+ e_{0i}=\epsilon_{ei}+\tau_{ei}C_i,\quad e_{1i}=\tau_{ei}\Phi_i.
+\]
+This pays $|\lambda_T\phi_i|\le\lambda_T\Phi_i$ without first bounding
+$\lambda_T$. For $y\ge0$ define
+\[
+ e=\sum_i y_i e_{0i},\qquad
+ s=(\overline K+\delta_k)\delta_\phi\sum_i y_i
+                         +\overline K\sum_i y_i e_{1i}.
+\]
+Indeed $p_i-\overline K\phi_i=(k_i-\overline K)\phi_i$ is at most
+$(\overline K+\delta_k)\delta_\phi$, with no upper flux assumption needed
+for that inequality. Multiplication by $\lambda_T y_i$ and summation now give
+$\lambda_T(y^{\mathsf T}p-s)\le\overline K(y^{\mathsf T}G_Tp+e)$.
+Consequently require $\overline K\ge0$, $U\ge0$,
+\begin{equation}
+ \min_{p\in\overline{\mathcal P}}y^{\mathsf T}p>s,\qquad
+ \max_{p\in\overline{\mathcal P}}
+      (\overline K G_T^{\mathsf T}y-Uy)^{\mathsf T}p+\overline K e+Us\le0.
+ \label{nuclear-root-bounds:robust-peak}
+\end{equation}
+Subtracting $U(y^{\mathsf T}p-s)$ proves $\lambda_T\le U$.
+For $\lambda_T<0$ the nonnegative bound is automatic. This completes the
+allowances per formulation.
+The signed box-and-mass extrema are continuous knapsacks: shift by $l$, sort
+ratios, and optimize over the permitted mass interval. Enclose the extrema;
+a lower endpoint must prove the strict denominator reserve, while an upper
+endpoint must prove the support inequality. A nonfinite value, nonpositive
+reserve, ambiguous ordering not resolved by enclosure, bound conflict inside
+the acceptance band, failed contraction or lattice test, or an unsupported
+native acceptance path refuses without modifying the model.
+
+Every point or assignment row test has three outcomes: exact satisfaction may
+be accepted, violation beyond the native allowance may be excluded, and an
+intermediate result refuses the whole attempt. Tightening uses the containing
+bound above; it never installs the unprotected exact-point cap after a refusal.
+
+\subsection{Exact objective in Discopt}
+For discopt the evaluator program must itself compute the objective $-\lambda_T$ exactly: sign flips,
+literal unit factors or divisors and literal zero additions may surround the
+single carrier. Polynomial cancellation alone is insufficient; for example,
+$(10^{20}\lambda+\lambda)-10^{20}\lambda-2\lambda$ has coefficient $-1$
+but its native evaluation can equal $-2\lambda$. Such an objective refuses.
+SCIP's original linear objective stores the single coefficient $-1$ directly.
+
+\subsection{Depletion bound for exactly feasible points}
+\label{nuclear-root-bounds:app-depletion}
+This bound needs all physical rows, positive fuel and irreducible $G_t$.
+The extra reload premise is the following identity at every feasible assignment:
+\begin{equation}
+ k_0=K f+Rk_T,\quad R\ge0,\quad R\boldsymbol1=\boldsymbol1-f,
+ \quad 0\le f\le1,\quad V^{\mathsf T}R\le V^{\mathsf T},
+ \quad V^{\mathsf T}f=F>0.
+ \label{nuclear-root-bounds:conservation}
+\end{equation}
+Here $R$ and $f$ may depend on the retained selectors, but $F$ is fixed data.
+In F2 use its donor matrix. In F1 use
+$f_i=\sum_{g\in\mathcal F}y_{ig}$ and
+$R_{ij}=\sum_{h\in\mathcal H}y_{ih}V_jy_{j,\pi(h)}$.
+The node and type-volume rows give the row sums and
+\[
+ \sum_iV_i R_{ij}=V_j\sum_{h\in\mathcal H}y_{j,\pi(h)}\le V_j.
+\]
+The last inequality requires injective predecessors and one type per node;
+$F=|\mathcal F|$. F3 does not meet this premise, so depletion is refused there.
+
+Assume positive fuel lower bounds $\ell_{it}$ for every $i$ and $0\le t<T$, and
+$\theta_{it}=a_{it}c_{it}/\ell_{it}<1$. Write
+\begin{align*}
+ B&=V^{\mathsf T}(k_0-k_T),&
+ b&=\sum_{t<T}\min_i\frac{V_i a_{it}}{W_{it}},\\
+ C(x)&=1+\frac{x}{2(1-x)},&
+ w_{it}&=V_i a_{it}C(\theta_{it}),& h_t&=G_t^{\mathsf T}w_t.
+\end{align*}
+Acquire $D_t\ge\max\{h_t^{\mathsf T}p:0\le p\le c_t,
+W_t^{\mathsf T}p=1\}$ by the same knapsack calculation, and constants
+$\Gamma_t>0$ such that $\lambda_t\ge\lambda_T/\Gamma_t$ for $t<T$.
+The ratio conditions imply $k_{iT}\ge(1-\theta_{i,T-1})k_{i,T-1}>0$,
+so terminal positivity is also covered. Require $0<b<KF$ and let
+$S=\sum_{t<T}\Gamma_tD_t$.
+\begin{theorem}\label{nuclear-root-bounds:depletion}
+Under these assumptions,
+\begin{equation}
+ \lambda_T\le \frac{S}{F\log(K/(K-b/F))}.
+ \label{nuclear-root-bounds:log-bound}
+\end{equation}
+For $z=b/(KF)\in(0,1)$ every integer $m\ge1$ gives the rational certificate
+\begin{equation}
+ \lambda_T\le U_D:=\frac{S}{F\sum_{q=1}^{m}z^q/q}.
+ \label{nuclear-root-bounds:rational-bound}
+\end{equation}
+\end{theorem}
+\begin{proof}
+Summing all burns against $V$ and applying each normalization gives $B\ge b$.
+Set $d^{\mathsf T}=V^{\mathsf T}-V^{\mathsf T}R\ge0$. Conservation implies
+$\sum_jd_j=F$ and $d^{\mathsf T}k_T=KF-B$. Positive terminal fuel gives
+$0<B<KF$. Concavity of logarithm applied to each reload row gives
+\[
+ E:=\sum_iV_i\log(k_{i0}/k_{iT})
+ \ge F\log K-\sum_jd_j\log k_{jT}
+ \ge F\log\frac{K}{K-B/F}
+ \ge F\log\frac{K}{K-b/F}>0.
+\]
+The second inequality is Jensen's inequality with weights $d_j/F$.
+
+For $0\le x\le\theta<1$, the logarithm series gives
+$-\log(1-x)\le x[1+x/(2(1-x))]\le C(\theta)x$.
+Apply this to $x=a_{it}\phi_{it}\le\theta_{it}$ in every burn. Telescoping and
+the eigen equations give
+\[
+ E\le\sum_{t<T}w_t^{\mathsf T}\phi_t
+   =\sum_{t<T}\frac{h_t^{\mathsf T}p_t}{\lambda_t}
+   \le\frac{S}{\lambda_T}.
+\]
+Combining the two estimates proves \eqref{nuclear-root-bounds:log-bound}.
+Finally $-\log(1-z)\ge\sum_{q=1}^m z^q/q>0$ proves the rational bound.
+\end{proof}
+For an exact-point calculation one can use $m=32$ without evaluating logarithms.
+Round $z$ downward and evaluate every positive term and their sum with a lower
+interval endpoint; this encloses the denominator below without large exact
+powers. Enclose every $D_t$, $\Gamma_t$ and the numerator above, each fuel
+floor and the denominator below, and each error debit above. A zero or
+unproved denominator refuses. These rounding rules do not complete a tolerance-robust
+depletion bound, and the solvers do not publish it. A shorter universal alternative is the denominator
+$2b/(2K-b/F)$, since $\log x\ge2(x-1)/(x+1)$ for $x\ge1$.
+The latter inequality follows by differentiation; the derivative of the difference
+is $(x-1)^2/[x(x+1)^2]\ge0$, and the difference is zero at one.
+
+\paragraph{Eigenvalue comparison.}
+For positive fuel and irreducible $G_t$, normalization makes the nonnegative
+flux vector nonzero. Irreducibility then forces every component positive, so
+its eigenvalue is the positive Perron root of $G_t\operatorname{diag}(k_t)$.
+With common $G$, componentwise fuel depletion and Perron monotonicity give
+$\lambda_t\ge\lambda_T$, hence $\Gamma_t=1$. More generally it suffices to
+verify $G_T\le\Gamma_tG_t$ entry by entry: then
+$G_T\operatorname{diag}(k_T)\le\Gamma_tG_t\operatorname{diag}(k_t)$.
+A missing positive support entry refuses that comparison. These checks are
+additional to the terminal peaking gate; a reducible matrix or zero fuel may
+select a smaller eigenvalue, so mere nonnegative eigenvectors do not justify
+this step.
+
+A conservation-free exact estimate, $E\ge B/K$, also follows from
+$\log(k_0/k_T)\ge(k_0-k_T)/K$ for $0<k_T\le k_0\le K$.
+The scalar inequality follows by integrating $1/x\ge1/K$ between $k_T$
+and $k_0$. It can be considered for F3 but is weaker than the conservative-reload estimate
+and does not improve the peaking certificates on the checked models. The solvers do not
+publish it either; it also needs a tolerance-robust burn and eigenvalue comparison.

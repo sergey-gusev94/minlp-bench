@@ -1,98 +1,155 @@
-\section{What the method does and why it should help}
+\subsection{Model class and resource normalization}
 
-A Boolean polynomial with a small separator can be optimized exactly by dynamic programming over the separator. A signed resource row breaks the plain version of this idea: two partial assignments with the same separator bits can leave different totals for the remaining variables. The method therefore keeps the resource total in the state and computes the constrained optimum directly. The unconstrained minimum plus some feasible point would not prove it.
-
-This turns a nonconvex search into a table computation whose size is at most the number of separator assignments times the number of possible totals. It should help on small pure binary polynomial models with one low-span integer resource row and a narrow interaction graph. Only models with at most 64 Boolean variables, one resource row, degree at most four and separator width at most eleven are in scope.
-
-\section{Mathematics}
-
-\subsection{Problem and resource normalization}
-
-The finite problem is
+The method solves
 \begin{equation}\label{count-frontier:problem}
  B=\min\Bigl\{f(x):x\in\{0,1\}^n,\ L\leq\sum_iw_ix_i\leq U\Bigr\},\qquad f(x)=c_0+\sum_{\varnothing\neq T}c_T\prod_{j\in T}x_j,
 \end{equation}
-with integer costs and signed integer weights, not all zero. For an integer row $\ell\leq\sum_iq_ix_i\leq u$ with $g=\gcd_i|q_i|>0$, put $w_i=q_i/g$, $L=\lceil\ell/g\rceil$ and $U=\lfloor u/g\rfloor$. This is exact because $\sum_iw_ix_i$ is integral. An infinite side is replaced by the extreme value over the box. Let $W=\sum_i|w_i|$. For a set $A$ of charged variables, the possible totals lie in
+with integer costs $c_T$, monomials $T$ of at most four variables, and signed integer
+weights $w_i$, not all zero. An integer row $\ell\leq\sum_iq_ix_i\leq u$ with
+$g=\gcd_i|q_i|>0$ is brought to this form by $w_i=q_i/g$, $L=\lceil\ell/g\rceil$ and
+$U=\lfloor u/g\rfloor$. This is exact because $\sum_iw_ix_i$ is integral. An infinite
+side is replaced by the extreme value over the box. Let $W=\sum_i|w_i|$ be the weight sum
+of the normalized row. For a set $A$
+of variables, the possible totals lie in
 \[
- I(A)=\Bigl[\sum_{i\in A}\min(0,w_i),\ \sum_{i\in A}\max(0,w_i)\Bigr]\cap\mathbb Z.
+ I(A)=\Bigl[\sum_{i\in A}\min(0,w_i),\ \sum_{i\in A}\max(0,w_i)\Bigr]\cap\mathbb Z,
 \]
-Every partial table keeps this complete range, marking unreachable cells with $+\infty$. The interval $[L,U]$ is applied only after all variables are combined. With weights $(-2,2)$ and required total zero, a prefix can have total $-2$, so clipping it to the final interval would lose a feasible completion.
+a range of at most $W+1$ integers.
+
+The idea is that of nonserial dynamic programming. Without the row, two partial
+assignments that agree on the variables still shared with later monomials have the same
+best completion, so only the cheapest of them needs to be kept. With the row, they can
+leave different totals for the remaining variables. The method therefore adds the
+resource total of the processed variables to the state, and it applies $[L,U]$ only
+after all variables are combined. Every partial table keeps the complete range $I(A)$
+and marks unreachable cells with $+\infty$. With weights $(-2,2)$ and required total
+zero, the partial assignment $x_0=1$ has total $-2$, so clipping it to the final
+interval would lose the feasible completion $x_1=1$.
 
 \paragraph{Objective carriers.}
-Let the transformed minimization objective be an offset plus $cz$, where $z$ is a continuous carrier appearing only linearly in $L'\leq p(x)+az\leq U'$, with $a,c\in\{-1,1\}$. Take $s=L'$ if $ca>0$ and $s=U'$ if $ca<0$, with $s$ finite. Since $cz=(ca)(az)$, the row gives $cz\geq f(x):=ca(s-p(x))$, because for $ca=1$ the lower side gives $az\geq L'-p(x)$, and for $ca=-1$ the upper side gives $az\leq U'-p(x)$. The minimum of $f$ under the resource row is a valid lower bound on $cz$. At a minimizer, $z=cB$ meets the row at $s$.
+Solvers often state a polynomial objective through a continuous variable. Let the
+minimization objective be a constant $k$ plus $cz$, where $z$ is a continuous carrier
+that appears in exactly one row, linearly, as $L'\leq p(x)+az\leq U'$, with $a,c\in\{-1,1\}$. Take
+$s=L'$ if $ca>0$ and $s=U'$ if $ca<0$, with $s$ finite. Since $cz=(ca)(az)$, the row
+gives $cz\geq f(x):=ca(s-p(x))$: for $ca=1$ the lower side gives $az\geq L'-p(x)$, and for
+$ca=-1$ the upper side gives $az\leq U'-p(x)$. The minimum $B$ of $f$ under the resource
+row is therefore a lower bound on $cz$, and $k+B$ is a lower bound on the objective. At a
+minimizer $x^*$ the carrier value $z=cB$ meets the row at $s$. If $cB$ also lies within
+the bounds of $z$, then $(x^*,cB)$ is feasible and attains $k+B$; Discopt requires a free
+carrier, and SCIP checks these bounds.
 
 \subsection{Natural-order frontier}
 
-Discopt uses the variable order $x_0,\dots,x_{n-1}$. A monomial is charged at its largest index. After stage $i$, the live frontier is
+The first variant processes the variables in the order $x_0,\dots,x_{n-1}$. A monomial
+is charged at its largest index. After stage $i$, the \emph{frontier} is the set of
+processed variables that some later monomial still needs,
 \[
  F_i=\{j\leq i:\text{ some monomial contains $j$ and has largest index above $i$}\},\qquad F_{-1}=\varnothing.
 \]
-Define
+For a frontier assignment $s$ and a total $t$, define
 \[
  M_i(s,t)=\min\Bigl\{c_0+\sum_{T:\max T\leq i}c_T\prod_{j\in T}x_j:\ x_0,\dots,x_i\in\{0,1\},\ x|_{F_i}=s,\ \sum_{j\leq i}w_jx_j=t\Bigr\}.
 \]
-The total $t$ counts every introduced variable, including those that have left the frontier.
+The total $t$ counts every processed variable, including those that have left the
+frontier.
 
 \begin{theorem}[Natural-order recurrence]\label{count-frontier:natural}
-Start with $M_{-1}(\varnothing,0)=c_0$ and all other cells at $+\infty$. For each finite cell $M_{i-1}(s,t)$ and bit $b$, let $y$ be the assignment on $F_{i-1}\cup\{i\}$ that extends $s$ with $y_i=b$, and update
+Start with $M_{-1}(\varnothing,0)=c_0$ and all other cells at $+\infty$. For each finite
+cell $M_{i-1}(s,t)$ and bit $b$, let $y$ be the assignment on $F_{i-1}\cup\{i\}$ that
+extends $s$ with $y_i=b$, and update
 \[
  M_i(y|_{F_i},t+w_ib)\leftarrow\min\Bigl\{M_i(y|_{F_i},t+w_ib),\ M_{i-1}(s,t)+\sum_{T:\max T=i}c_T\prod_{j\in T}y_j\Bigr\}.
 \]
-Then the table invariant holds at every stage, and $B=\min_{t\in[L,U]\cap\mathbb Z}M_{n-1}(\varnothing,t)$.
+Then every table $M_i$ produced by these updates equals the function defined above, and
+$B=\min_{t\in[L,U]\cap\mathbb Z}M_{n-1}(\varnothing,t)$.
 \end{theorem}
 
 \begin{proof}
-Each earlier variable in a monomial ending at $i$ lies in $F_{i-1}$, so the local cost is known. Each bit contributes its weight once. A bit leaving the frontier occurs in no later monomial, and its resource effect is already in $t$. So prefixes with the same frontier assignment and total have identical completions, and keeping the cheapest loses nothing. Induction on $i$ gives the invariant. The final frontier is empty.
+Each earlier variable in a monomial ending at $i$ lies in $F_{i-1}$, so the local cost
+is known. Each bit contributes its weight once. A bit leaving the frontier occurs in no
+later monomial, and its resource effect is already in $t$. So prefixes with the same
+frontier assignment and total have identical completions, and keeping the cheapest
+loses nothing. Induction on $i$ gives the claim for every table. The final frontier is
+empty.
 \end{proof}
 
-Each finite cell carries a packed 64-bit prefix witness. A strictly improving transition copies its predecessor's witness and sets the new bit. The same induction shows that every witness attains its cell's cost and total. Ties may keep either witness.
+Each finite cell carries a packed 64-bit prefix witness. A strictly improving update
+copies its predecessor's witness and sets the new bit. The same induction shows that
+every witness attains its cell's cost and total. Ties may keep either witness.
 
-\subsection{Elimination tree with forgotten-subtree totals}
+\subsection{Elimination tree with subtree totals}
 
-SCIP joins every pair of variables sharing a monomial and eliminates variables by a deterministic min-fill rule, with ties broken by degree and index. Before a variable is removed, its remaining neighbors are completed to a clique. Let $S_v$ be the remaining neighbors of $v$ at that moment. The parent of $v$ is the member of $S_v$ eliminated first. An empty separator attaches $v$ to a virtual root.
+The second variant uses an elimination order chosen for the interaction graph, which
+joins every pair of variables sharing a monomial. Variables are eliminated by the
+min-fill rule, with ties broken by degree and then by index. Before a variable is
+removed, its remaining neighbors are completed to a clique. Let $S_v$, the
+\emph{separator} of $v$, be the remaining neighbors of $v$ at that moment. The parent of
+$v$ is the member of $S_v$ eliminated first. A variable with an empty separator is
+attached to a virtual root.
 
 \begin{lemma}[Parent bag]\label{count-frontier:bag}
 If $h$ is a child of $v$, then $S_h\subseteq\{v\}\cup S_v$.
 \end{lemma}
 
 \begin{proof}
-Since $v$ is the first eliminated member of $S_h$, the other members remain when $v$ is eliminated. The clique added at $h$ makes them adjacent to $v$, so they belong to $S_v$.
+Since $v$ is the first eliminated member of $S_h$, the other members remain when $v$ is
+eliminated. The clique added at $h$ makes them adjacent to $v$, so they belong to $S_v$.
 \end{proof}
 
-Assign each nonconstant monomial to its earliest eliminated variable; the other variables of the monomial lie in that owner's separator. Let $V_v$ be the variables eliminated in the subtree at $v$. Child subtrees have disjoint variable sets, and separator variables lie outside the subtree being conditioned. For a separator assignment $s_v$ and total $t$, define
+Assign each nonconstant monomial to its earliest eliminated variable, its \emph{owner};
+the other variables of the monomial lie in the owner's separator. Let $V_v$ be the
+variables eliminated in the subtree at $v$. Child subtrees have disjoint variable sets,
+and separator variables lie outside the subtree being conditioned. For a separator
+assignment $s_v$ and a total $t$, define
 \[
  M_v(s_v,t)=\min\Bigl\{\sum_{T:\,\mathrm{owner}(T)\in V_v}c_T\prod_{i\in T}x_i:\ x|_{S_v}=s_v,\ \sum_{i\in V_v}w_ix_i=t\Bigr\}.
 \]
-Here the total counts only forgotten subtree variables, unlike the natural-order table. The constant $c_0$ is excluded.
+Unlike the natural-order table, the total counts only the variables of the subtree,
+which the elimination has already removed. The constant $c_0$ is excluded.
 
 \begin{theorem}[Tree recurrence]\label{count-frontier:tree}
-For a bag assignment $(s_v,b)$ with $b=x_v$, let $\lambda_v(s_v,b)$ be the sum of the terms owned by $v$, and let $P_0(t)=\lambda_v(s_v,b)$ for $t=w_vb$ and $+\infty$ otherwise. For each child $h$ apply the complete signed min-plus convolution
+For a bag assignment $(s_v,b)$ with $b=x_v$, let $\lambda_v(s_v,b)$ be the sum of the
+terms owned by $v$, and let $P_0(t)=\lambda_v(s_v,b)$ for $t=w_vb$ and $+\infty$
+otherwise. For each child $h$ apply the complete signed min-plus convolution
 \[
  P_{\mathrm{next}}(t)=\min_{r+q=t}\bigl\{P_{\mathrm{prev}}(r)+M_h((s_v,b)|_{S_h},q)\bigr\}.
 \]
-Minimizing the final profile over $b$ gives $M_v(s_v,t)$. If $R(t)$ is the convolution of all root-component messages with the point mass of value $c_0$ at $t=0$, then $B=\min_{t\in[L,U]\cap\mathbb Z}R(t)$.
+Minimizing the final profile over $b$ gives $M_v(s_v,t)$. If $R(t)$ is the convolution
+of all messages of the root's children with the point mass of value $c_0$ at $t=0$, then
+$B=\min_{t\in[L,U]\cap\mathbb Z}R(t)$.
 \end{theorem}
 
 \begin{proof}
-Lemma~\ref{count-frontier:bag} makes each projection to $S_h$ defined. Variables of different child subtrees share no monomial: if they did, the one eliminated first would have the other in its separator, and Lemma~\ref{count-frontier:bag} applied along its parent chain would make the other its ancestor. Conditional on the bag, the subtrees therefore interact only through the sum of their totals. Disjointness means no weight or term is counted twice, and considering every split $r+q=t$ gives the invariant by induction up the tree. Early components may have totals that later components cancel, so intermediate profiles keep their complete ranges.
+Lemma~\ref{count-frontier:bag} makes each projection to $S_h$ defined. Variables of
+different child subtrees share no monomial: if they did, the one eliminated first would
+have the other in its separator, and Lemma~\ref{count-frontier:bag} applied along its
+parent chain would make the other its ancestor. Conditional on the bag, the subtrees
+therefore interact only through the sum of their totals. Disjointness means no weight or
+term is counted twice, and considering every split $r+q=t$ gives the claim by induction
+up the tree. Early components may have totals that later components cancel, so
+intermediate profiles keep their complete ranges.
 \end{proof}
 
-For traceback, every output cell stores a minimizing bit $b$, and every convolution layer stores a minimizing child total per bag and prefix total. Reversing the layers splits a total among the own bit and the children, and recursion sets every bit once.
+For traceback, every output cell stores a minimizing bit $b$, and every convolution
+layer stores a minimizing child total for each bag assignment and prefix total.
+Reversing the layers splits a total among the own bit and the children, and the
+recursion sets every bit once.
 
-\paragraph{Complexity.}
-Let $\omega$ be the largest frontier or separator size and $W=\sum_i|w_i|$. The natural-order route performs $O(n2^{\omega+1}(W+1))$ transitions, plus the local monomial evaluations. The tree route performs at most $O(n2^{\omega+1}(W+1)^2)$ convolution candidates, since each child contributes one convolution per bag assignment. The two orders can admit different graphs, and neither dominates. An empty selected set would mean infeasibility mathematically, but neither solver publishes it.
+\subsection{Complexity and results}
 
-\subsection{Numerical contract}
+Let $\omega$ be the largest frontier size of the natural order, or the largest separator
+size of the elimination order. A table, for one stage or one message, has at most
+$2^\omega(W+1)$ cells. The natural-order variant performs $O(n2^{\omega+1}(W+1))$
+updates, plus the local monomial evaluations. The tree variant performs
+$O(n2^{\omega+1}(W+1)^2)$ convolution candidates, since each child contributes one
+convolution per bag assignment. Both counts exclude the construction of the order, the
+reading of the terms and the projections of assignments. The two orders can have
+different widths on the same graph, and neither variant dominates the other.
 
-Coefficients and row data must be exact integers stored in binary64, with magnitude below $2^{46}$ and summed absolute objective coefficients below $2^{46}$. Fractional data cause refusal. Every table value sums disjoint source terms, so it is also below $2^{46}$, and the final value is exact in binary64. Gcd division, ceilings and floors are exact signed integer operations, and $W\leq256$ limits a total to 257 positions. The sentinel for unreachable cells is never used in addition.
-
-\begin{itemize}
-\item \textbf{SCIP} uses checked signed 64-bit integers. An overflow check causes refusal, and the kernel replays the polynomial and resource total at the reconstructed point. SCIP's own numerical point checks are separate from this exact calculation.
-\item \textbf{Discopt} parses in Python integers and stores tables as \texttt{int64} costs and \texttt{uint64} witnesses. The polynomial and resource are replayed independently, and a disagreement raises an error.
-\end{itemize}
-
-\section{Implementation}
-
-\paragraph{SCIP.} The presolver \texttt{countfrontier} (\texttt{src/\allowbreak{}scip/\allowbreak{}presol\_\allowbreak{}countfrontier.cpp} and \texttt{countfrontier\_\allowbreak{}internal.hpp}) is switched by \texttt{presolving/\allowbreak{}countfrontier/\allowbreak{}enabled}. With the switch off, the callback returns after reading it. The gate first requires exactly two current rows, 3--65 variables, equal original and active counts, and no fixed variables, cliques, pricers or Benders decompositions. One row must be nonlinear and one linear, and both must be active, checked, enforced, global and nonmodifiable. The variable scan then requires one unit-cost continuous carrier and 2--64 binary or integer variables with exact bounds $[0,1]$ and no implications, variable bounds or holes. Parsing admits integer constants, sums, products and powers up to four. Every child is visited before simplification, and the limits are depth 64, 8192 visits, 4096 terms and $W\leq256$. The kernel limits are separator width 11, 100{,}000 output cells, 200{,}000 predecessor entries, one million convolution candidates, four million metered operations and 32\,MiB of accounted arrays. When the kernel completes, the point must pass the carrier bounds and both native checks. It is then submitted, and the carrier receives the proved bound. No individual bit is fixed.
-
-\paragraph{Discopt.} The module \texttt{python/\allowbreak{}discopt/\allowbreak{}solvers/\allowbreak{}count\_\allowbreak{}frontier.py} is called from \texttt{solver.py} before reformulation and switched by \texttt{DISCOPT\_\allowbreak{}COUNT\_\allowbreak{}FRONTIER=1}. With the switch off, only the switch is read. The hook runs only on the default route, without callbacks or solver overrides. The gate requires 1--3 ordinary rows with zero right-hand sides, at most 65 columns, and 1--64 of them binary or integer with exact bounds $[0,1]$, plus an optional free scalar carrier. All rows other than the carrier row must describe one nonzero integer resource, as an equality, an inequality or two proportional sides of a range. The objective must be a polynomial with a nonlinear term and degree at most four. Limits are 4096 terms, separator width 11, $W\leq256$, 24\,MiB of live tables and four million charged work units, within $\min(1\,\mathrm{s},\,5\%$ of the time limit$)$. The hook then verifies the original point and returns equal objective and bound, zero nodes and bound source \texttt{exact\_\allowbreak{}search}. Any refusal returns to the ordinary solve.
+A completed computation returns either the exact optimum $B$ of
+\eqref{count-frontier:problem} with an attaining point, or a final table in which every
+cell with a total in $[L,U]$ is unreachable, which proves that the resource row has no
+binary solution. Neither solver publishes
+this infeasibility; it leaves the model to the ordinary solve, as it does
+when a work limit stops the computation. There is no partial result: an interrupted
+computation gives neither a bound nor a point.

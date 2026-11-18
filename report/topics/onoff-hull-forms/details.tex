@@ -1,0 +1,370 @@
+\subsection{Numerical contract of the SCIP supports}
+\label{onoff-hull-forms:app:scip}
+
+The derived-row contract is the accepted-point contract of
+Section~\ref{sec:numerical-safety}. Supports cover the acceptance relaxation of the current
+presolved row; no exact-optimum exception is used.
+
+\paragraph{Source checks and acceptance envelopes.}
+Original constraints and objective retain their validation role. In SCIP, transformed-space
+incumbent candidates use the presolved constraint system. Original-space candidates can
+instead pass the original model check and be stored during solving. The feature certifies the
+first route; the original-space route retains SCIP's native original-model check
+(Section~\ref{sec:onoff-hull-forms-decision}). The final
+summary check only warns and cannot supply missing enforcement or justify a bound. SCIP keeps
+every source row and its native flags unchanged. It certifies each support against the
+current checked nonlinear expression, its absolute feasibility allowance, evaluation error and
+accepted finite variable box. The runtime gate requires round-to-nearest binary64 evaluation,
+gradual underflow, and x86 flush-to-zero and denormals-are-zero both disabled; other floating
+environments refuse. The stated premise on the errors of the logarithm and power functions is
+restricted to the checked library versions. Specifically, on x86-64 with glibc 2.34 or 2.39,
+the evaluator assumes that \texttt{log} and \texttt{pow} have error at most $2^{-48}$ times
+the larger of one and the exact value's magnitude. Other versions refuse.
+
+\paragraph{Evaluation error.}
+Let $u_*=2^{-48}$, $\eta_*=2^{-1074}$, and let $e_a,e_b$ bound input errors. For an
+exact-result magnitude bound $M$, one addition carries $e=e_a+e_b$ and returns error
+$e+u_*(M+e)+\eta_*$. One multiplication carries $e=|a|e_b+|b|e_a+e_ae_b$ and returns the same
+outward expression. For each weighted sum term the multiplication error enters the subsequent
+addition; for a product, the absolute underflow term enters after each factor and is
+propagated through every later factor. Positive and negative integer powers and logarithms
+additionally pay the input-domain sensitivity and their library-function allowance. A
+conservative $2^{-800}$ absolute floor at an expression node supplements these primitive
+allowances.
+
+\paragraph{Row and bound comparisons.}
+The source comparison uses $(\tau+\eta_*)/(1-u_*)$ rather than bare $\tau$ to cover rounding
+of the subtraction of the side from the activity. For variable bounds, the relative comparison
+subtracts and divides by a maximum at least one. Use $\tau_c=(\tau+4\eta_*)/(1-u_*)^2$ and
+$\theta=\tau_c/(1-\tau_c)$ in the finite-box expansion. This covers native accepted endpoints
+that lie just outside the exact-real $\tau/(1-\tau)$ box. These allowances apply to the
+current presolved checks. A missing source, unsupported current expression or unsafe variable
+map refuses that support; a stale original-space feasibility check never supplies a premise.
+
+\paragraph{Plain supports.}
+A verified $s_w$ from~\eqref{onoff-hull-forms:support} satisfies $s_w\le T$ at every source
+point in the proved convex domain. For a full upper row the feature adds its signed supports
+and unchanged affine part, then weakens the result by the current source-row residual,
+evaluation and final stored-coefficient allowances. No integer-slice allowance is used. The
+anchor $w$ is the candidate ratio $v/t$ projected into the proved inner domain; the LP point
+is not changed. The feature certifies $t>0$ on the accepted scale context. For a log atom
+$\log(1+v_i/t)$ it also certifies that the argument stays positive throughout that context,
+or proves that the actual checked source domain implies it. Links are a structural
+recognition condition, not a premise of the tangent inequality itself. Any use of links to
+bound coefficient-rounding error still needs their current envelope.
+
+\paragraph{Stored rows.}
+For a desired affine inequality $a^{\mathsf T}z\le b$ on an accepted outer box
+$|z_i|\le X_i$, a stored coefficient vector $\widetilde a$ is safe when its side is rounded
+upward to at least $b+\sum_i|\widetilde a_i-a_i|X_i$, plus certified evaluation error. The
+check is made on the actual final row after cleanup, coefficient dropping, conversion and
+active-variable substitution. An infinite relevant $X_i$ refuses unless the corresponding
+coefficient is exact. Nonmodifiable linear rows are scaled by an exact power of two before
+submission. The stored SCIP rows drop coefficients below the maximum divided by the smaller of
+the native maximum coefficient ratio and $10^4$, and pay every dropped coefficient over the
+accepted box. This numerical quality filter is additional to validity. A tiny coefficient is
+not zero without paying its range.
+
+\paragraph{Arithmetic and parameters.}
+The exact rational arithmetic is header-only, because the benchmark build does not provide
+working GMP-backed SCIP rationals. Logarithms are enclosed with a proved convergent series.
+Tolerance or checker-mode changes invalidate cached certificates. SCIP refuses the feature
+cleanly if \texttt{numerics/checkfeastolfac} differs from one, before capture and before each
+producer call; the native solver still runs with that setting. On the first submitted cut the
+feature fixes that parameter, preserving any existing fixed state, and undoes its own fix on
+restart cleanup or on exit from the transformed problem. While rows are live, SCIP rejects an
+increase of the feasibility tolerance beyond their recorded value; restart cleanup clears that
+context. A refusal leaves no partially added rows.
+
+\paragraph{Work policy.}
+SCIP uses one fixed deterministic work policy, declared before the decision run. One unit is
+an expression-node visit, sparse coefficient processed, polynomial product pair, interval
+monomial factor, logarithm series step, column scan or output entry. Exact operations retain
+the 4096-bit, 512-monomial and 4096-product-pair limits. Each capture or separator callback
+receives $512\cdot512=262144$ units: one bounded batch of up to 512 sparse rows with up to 512
+coefficients each. Recognition, quotient and remainder operations, interval evaluation and
+final-row emission all spend that same quota, so expensive certification produces fewer rows.
+Rational-plus-log forms accumulate in place, so a sum cannot copy its growing log map. Each
+form retains at most 512 distinct log atoms. This bound does not bind on the affected set in
+the 48-model 60~s local sweep: no model records a refusal for the number of log atoms. The
+comparator, insertions, coalescing, traversal and remaining rational-map copies charge their
+work before they run or allocate. There are at
+most 64 producer calls at a root and two per nonroot node, counting refused or ineffective
+calls. Each node has its own quota, so root work cannot exhaust a cumulative allowance and
+starve the tree. A persistent cursor advances on refusal as well as success. There is no
+cumulative wall-clock limit. A ten-second per-callback wall backstop protects against abnormal
+arithmetic or machine stalls; it is not the intended admission limit. Mandatory restart
+cleanup completes before any stale cut can propagate. The quota is fixed from the sparse
+per-call cost model, with no sweep or tuning on affected-set results. Native cut selection
+still decides which offered rows enter the LP. These limits bound the producer's work, not
+the downstream LP work.
+
+The feature introduces no shortcut that declares SCIP optimal from a tolerance-paid global
+objective bound. With a zero gap limit, completion still requires the ordinary tree's valid
+node bounds and a natively checked incumbent.
+
+\subsection{An optional allowance for integer-slice supports}
+\label{onoff-hull-forms:app:slice}
+
+The following calculation applies only to an optional extension that would separate the
+integer-slice supports~\eqref{onoff-hull-forms:cut} on accepted points; the measured
+configuration does not compute or use it. Write $\eta$ for the distance to a nearest binary
+and $\delta_i^\pm$ for the link slack in copy units. Require explicitly $\eta<\alpha/\beta$.
+For each log atom also require $v_i/t>-1$ along the entire comparison segment; a small nominal
+$\delta/\alpha$ without a proved domain margin is insufficient. Let $\widehat y$ be a nearest
+binary, and project $v_i$ onto $\widehat y[L_i,U_i]$, obtaining $\widehat v_i$. From checked
+link and column envelopes derive $d_i$ with
+\[
+ |y-\widehat y|\le\eta,\qquad
+ |v_i-\widehat v_i|\le d_i,
+ \quad d_i\le\eta\max(|L_i|,|U_i|)+\max(\delta_i^-,\delta_i^+)
+\]
+when these are the only premises needed. Certify $t>0$ and a convex domain containing the
+segment between both points and every support anchor. Let $L_i^T,L_y^T$ bound the absolute
+partial derivatives of $T$ there, and let $g_i=\partial_iE(w)$ and
+$g_y=m\{E(w)-\nabla E(w)^{\mathsf T}w\}-\alpha E(0)$ be the complete coefficients
+of~\eqref{onoff-hull-forms:cut}, including both appearances of $y$. Then
+\begin{equation}\label{onoff-hull-forms:allowanceF}
+ \ell_w(v,y)-T(v,y)
+ \le\sum_i(|g_i|+L_i^T)d_i+(|g_y|+L_y^T)\eta=:G_F.
+\end{equation}
+Indeed $\ell_w(\widehat v,\widehat y)\le T(\widehat v,\widehat y)$ by integer exactness;
+changing the arguments in the affine plane and in $T$ gives the displayed bound by
+integration of bounded derivatives. It covers both near-zero and near-one binaries and needs
+no unverified extrapolation of a fractional perspective to negative binary values. For
+multiple terms add their allowances and the source-row residual once. Anchors can be clipped
+to $D/m$; no LP variable is changed. At an LP value $y\le0$, use $w=0$; otherwise clip
+$v/(my)$ to $D/m$. A cut would be submitted only if its certified stored version is
+efficacious. Neither $B$, $\widetilde B$ nor $G_F$ is computed by the measured feature.
+
+\subsection{Numerical contract of the Discopt prototype}
+\label{onoff-hull-forms:app:discopt}
+
+\paragraph{Acceptance envelopes.}
+Discopt keeps the original evaluator for proposals and a separate loosened compact model,
+the shadow, for bounds only. It derives outward envelopes from every native row, bound and
+integrality acceptance path. Write $\eta$ for the distance to a nearest binary, $\delta_r$ for
+a row's exact-real residual allowance including evaluation error, and $\delta_i^\pm$ for link
+slack in copy units. Exact-mode compaction refuses positive off-state residuals; negative
+residuals are harmless. Missing acceptance implications refuse the bound shadow.
+
+Discopt's original-model verifier first checks the raw vector's bounds and integrality, snaps
+integer columns, and then rechecks bounds and evaluates rows and objective at that checked
+integral realization. The adapter defines its source residuals, projection and objective
+consistently at this snapped realization; it retains both raw-vector and snapped bound
+checks. Its $\eta$ for reported row checks can consequently be zero when native snapping is
+exact. However, a dual bound must cover the union of every original acceptance path that may
+install an incumbent or cutoff, including native spatial or MILP paths that judge raw values.
+These predicates and their nonzero $\eta$ are certified separately, and the bound uses the
+maximum required envelope. A snapped-only bound needs a proof that no raw-value cutoff path
+remains. A snapped-point residual is never transferred to the raw vector. If projecting into
+the shadow's integral realization changes a selector cost or an unchanged row, that objective
+or row transfer is paid separately. Without a complete acceptance and objective-transfer
+implication, the shadow bound is withheld and the original solve continues. SCIP's tolerance
+or a nominal $10^{-6}$ is never substituted. An unsupported native acceptance path refuses.
+The implementation pins the native absolute row, scaled-Jacobian row, bound and integrality
+checks; interval value and absolute derivative-program bounds cover their union. It refuses
+array columns, unsupported operators and unbounded proof contexts. Refusal changes no model,
+caller argument, time limit or route budget. Point-based deductions use the three outcomes of
+Section~\ref{sec:numerical-safety-tests}: exact satisfaction, violation beyond the native
+tolerance, or refusal in between. No tolerance turns negative curvature into zero.
+
+\paragraph{A tolerance-safe compact relaxation.}
+Near-integral equivalence is not assumed. The acceptance envelopes must prove a unique rounded
+active term: $|K|\eta+\delta_{\rm part}<1$ suffices. Here $\delta_{\rm part}$ includes
+partition evaluation error. For a possible active term $j$, let
+\[
+ e_{ij}=\delta_{{\rm agg},i}
+       +\sum_{l\ne j}\{\eta\max(|L_i^l|,|U_i^l|)+\delta_{il}\}
+\]
+so $|x_i-v_i^j|\le e_{ij}$, interpreting absent copies as zero. Let $d_{ij}$ bound the
+distance of the active copy to its interval in $B_j$, using both link and column acceptance.
+Let $\delta_{D,i}$ bound accepted excursion outside $D_x$. Then $x$ is within coordinate
+distance
+\[
+ q_{ij}=\max(e_{ij}+d_{ij},\delta_{D,i})
+\]
+of $\widehat B_j$, because the distance to the intersection of two nonempty scalar intervals
+is the maximum of their distances. These bounds also certify weakened box rows. For example
+the upper residual of $x_i-\sum_l b_i^{l,+}y_l$ is at most
+$\max_j q_{ij}+\eta\sum_l|b_i^{l,+}|$; the lower side is analogous.
+
+For one compact row $f_k$, omit its row superscript and set $M_{kk}=0$. Let $C_{ki}$ bound its
+partial derivatives on every expanded alternative box $\widehat B_j+[-q_j,q_j]$. Let
+$A_{ki},A_{ky}$ bound the literal source derivatives along the segment from $(v^k,y_k)$ to
+$(x,1)$ when $k$ is active. All bounds are finite rational interval bounds for the polynomial
+and rational literal forms of the compaction. Use
+\begin{align*}
+ G_{kk}&=\delta_{r_k}+\sum_iA_{ki}e_{ik}+A_{ky}\eta
+                 +\eta\sum_{l\ne k}|M_{kl}|,\\
+ G_{kj}&=\sum_i C_{ki}q_{ij}
+                 +\eta\sum_{l\ne k}|M_{kl}|\quad(j\ne k),\\
+ G_k&=\max_jG_{kj}.
+\end{align*}
+Every original accepted point satisfies $f_k(x)-\sum_{l\ne k}M_{kl}y_l\le G_k$. For the active
+case compare the literal original row to $f_k(x)$ along that segment and pay coefficient
+perturbations in the right side. For an inactive row choose $z\in\widehat B_j$ within $q_j$ of
+$x$, use $f_k(z)\le M_{kj}$ and the derivative bound, then pay the same right-side
+perturbation. Taking the maximum covers every rounded active term. Constant folding and final
+stored-polynomial errors are added outward separately. This proves inclusion of the
+native-accepted source projection in the compact relaxation, even when the off-state
+exactness premise fails. For Discopt the proof is applied separately at each acceptance
+path's checked realization, snapped or raw, and covers their union.
+
+A per-alternative allowance avoids charging every active row the largest $G_{kj}$. The bound
+shadow uses
+\begin{equation}\label{onoff-hull-forms:weightedallowance}
+ f_k(x)\le\sum_l(M_{kl}+G_{kl})y_l+
+                         \eta\sum_lG_{kl}.
+\end{equation}
+All $G_{kl}$ are nonnegative. At a point whose rounded active term is $j$,
+$\sum_lG_{kl}y_l\ge G_{kj}-\eta\sum_lG_{kl}$, while the proof above gives
+$f_k(x)-\sum_lM_{kl}y_l\le G_{kj}$. Combining these inequalities proves
+\eqref{onoff-hull-forms:weightedallowance}. It is tighter on alternatives with a smaller
+allowance, subject to the explicit near-integrality correction; it need not dominate the
+uniform row at every fractional point. The uniform $G_k$ row is a proof reference, not a
+second configuration. All constant-folding, evaluation and stored-coefficient errors remain
+payable.
+
+The implementation projects every integral column, including general integers in unchanged
+rows and objective carriers, to its exact rounded value. Consequently the shadow selectors are
+exactly one-hot. It uses $f_k(\bar x)\le\sum_l(M_{kl}+G_{kl})\bar y_l$, without a second
+$\eta M$ or $\eta G$ charge. The active-sector derivative segment contains both the source
+copy and the projected aggregate; their enclosing boxes are united rather than intersected.
+The $e_{ij}$ bound additionally pays $\eta$ when the aggregate is integral. Each unchanged row
+separately pays its derivative bound times every integral displacement, and the objective
+transfer pays the analogous sum. Thus a raw accepted source vector maps to an exactly integral
+shadow vector with an outward-paid objective change. This also covers already-snapped source
+paths by setting their displacement to zero. Shadow bounds and any proved objective carrier
+caps are expanded to contain that projected vector.
+
+\paragraph{Shadow and proposal models.}
+The weakened rows are used only for the bound shadow. Aggregate bounds are expanded to contain
+native-accepted source values. Unchanged shadow rows also need acceptance envelopes if their
+shadow acceptance is stricter; otherwise the prototype refuses. The shadow's feasible points
+may fail to lift, and its global optimum will often exploit the allowances on an active row,
+so it is not the proposal model. Proposals come from a distinct compact model with the
+unloosened active and box rows. After obtaining candidate selectors, the prototype uses their
+integral realization and lifts the copies, recomputes the original objective and runs all
+original checks. In the ball files the positive stored off residuals mean that this
+unloosened proposal model has only the tolerance-level lift relation stated after
+Theorem~\ref{onoff-hull-forms:compactexact}. If a proposed lift fails, the prototype solves
+the original model's continuous problem with those binary values fixed, using the lift as an
+initial point and the existing feasibility-checked warm-start path. This repair is a primal
+search only; its local objective never becomes a dual bound, and a failed repair supplies no
+incumbent, exclusion or cutoff. The published dual bound is always the shadow's proved bound,
+validated under its own bound contract. Optimal status is kept only when that bound and an
+original-checked incumbent close the requested original-model gap. An unresolved paid gap
+continues on the original model; it is not rounded away by lowering the proposal tolerance or
+by changing the requested gap.
+
+\paragraph{Recognition and budgets.}
+The recognizer requires an exactly-one partition and inequality rows in each alternative, each
+homogeneous affine or of written perspective form. The literal active substitution must be
+affine or a convex diagonal quadratic. This restriction makes every carried expression total
+and its maxima exact, and it avoids walks over general operator domains, clipped interval
+domains and dependence on later domain changes by a simplifier. Equality rows in an
+alternative and existing big-$M$ rows on copies refuse. Both link sides must use the same
+binary; duplicates, modifiable premises, infinite sides mistaken for equalities and ambiguous
+overlapping ownership refuse. Each accepted block is collected atomically before anything
+changes. Affine premises are read from the actual stored row entries, not from a symbolic
+coefficient sum that conceals repeated variables. For the original nonlinear rows the literal
+evaluator program is retained; rational constant folding and quadratic collection produce an
+exact real polynomial first. When stored coefficients are rounded, a uniform polynomial
+residual allowance is retained. The carried rows contain only sums, products and exact squares,
+so later ordinary polynomial simplification needs value-error control but no restricted-domain
+assumption. A final normalized polynomial is refused if its nonzero coefficient dynamic range
+exceeds $2^{40}$ or its certified arithmetic envelope is not finite; this is a numerical guard,
+not a constant selected from the largest observed $M$. For compact quadratics the stored-row
+comparison of Appendix~\ref{onoff-hull-forms:app:scip} is made on constant, linear and
+quadratic monomials over the expanded finite box.
+
+Expression walks have 250000 visits, 512 sparse monomials, 4096-bit coefficients and 4096
+generated product pairs per multiplication. Interval differentiation additionally caps
+derivative storage at 2000000 entries. Detection and construction of the unloosened proposal
+share a nominal 0.1~s deadline before admission, checked between charged operations.
+Preflight, support walks, affine-program checks and model emission use the same cumulative
+budget. Shared expression graphs keep their sharing during emission, and objective-cap
+summaries are memoized by node. Rational operations cross-cancel and bound numerator and
+denominator products before allocating them; interval propagation reserves the summed child
+support sizes before allocating its result. Every derivative entry also charges work. A
+separate 0.1~s certificate construction cap protects the admitted shadow. The stages share
+one caller deadline: at most 40\% for a proposal, 15\% for optional original fixed-binary
+repair, 40\% for the bound shadow, and the remainder for original continuation. Refusal before
+admission leaves all arguments and route budgets unchanged, and the clock of the ordinary
+route excludes refused feature work. Elapsed time inside the admitted deadline is charged once,
+and solve options that the prototype cannot run deterministically refuse it before capture.
+
+\subsection{Census of the benchmark}
+\label{onoff-hull-forms:app:census}
+
+An independent census of the OSiL files reads all 1609 benchmark models. It finds 67 models
+with 3585 written perspective terms in their original syntax: 24 synthesis, 24 retrofit
+synthesis, six layout (\texttt{clay}) and 13 ball-packing models. A separate audit of signed
+curvature and operand domains accepts every such row: 1640 negative log atoms and 4960
+quadratic atoms. SCIP's affected set is the 48 synthesis and retrofit-synthesis models whose
+current stored rows keep an exact identity with a convex negative-log perspective, including
+\texttt{syn05hfsg}. The six layout and 13 ball models are excluded by structure: SCIP's
+canonicalization flips the layout rows or expands products with rounded coefficients, which
+leaves nonzero residuals outside the perspective, and the exact-identity gate refuses those
+rows. Synthesis rows have inner forms such as $v_{\rm out}-c\log(1+v_{\rm in})$; layout and
+ball rows have convex separable quadratic inner forms.
+
+Private-copy disjunctions in the sense of Theorem~\ref{onoff-hull-forms:compactexact} occur in
+31 models: seven safety layout (\texttt{slay}), five facility layout (\texttt{flay}), six
+\texttt{clay} and 13 ball models. Their 332 disjunctions have 1319 aggregation rows, 8904
+copies and 2881 rows in alternatives. The largest exact grouped box constants, rounded here,
+are 40, 117, 8389 and 323.44 for \texttt{slay}, \texttt{flay}, \texttt{clay} and balls. Every
+compact active expression is a total affine or diagonal quadratic polynomial. Copy and
+aggregate boxes are finite where used; their zero column lower bounds supply the otherwise
+missing zero link side. In the retrofit synthesis models the recognizer finds equality rows in
+the alternatives and refuses them; the big-$M$ synthesis counterparts fail its test of the
+written form. The off copies in synthesis on/off units do not form a private partition with
+distinct binaries. Other aggregation-like structures fail locality or the row-form test. None
+of these lists was selected using a counterpart model or a result status.
+
+A compaction with linear rows only would cover 234 blocks and 936 rows in 18 models: all 196
+\texttt{slay} and \texttt{flay} blocks and 38 linear \texttt{clay} blocks. A SCIP
+implementation of this linear compaction was measured and acts on no MINLPLib model, so the
+SCIP feature does not include it. SCIP's presolve replaces each \texttt{slay} block's links by
+16 variable-bound constraints and its partition by one set-partitioning constraint, and each
+\texttt{flay05h} block's links by 32 variable-bound constraints and its partition by one
+set-partitioning constraint, with no multi-aggregated copy or aggregate. All 199 root attempts
+on 153 blocks then fail because the presolved variable maps are not scalings of the original
+ones, the upgraded constraints that carry the premises are not supported either, and capture
+exhausts its work budget on \texttt{slay09h} and \texttt{slay10h}. SCIP therefore adds no
+compact or box rows on any model.
+
+MINLPLib also contains big-$M$ counterparts of many hull models. The table compares the
+hull models with their big-$M$ counterparts in self-comparisons of the baselines and in full
+comparisons of main. A model counts in the last column if the hull model is at the limit while
+its big-$M$ counterpart finishes by $11/12$ of the same limit, excluding models on the list of
+flaky instances. This counts possible gains from a change of representation, not measured
+gains of either feature. Main uses the candidate arm and self-comparisons the base arm.
+
+\begin{center}
+\begin{tabular}{llrrrr}
+\hline
+Solver / set & Reference & Size & Solved & At limit & Counterpart finishes \\
+\hline
+SCIP / perspective rows & baseline 60 s & 48 & 34 & 14 & 12 \\
+SCIP / perspective rows & main 60 s & 48 & 32 & 16 & 12 \\
+Discopt / disjunctions & baseline 60 s & 31 & 7 & 24 & 5 \\
+Discopt / disjunctions & main 60 s & 31 & 7 & 24 & 5 \\
+Discopt / disjunctions & baseline 600 s & 31 & 11 & 20 & 9 \\
+\hline
+\end{tabular}
+\end{center}
+
+No limit result in these sets has a reported relative gap below $10^{-4}$. For SCIP, the
+counterpart opportunities of the linear compaction were \texttt{slay09h}, \texttt{slay10h} and
+\texttt{flay05h}, none of which SCIP admits. For Discopt the five stable counterpart
+opportunities in both 60~s references, all finishing below 50~s, are \texttt{slay05h},
+\texttt{slay07h}, \texttt{clay0204hfsg}, \texttt{clay0304hfsg} and
+\texttt{p\_ball\_10b\_5p\_2d\_h}; its flaky counterpart is \texttt{p\_ball\_10b\_5p\_3d\_m},
+and SCIP's is \texttt{p\_ball\_30b\_5p\_3d\_m}. Among Discopt pairs that both main and the
+counterpart finish, five counterparts are at least twice as fast and at least one second
+faster, with a shifted geometric mean ratio of 0.317 over seven pairs and no clear loss of a
+counterpart. Replacing all written perspective models by their counterparts in Discopt would
+instead lose 19 completions at 60~s. The SCIP counterpart opportunities compare a different
+representation and do not predict completions of the SCIP feature.
