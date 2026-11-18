@@ -61,6 +61,7 @@ WITNESSES = {
     "reflection-rescue": ("autocorr_bern25-19", "reflectionrescue"),
     "shared-service-perspective": ("sssd15-04", "sharedservice"),
     "shared-service-models": ("sssd12-05persp", "shared-service-models"),
+    "shared-service-conditional": ("sssd25-04persp", "sharedservice"),
     "termwise-convexity": ("chem", "termwiseconvexity"),
     "trim-loss-cells": ("tln2", "trim-loss-cells"),
 }
