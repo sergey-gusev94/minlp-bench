@@ -81,7 +81,8 @@ $y_j>10^{-9}$, put
 Thus $t_j\ge\alpha_jy_j$ uses $k_j=128$, never a negative or undefined denominator,
 and a nonfinite value or an indicator at most $10^{-9}$ uses $k_j=1$. References
 choose valid rows; they impose no domain restriction. The seed rows count as the
-first of at most 16 rounds. Each later round adds at most one row per group, and at
+first of at most 16 rounds in SCIP; Discopt has at most nine, because it uses at
+most eight reference LPs. Each later round adds at most one row per group, and at
 most 128 distinct rows are stored in total, including the seed rows. Rows are
 deduplicated, and the policy stops when a round adds no row.
 
@@ -110,12 +111,15 @@ a link $at-by+C\le0$ with $|y|\le1+\delta_y$, an uncancelled magnitude
 $A|t|+B|y|+C_0$ of the source expression and a certified error factor $\rho$, the bound
 is the constant allowance divided by $a-\rho A$, and a nonpositive denominator refuses.
 This solves the tolerance inequality itself instead of treating the off link as
-exact. In Discopt the absolute part of this allowance is
-$\max\{10^{-6},10^{-4}\}$, which covers the absolute row test of the search tree.
+exact. In Discopt the absolute part of this allowance is $10^{-4}$, the absolute row
+threshold of the search tree, which exceeds the verifier's $10^{-6}$, plus an underflow
+term $(2n+8)\,2^{-1022}\,2^{200}$ with $n=2m+4$ for a link of $m$ expression nodes,
+where $2^{200}$ bounds the amplification by its coefficients.
 Declared finite bounds may tighten the interval further. Unsupported or unbounded
 auxiliary terms in a premise refuse the group.
 
-Capacity premises keep their source expressions and scaling. SCIP admits affine
+Only global bounds and global rows justify the cuts, which are global. Capacity
+premises keep their source expressions and scaling. SCIP admits affine
 premises only from its linear, varbound and setppc constraint handlers. A linear
 constraint that repeats a column refuses, because exact merging of the entries would
 not preserve the floating-point sum of the stored entries. A nonlinear constraint is
@@ -142,26 +146,31 @@ $e_a+e_b+u(M_a+M_b+e_a+e_b)+h$, multiplication by
 $M_ae_b+M_be_a+e_ae_b+u(M_a+e_a)(M_b+e_b)+h$, and the reciprocal, with
 $\ell=\min|I|>e$, by $e/[\ell(\ell-e)]+u/(\ell-e)+h$, where $u=2^{-52}$ is a full unit
 in the last place. SCIP uses $h=2^{-1074}$ and follows the order in which it evaluates
-the expression tree. Discopt's certificates apply to its tape evaluator, and the
-certificate refuses when the JAX evaluator is selected. They use $h=2^{-1022}$ for
+the expression tree; its error model does not cover reassociation or fast-math
+rewrites of that evaluation. Discopt's certificates apply to its tape evaluator: they refuse
+unless the tape evaluator is requested and builds for the model, so the JAX evaluator
+refuses. They use $h=2^{-1022}$ for
 each operation and each variable leaf, which also covers evaluators that flush
 subnormal numbers to zero. Each maximal additive subtree is charged as one sum of $m$
 terms in any order, with the bound $\gamma_{m-1}=(m-1)u/(1-(m-1)u)$ times the sum of
-the magnitudes and errors, for values and derivatives alike. Discopt refuses literals
-and off-link coefficients outside $[2^{-100},2^{100}]$ in magnitude, variable-free
-compound subexpressions, and paths whose product of constant multipliers can leave
-$[2^{-500},2^{500}]$, because the tape may fold such constants into one rounded
-coefficient. A box that allows overflow refuses. Discopt also encloses the derivative
-of the scalar source row by interval differentiation, for its relative row test.
+the magnitudes and errors, plus $mh$, for values and derivatives alike. Discopt
+refuses nonzero literals and off-link coefficients outside $[2^{-100},2^{100}]$ in
+magnitude, variable-free compound subexpressions, and paths along which a subproduct
+of the nonzero constant multipliers can leave $[2^{-500},2^{500}]$, because the tape may fold such constants into one rounded
+coefficient. A box that allows overflow refuses. Discopt also encloses the gradient
+$J$ of the scalar source row by interval differentiation, for its relative row
+test.
 
 The row allowances follow from the solvers' checks. For a SCIP nonlinear row the
 allowance is the absolute $\epsilon$, and for an affine row it is
 $\epsilon(1+\sum|\text{term}|)/(1-\epsilon)$, which also covers relative side and
-activity checks and the optional maximum-term scale. Discopt's allowance is
-$\max\{10^{-6}(1+u)^3\max\{1,\max_i|J_ix_i|\},\,10^{-4}\}$ over the box, the larger of
+activity checks and the optional maximum-term scale. Discopt's allowance for a source
+row is $\max\{10^{-6}(1+u)^3\max\{1,\max_i|J_ix_i|\},\,10^{-4}\}+3h$ over the box,
+where $J_i$ is the $i$th entry of the row's gradient, plus the evaluation error; the
+first term is the larger of
 the verifier's scaled threshold and the search tree's absolute threshold, which the
 tree can apply before it rounds integer variables; distance caps only reduce either.
-All these bounds add the evaluation error. A nonfinite enclosure, an uncertain
+SCIP's allowances also add the evaluation error. A nonfinite enclosure, an uncertain
 denominator or an exhausted work limit refuses.
 
 The packing certificate must exclude two rounded selectors under these allowances,
@@ -210,7 +219,9 @@ $(a_j-\widehat a_j)\delta_{t,j}$ and $(-b_j-\widehat d_j)\delta_y$, where $\wide
 and $\widehat d_j$ are the stored coefficients of $t_j$ and $y_j$. A forward-error bound
 for the evaluation of the new row itself is added, and the final side is rounded up.
 This bound uses $\gamma_n=nu/(1-nu)$ with $u=2^{-52}$ and $n=2\,\mathrm{nnz}+4$, twice
-the resulting error to cover the added side, and the subnormal floor. Up to twice the
+the resulting error to cover the added side, and an underflow term
+$2n\cdot2^{-1074}$; this bound concerns the solver's evaluation of the new row and is
+separate from the source-row constant $h$. Up to twice the
 row's finite positive-activity radius plus one, all terms have finite interval
 bounds; beyond that range the negative service term dominates this error bound.
 Coefficients above $10^{12}$ or unqualified arithmetic refuse.
@@ -233,5 +244,6 @@ For refinement, an uncertain or tolerance-sized violation of a proposed row at t
 reference point adds no row: SCIP requires the exact activity at the stored LP values
 to exceed the side by more than its feasibility tolerance, and Discopt requires it
 to exceed the side by more than $2\cdot10^{-4}\max\{1,\sum_j|a_jx_j|\}$. This test
-only selects references; the allowance certifies each row. The feature accepts no
+only selects references; the allowance certifies each row. The reference point is
+used only to choose the tangent parameters $k_j$. The feature accepts no
 incumbents, fixes no variables and publishes no dual bounds.
