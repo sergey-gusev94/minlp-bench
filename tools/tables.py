@@ -53,8 +53,8 @@ MEANINGS = {
                       "assumptions or with a tighter bound, and is proved along the same lines.",
     "combination": "the method joins published pieces and is not published as a whole.",
     "application": "the method is published, but not for this kind of model.",
-    "integration": "the method is known for this kind of model, but only hand-built or problem-specific codes used it; "
-                   "here a general solver recognizes and applies it automatically.",
+    "integration": "the method is published for this kind of model, but no general solver applied it automatically; "
+                   "here a general solver recognizes and applies it.",
     "implementation": "another general MINLP or MIP solver already does it automatically; the topic adds it to SCIP "
                       "or Discopt and measures it.",
     "narrower-here": "the solver's baseline already has the capability in a narrower or weaker form.",
@@ -75,6 +75,7 @@ OUTCOME_GROUPS = ("On in all", "On in one", "Off", "Not merged")
 NEW_LAYOUT_SECTIONS = (("contribution", "Contribution"), ("priorwork", "Prior work"), ("method", "Method"),
                        ("implementation", "Implementation"))
 UNCLASSIFIED = "?"
+TOPIC_CHARS = 26  # the longest topic name the overview prints on one line
 OTHER_TOPICS = "Other topics"  # the Part and the count-table row of topics without a mechanism
 
 
@@ -425,6 +426,21 @@ def classification_problems(topic_meta):
                 found.append(f"{key} for {solver} must be a run ID")
             elif values is not None and (not isinstance(v, str) or v not in values):
                 found.append(f"{key} for {solver} {v!r} is not one of {', '.join(values)}")
+    found += precedent_problems(c)
+    return found
+
+
+def precedent_problems(c):
+    """Precedents that contradict each other or the contribution. narrower-here concerns one solver's baseline; every
+    other value describes the world outside, so it is the same in every solver. An implementation needs another
+    general solver that does the method, and an integration needs that none does."""
+    precedents = c.get("precedent")
+    world = set(precedents.values()) - {"narrower-here"} if isinstance(precedents, dict) else set()
+    found = ["precedent values other than narrower-here differ between solvers"] if len(world) > 1 else []
+    if c.get("contribution") == "implementation" and world - {"other-solver"}:
+        found.append("contribution implementation needs precedent other-solver or narrower-here")
+    if c.get("contribution") == "integration" and "other-solver" in world:
+        found.append("contribution integration contradicts precedent other-solver")
     return found
 
 
@@ -600,7 +616,8 @@ def topic_summary(parts, metas, outcomes):
                      + f"\\multicolumn{{{len(columns)}}}{{@{{}}l}}{{\\textbf{{\\textit{{{tex(title)}}}}}}} \\\\*")
         for topic in topics:
             m = metas[topic]
-            outcome = [outcomes.get((topic, s), "no decision") if s in solvers_of(m) else None for s in SOLVERS]
+            outcome = [outcomes.get((topic, s), "no decision").replace("not-merged", "not merged") if s in solvers_of(m)
+                       else None for s in SOLVERS]
             row = [topic, classified(m, "contribution", CONTRIBUTIONS), precedent_text(m), classified(m, "scope", SCOPES),
                    *outcome, Raw(f"\\ref{{ch:{topic}}}")]
             lines.append(" & ".join(tex(c) for c in row) + " \\\\[2pt]")
@@ -608,9 +625,11 @@ def topic_summary(parts, metas, outcomes):
             group[outcome_group(topic, m, outcomes)] += 1
             total += 1
     text = "\\raggedright\\arraybackslash\\hspace{0pt}"  # \hspace{0pt} lets TeX hyphenate a cell's first word
-    spec = (f"@{{}}>{{{text}\\hsize=0.8\\hsize}}X>{{{text}\\hsize=1.05\\hsize}}X>{{{text}\\hsize=1.15\\hsize}}X"
-            "lllr@{}")
-    overview = ("{\\footnotesize\\setlength{\\tabcolsep}{4.5pt}\n"
+    # The topic column fits the longest name of at most TOPIC_CHARS characters on one line; longer names break at a hyphen.
+    widest = max((t for _, topics in parts for t in topics if len(t) <= TOPIC_CHARS), key=len, default="Topic")
+    spec = (f"@{{}}>{{{text}}}p{{\\topicwidth}}>{{{text}\\hsize=0.85\\hsize}}X>{{{text}\\hsize=1.15\\hsize}}X"
+            "@{\\hspace{10pt}}l@{\\hspace{10pt}}l@{\\hspace{10pt}}l@{\\hspace{6pt}}r@{}")
+    overview = (f"\\newlength{{\\topicwidth}}\n{{\\scriptsize\\setlength{{\\tabcolsep}}{{3pt}}\\settowidth{{\\topicwidth}}{{{tex(widest)}}}\n"
                 f"\\begin{{xltabular}}{{\\textwidth}}{{{spec}}}\n\\toprule\n{' & '.join(columns)} \\\\\n\\midrule\n"
                 "\\endhead\n" + "\n".join(lines) + "\n\\bottomrule\n\\end{xltabular}}\n")
 

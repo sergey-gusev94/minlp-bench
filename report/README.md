@@ -142,7 +142,7 @@ them in line with Methods. Scope is shown as Whole model or Part of model.
 | `generalization` | Extends a published result | A published result is a special case of ours (larger class, weaker assumptions, tighter bound), proved along the same lines |
 | `combination` | New combination of published results | Each piece is published; the combined method is not |
 | `application` | Known method, new problem class | The method is published, but not for this kind of model |
-| `integration` | Known method, first automated in a general solver | The method is known for this kind of model, but only hand-built or problem-specific codes used it; here a general solver recognizes and applies it automatically, with safe tolerances and certificates |
+| `integration` | Known method, first automated in a general solver | The method is published for this kind of model, but no general solver applied it automatically; here a general solver recognizes and applies it |
 | `implementation` | Known method, already in another general solver | Another general MINLP or MIP solver already does it automatically; the topic adds it to SCIP or Discopt and measures it |
 
 Decision questions, in order:
@@ -166,6 +166,13 @@ field).
 | `other-solver` | Another general solver | Another general MINLP or MIP solver has it (name it; closed solvers only from public documentation, phrased "documented in") |
 | `specialist` | Only problem-specific research code | Only problem-specific or research code has it (name it) |
 | `none-found` | Nobody we found | The search found no implementation (give the search date) |
+
+`narrower-here` concerns one solver's own baseline. The other values describe the world outside the campaign,
+so they are the same for every declared solver: `other-solver` if any other general MINLP or MIP solver has
+the method, else `specialist`, else `none-found`. `implementation` needs `other-solver` (or `narrower-here`)
+in every solver, and `integration` never has `other-solver`; when another solver has only a related
+component, name it in `precedent_note` and choose the value for the method itself. The build fails on a
+violation.
 
 ### Mechanism (one primary, at most one secondary)
 
