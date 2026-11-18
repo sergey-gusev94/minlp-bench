@@ -1,25 +1,30 @@
 Both solvers run the method once, on the whole model, before any search. Both read every row and
-the objective as exact rationals, refuse on arithmetic overflow and allow at most 256 variables,
-128 rows, 4096 terms and $200\,000$ work units within $50$\,ms of wall time; an exceeded limit is a
-refusal. The four-cycle center is the unconstrained minimizer of the energy row if it is integral,
-and otherwise the box midpoint rounded down; it must lie in the bounds and satisfy the balances. The
-complete rectangle scan visits at most 2048 points, the chord route allows $\kappa\le8$, and the
-midpoint route tries the first 32 pairs. The coordinates of the returned point and its objective
-value must be exactly representable in binary64, so the result is not rounded. The exact-arithmetic
-limits and the remaining recognition conditions are in Appendix~\ref{app:finite-energy-cover}.
+the objective as exact rationals, admit terms of degree at most two, refuse on arithmetic overflow
+and allow at most 256 variables, 128 rows, 4096 terms in one polynomial and $200\,000$ work units.
+A wall-clock deadline of $50$\,ms is checked while the method works, so an attempt can run slightly
+longer; the longest attempt in the Discopt run took 61\,ms. An exceeded limit is a refusal. For the
+four-cycle center, both solvers try the unconstrained minimizer of the energy row if it is integral,
+then the box midpoint rounded down; a center must lie in the bounds, satisfy the balances and pass
+the thresholds of Theorem~\ref{finite-energy-cover:fourcycle}. The complete rectangle scan visits
+at most 2048 points, the chord route allows $\kappa\le8$, and the midpoint route tries the first 32
+pairs. The coordinates of the returned point and its objective value must be exactly representable
+in binary64, so the result is not rounded. The exact-arithmetic limits and the remaining
+recognition conditions are in Appendix~\ref{app:finite-energy-cover}.
 
 The result is an optimum published under the exception of
 Section~\ref{sec:numerical-safety-publication}: the cover contains every exactly feasible point of
-the stored model, the returned point is exactly feasible and has exactly the proved value, and the
-solve ends on it. The two solvers decide differently whether a point passes a row.
+the stored model, and the returned point is exactly feasible and has exactly the proved value.
+Each solver departs from one or two of the conditions of that exception, as stated below, and the
+two solvers decide differently whether a point passes a row.
 
 \paragraph{SCIP.}
 A presolver runs in the first fast presolving round. It requires strong dual reductions and no
 pricers or Benders decompositions, known constraint and event handlers, no variable bounds, cliques,
 implications or domain holes, and exact agreement between each original row and its current form.
-It tries the singleton, then four-cycles, then binary chords, then midpoints. The singleton uses
-$D_i=\mathbb Z$, which still covers every point in the bounds but misses cases where the best value
-lies at a box endpoint; the point is then checked against the current bounds. The gap test of
+It tries the singleton, then four-cycles, then binary chords, then midpoints. A route that
+completes without a feasible point ends the attempt. The singleton uses $D_i=\mathbb Z$,
+which still covers every point in the bounds but misses cases where the best value lies at a box
+endpoint; the point is then checked against the current bounds. The gap test of
 Theorem~\ref{finite-energy-cover:singleton} and the energy thresholds of
 Theorem~\ref{finite-energy-cover:fourcycle} require slack above SCIP's feasibility tolerance,
 rounded up to a dyadic number with denominator $2^{40}$.
@@ -30,31 +35,46 @@ three-outcome rule of Section~\ref{sec:numerical-safety-tests}. The result is th
 over the exactly feasible points of the stored model, as condition~1 of the optimum exception
 requires, and on decimal data a point that SCIP accepts with a small violation can have a better
 value. Before acting, the presolver checks the point with SCIP's own check of the original and of
-the transformed model, and it refuses if SCIP holds an incumbent better than the point by more than
-$\epsilon_{\mathrm{obj}}$. It then submits the point as a solution and fixes all unfixed variables,
-including the carrier, to their exact values; it installs no objective bound. A refusal, an empty
-cover or an interruption changes nothing.
+the transformed model. It refuses if SCIP holds an incumbent better than the point by more than
+SCIP's objective epsilon, compared in floating point in the transformed objective; at the default
+of $10^{-9}$ this is $\epsilon_{\mathrm{obj}}$, but a larger setting is not capped. It then submits
+the point as a solution and fixes all unfixed variables, including the carrier, to their exact
+values; it installs no objective bound. The fixings follow even if SCIP did not store the point
+because it already holds an equally good incumbent, so the solve then ends on the feasible point
+that SCIP reports as best, which differs from the witness by at most the objective epsilon. A
+refusal, an empty cover or an interruption before submission changes nothing; an interruption after
+submission leaves the point among SCIP's solutions without fixings.
 
 \paragraph{Discopt.}
 A hook runs at the start of the solve, before solver dispatch, only for calls with default solver
 selection and no callbacks. It accepts integer variables, at most one free continuous carrier and
 quadratic rows; in a one-sided carrier row, the carrier must have the sign that pushes to the finite
-side. It tries the singleton, then binary chords, then four-cycles, then midpoints. The singleton
-uses the integer box for $D_i$, and four-cycle moves that leave the box are excluded from the
-implicit minimum. It reads the model again before accepting the result, and it returns an optimal
-result with zero nodes and a bound equal to the exact objective, before any incumbent exists.
-Discopt's ordinary checks of returned results then screen the point and can withdraw the
-certificate. A refusal or an exhausted limit returns nothing, and the ordinary solve runs.
+side. It tries the singleton, then binary chords, then four-cycles, then midpoints; a route that
+finds no feasible point passes on to the next. The singleton uses the integer box for $D_i$, and
+four-cycle moves that leave the box are excluded from the implicit minimum. It reads the model again
+before accepting the result, and it returns an optimal result with zero nodes and a bound equal to
+the exact objective, before the search starts. Discopt's ordinary checks of returned results then
+screen the point and can withdraw the certificate. A refusal or an exhausted limit returns nothing,
+and the ordinary solve runs.
 
-Point tests follow the three outcomes of Section~\ref{sec:numerical-safety-tests}: a point that
-holds exactly passes, a point that misses a row or bound by more than a margin is excluded, and any
-other point makes the whole attempt refuse. The row margin uses the factor $10^{-4}$ where
-Discopt's original-model verifier uses $10^{-6}$
+The hook departs from condition~5 of the optimum exception. On a small convex model, such as the
+\texttt{ball\_mk2} instances, Discopt first attempts a separate convex solve, and when that attempt
+gives up before the hook runs, it can keep a verified feasible point. The hook does not compare its
+optimum with that point. If the point were better, Discopt would keep the certified result and
+report the conflict as an error instead of refusing it.
+
+Point tests have three outcomes, as in Section~\ref{sec:numerical-safety-tests}: a point that holds
+exactly passes, a point that misses some row or bound by more than its margin is excluded, also if
+it misses another row only slightly, and any other point makes the whole attempt refuse. The row
+margin uses the factor $10^{-4}$ where Discopt's original-model verifier uses $10^{-6}$
 (Section~\ref{sec:numerical-safety-points}), and the sum of the gradient terms where the verifier
-uses their maximum, so it is larger than needed and also covers the absolute $10^{-4}$ row test of
-the search tree; a larger margin only causes more refusals. Covers are built with the energy budget
-enlarged by the margin, so they also contain every integral point that Discopt accepts, and a balance
-row is used only if every nonzero miss at an integer point exceeds its margin. An integer just
-outside a variable's bound, by at most $2.2\times10^{-4}$, also causes a refusal, because Discopt
-rounds the bounds of integer variables with a tolerance. The margins are derived in
+uses their maximum, so it is larger than the verifier's allowance and also covers the absolute
+$10^{-4}$ row test of the search tree; a larger margin only causes more refusals. Covers are built
+with the energy budget enlarged by the margin, so they contain every integral point within the
+bounds that satisfies the rows within their margins, and a balance row is used only if every
+nonzero miss at an integer point exceeds its margin. The bounds are treated differently: an integer
+outside a variable's bound by at most $2.2\times10^{-4}$ causes a refusal, because Discopt rounds
+the bounds of integer variables with a tolerance, but an integer farther outside is not in the
+cover even when the verifier's bound allowance of $10^{-6}+10^{-4}|b|$ would accept it, as for the
+integer $10001$ and the bound $b=10000.6$. The margins are derived in
 Appendix~\ref{app:finite-energy-cover}.
