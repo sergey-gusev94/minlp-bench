@@ -1,0 +1,90 @@
+\subsection{Common design}
+
+Both solvers recognize groups of at least two rational capacity modes that share one
+service column (Section~\ref{sec:shared-service-perspective-method}), with
+nonnegative service and loads, distinct binary indicators, an affine off link for
+each load and an affine packing row with equal coefficients on the group's
+indicators that excludes two selected modes. In the conditional capacity forms the
+same indicator must appear in the capacity row, the off link and the packing row.
+Recognition proves the identities on the stored coefficients in exact rational
+arithmetic within fixed work limits, not by tests on model names or dimensions. The
+affected set is the set of models with at least one group that passes recognition
+and the numerical certificates; in the test set these are the 26 \texttt{sssd}
+models, 13 plain and 13 in perspective form.
+
+The solvers add only linear rows~\eqref{shared-service-perspective:rational-cut}, at
+the root, and keep the original model. They first add the rows with a common
+parameter $k\in\{1,2,4,\dots,128\}$ for each group and then rows with independent
+tangent parameters chosen from a reference point. At most 16 groups qualify, so that
+the eight seed rows of each fit in the budget of 128 rows; SCIP allows at most 16
+rounds and Discopt at most nine, the seed round and eight reference rounds. Each row is a derived row in the sense of
+Section~\ref{sec:numerical-safety-publication}: its right side is a certified
+positive allowance, rounded outward, so that it holds at every point that the
+solver's checks of the source rows accept, and its coefficients are rounded in the
+safe direction. The allowance pays the off links, the packing row, the capacity rows
+and the evaluation error of their stored expressions, over a service range beyond
+which the row cannot be violated. A group whose certificates fail is refused, and a
+refused group adds nothing. Appendix~\ref{app:shared-service-perspective} gives the
+recognition conditions, the reference rule and the certificates.
+
+\subsection{SCIP}
+
+The baseline relaxes each capacity row by itself and has no inequality that
+combines the modes of a shared service column~\cite{hojny2025scip}. The feature is
+a separator, off by default, that runs at the root of the main solve, not in
+sub-SCIPs, and not in SCIP's exact mode. It reads the structure from the original
+constraints and then requires every premise to match a complete constraint of the
+presolved problem under exact positive scaling, with every variable an active
+column; fixed, negated and aggregated columns refuse. Affine premises must come
+from linear, varbound or set-packing constraints, and a linear constraint that
+repeats a column refuses. The stored data of every premise, its variable bounds and
+types, and the feasibility tolerance are checked again before each insertion.
+
+The seed rows are added regardless of their efficacy; a refinement row is computed
+at the ratio $t_j/y_j$ of the current LP solution and is added only if its exact
+violation exceeds the feasibility tolerance and it passes SCIP's efficacy test. Every
+row is then added as a forced cut that SCIP cannot remove, so it bypasses cut
+selection and is not removed by LP aging. Rows are global and
+unmodifiable, and the stored row is checked against the certified coefficients and
+side after insertion. Recognition, premise validation and
+separation share a limit of two seconds over all root calls, together with the
+counted work limits. After a root restart, the stored rows are replayed on columns
+that are still active once their premises pass the check again; the replay does
+not reopen discovery or the row budget. A failed premise check before a new row
+refuses that group for the call. A failed check during replay, an indicator that is
+no longer binary, an exhausted limit or an exception ends the separator's work and
+releases all groups; rows added earlier stay, since each is certified on its own.
+
+\subsection{Discopt}
+
+The baseline has perspective cuts for semicontinuous quadratic objective terms and
+diagonal perspective splits of coupled quadratic rows, but no rule that recognizes
+the rational capacity law or combines several capacity rows through a packing
+row~\cite{kitchin2026discopt}. The feature is on by default. It runs once per outer
+solve, before the solve chooses its route, on scalar models without mutable
+parameters. It appends the certified rows to the model's constraints, so every
+solution route of that solve uses them, and the model is restored when the solve
+returns or raises an exception; nested solve calls do not derive a second set of
+rows. When rows are added, the time spent on recognition, certificates and
+references is deducted from the solve's time limit.
+
+Refinement uses up to eight serial dual simplex solves of HiGHS over the model's
+affine rows, its variable bounds and the rows found so far, with the model's
+objective if it is linear, and with 1000 simplex iterations in total and no
+wall-clock limit. The LP solutions only choose tangent parameters; no LP status or
+objective is used as a bound. Without a linear objective only the seed rows are
+added. A proposed row is kept only if it is violated at the LP solution by more than
+a tolerance (Appendix~\ref{app:shared-service-perspective}).
+
+The certificates pay two of Discopt's row-acceptance tests
+(Section~\ref{sec:numerical-safety-points}): the verifier's relative test and the
+search tree's absolute test of $10^{-4}$ on the original rows, which the tree can
+apply before rounding integer variables. They do not cover the tree's checks of
+lifted rows. When Discopt does not classify a model as convex and the model has
+terms to lift within the presolve budget, its spatial search can replace the model by
+a factorable lift with auxiliary variables and then checks the lifted rows, at whose
+accepted points an original row can be violated by more than $10^{-4}$. The run
+records do not show whether the \texttt{sssd} models took this route. The feature does not refuse when the route is active, which departs from the
+common rule of Section~\ref{sec:numerical-safety-points}. The evaluation-error model is
+that of the tape evaluator; when the JAX evaluator is selected, the certificates
+refuse and no row is added.

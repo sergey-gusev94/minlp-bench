@@ -23,14 +23,66 @@ outward-rounded intervals. A strict test is accepted only if a lower bound of th
 dominating magnitude exceeds an upper bound of all competitors, which implies the
 exact inequality for the stored coefficients. Lost interval correlation can only
 cause a refusal. Endpoint tests require every combined coefficient and activity to
-be a degenerate interval, so they accept only arithmetic that was exact. In SCIP no
-tolerance enters any test.
+be a degenerate interval, so they accept only arithmetic that was exact.
+
+SCIP's margins use the integrality allowance $\iota$, its feasibility tolerance
+enlarged by the factor $1+2^{-30}$ to cover its floating-point comparison; the
+presolver refuses a tolerance above $10^{-3}$. An endpoint row with $n$ stored
+entries has the raw magnitude $R=\sum|a^{\mathrm{raw}}|$ over the stored entries,
+including duplicates that cancel, and the combined magnitude $A=\sum_j|a_j|$; the term
+$2^{-1000}$ pads the activity error for underflow. By
+Lemma~\ref{numerical-safety:lem-relative} with the activity error
+$\gamma_nR(1+2\iota)$ over the box $[-\iota,1+\iota]$, and by
+Lemma~\ref{numerical-safety:lem-rounding}, the row's identities are used only if
+\[
+ \min_{i\ne s,\ a_i\ne0}|a_i|>\frac{\iota\max\{1,|b|\}}{1-\iota}+\gamma_nR(1+2\iota)+2^{-1000}+\iota A .
+\]
+The row is skipped when $R(1+2\iota)$ reaches a quarter of SCIP's infinity, where
+SCIP clamps the activity.
+
+On the strict route, an accepted point has the spin magnitudes
+$m_i=|2x_i-1|\in[1-2\iota,1+2\iota]$. For fixed magnitudes, $4F$ is an Ising objective
+in the signs, with fields $H_im_i$ and couplings $q_{ij}m_im_j$, and the
+substitutions of Lemma~\ref{binary-aliases:substitution} keep this form because
+every sign squares to 1. The presolver widens each field to the interval
+$H_i[1-2\iota,1+2\iota]$ and each coupling to $q_{ij}[1-2\iota,1+2\iota]^2$ and runs
+the unchanged tests and substitutions on these intervals, so every relation holds at
+the best sign pattern of every accepted point. Each test must also exceed its
+competitors by $4(|f|E_{\mathrm{row}}+E_{\mathrm{obj}})$, where $f=-c_w/a$ is the
+factor of the cube objective, $E_{\mathrm{row}}$ bounds SCIP's evaluation error of
+the stored row expression, computed from absolute coefficients without cancellation
+and the number of operations, and $E_{\mathrm{obj}}$ bounds the evaluation error of
+the objective, including the rounding of the carrier $w$ to binary64. A flip then
+improves $F$ by more than $2(|f|E_{\mathrm{row}}+E_{\mathrm{obj}})$, which leaves room
+to give the carrier of the kept point $2E_{\mathrm{row}}$ of extra row slack, so that
+SCIP accepts it, and to pay the objective error at both points. The carrier's
+magnitude is bounded through its row. On an equality row the presolver refuses
+unless a binary64 carrier value lies inside the window that SCIP accepts.
 
 Discopt reads each binary64 value as its exact rational. It multiplies the
 objective by a positive common denominator and runs the kernel on integers, which
 leaves every sign and strict inequality unchanged. Integers beyond 512 bits cause
 a refusal. Every coefficient of $Q$ must be exactly representable in binary64, or
 the whole plan is refused.
+
+On the strict route, Discopt bounds how far below a binary point the objective of an
+accepted point near it can be priced by
+\[
+ \Delta=2\Bigl(2\epsilon\sum_kd_k|c_k|+N\bigl(2^{-52}M+2^{-522}\bigr)\Bigr),
+\]
+where the expanded source objective has products $c_k$ of degree $d_k$, taken
+before $x^2=x$ and cancellation, $\epsilon=10^{-5}$ is the integrality tolerance,
+$M=\sum_k|c_k|$, and $N$ counts the operations of the source expression. The first
+term bounds the movement of a product of degree $d\leq64$ when each coordinate moves
+by $\epsilon$; the second bounds the native rounding error and the underflow, whose
+growth the range check below limits to a factor $2^{500}$; the factor 2 covers both points.
+A strict test passes only if the flip it proves improves $F$ by more than $\Delta$,
+so an accepted point near a removed binary point is no better than the kept point
+that the flips reach. The source objective may have degree at most 64, and the
+expansion refuses when the products of its constants of magnitude above 1 sum to
+more than $2^{500}$, which bounds every intermediate value on the cube. A bound or root
+bound transferred from the private search is lowered by $\Delta$ plus the rounding
+band of the private objective, then rounded outward.
 
 The margin covers the acceptance tests of Discopt: its tree check accepts a row
 violated by an absolute $10^{-4}$, its original-model verifier accepts a violation of
@@ -45,7 +97,10 @@ least the smallest other coefficient. The plan is refused unless that exceeds
 where $S$ is the row's coefficient magnitude, weighted by degree, measured before
 $x^2=x$ and cancellation. A row violation causes rejection only when a source row
 misses the returned point by more than this margin. A smaller miss is left to the solver's own verifier on
-the original model.
+the original model. Bounds of an endpoint model are transferred only when, for every
+row, the greatest common divisor of its expanded coefficients and constant, as
+rationals, exceeds the row's margin: a rounded accepted point then satisfies every
+row exactly and lies in the private model's feasible set.
 
 \subsection{Discopt call depth and timing}
 

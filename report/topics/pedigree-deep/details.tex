@@ -1,0 +1,333 @@
+\subsection{Resource limits}
+
+Recognition and construction have their own ceilings: 1000000 captured
+quadratic terms, 8000000 expression visits, 2000000 candidate parent pairs,
+128000000 integer and table work units, 256-bit exact numbers, aggregate
+denominators at most $2^{10}$, 128~MiB of staged storage, 6000 newly generated
+rows, 8192 staged backend rows in total and 1000000 stored nonzeros. The work
+counter charges source scans, allocation fills, normalization, fingerprint
+updates, zero certificate entries, the recurrence, row copies and sorts, native
+provenance scans, flow construction and private LP exports. The larger target's
+native certificate uses about 114.6 million units. Deterministic work, iterations,
+rounds and storage are the primary limits. A cumulative 120~s
+construction and separation clock is only a far backstop, always clipped to the
+remaining time of the caller. All owned proof and backend arrays are counted.
+Exact flow capacities are bounded to 256 bits, and their heap and adjacency
+storage is charged before allocation. Integer matrix and aggregate arrays are
+compact, perturbation sums are streamed, and no second dense Schur-complement
+matrix is formed. Ceilings are checked before allocation or emission, and
+deadlines between bounded chunks.
+Discopt also limits the pending stack of scalar expressions to 8192 entries,
+checking before a sum pushes its two children. Other steps of the outer walk
+replace one entry by one, and the product walk holds at most ten transient
+entries. Every staged-storage check reserves 2~MiB (256 bytes per pending entry
+for tuples, coefficient floats and list capacity). The reservation stays charged
+while a walk is suspended, so a deeply nested refused row cannot consume the
+remaining staging allowance before producing a term.
+
+The 6000-row ceiling counts newly generated formulation rows: aggregate
+definitions, the objective definition where used, the budget and all generated
+chords. The private backend is capped separately at 8192 rows in total, including
+every copied source affine premise. In SCIP the source premises are only a
+staging charge and are not duplicated as model constraints, and its added row
+count stays below 6000. Each generated chord record and its nonzeros are counted
+once; duplicate proposals are charged to the work ceiling. Counts are never reset
+by eviction. The initial retained set is frozen before the model is changed, and
+later SCIP chords consume the same row and nonzero counters.
+
+The ceilings bound cost and do not select instances. A captured C++ term uses
+24 bytes, so one million terms use 24~MB before bounded auxiliary arrays. The
+Python recognizer streams terms directly into its packed matrix. An 8192-row
+metadata arena at 128 bytes per record uses 1~MiB, and one million packed nonzeros
+need about 16~MB. The remaining staged allowance covers matrix, exact-work and
+backend arrays. Recognition refuses before exceeding the total allowance, even if
+each individual count fits. The ceilings of the two-generation stage are separate
+and unchanged.
+
+\subsection{Bounded separation}
+
+Each nonunit aggregate starts with its first and last cell. A private sparse LP
+proposes further cells, through SCIP's LP interface or Discopt's HiGHS interface.
+At an LP solution the separator takes, for each aggregate $k$, the cell that
+contains $d_ky_k$, clipped to $[0,U_k-1]$, whose chord is the strongest of the
+full family at that point; it proposes the chord if it is violated and not yet
+retained, and otherwise proposes nothing for $k$. Positive violations are sorted and at
+most one cell per aggregate is added per round. The LP status never authorizes a
+row; the exact factor, the cell index and the export guard do.
+
+Both adapters cap private construction at 50000 simplex iterations, with the
+deterministic work and round ceilings above and the 120~s backstop. SCIP allows
+at most 24 private LP solves and then uses the rest of a shared quota of 32 rounds
+for nonempty batches of chords at LP solutions of the search, at the root and at
+later nodes. In a local run of \texttt{pedigree\_sim400}, all such chords were added at
+the root. Empty scans consume work and time but not a round. The same
+6000-row and nonzero counters cover the initial rows and all later cuts. A cut
+that ages out of the LP is not generated again. A full row counter stops
+separation; mandatory rows that cannot fit cause refusal. The complete chord sets
+would need about 9300 and 62000 chords on the two targets and are never
+allocated.
+
+\subsection{SCIP: insertion point and later cleanup}
+
+SCIP captures the original row before fixed-zero deletion or binary-square
+simplification, at the start of presolve, and inserts the paid sparse rows in the
+exit-presolve callback, after all presolve rounds. This avoids certifying
+arbitrary later rounds of matrix reduction. At admission the stage inspects which
+plugins have cleanup callbacks. Presolvers without such a callback need no entry;
+the admitted nonempty presolver callbacks are the empty gate-extraction callback,
+a presolver callback that only prints a message, and this stage. Propagator cleanup runs
+after presolver cleanup and before constraint-handler cleanup. The audited
+nonempty propagator callbacks are admitted: probing releases its variable cache,
+generalized variable bounds rewrites only its private store, and symmetry adds
+symmetry restrictions with bound changes disabled. None relaxes, removes or
+rescales the checked premise rows. Unknown nonempty propagator callbacks refuse
+before augmentation or parameter changes. The three plugin inventories are
+bounded and charged. Other cleanup callbacks refuse. The admitted native
+constraint-handler cleanup callbacks only add restrictions, apply supported unit
+aliases and fixed substitutions, or release state; the certificate pays their
+side offsets and floating cleanup. Upgraded linear inequalities are already
+deleted. A pending linear equality is not admitted as the quota or as a Glover
+premise, because its old check can disappear at linear exit-presolve. Copied
+affine rows only guide cell proposals.
+
+The original quadratic constraint stays enforced through SCIP's native
+reformulation and incumbent check. The auxiliaries $y_k,w_k$ are protected
+against aggregation and multi-aggregation. The defining equality locks $y_k$ in
+both directions; budget and chords lock $w_k$ in both directions, which prevents
+lock-based dual fixing. Later bound deductions preserve the current relaxation,
+and all future chords use the same paid full-range envelope. Auxiliary names are
+checked against the model's symbol tables before insertion.
+
+For an admitted model only, automatic presolve restarts are disabled and the
+previous setting is restored when the transformed model is freed; the separation
+frequency of the stage is set to every node in the same way. Insertion refuses,
+before any change, under a fixed incompatible restart or separation setting, a
+stored incumbent, an active pricer, Benders decomposition, reoptimization, exact
+solving mode or a rounding mode other than to-nearest. A copied subproblem
+receives the ordinary paid model rows; its own deep stage and node pricing do not
+run. The copy callback marks the copy inactive across transformed-problem
+lifetimes, and the repair heuristic, which builds a fresh instance instead of
+copying plugins, sets its subproblem depth explicitly. No global setting changes
+on refusal or outside the gate. SCIP owns objective scaling, offsets and
+transformed LP bounds.
+
+\subsection{SCIP: native acceptance allowance}
+
+At insertion the adapter certifies the actual active, checked presolved
+constraints, their current sides and coefficients, variable substitutions and
+SCIP's LP and constraint-handler acceptance rules. For each point $x$
+that these checks accept, expressed in source coordinates, with $r$ its rounded
+selections and fixed ancestors restored to zero, it proves \eqref{pedigree-deep:envelope}. An original-space postsolve warning is
+not this certificate. Configured tolerances are read; exact substitution and
+export discrepancies and forward floating evaluation error are paid. Excursions
+of fixed-zero coordinates belong in $\Gamma_q$, not in the selectable aggregate
+recurrence.
+
+For a presolved linear side $g(z)\le b$ with relative tolerance $f<1$, a
+containing absolute slack is $f\max(1,|b|)/(1-f)$ plus evaluator error. If the
+side represents $\sigma(a^{\mathsf T}z-b_0)$, the slack is divided by $|\sigma|$
+and the finite-box discrepancy of stored coefficients and side is paid; a
+negative scale swaps sides. For example, $2x+4y=0$ reduced to $x+2y=0$ pays twice
+the checked slack in source units. Affine aggregation is treated by the same
+mapping. Handler and LP acceptance are included; unsupported relative-max-activity
+checks, aliases or repeated columns refuse unless a box envelope is proved.
+Set-covering and logic-or checks can stop at a satisfied prefix, so their lower
+side adds one native bound radius for every stored literal, which covers negative
+omitted literals.
+
+Active selector representatives must have binary or integer type and current
+global bounds inside $[0,1]$. A unit alias to an integer with a wider box
+refuses, even if its original coordinate was binary.
+
+The radius $e$ is the configured feasibility tolerance times the maximum of one
+and the LP reset factor, with an outward floating allowance. It is available
+during presolve; the LP relaxation tolerance can only tighten that value on the
+admitted path. Checked primal LP feasibility is required, and the
+relative-max-activity linear checker refuses.
+
+SCIP's presolve can replace a product $x_ix_j$ of two binaries by an AND
+resultant, a variable $v$ with $v\le x_i$, $v\le x_j$ and $v\ge x_i+x_j-1$; the
+adapter admits only such two-operand resultants. It can also replace
+a product $w=xs$ of a binary $x$ and a bounded linear form $s$ by its Glover
+linearization, a variable $w$ with four linear inequalities. The adapter accounts
+for such definitions that remain after presolve. An AND resultant $v$ can be a weakly integral continuous variable, so
+it is not snapped as a binary. For these two-operand resultants, the three link inequalities and box give the
+product allowance $4e$ for $e<0.01$, including evaluation error. For a Glover
+product $w=xs$ with $s=\sum_ja_jy_j\in[0,U]$, let $\tau_0$ pay $w-Ux\le0$,
+$\tau_b$ the lower-bound excursion, and use explicitly
+\[
+ s-w\ge-\tau_l,\qquad s-w+Ux\le U+\tau_u .
+\]
+At rounded $x=0$ and $x=1$, respectively, valid product deviations are
+\[
+ \delta_0=\max(Ue_x+\tau_0,\tau_b),\qquad
+ \delta_1=\max(\tau_l,Ue_x+\tau_u)+\sum_j|a_j|e_j .
+\]
+Their maximum is used if the rounded operand is unknown. Signed factors need the
+corresponding four-sided proof or refuse. The auxiliaries are replaced by these
+product semantics, and the adapter verifies exactly that the rebuilt budget
+dominates the source binary polynomial up to a paid finite residual. Positive
+affine mass may dominate positive products since $r_ir_j\le r_i,r_j$. Negative
+product demands are allocated to their positive linear endpoint capacities by an
+exact integer maximum flow; every uncovered demand and every negative constant or
+linear coefficient is paid. Floating polynomial accumulation is rounded down
+before this proof. The flow avoids the order-dependent loss of a greedy
+allocation; it is part of admission, not a numerical LP certificate. Lost
+definitions need surviving premises or box payment, or the stage refuses. Glover
+provenance must not depend on another feature being on.
+
+\subsection{SCIP: redundancy test and lifetime of the admission}
+
+The admission profile holds for the lifetime of the transformed model. Before it
+builds a private LP or changes the model, SCIP checks whether the paid budget is
+redundant over the staged box. Let $\overline w_k$ be the outward-rounded upper
+bound on $w_k$ from Theorem~\ref{pedigree-deep:extension}. The native radius
+contains every unit selector in $[-e,1+e]$, so an upper bound on the left-hand
+side of the budget is
+\[
+ U_{\rm box}=\sum_{k\text{ nonunit}}\overline w_k+
+             (1+e)\sum_{k\text{ unit}}D_{kk}.
+\]
+The stored binary64 bounds and exact rational terms are summed exactly and the
+sum is rounded upward to $\widehat U_{\rm box}$. The stage refuses only if
+$\widehat U_{\rm box}\le\theta+\epsilon_-+\Gamma_q+\Delta$, which proves that
+the budget cannot cut any point of the containing box. Otherwise the rows remain
+eligible, even if the total allowance exceeds one or more Mendelian sampling
+weights. A redundancy refusal changes no model or parameter and leaves automatic
+restarts enabled. Unsupported aliases, unresolved multi-aggregations, lost
+definitions, relative checker modes and arithmetic or export limits refuse. After
+insertion there are no further ordinary presolve rounds or automatic restarts, so
+the premises cannot be relaxed later. The stage never changes a local or global
+dual bound and does not transport a bound across restarts or objective spaces.
+
+\subsection{Discopt: acceptance on the admitted path}
+
+Discopt's original verifier checks variable bounds and the integer window first,
+then rounds integer variables, checks bounds again, and only then checks the rows
+at the rounded copy and evaluates the objective. On the admitted path the
+selections used by the row checks are therefore exact integers, $e_i=0$ for
+$i\in S$, while fixed continuous zeros keep their bound radius $e_i=\hat\beta$, the exact value of the binary64 bound
+tolerance $10^{-6}$ defined with \eqref{pedigree-deep:paid}. The
+stage requires this order on every acceptance path it relies on; the stored point
+can keep unrounded selections, which the published bound pays through
+\eqref{pedigree-deep:paid}.
+
+Let $a$ be the configured row tolerance, $e_i$ these radii after rounding, $b_i$
+bounds on the absolute accepted coordinates and $G_j\ge2\sum_i|(A_s)_{ij}|b_i$.
+A containing charge is
+\[
+ \Gamma_q= a\max(1,|\theta|,|\theta_s|,\max_jG_jb_j)+\beta_q+
+ 2\sum_i e_i\sum_{j\in S}|(A_s)_{ij}|+
+ \sum_{ij}|(A_s)_{ij}|e_ie_j,
+\]
+where $\theta_s$ is the stored side of the row, which differs from $\theta$ when
+the row body has a constant term, and the verifier scales its tolerance by the
+stored side. Certified Jacobian and expression evaluation errors are included in
+$G$ and $\beta_q$, and $\beta_q$ also includes an absolute $2^{-1022}$ per
+operation, scaled by the constants applied after it, for underflow. Expanding $q_s(x)-q_s(r)$ proves the last two
+terms. Distance and cancellation caps of the verifier can only tighten this
+envelope and are not used to reduce it. Each copied affine row must either have
+its sides widened by the certified acceptance, evaluator, underflow and
+fixed-coordinate allowances, or have their sum strictly below its integer residual
+grid. Discopt uses the latter rule: integral coefficients and side, rounded
+selections, no repeated columns, at most one integral constant, which is moved to
+the side, and total drift strictly below
+one. Objective terms must also be unique, so cancellation cannot hide the
+evaluation magnitude. These conditions keep cardinality and ordering premises
+exact at the restored binary point. The charges count the actual captured
+operations and use outward positive sums; on the benchmark inputs they are about
+0.00320 and 0.02139, including fixed ancestors.
+
+The relaxed MILP has side $\theta+\epsilon_-+\Gamma_q$. The source objective is
+kept in normalized minimization units through a continuous objective column and
+an exact linear definition. The backend guard requires HiGHS 1.15.1, a fresh
+instance, one thread, presolve and restarts off, both gap targets zero, guarded
+feasibility and objective cutoff allowances, and no imported incumbent or
+external cutoff. Construction and root separation have the 120~s backstop, and
+the MILP uses the caller's remaining time. At most 31 root LP solves leave a
+positive share of the 32-round quota for cold MILP solves. When a returned point
+fails the exact quadratic check, the cells that are missing at it are added within
+the same row and nonzero ceilings and a fresh cold HiGHS instance starts; the paid
+side is unchanged, and only the last successful solve supplies the returned
+result. An admitted attempt is charged once and the remaining budget passes to
+the ordinary solve on fallback. The returned point is $r$, built from the
+unmodified final incumbent of the backend and checked again after return; a cached
+point is never paired with a different final point. A callback that sees a checked incumbent may stop the
+backend once the gap between the checked value and $\min\{\widehat L,z-E_m-g\}$
+meets the caller's tolerance; it only stops and never rejects or repairs a
+backend incumbent. Because \eqref{pedigree-deep:paid} is subtracted afterwards,
+such a stop can return a feasible point whose published gap misses the tolerance.
+
+Off, outside-gate and pre-admission refusal paths keep the baseline's call frames,
+call depth, model, arguments, route budgets and time limit. Admission and
+construction stay staged until all guards pass. Availability is read at the first
+package import, so changing the switch before a later lazy import cannot enable a
+stage that was off at start. The two-generation stage runs first and the deep
+stage only after it declines. The deep stage loads shared multilinear setup only
+after its domain checks, so it adds no setup cost on domain refusals.
+
+\subsection{Exact dual checks of the relaxation}
+
+Exact dual checking is used offline to measure the strength of the relaxation,
+not to publish bounds. For $\ell\le Ax\le u$, $L\le x\le U$ and objective
+$c^{\mathsf T}x+c_0$, any rational signed multipliers give
+\begin{equation}\label{pedigree-deep:boxdual}
+ B(\pi)=c_0+\sum_{\pi_i>0}\pi_i\ell_i+
+       \sum_{\pi_i<0}\pi_i u_i+
+       \sum_j\min\{(c-A^{\mathsf T}\pi)_jL_j,
+                    (c-A^{\mathsf T}\pi)_jU_j\}.
+\end{equation}
+Multipliers of unsupported sign are set to zero. Multiplying valid sides and
+minimizing the residual over the finite box proves the bound without
+stationarity or convergence. The check is evaluated exactly against exported
+rows, pays finite-box discrepancies of coefficients and sides, and rounds the
+final lower endpoint down. For a positive exported row scale $s$, use
+$\pi_{\rm source}=s\pi_{\rm export}$ with source allowance $\Gamma$, or
+$\pi_{\rm export}$ with $s\Gamma$; a negative scale swaps sides. For example, the
+source row $r/2\le2/5$ with allowance $1/10$, exported as $r\le4/5$ with
+multiplier $-1$, costs $1/5$, not $1/10$. With the full chord sets and exact
+binary points, these checks give LP bounds of about $-2589.517785274$ and
+$-9821.714396158$, rounded down, on \texttt{pedigree\_sim400} and
+\texttt{pedigree\_sim2000}.
+
+\subsection{Reach and instance data}
+
+A screen of all 1609 MINLPLib models in OSiL format, without assuming that the
+stored rounded matrix is positive semidefinite, leaves the ten pedigree models.
+Eight are handled by the two-generation stage. The remaining two,
+\texttt{pedigree\_sim400} and \texttt{pedigree\_sim2000}, pass the exact factor
+certificate. No other model passed the screen.
+
+The capture scan on NL input covers all 1609 names. SCIP reads 1604; its NL
+reader rejects four models with \texttt{tanh} and one with a variable-argument
+operator. The ten pedigree matrices are the only captures. Over the 1594 readable
+refusals, capture takes 0.042~s in total, with median $15.7\,\mu\mathrm{s}$,
+99th percentile $0.180$~ms and maximum $1.10$~ms. This scan forces deep capture
+before native handlers and does not let the two-generation stage pre-empt its
+eight models. The larger source has 913710 terms, 86290 (8.63\%) below the term
+ceiling. Discopt's scan of the returning pre-step reads all 1609 NL files without
+an exception and admits the same two deep models after the eight two-generation
+models. Across 1599 refusals it takes 22.83~s in total: median $0.272$~ms, 99th
+percentile $0.571$~s and maximum $1.571$~s. These times include the
+two-generation pre-step, so they bound the incremental deep gate cost from above.
+Both scans were run on one machine and are not server timings.
+
+On the two targets, recognition checks 1439 and 10541 candidate pairs, with
+maximum candidate lists of 9 and 12 and 600000 and 15200000 certificate table
+operations. The residuals of \eqref{pedigree-deep:deepcert} are zero, the
+pedigree depth is five and the aggregate denominators are at most 32. The exact
+negative perturbation sums $\epsilon_-$, printed rounded up, are
+0.000701220000008 and 0.007046150000162. The full-range $\Delta$ at selectable
+radii $10^{-6}$ is about 0.002693754 and 0.029991290. SCIP's certified quota
+charges $\Gamma_q$ on the NL inputs are 0.004333192 and 0.045672914, rounded
+upward, computed from the active checked rows and their scaled Glover and AND
+semantics; the exact Boolean residual payments are below $3\cdot10^{-14}$.
+
+SCIP's presolved model, and therefore its certificate, depends on the random
+seed. On \texttt{pedigree\_sim2000} the seed-zero certificate pays
+$\Gamma_q\approx0.046$ with a negligible residual, while a seed shift of one pays
+about $4.13$, including a residual of $4.09$; the redundancy test keeps both. The
+initial SCIP row sets have 1508 and 5701 rows at seed zero, and 5758 rows on
+\texttt{pedigree\_sim2000} at seed one, leaving 242 rows (4.03\%) below the
+ceiling; node pricing shares the remaining quota. Discopt's row sets include the
+objective definition and stay below 6000 new rows.

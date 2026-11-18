@@ -1,0 +1,104 @@
+Both solvers run the method once, at the start of the solve, on the model as stored before
+presolve. Recognition reads the objective and the rows and assigns every variable
+occurrence and objective coefficient to a role of
+Section~\ref{sec:facility-lagrangian-method}: assignment, opening and supplier rows,
+one square-root aggregate per facility with a nonnegative shift, and either facilities
+without a service time or the product or flow encoding of
+Section~\ref{sec:facility-lagrangian-service}. Only minimization is admitted. The objective
+may be stored through a free carrier variable with one epigraph row. Names, dimensions,
+particular data values and reference optima play no part in recognition or in the choice of
+prices. Rows with repeated columns, unknown occurrences, extra integer variables, negative
+aggregate weights and facilities with two aggregates are refused. The full grammar is given
+in Appendix~\ref{app:facility-lagrangian}.
+
+The master LP only proposes prices. The bound is evaluated by a separate oracle in exact
+dyadic arithmetic: the stored binary64 coefficients are read as exact rationals, the
+reduced costs and weights are rounded outward, the items are sorted by exact
+cross-multiplication of the rounded data, every prefix is evaluated downward, and square
+roots are enclosed by integer square roots (Appendix~\ref{app:facility-lagrangian}).
+Numbers beyond 4096 bits cause a refusal. The numerical rules are those of
+Section~\ref{sec:numerical-safety}; this section states only what is specific to the method.
+
+\paragraph{Work limits.} Recognition visits at most $100\,000$ objective nodes and
+$10^6$ row entries, the options hold at most $10^6$ coefficients, and all stages together
+make at most $2\cdot10^7$ counted visits. The master keeps at most $100\,000$ columns and
+runs at most 1000 iterations, with one LP thread. In Discopt one time cap of the smaller of 10~s and 20\% of the
+remaining time limit covers recognition, the master, the certificate and the checks; in SCIP
+recognition and the root attempt each have such a cap.
+Price proposals use at most 60\% of the remaining time and visits, so that the exact
+certificate of the best proposed prices can still be computed. A limit that is reached
+ends the attempt with the best price vector certified so far; the zero vector is always
+certified first, so a certified exact-point bound survives an interrupted master, including a master that
+runs out of budget in its artificial phase; it reaches the solver only as a paid bound or
+under the exception. A refusal leaves the
+ordinary solve unchanged.
+
+\paragraph{SCIP.} A relaxator with priority 2, ahead of SCIP's Benders relaxator, and frequency 0 captures the original
+constraints and variable bounds after the problem is transformed and before presolve, and
+runs once at the root, before the root LP is solved. It refuses in exact solving mode, in
+sub-SCIPs, with active pricers, with an objective scale other than one, and with local,
+modifiable or unchecked constraints. The restricted master is solved by a separate SoPlex
+LP. The certificate is computed on the original model, and the bound is transported into
+SCIP's transformed objective by SCIP's own map and by an exact computation, taking the
+smaller value. The exact-optimum exception closes the root only if a witness has passed
+SCIP's checks of the original and the transformed model, is the stored best solution
+coordinate by coordinate, lies within $\epsilon_{\mathrm{obj}}$ of the certificate in both
+objective units, no stored solution lies more than $\epsilon_{\mathrm{obj}}$ below the
+certificate, and SCIP's own cutoff test closes on the transported certificate; that value
+is then published. Otherwise the relaxator publishes the paid bound as the global root
+lower bound, after comparing it exactly, in both objective units, with every stored
+solution, and again at each later root call, including after restarts. An event handler
+compares every later solution with the published bound and reports a crossing as a failure
+of the contract. The paid bound refuses on a variable without a finite stored or
+row-implied bound, an empty exact service
+interval, the optional relative row check \texttt{constraints/linear/checkrelmaxabs}, and
+platforms outside the premise for SCIP's square roots: SCIP evaluates $\sqrt{\cdot}$ as
+$\mathrm{pow}(\cdot,0.5)$, and the method assumes the worst-case error of 0.54 units in the
+last place that the source of the GNU C library's $\mathrm{pow}$ states for releases
+2.34--2.39~\cite{glibc2021pow,glibc2024pow}, charged as $64u$; the library's manual
+lists an observed error of 1 unit in the last place for $\mathrm{pow}$ on x86-64 and presents
+such figures as test observations, not proved bounds~\cite{loosemore2024gnu}. Adding the relaxator leaves the order of the existing plugins unchanged.
+
+\paragraph{Model space.} The allowances are derived for SCIP's checks of the original
+model: the relative checks of the original linear rows and variable bounds, the absolute
+check of the original epigraph row, and the integrality test, with the objective evaluated
+afresh at the accepted point. The paid bound is installed in the presolved search. The
+feature therefore relies on the premise that presolve does not rewrite the rows the
+certificate reads in a way that admits points the original checks reject, for example by
+rescaling a row, and that the objective value SCIP stores for a solution agrees with a
+fresh evaluation. This is the same premise as for location-allocation and
+nuclear-root-bounds (Section~\ref{sec:numerical-safety-guard}, model space). It is not
+checked at run time.
+
+\paragraph{Discopt.} The method runs inside the public solve call before the solver
+dispatches the model to a solution route, on the declared expression graph before like
+terms are combined; sums are accumulated exactly and repeated columns are refused. The
+master is solved by HiGHS with one thread; if another caller already owns HiGHS's global
+scheduler, the method uses it without resizing it. Price proposals are capped at 6~s, and they stop after 2~s, or after
+64 iterations, without an estimated improvement over the initial certified bound. The method refuses when the caller supplies callbacks, warm starts or initial points,
+a decomposition, an explicit backend, more than one thread, or sensitivity, streaming or
+language-model options. A witness that meets the exact-optimum exception, with the
+absolute gap tolerance in place of SCIP's epsilon, and that passes Discopt's own gap test is
+returned at once as an optimal result with zero nodes; no search has run, so no incumbent
+exists. Inside the solve of a recentred copy of the model, whose constants differ from the
+stored model's, this route refuses and the paid bound is used. Otherwise the ordinary solve
+runs. If the result is unfinished and its bound is missing, invalid, not finite or weaker, the
+paid bound replaces it at return, also when no point is returned. A returned point is first
+rechecked by Discopt's verifier, and both its reported and its verified objective value must
+be at least the paid bound in exact comparison; a failed recheck or a crossing refuses and is reported. The paid bound covers the
+verifier, the absolute row check of the search tree and the matrix check of linear rows,
+which are the routes that can accept a point during the solve. Its covered set therefore
+contains every point that these routes accept, as the general rule of
+Section~\ref{sec:numerical-safety-points} requires; it does not rely on the exception for
+bounds used only at the return, so it needs no returned point. It
+refuses the flow encoding and infinite bounds, among other cases listed in
+Appendix~\ref{app:facility-lagrangian}. The certificates assume
+binary64 evaluation, so the method also refuses unless JAX is configured for 64-bit
+arithmetic, both in its setting and in its live configuration, and no JAX evaluator is
+cached on the model; this is checked before preparation and again before each publication.
+The premise is that no other thread changes JAX's process-wide precision during a solve.
+Recognition is repeated for every solve call, and a refused model runs the baseline solve
+unchanged. When the method has certified a bound and the ordinary solve
+follows, its time is deducted
+from the time limit of the ordinary solve and included in the reported solve time; a refusal
+leaves the ordinary solve's time budgets unchanged.
