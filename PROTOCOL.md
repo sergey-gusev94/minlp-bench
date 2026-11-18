@@ -29,7 +29,9 @@ of m. The result is reported as optimal within that precision. The epsilon is ne
 make this work. The bound is published only together with the stored witness, after checking
 that the solver will close on it; otherwise only a paid bound is published. It refuses if the
 solver already holds an incumbent below m minus that epsilon.
-Partial bounds and derived cuts still pay their allowance or refuse.
+Partial bounds and derived cuts still pay their allowance or refuse. A feature may rely on a
+stated premise about its host solver that the baseline itself relies on, for example the MILP dual
+bound of the pinned HiGHS version, if the topic chapter states the premise and the version.
 
 ## 1. Where things live
 
