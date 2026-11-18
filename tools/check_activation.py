@@ -48,7 +48,7 @@ WITNESSES = {
     "neighborhood-tours": ("tspn10", "neighborhoodtours"),
     "nuclear-root-bounds": ("nuclearva", "nuclear"),
     "onehot-rlt": ("color_lab3_3x0", "onehot-rlt"),
-    "onehot-transport-floor": ("crossdock_15x7", "onehotfloor"),
+    "onehot-transport-floor": ("qspp_0_10_0_1_10_1", "onehotfloor"),
     "option-zonotopes": ("rsyn0805m", "option-zonotopes"),
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
     "pedigree-deep": ("pedigree_sim400", "pedigreedeep"),
