@@ -29,9 +29,11 @@ sys.path.insert(0, str(ROOT))
 from bench import DATA, discopt_invocation, feature_columns, parse_features, parse_scip  # noqa: E402
 from tools.metrics import fnum, latest_decisions, tol  # noqa: E402
 
-# Witnesses were active in their recorded decision runs. They are checked with
+# Witnesses come from recorded decision runs; tests document the historical
+# location-allocation activity gap. Current checks require fresh action with
 # main defaults. Pre-emption requires an explicit, checked exception below.
 WITNESSES = {
+    "exclusive-region-points": ("p_ball_10b_5p_2d_h", "exclusive-region-points"),
     "binary-aliases": ("ising2_5-300_5555", "binaryaliases"),
     "boolean-lowreach": ("autocorr_bern20-03", "booleanlowreach"),
     "facility-lagrangian": ("supplychainr1_020306", "facility-lagrangian"),
@@ -41,7 +43,9 @@ WITNESSES = {
     "integer-energy": ("ball_mk4_10", "integerenergy"),
     "integer-quadratic": ("nvs10", "integerquadratic"),
     "log-space-monomials": ("cvxnonsep_nsig20", "logspace"),
+    "location-allocation": ("sfacloc2_4_80", "location-allocation"),
     "low-dimension-engine": ("kriging_peaks-red010", "low-dimension-engine"),
+    "neighborhood-tours": ("tspn10", "neighborhoodtours"),
     "nuclear-root-bounds": ("nuclearva", "nuclear"),
     "onehot-rlt": ("color_lab3_3x0", "onehot-rlt"),
     "onehot-transport-floor": ("crossdock_15x7", "onehotfloor"),
@@ -60,6 +64,7 @@ WITNESSES = {
 }
 
 DISCOPT_WITNESSES = {
+    "exclusive-region-points": ("p_ball_10b_5p_2d_h", "exclusive-region-points"),
     "allocation-projection": ("squfl010-080persp", "allocationprojection"),
     "binary-aliases": ("toroidal2g20_5555", "binary-aliases"),
     "boolean-exact": ("autocorr_bern20-03", "boolean-exact"),

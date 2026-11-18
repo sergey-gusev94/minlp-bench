@@ -65,7 +65,12 @@ def test_current_on_witnesses_have_recorded_activation(solver):
         for run in decisions[name]['runs'].split():
             for path in (ROOT / 'report/data').glob(f'{solver}-*/{run}/instances.csv'):
                 metadata = json.loads(path.with_name('run.json').read_text())
-                if metadata.get('feature') != marker:
+                # The original location-allocation run requested plugin stats;
+                # its INITPRE action did not increment their change counts.
+                # Current smoke checks require its explicit hyphenated marker.
+                recorded_marker = ('locationallocation' if solver == 'scip'
+                                   and name == 'location-allocation' else marker)
+                if metadata.get('feature') != recorded_marker:
                     continue
                 with path.open() as stream:
                     evidence.extend(r for r in csv.DictReader(stream) if r['instance'] == instance)
@@ -75,6 +80,13 @@ def test_current_on_witnesses_have_recorded_activation(solver):
             # acted value. The smoke check requires its native proof message.
             assert any(r['cand_feat_applicable'] == '1' and r['cand_status'] == 'infeasible'
                        for r in evidence)
+        elif solver == 'scip' and name == 'location-allocation':
+            # Preserve the decision's unknown-activity caveat. This fixes no
+            # historical data: only the fresh native smoke can establish action.
+            assert any(r['cand_status'] == 'optimal' and float(r['cand_nodes']) == 0
+                       and abs(float(r['cand_objective']) - float(r['ref_primal']))
+                       <= smoke.tol(float(r['ref_primal']))
+                       and r['cand_feat_acted'] == '' for r in evidence)
         else:
             assert any(float(r['cand_feat_acted'] or 0) == 1 for r in evidence), (name, instance)
 

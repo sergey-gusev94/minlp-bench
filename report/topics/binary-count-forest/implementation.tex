@@ -1,0 +1,69 @@
+Both solvers run the algorithm of Section~\ref{sec:binary-count-forest-method} once, on the whole
+model, before their own search. Both refuse unless every variable other than an objective carrier is
+binary or integer with domain $\{0,1\}$, and both admit at most 128 such variables, an interaction
+graph that is a forest or at most eight interaction classes with a forest quotient, and only linear
+or quadratic rows. Appendix~\ref{app:binary-count-forest} lists the remaining recognition conditions
+and checks.
+
+\paragraph{Exact arithmetic.} Both solvers follow the exact-arithmetic rules of
+Section~\ref{sec:numerical-safety-arithmetic}. Every source coefficient is read as its exact dyadic
+rational value. Squares are folded only after all operands of the source expression have been
+visited, so an unsupported operand multiplied by zero still causes a refusal. Carrier elimination in
+SCIP and division by a constant in Discopt can produce rationals that are not dyadic. One common
+denominator clears all objective coefficients, and the messages then use exact big integers. A
+numerator or denominator beyond 4096 bits at any checked arithmetic step, or more than $262\,144$
+counted operations, causes a refusal, and an incomplete attempt publishes nothing.
+
+\paragraph{Row tests.} The method tests rows at one point only, the cube minimizer, in exact
+arithmetic, and a violated row, by any amount, makes the attempt refuse. It never excludes a point
+because of a row, so the three-outcome row test of Section~\ref{sec:numerical-safety-tests} and its
+margin are not needed for that test. The optimality claim is a claim about the exact stored model:
+the minimizer has the smallest value of $f$ over all exact 0/1 points, whether or not they satisfy
+the rows.
+
+\paragraph{SCIP.} A presolver runs once, in the first presolving round, and needs a build with Boost.
+It requires SCIP's permission for strong dual reductions, at most 24 rows in the original and in the
+current model, and one free continuous carrier in one one-sided row
+(Proposition~\ref{binary-count-forest:carrier}); a model without a carrier is refused. After the exact
+checks of Section~\ref{sec:binary-count-forest-method} on the original model, the presolver checks
+that the current model still contains every original row side and a positive multiple of the signed
+original objective, and has no cliques, implications, variable bounds, holes or unknown constraint
+handlers. A binary64 replay then evaluates every original and current row at the rounded point and
+requires SCIP's feasibility comparisons to accept it. The presolver then fixes the binary variables to
+the minimizer. It leaves the carrier to SCIP's own search and installs no objective bound. A refusal,
+or a stop signal before the fixings, leaves the model unchanged.
+
+This fixing does not meet the common rule. That rule allows fixing to a witness only after the witness
+is stored and conditions~4 and~5 of Section~\ref{sec:numerical-safety-publication} hold, or when the
+reduction removes no accepted point that is better than a kept incumbent. SCIP fixes the variables
+without storing the point as a solution, without checking that it closes the gap, and without
+comparing it with an incumbent, and the replay does not call SCIP's solution checker. The fixing can
+therefore remove points that SCIP would accept and that have other binary values and a smaller
+objective: points whose binary variables take fractional values within SCIP's integrality tolerance
+of a binary value other than the fixed one, and points whose carrier violates its row within the feasibility tolerance.
+The objective of such a point is not bounded by the tolerances alone. For example, minimize $e$ subject
+to $2^{24}x^2-(2^{24}-1)x-e\leq0$ with binary $x$. The exact optimum is $x=0$, $e=0$, but $x=1-2^{-21}$
+passes SCIP's default integrality check and satisfies the row exactly with $e=-7(1-2^{-21})$; fixing
+$x=0$ excludes this accepted point, whose objective is lower by almost 7.
+
+\paragraph{Discopt.} The method runs at the start of a solve on the default route. It refuses when
+explicit tuning is in effect or when an option other than the time limit, the gap tolerances, threads,
+determinism, the node limit and the incumbent time extension differs from its default. It admits at
+most 128 rows and has no carrier: the objective itself must be quadratic. Work stops after
+$262\,144$ operations or at the smaller of $0.5$\,s and the remaining time limit. After the exact row
+checks, Discopt reads the model again and refuses unless the captured variables, polynomials, row
+senses and objective sense are unchanged. It then returns the point as the optimal result with zero
+nodes. The reported objective is the exact optimum rounded to binary64 in the direction of worse
+objective values and the bound is rounded in the other direction, and the method refuses unless the
+two values pass the requested absolute or the requested relative gap tolerance. No incumbent exists
+at that stage. After a refusal the ordinary solve continues.
+
+This differs from the witness exception of Section~\ref{sec:numerical-safety-publication} in two
+ways. First, Discopt accepts the result when either requested gap tolerance holds, while the common
+rule bounds the absolute difference by $\epsilon_{\mathrm{obj}}$, the smaller of the absolute
+tolerance and $10^{-9}$. The two roundings of one exact value differ by at most one unit in the last
+place, which is at most $10^{-9}$ for optima of magnitude below $2^{23}\approx8.4\times10^6$; a
+user-set absolute tolerance below $10^{-9}$ lowers $\epsilon_{\mathrm{obj}}$ further, and the relative
+tolerance can still pass. Second, Discopt does not run its original-model verifier on the returned
+point, so the floating-point evaluation of its rows and objective is not checked; the rows are checked
+only in exact arithmetic at the 0/1 point, which the result stores without rounding.
