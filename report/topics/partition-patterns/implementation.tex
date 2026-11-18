@@ -1,6 +1,6 @@
 Both solvers apply the method once, to the whole model, before their own search. Results
-follow the common contract of Section~\ref{sec:numerical-safety}, apart from the two SCIP
-checks named below.
+follow the common contract of Section~\ref{sec:numerical-safety}, apart from two SCIP
+departures and one Discopt departure named below.
 
 \paragraph{Recognition and limits.}
 Recognition uses only domains, incidence, coefficients and row sides, never names,
@@ -36,16 +36,34 @@ and the working storage would exceed the 256~MiB limit or cannot be bounded befo
 allocation. Matrix preparation is checked against the storage limit before allocation and
 has its own limit of $10^8$ work units. The final-acceptance certificate uses SCIP's
 integrality tolerance without snapping. The proof is computed when presolving is
-initialized; the winner is submitted as a solution, which SCIP checks on the original
-constraints, and the variables are fixed at it in the first fast presolving round, which
-needs strong dual reductions. That round runs after the heuristics that SCIP calls before
-presolving. The fixings are applied when SCIP stores the winner or already holds an
-incumbent, and the value of such an incumbent is not compared with the proved bound.
-A certified bound is added as a
-protected linear row on the objective, after its stored coefficients and side are compared
-with the certified ones, and the ordinary solve continues; the bound is not compared with
-the incumbents that SCIP holds or finds later. These two missing comparisons are the
-departures from the common contract.
+initialized, and the winner is checked there with SCIP's checks of the original and the
+transformed model. The variables are fixed in the first fast presolving round, which
+needs strong dual reductions and runs after the heuristics that SCIP calls before
+presolving. In that round the presolver reads the model again, refuses if it has
+changed, checks the winner again and publishes the optimum under the exception of
+Section~\ref{sec:numerical-safety-publication}. No stored solution may lie below the
+optimum by more than $\min\{\varepsilon,10^{-9}\}$, where $\varepsilon$ is SCIP's
+objective-comparison tolerance. The winner is then stored and must be SCIP's best
+solution, with exactly its values; its objective and those of all stored solutions are
+compared with the optimum in both objective units, as SCIP reports them and computed
+exactly from the stored values; SCIP's upper bound must equal the winner's objective;
+and the largest binary64 number at or below the optimum must pass SCIP's cutoff test.
+Only then is every variable fixed at the winner, so the solve ends on it. The solve ends on the witness provided that no user plugin stores a better point
+after the presolver returns; none of SCIP's default plugins does. A
+refusal after the winner has been stored fixes nothing but keeps the winner in SCIP's
+solution pool as a feasible point, which differs from the common rule that a refusal
+leaves the solve unchanged.
+
+A certified bound is added as a protected linear row on the objective, after its stored
+coefficients and side are compared with the certified ones, and the ordinary solve
+continues. The row is refused if the exact activity of the stored row at any stored
+solution lies below its side. Incumbents found later are not compared with the row.
+SCIP checks later points of the presolved model against it, within its feasibility
+tolerance, as against any other row, so a later point that violates it is rejected
+without a report; a point submitted in original space can be stored without this row
+being checked (Section~\ref{sec:numerical-safety-guard}, model space). The missing
+audit of later incumbents is a departure from the incumbent guard of
+Section~\ref{sec:numerical-safety-guard}.
 
 \paragraph{Discopt.}
 The method runs on the source model at the start of the solve, before binary aliases and
@@ -54,8 +72,31 @@ one thread, for at most 7.5~s; it is skipped if its estimated storage exceeds 16
 own cap of $200\,000$ references. The final-acceptance certificate uses Discopt's verifier,
 which snaps integer coordinates before checking; a published bound must also protect the
 routes that accept points before snapping, at integrality tolerance $10^{-5}$. An exact
-optimum is returned as the solver's result before the ordinary solve starts, so no other
-incumbent exists, with optimal status and zero nodes, after
-Discopt's verifier accepts it on the source model and its objective is exactly
-representable in binary64. A certified bound enters the ordinary solve through its
-root-bound interface; models with a continuous carrier publish no partial bound.
+optimum is returned as the solver's result before the ordinary solve starts, with
+optimal status and zero nodes, if its objective is exactly representable in binary64
+and Discopt's shared check for proved optima passes: the winner passes Discopt's
+verifier with its objective on the source model; the verifier's objective value lies
+within $\min\{\text{absolute gap tolerance},10^{-9}\}$ of the proved optimum, compared
+exactly; the point of the model's last solve, if the model has not changed since, does
+not improve on the optimum by more than that tolerance; and the result passes Discopt's
+gap test. The check refuses inside the solve of a recentred copy of the model, whose
+constants differ from the stored model's, and when the objective and row expressions,
+with shared subexpressions counted at every use, exceed $2^{20}$ nodes. The method
+admits no start point. The reported objective is the verifier's value, and the bound is
+the optimum, or that value if it lies beyond the optimum.
+
+A certified bound is refused if the point of the model's last solve improves on it. It
+enters the ordinary solve through its root-bound interface. Before seeding the bound,
+the method compares it with any incumbent that the tree already holds and drops it on a
+crossing. The MILP tree seeds the bound after its root incumbents are found, whereas the
+spatial tree seeds it before its root heuristics run, so there the bound can prune
+before any incumbent of the tree has been compared with it. Later incumbents are not
+checked as they arrive; two checks run when the solve returns. The feature stops the solve with an
+error if the objective reported at return improves on the bound. Discopt's final
+comparison of every feature bound with the final incumbent, priced by the verifier where
+the point can be checked, withdraws every bound that the incumbent crosses, keeps an
+independent bound that it does not refute, and reports the crossing as a failure of the
+contract. Both checks see only the returned point. Discopt's final polish can replace
+the incumbent by a slightly worse point that repairs a row violation, so a crossing by
+an incumbent found during the search can go unreported. This return-only check is a
+departure from the incumbent guard of Section~\ref{sec:numerical-safety-guard}. Models with a continuous carrier publish no partial bound.
