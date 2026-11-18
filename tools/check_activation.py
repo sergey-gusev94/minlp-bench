@@ -66,6 +66,7 @@ WITNESSES = {
 }
 
 DISCOPT_WITNESSES = {
+    "low-dimension-engine": ("kriging_peaks-red010", "low-dimension-engine"),
     "exclusive-region-points": ("p_ball_10b_5p_2d_h", "exclusive-region-points"),
     "allocation-projection": ("squfl010-080persp", "allocationprojection"),
     "binary-aliases": ("toroidal2g20_5555", "binary-aliases"),
