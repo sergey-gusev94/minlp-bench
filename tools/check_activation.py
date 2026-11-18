@@ -185,15 +185,22 @@ def solve_scip(case, args):
         return dict(feature=name, instance=instance, marker=marker, passed=False, error=str(exc), log=str(log))
 
 
+# Witnesses whose feature budget is a share of the solve's time limit: run them at this limit
+# at least, so the check sees the budget a benchmark run gives (chordal-shor uses 10% of the
+# limit, capped at 5 s).
+MIN_TIME_LIMITS = {"chordal-shor": 60}
+
+
 def solve_discopt(case, args):
     name, instance, marker = case
     log = args.out / (name + ".log")
     record = args.out / (name + ".json")
     record.unlink(missing_ok=True)
+    limit = max(args.time_limit, MIN_TIME_LIMITS.get(name, 0))
     command, env, hard = discopt_invocation(args.binary, args.nl_dir / (instance + ".nl"),
-                                            args.time_limit, record, {"PYTHONUNBUFFERED": "1"})
+                                            limit, record, {"PYTHONUNBUFFERED": "1"})
     command = [str(Path.home() / "agent-tools/solver.sh"), str(hard), *command]
-    row = dict(feature=name, instance=instance, marker=marker, passed=False, log=str(log))
+    row = dict(feature=name, instance=instance, marker=marker, passed=False, log=str(log), time_limit=limit)
     exception = args.preemptions.get(name)
     if exception is not None:
         row["preemption"] = exception
