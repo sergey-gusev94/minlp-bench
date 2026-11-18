@@ -1,29 +1,32 @@
-\section{What the method does and why it should help}
+\subsection{Model class and an example}
 
-A small integer model can have many encoded assignments but few distinct values of
-the expression being optimized. Its continuous variables may also be fully determined
-once a few integers are chosen. Generic branch and bound does not see this and may
-explore thousands of nodes on a model with a very small finite core. This method
-detects such structure and finishes the optimization by complete exact enumeration.
-It has three routes: sorted tables over the values of one Laurent monomial; complete
-enumeration of a small integer core with forced continuous lifts; and analytic
-minimization along one quadratic integer coordinate, which removes the widest
-dimension from the enumeration.
+The model is minimized, after negating a maximization objective. Its objective and
+rows are sparse Laurent polynomials over integer and continuous variables, bounded
+except for the objective carrier below. All
+coefficients are read as the exact rational values of the stored binary64 numbers.
+In the statements below, a point is feasible if it satisfies the stored rows exactly;
+Section~\ref{sec:numerical-safety} relates these points to the points the solver
+accepts, and Section~\ref{finite-fibers:contract} applies that relation to this
+method. Values at which a denominator vanishes are not points of the model.
 
-When a route completes and the winner passes the original model, no search is needed.
-The method should help on small models with a nonlinear objective over few bounded
-integers, such as gear-ratio design problems and small polynomial integer models. It
-has no use on large models, and it costs extra time on small models whose search
-exceeds its limits.
+The method rests on one observation: a small integer model can have many integer
+points but few distinct values of the expression that is optimized, or its continuous
+variables can be fixed by a few integers. The gear model \texttt{gear} illustrates
+the first case. It minimizes $(c-M)^2$ for a constant $c$ and
+$M=x_1x_2x_3^{-1}x_4^{-1}$, with four integer variables in $\{12,\dots,60\}$ and no
+rows. The box has $49^4\approx5.8\cdot10^6$ points, but the products $x_1x_2$ take only
+893 distinct values, and so do the products $x_3x_4$. Sorting one list and searching
+it once for each entry of the other finds the exact optimum
+(Theorem~\ref{finite-fibers:image}).
 
-\section{Mathematics}
+The method tries three routes, each a complete exact search: sorted tables over the
+values of one Laurent monomial; enumeration of a small integer core whose continuous
+variables are then determined by equalities; and enumeration of all integer
+coordinates but one, along which the objective and rows are quadratic and are
+minimized analytically. Two substitutions prepare the model for these routes: image
+decoders and a free objective carrier.
 
-Let the model be minimized, after negating a maximization objective. Its objective
-and rows are sparse Laurent polynomials over a bounded set of integer and continuous
-variables. All coefficients are read as exact rationals. Feasibility in the mathematical
-statements means exact satisfaction of these stored rows.
-
-\subsection{Private image decoders}
+\subsection{Image decoders}
 
 \begin{proposition}\label{finite-fibers:decoder}
 Let $\delta\in\mathbb Z$. An equality $y=\delta+\sum_{k=0}^{m-1}2^kb_k$ with independent
@@ -33,75 +36,89 @@ $z$ a bounded integer gives $y$ a finite integer image, again with a unique reve
 \end{proposition}
 
 Replacing the encoding variables by the image of $y$ is valid only if those variables
-are private. They must occur in no other row and not in the objective or in a retained
+are private: they occur in no other row, not in the objective and not in a retained
 denominator. The original bounds on $y$ still apply, and each image has one owner, so
 a second equality on $y$ stays a coupling row. Reconstruction followed by an original
 check validates the complete point.
 
+\subsection{A free objective carrier}
+
+Suppose the objective is $k\tau$ for a free continuous $\tau$ that otherwise occurs only
+linearly in one row $L\le a\tau+r(x)\le U$, with $a,k\ne0$. Normalize $k$ for
+minimization, and take $\tau_*(x)=(L-r(x))/a$ if $k/a>0$ and $\tau_*(x)=(U-r(x))/a$ if
+$k/a<0$. The chosen side must be finite. For each $x$ the change of variable
+$z=a\tau+r(x)$ maps the set of feasible $\tau$ onto $[L,U]$ and has objective slope $k/a$
+in $z$, so $\tau_*(x)$ is the unique optimal value of $\tau$. The objective becomes the
+polynomial $k\tau_*(x)$, and the row is removed.
+
 \subsection{Monomial image tables}
 
-Suppose that after decoding there are no rows left and the objective is
+Suppose that after decoding no rows remain and the objective is
 $q(M)=AM^2+BM+C$ for one monomial $M=\prod_ix_i^{e_i}$ over finite integer domains.
-Values where a denominator vanishes are not points of the model. Split the coordinates of $M$ into two groups, and enumerate the sets $\mathcal L$ and
+Split the coordinates of $M$ into two groups, and enumerate the sets $\mathcal L$ and
 $\mathcal R$ of values of the two partial monomials, keeping one preimage for each
 value. Every point has $M=\ell r$ for some $\ell\in\mathcal L$ and $r\in\mathcal R$.
 
 \begin{theorem}\label{finite-fibers:image}
 The minimum of $q(\ell r)$ over $\mathcal L\times\mathcal R$ equals the minimum over all
-points. For fixed $r$, it is attained at: an endpoint of the sorted $\mathcal L$ if
+points. For fixed $r$, it is attained at an endpoint of the sorted $\mathcal L$ if
 $A\le0$ or $r=0$; otherwise at the predecessor or successor in $\mathcal L$ of
-$-B/(2Ar)$, or at the nearest endpoint if the vertex lies outside the table.
+$-B/(2Ar)$, or at the nearest endpoint if this vertex lies outside the range of
+$\mathcal L$.
 \end{theorem}
 
 \begin{proof}
-Every point maps to a pair and every pair has a preimage, because no rows remain. For
-fixed $r\ne0$, $q$ is a quadratic in $\ell$, strictly convex with vertex $-B/(2Ar)$ if
+Every point maps to a pair, and every pair has a preimage, because no rows remain. For
+fixed $r\ne0$, $q(\ell r)$ is a quadratic in $\ell$, strictly convex with vertex $-B/(2Ar)$ if
 $A>0$, and concave or affine otherwise. For $r=0$ it is constant.
 \end{proof}
 
-Hence the search takes $O(|\mathcal R|\log|\mathcal L|)$ evaluations instead of
+Building the tables enumerates each group of coordinates separately. After sorting
+$\mathcal L$, the search takes $O(|\mathcal R|\log|\mathcal L|)$ evaluations instead of
 $|\mathcal L||\mathcal R|$. The selected preimage is reconstructed and checked. A failed
-check is a refusal. It does not prove infeasibility.
+check is a refusal, not a proof of infeasibility.
 
 \subsection{Unique rational lifts}
 
-Fix values for a complete integer core and substitute them in all equalities. An
-equality affine in one remaining variable, $ay+b=r$ with $a\ne0$, gives $y=(r-b)/a$.
-Repeat until no progress occurs. A constant equality violated by more than
-$\varepsilon_{\mathrm{feas}}$ excludes the assignment, and one violated by at most
-$\varepsilon_{\mathrm{feas}}$ ends the attempt (Section~\ref{finite-fibers:contract}). If a variable
-remains undetermined, the route refuses.
+Fix values for all integer variables left after decoding (the core) and substitute them in all equalities.
+An equality affine in one remaining variable, $ay+b=r$ with $a\ne0$, gives $y=(r-b)/a$.
+Repeat until no further variable is determined. A constant equality violated by more
+than $\varepsilon_{\mathrm{feas}}$ excludes the assignment, and one violated by at most
+$\varepsilon_{\mathrm{feas}}$ but not satisfied ends the attempt
+(Section~\ref{finite-fibers:contract}). If a variable remains undetermined, the route
+refuses.
 
 \begin{theorem}\label{finite-fibers:lift}
-If every core assignment is either excluded by a constant equality violated by more
-than $\varepsilon_{\mathrm{feas}}$ or has a complete lift, the minimum over the lifted points that pass all original checks is
-the global minimum, provided at least one such point exists.
+Suppose every core assignment is either excluded by a constant equality violated by
+more than $\varepsilon_{\mathrm{feas}}$ or has a complete lift. If at least one lifted
+point passes all original checks, the minimum over these points is the global minimum.
 \end{theorem}
 
 \begin{proof}
-Every feasible point restricts to one core assignment. It satisfies the equalities exactly,
-so it equals the forced lift of that assignment. The assignment is therefore not
-excluded and the point is enumerated. Conversely, each checked point is feasible.
+Every feasible point restricts to one core assignment. It satisfies the equalities
+exactly, so it equals the forced lift of that assignment; hence the assignment is not
+excluded, and the point is enumerated. Conversely, each checked point is feasible.
 \end{proof}
 
 \subsection{Interval pruning inside the enumeration}
 
 Termwise exact interval evaluation encloses a polynomial over a box. Even exponents are
-handled so that a box containing zero has lower power zero. A negative exponent on a
-box containing zero requires a refusal in the interval evaluation. If the enclosure of
-a row misses its required side by more than $\varepsilon_{\mathrm{feas}}$, no point of the box
-is exactly feasible, so that box or a single value of a coordinate can
-be discarded. A smaller miss discards nothing, and the row tests at the points decide.
-Repeated-variable dependence makes
-the enclosure loose but never invalid. These reductions stay private to the
-enumeration and are never written back as solver bounds.
+handled so that a box containing zero has lower power zero, and a negative exponent on a
+box containing zero makes the interval evaluation refuse. If the enclosure of a row
+misses its required side by more than $\varepsilon_{\mathrm{feas}}$, no point of the box
+is exactly feasible, so the box, or a single value of a coordinate, can be discarded.
+A smaller miss discards nothing, and the row tests at the points decide.
+Repeated variables make the enclosure loose but never invalid
+\citep{moore2009introduction}. These reductions stay private to the enumeration and are
+never written back as solver bounds.
 
 \subsection{One analytic quadratic coordinate}
 
 Suppose that after fixed-variable, decoder and carrier substitutions no continuous
 variable remains. Choose an integer coordinate $x_j$ in which the reduced objective and
 all reduced rows have exponents in $\{0,1,2\}$, and enumerate the other integer
-coordinates. Each row then becomes a univariate inequality or equality of degree at most two.
+coordinates. Each row then becomes a univariate inequality or equality in $t=x_j$ of
+degree at most two.
 
 \begin{proposition}\label{finite-fibers:segments}
 On an integer interval, the set of $t$ with $at^2+bt+c\le0$ is a union of at most two
@@ -111,16 +128,20 @@ the interval width.
 
 \begin{proof}
 A univariate quadratic is monotone on the integers on each side of its best integer
-turning point, which lies in the clamped floor and successor of the vertex or at an
-end. On a monotone piece the feasible set is a prefix, a suffix, everything or nothing,
-so binary search finds its boundary. Linear rows use the same search, and constant rows
-are decided directly.
+turning point, which lies at the floor of the vertex or its successor, clamped to the
+interval, or at an end. On a monotone piece the feasible set is a prefix, a suffix,
+everything or nothing, so binary search finds its boundary. Linear rows use the same
+search, and constant rows are decided directly.
 \end{proof}
 
-Apply the proposition to each row twice, once with its exact sides and once with its sides
-relaxed by $\varepsilon_{\mathrm{feas}}$. A value of $t$ in the relaxed set but not in the exact set
-violates the row by at most $\varepsilon_{\mathrm{feas}}$, so it ends the attempt
-(Section~\ref{finite-fibers:contract}).
+A value of $t$ outside the exact set of a row but within $\varepsilon_{\mathrm{feas}}$ of
+satisfying it ends the attempt (Section~\ref{finite-fibers:contract}). Discopt, the only
+solver that applies this route with rows, finds such values by walking outward from each
+boundary of the exact set, or from the less violated end of a monotone piece that is
+excluded entirely, through the excluded integers until one misses the row by more than
+the largest allowance on the interval; an integer within its own allowance on the
+way ends the attempt. This scan can take more than the $O(\log w)$ evaluations of
+Proposition~\ref{finite-fibers:segments}.
 
 \begin{theorem}\label{finite-fibers:quadfiber}
 Intersect the row intervals, treating an equality as both inequalities, and remove
@@ -131,124 +152,70 @@ value over all outer assignments that passes the original check is the global mi
 \end{theorem}
 
 \begin{proof}
-Each fiber is searched exactly by Proposition~\ref{finite-fibers:segments}. Failure of
-the final check can come only from a denominator in an outer coordinate, and that
-affects the entire fiber. The union of all fibers covers the integer box.
+Each fiber, the set of points with fixed outer coordinates, is searched exactly by
+Proposition~\ref{finite-fibers:segments}. Failure of the final check can come only from
+a denominator in an outer coordinate, and that affects the entire fiber. The union of
+all fibers covers the integer box.
 \end{proof}
 
 With no rows left, the intersection step disappears and the outer enumeration is
-still complete. This is the row-free form used by SCIP. Choosing the widest eligible
+still complete; SCIP uses only this row-free form. Choosing the widest eligible
 $x_j$ minimizes the number of outer assignments.
-
-\subsection{A free objective carrier}
-
-Suppose the objective is $k\tau$ for a free continuous $\tau$ that otherwise occurs only
-linearly in one row $L\le a\tau+r(x)\le U$, with $a,k\ne0$. Normalize $k$ for
-minimization, take $\tau_*(x)=(L-r(x))/a$ if $k/a>0$, and $\tau_*(x)=(U-r(x))/a$ if
-$k/a<0$. The chosen side must be finite. For each $x$ the change of variable
-$z=a\tau+r(x)$ maps the fiber onto $[L,U]$ and has objective slope $k/a$ in $z$, so this
-choice is the unique fiber optimum. The objective becomes the polynomial $k\tau_*(x)$.
 
 \subsection{Algorithm, complexity and limits}
 
-Capture the model, build decoders, and try the routes in order: monomial tables, then
-fibers. Time is bounded by the caps listed for each solver below, not by a formula in
-the model size: at most $65\,536$ entries per table, and at most $65\,536$ generic
-assignments in SCIP or $10\,000$ in Discopt, each with polynomial exact work. Any cap
-ends the attempt with no output.
+The method captures the model, builds decoders, and tries the routes in order:
+monomial tables, then the enumerations. Its running time is bounded by caps, not by a
+formula in the model size: at most $65\,536$ assignments of each half of the monomial
+before duplicate values are removed, at most $65\,536$ assignments in the generic
+enumeration of SCIP and 4096 outer assignments for its quadratic coordinate, and at most
+$10\,000$ assignments in either enumeration of Discopt, each with polynomial exact work.
+A cap of one route ends that route, and the method can try the next one; the shared work
+and time budgets end the attempt with no output. A completed route with a winner that
+passes the original model proves the optimum, so no search is needed.
 
 \subsection{Numerical contract}\label{finite-fibers:contract}
 
-Search and evaluation use exact rationals, with coefficients below 2048 bits in SCIP
-and 4096 bits in Discopt. Algebraic cancellation does not remove a domain restriction.
-Each operand is parsed before simplification, so $0\cdot\mathrm{unsupported}$ refuses and
-a denominator stays a restriction.
+The method follows the common contract of Section~\ref{sec:numerical-safety}; this
+subsection states how it applies here. Search and evaluation use exact rationals, with
+numerators and denominators of at most 2048 bits in SCIP and 4096 bits in Discopt.
+Algebraic cancellation does not remove a domain restriction: each operand is parsed
+before simplification, so $0\cdot\mathrm{unsupported}$ refuses and a denominator stays
+a restriction.
 
 Exact tests alone are not enough, because the solver accepts points within a tolerance
-and binary64 cannot store most decimal data. As exact values, $0.1\cdot3>0.3$ by about
-$2.8\times10^{-17}$, so an exact test would exclude $x=3$ from $0.1x\le0.3$ although the
-solver accepts it. Let $\varepsilon_{\mathrm{feas}}$ be the solver's feasibility tolerance under
-its actual comparison, which can be relative to the size of the row; over a box, take its
-largest value on that box. A row test, evaluated exactly on the stored values, has three
-outcomes:
-\begin{enumerate}
-\item satisfied exactly: the point may be accepted;
-\item violated by more than $\varepsilon_{\mathrm{feas}}$: the point may be excluded;
-\item violated by at most $\varepsilon_{\mathrm{feas}}$: the attempt refuses and produces no output.
-\end{enumerate}
-A larger margin only causes more refusals. Apart from this margin, no tolerance enters the
-optimality proof. A completed search with a feasible winner proves the optimum for
-the exact stored-data model. Enumeration points have exact integer coordinates and
-continuous coordinates at their exact lift or carrier value. An empty search refuses:
-polynomial exclusions do not certify infeasibility under native evaluation. This does not prove
-that fixing the integer core preserves every point the numerical solver accepts:
-continuous coordinates and integer coordinates may differ from these exact values,
-and the original expression can suffer floating-point cancellation.
-SCIP therefore uses the protocol's exact-optimum exception for completion.
-The rational optimum supplies the certificate; its rounded witness must pass both
-native model checks and be stored before any fixing. Exact objective arithmetic
-checks that the witness and the outward-transported bound differ by at most the
-absolute objective epsilon, capped at $10^{-9}$, and that SCIP can close on the witness.
-Any stored solution below the certified optimum minus that epsilon makes the
-attempt refuse without fixings. No ulp allowance or relative gap enlarges this test.
+and binary64 cannot store most decimal data
+(Section~\ref{sec:numerical-safety-example}); for instance, the stored row $0.1x\le0.3$
+excludes the integer $x=3$ by $2^{-55}$. Let $\varepsilon_{\mathrm{feas}}$ be an allowance for the row in the sense of
+Section~\ref{sec:numerical-safety-allowances}; it follows the solver's actual
+comparison, which can be relative to the size of the row, and over a box it is the
+largest value on that box. Every row test that can exclude a point has the three
+outcomes of Section~\ref{sec:numerical-safety-tests}: an exactly satisfied row may be
+accepted, and a violation by more than $\varepsilon_{\mathrm{feas}}$ may exclude the
+point. In the test of a complete point, a point that violates some row by a nonzero
+amount of at most $\varepsilon_{\mathrm{feas}}$ and violates no row or bound by more than
+its allowance makes the whole attempt refuse. The tests made earlier, on a constant
+equality while lifting and on one row along the quadratic coordinate, refuse on such a
+violation of that row alone. Apart from this allowance, no tolerance enters the optimality proof.
 
-Discopt also carries uncertainty through completed columns for its row tests. A
-continuous column solved exactly from an equality gets a radius, the distance the solver's value can
-lie from the exact one: the row's margin, carried through the radii of earlier columns and divided by
-the column's coefficient. Row and bound tests add the radius to their margin, so such a point refuses
-instead of being excluded. The objective comparison needs the same care, but these radii are too wide
-for it, since their scale exceeds the gap tolerance. So each completed column gets a second radius from
-rounding alone, with $2^{-52}$ in place of the point tolerance and no integrality term. A result refuses
-if this radius moves the objective by more than the gap tolerance, or if the movement of the winner and
-another candidate together exceeds the winner's lead over it. An exact tie has no lead to lose, so the
-largest movement among the tied candidates goes to the gap test. The objective comparison therefore
-covers rounding in the completed columns, not the full width of the solver's tolerance.
+Enumerated points have exact integer coordinates and continuous coordinates at their
+exact lift or carrier value. A completed search with a feasible winner therefore
+proves the optimum of the stored model. An empty search refuses, because exclusions of
+polynomial rows do not certify infeasibility under the solver's floating-point
+evaluation. Fixing the integer core can remove points that the solver accepts:
+continuous and integer coordinates of an accepted point may differ from these exact
+values, and the original expression can suffer floating-point cancellation. Both
+solvers therefore publish the result as an optimum within objective-comparison
+precision (Section~\ref{sec:numerical-safety-publication}), with a witness: SCIP stores
+it before fixing, and Discopt returns it as its result.
 
-The bridge to floating point is separate. Integer coordinates must be
-exact binary64 values. SCIP checks the rounded full point with its own original and
-current feasibility checks. Discopt requires every coordinate, including lifts, to be
-exactly representable and verifies the point with the original evaluator. Its reported
-primal value is the native objective of that checked witness; its certificate bound is
-rounded outward. In minimized objective units, exact rational comparisons require the
-native value to differ from both the exact optimum and the transported bound by at most
-$10^{-9}$. Relative and ulp allowances do not apply. The reported gap uses the actual
-native primal value and transported bound.
-
-\section{Implementation}
-
-\textbf{SCIP.} The method is the presolver \texttt{finitefibers}, enabled by
-\texttt{presolving/\allowbreak finitefibers/\allowbreak enabled}. It runs once, in the first presolving round of
-the main problem only, and requires strong dual reductions and no exact mode. The gate
-admits at most 48 original variables with bounds at most $10^6$ in magnitude, at most 32
-rows of which at least one is nonlinear, integer or binary-coded cores of at most six
-coordinates with at most 257 values each (or at most 4096 outer assignments for the
-quadratic fiber), and at most $10^6$ exact operations. Offset and
-signed decoders are supported. The routes run in the order monomial tables, row-free
-quadratic fiber, generic enumeration. It then checks that the current model still holds
-the same rows, a proportional objective, no cliques or implications, and that the point
-passes native checks on both models. The action fixes the integer coordinates only and
-leaves continuous lifts to the constraint handlers. These fixings complete an exact
-optimum proof within the absolute objective epsilon; they do not preserve the whole
-numerical acceptance region. A complete search with no exactly feasible point refuses
-and leaves the ordinary solver to decide feasibility; it publishes no infeasibility certificate.
-
-\textbf{Discopt.} The method is a hook in \texttt{solve\_\allowbreak model} before solver dispatch,
-in \texttt{discopt.\allowbreak solvers.\allowbreak finite\_\allowbreak fibers}, enabled by \texttt{DISCOPT\_\allowbreak FINITE\_\allowbreak FIBERS=1}.
-It applies to default calls and to nonlinear scalar models with at most 40 variables,
-32 rows, and finite integer boxes at most $10^6$ in magnitude, within two million work
-units and 2\,s. Decoders are limited to zero offset and positive copies. The route after
-monomial tables runs on the unprojected source and has at most eight integer
-coordinates and 16 variables. It uses the constrained analytic fiber of
-Theorem~\ref{finite-fibers:quadfiber} when no continuous variable remains, and otherwise
-equality lifts. The action returns an original-model optimal result with zero nodes.
-Any failure, including an empty search, returns to the ordinary solve and claims nothing.
-This hook runs before the search tree and incumbent pool exist. A supplied initial
-point is a warm start, not a stored incumbent, so no incumbent-pool guard is needed
-at this entry. The absolute native-witness objective check still applies.
-
-The row test of Section~\ref{finite-fibers:contract} uses Discopt's actual tolerances. The solver accepts
-a row at a point within $10^{-4}$ times the larger of 1, the row's constant side and the size of its gradient term $|Jx|$, and it counts a coordinate as integral within $10^{-5}$. The margin is twice the sum of that tolerance and how far the row can move when each coordinate shifts by $10^{-5}$. Radii of completed columns join that shift. A point that holds exactly is accepted, a point that misses by more than the
-margin is excluded, and any other point makes the whole attempt refuse. An integer outside a variable's bound by at most
-$2(10^{-4}+10^{-5})=2.2\times10^{-4}$ also refuses, because the solver could still round the bound onto it. Interval pruning
-judges a box, not a point: it removes a value only if the whole box clearly misses the row, and keeps it otherwise
-for the point tests to decide.
+The bridge to floating point requires integer coordinates that are exact binary64
+values. SCIP checks the rounded full point with its own feasibility checks of the
+original and the current model. Discopt requires every coordinate, including lifts, to
+be exactly representable and verifies the point with its original-model evaluator. In
+minimized objective units, exact rational comparisons require the native objective of
+the witness to differ from the exact optimum and from the bound, transported outward,
+by at most $10^{-9}$ (in SCIP, the absolute objective epsilon capped at $10^{-9}$).
+Relative and ulp allowances do not enlarge this test. Continuous columns computed from
+equalities need further allowances, which Section~\ref{sec:finite-fibers-implementation}
+summarizes and Appendix~\ref{app:finite-fibers} states in full.
