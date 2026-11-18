@@ -2,15 +2,25 @@ Both solvers apply the method once, before the search, and both certify every te
 that passes exactly for the stored coefficients: SCIP with outward-rounded interval arithmetic,
 Discopt with exact rationals scaled to integers. A test that cannot be decided
 exactly is not passed; an exhausted work limit or a size limit causes a refusal,
-which leaves the model unchanged (Section~\ref{sec:numerical-safety}). The common
-rule asks that a reduction be valid for every point the solver accepts, and the
-solvers depart from it in two ways. First, an endpoint identity removes only binary
-points that miss their row by at least the smallest $|a_i|$ with $i\ne s$. Discopt
-refuses unless that distance exceeds a margin that covers its acceptance tolerances
-(Appendix~\ref{app:binary-aliases}); SCIP proves the identities for exactly feasible
-points and checks no such margin. Second, both solvers prove the strict relations
-for the exact binary points of the stored objective and pay no objective allowance
-for accepted points that are not exact.
+which leaves the model unchanged (Section~\ref{sec:numerical-safety}). Both solvers
+judge each relation at the rounded binary point of every accepted point. An endpoint
+identity removes only binary points that miss their row by at least the smallest
+$|a_i|$ with $i\ne s$, so it is used only if that coefficient exceeds a margin that
+covers the solver's acceptance tolerances and the change of the row over the
+integrality tolerance, as in Lemma~\ref{numerical-safety:lem-rounding}. A strict test
+passes only if its dominance also covers how much the objective of an accepted point
+can differ from that of its rounded binary point, including the solver's evaluation
+error. Appendix~\ref{app:binary-aliases} gives both margins for
+each solver.
+
+The common rule asks that a reduction remove no accepted point, or only points no
+better than a kept one with the objective error paid. A fixing or aggregation also
+removes accepted points whose binary coordinates lie within the integrality
+tolerance of 0 or 1 but are not exactly 0 or 1, for example $x_i=5\cdot10^{-7}$ when
+$x_i$ is fixed to 0. Discopt pays for them: every bound it transfers from the reduced
+model is lowered by this objective difference. SCIP does not pay for them, as for its
+own fixings of integer variables, and its results then cover the accepted points of
+the reduced model. This is SCIP's departure from the common rule.
 
 \paragraph{SCIP.}
 A presolver runs in one fast presolving round. It needs
@@ -27,7 +37,10 @@ fixed, strong dual reductions are allowed, and the model has no cliques,
 implications, variable bounds, domain holes or unknown constraint handlers without
 constraints. The cube objective of
 Section~\ref{sec:binary-aliases-strict} is then $(-c_w/a)\,p(x)+\sum_ic_ix_i$, where
-$c$ is the objective vector. The presolver applies the relations as fixings and
+$c$ is the objective vector. The strict route refuses a polynomial in which a
+variable appears squared, because $x^2=x$ holds only at exact binaries, and the
+endpoint route refuses when SCIP's optional relative rule for linear rows is on.
+The presolver applies the relations as fixings and
 aggregations. A bond whose vertex has exactly one stored adjacency entry is
 substituted internally but not published. Limits are 2049 variables, 60\,000
 monomials, expression depth 128 and four million work units; a stopped kernel
@@ -46,15 +59,24 @@ copy that keeps all original variables and rows, adds the complete set of relati
 and uses the objective $Q$ of Proposition~\ref{binary-aliases:quotient}.
 
 The transformed result is judged on the original model; a published result never
-carries the duals or certificates of the private model. A result without a point is
-published as it is when the transformed solve proves infeasibility of an endpoint
-model, which is then infeasible as well, or stops at the time or node limit with its
-bound. A result with a point is published as it is only when the point is binary,
+carries the duals or certificates of the private model. Every bound and root bound
+taken from the private search is paid: it is lowered, for a maximization raised, by
+the bound $\Delta$ of Appendix~\ref{app:binary-aliases} on how far an accepted point
+can price below its rounded binary point, plus the rounding error of the private
+search's objective, and rounded outward. For an endpoint model, bounds are taken only
+if the values of every row at binary points are multiples of a step larger than the
+row's margin; otherwise a rounded accepted point can violate a row and lie outside
+the private model, and every bound is withheld. A result without a point is published
+with its paid bound when the transformed solve stops at the time or node limit.
+Infeasibility of the private model is not transferred; the ordinary solve decides
+it. A result with a point is accepted only when the point is binary,
 keeps the fixings and relations, misses no original row by more than the margin of
 Appendix~\ref{app:binary-aliases}, has $F=Q$ exactly, passes Discopt's own
 feasibility verifier on the original model with objective exactly $F$, matches the
 reported objective exactly, has no bound past it, and ends with status optimal,
-feasible, time limit or node limit. A result that shows the transformed solve
+feasible, time limit or node limit. It is then published with its paid bound, unless
+the paid bound no longer closes a gap that the private search closed; that case
+continues as a refusal. A result that shows the transformed solve
 misbehaved is rejected: no result object, an unbounded status, infeasibility of a model without rows,
 an infeasible status with an incumbent, an optimal or feasible status without a
 point, a non-finite objective or bound, a point that breaks a fixing or a relation or
@@ -62,9 +84,9 @@ misses a row beyond the margin, $F\ne Q$ at the point, a reported objective beyo
 the solver's tolerance, or a bound past the verified incumbent. Any other failure,
 such as an objective that differs from $F$ only by rounding, is a refusal. Both a
 rejection and a refusal keep the point, with the original's own objective, only if
-the verifier accepts it. A rejection drops the bound; a refusal keeps it only if it is
-valid, finite and not past the kept point. The pair is then certified again at the
-caller's tolerances. Unless that certifies, the ordinary solve runs on the remaining
+the verifier accepts it. A rejection drops the bound and the root bound; a refusal
+keeps the bound, paid, only if it is valid, finite and not past the kept point. The
+pair is then certified again at the caller's tolerances. Unless that certifies, the ordinary solve runs on the remaining
 time, and on the remaining nodes when the caller set a node limit, if any remain, and its result is merged with the kept incumbent and
 bound; a merged bound past the incumbent is dropped. A solve that the method leaves alone runs at the baseline's Python call depth,
 which affects its timing (Appendix~\ref{app:binary-aliases}).

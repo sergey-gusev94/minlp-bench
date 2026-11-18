@@ -225,7 +225,9 @@ coefficients and sentinel row sides refuse this bound.
 
 Relax the affine row by the native distance allowance times an upper bound
 for its gradient norm, its absolute floor, cancellation allowance and this
-evaluation envelope. All these quantities are bounded by an affine function
+evaluation envelope, plus the absolute tests that Discopt uses when a row's Jacobian
+scale is not finite: $10^{-4}$ in the search and $10^{-6}(1+|u|)$ in the verifier,
+for a row side $u$. All these quantities are bounded by an affine function
 of $|y_i|$. On a finite axis use its maximum endpoint magnitude; on
 $y_i\ge\ell_i$, use $|y_i|\le y_i+2\max(0,-\ell_i)$, with the reflected
 formula on an upper-bounded axis. A free relevant axis refuses. This produces
@@ -236,6 +238,42 @@ entry, including an entry with a missing endpoint, charges work. Each endpoint
 product, partial sum, residual and propagated endpoint must pass the
 4096-bit rational-size limit before retention; exceeding it refuses the
 entire bound.
+
+\paragraph{Evaluation error of the objective.}
+Accepted points are priced by Discopt's binary64 evaluation of the stored objective,
+so the bound subtracts a forward bound on the difference between the computed and the
+exact objective at every point of $B'$. Each node carries an enclosure of its exact
+value, a bound on the absolute error of its computed value and, where one holds, a
+bound on its relative error. Each binary64 operation errs by at most $2^{-52}$
+relative plus $2^{-522}$ absolute, which covers an underflow of at most $2^{-1022}$,
+flushed or not, multiplied later by a constant of at most $2^{500}$. Constant factors
+and divisors are folded outside in, as Discopt's evaluator folds them, and each
+folded coefficient must be 0 or lie in $[2^{-500},2^{500}]$; a maximal sum is
+bounded for any order of addition. A quotient errs by at most
+$(|a'-a|+|a/b|\,|b'-b|)/|b'|$ for computed operands $a'$ and $b'$. A logarithm is
+charged its library error, under the premise of at most four units in the last place
+on glibc 2.34 and 2.39 on x86\_64, plus the propagated error
+$\min\{e/(\ell-e),\,r/(1-r)\}$ for an argument with lower bound $\ell$, absolute
+error $e$ and relative error $r$. The supported operations are scalar constants and
+variables, addition, subtraction, negation, multiplication, division and the
+logarithm; any other operation refuses the bound, as it does unless Discopt's own evaluator
+prices the points, the platform and library match the premise, and the x87 control
+word rounds to nearest. To keep the enclosures of the logarithm arguments tight, an
+argument for which this propagated error exceeds $2^{-26}$ and that has at most four
+variables is enclosed again on at most four closed pieces of its own variables' box:
+the worst piece is halved first, geometrically when its interval is positive, along
+the variable whose halves give the smaller worst spread. The charge uses the largest
+spread over the pieces and the intersection of their hull with the enclosure over the
+whole box; since the pieces cover the box, both hold at every point. Inside this
+charge, logarithms are enclosed in fixed-point integer arithmetic with scale
+$2^{-64}$, every step rounded outward, and an explicit tail bound. On
+\texttt{arki0019}--\texttt{arki0021}, interval arithmetic over the whole box encloses
+the logarithm arguments as $[0.0011,\,3.3\times10^{8}]$ where their range is about
+$[150,\,2600]$; the pieces reduce the charge from $0.006$--$0.024$ to
+$1.2\times10^{-8}$--$4.9\times10^{-8}$, against gaps of $1.75\times10^{-3}$ to
+$7.3\times10^{-3}$ that would still close the solve. When the bound is computed inside
+a solve that runs off the main thread, it runs on a fresh thread, so that its time
+does not depend on the Python call depth.
 
 An LP supplies only proposed multipliers $\lambda\ge0$; the bound is then
 checked in exact rational arithmetic and rounded down for publication. A required
