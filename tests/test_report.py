@@ -128,7 +128,8 @@ class ChapterTest(ReportCase):
                 ("combination", {"scip": "narrower-here", "discopt": "none-found"}, None),
                 ("implementation", {"scip": "narrower-here", "discopt": "specialist"}, "implementation needs"),
                 ("implementation", {"scip": "narrower-here", "discopt": "other-solver"}, None),
-                ("integration", {"scip": "narrower-here", "discopt": "other-solver"}, "integration contradicts")):
+                ("integration", {"scip": "narrower-here", "discopt": "other-solver"}, "integration contradicts"),
+                ("combination", {"scip": "other-solver", "discopt": "narrower-here"}, "combination contradicts")):
             found = tables.classification_problems({"solvers": two, "classification": {
                 "contribution": contribution, "precedent": precedent, "precedent_note": "x"}})
             self.assertEqual(found, [found[0]] if problem else [], precedent)

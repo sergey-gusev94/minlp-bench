@@ -167,10 +167,10 @@ field).
 | `specialist` | Only problem-specific research code | Only problem-specific or research code has it (name it) |
 | `none-found` | Nobody we found | The search found no implementation (give the search date) |
 
-`narrower-here` concerns one solver's own baseline. The other values describe the world outside the campaign,
-so they are the same for every declared solver: `other-solver` if any other general MINLP or MIP solver has
+`narrower-here` concerns one solver's own baseline. The other values describe other solvers and codes, so they
+are the same for every declared solver: `other-solver` if any other general MINLP or MIP solver has
 the method, else `specialist`, else `none-found`. `implementation` needs `other-solver` (or `narrower-here`)
-in every solver, and `integration` never has `other-solver`; when another solver has only a related
+in every solver, and only `implementation` has `other-solver`; when another solver has only a related
 component, name it in `precedent_note` and choose the value for the method itself. The build fails on a
 violation.
 

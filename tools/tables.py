@@ -433,14 +433,14 @@ def classification_problems(topic_meta):
 def precedent_problems(c):
     """Precedents that contradict each other or the contribution. narrower-here concerns one solver's baseline; every
     other value describes the world outside, so it is the same in every solver. An implementation needs another
-    general solver that does the method, and an integration needs that none does."""
+    general solver that does the method, and no other contribution has one."""
     precedents = c.get("precedent")
     world = set(precedents.values()) - {"narrower-here"} if isinstance(precedents, dict) else set()
     found = ["precedent values other than narrower-here differ between solvers"] if len(world) > 1 else []
     if c.get("contribution") == "implementation" and world - {"other-solver"}:
         found.append("contribution implementation needs precedent other-solver or narrower-here")
-    if c.get("contribution") == "integration" and "other-solver" in world:
-        found.append("contribution integration contradicts precedent other-solver")
+    if c.get("contribution") not in (None, "implementation") and "other-solver" in world:
+        found.append(f"contribution {c['contribution']} contradicts precedent other-solver, which only implementation has")
     return found
 
 
@@ -467,8 +467,13 @@ def precedent_text(topic_meta):
     return per_solver_text(topic_meta, "precedent", PRECEDENTS)
 
 
+def outcome_shown(topic, solver, outcomes):
+    """A solver's current outcome as the overview and the chapter box show it."""
+    return outcomes.get((topic, solver), "no decision").replace("not-merged", "not merged")
+
+
 def outcome_text(topic, topic_meta, outcomes):
-    return "; ".join(f"{SOLVER_NAMES[s]}: {outcomes.get((topic, s), 'no decision')}" for s in solvers_of(topic_meta))
+    return "; ".join(f"{SOLVER_NAMES[s]}: {outcome_shown(topic, s, outcomes)}" for s in solvers_of(topic_meta))
 
 
 def outcome_group(topic, topic_meta, outcomes):
@@ -616,8 +621,7 @@ def topic_summary(parts, metas, outcomes):
                      + f"\\multicolumn{{{len(columns)}}}{{@{{}}l}}{{\\textbf{{\\textit{{{tex(title)}}}}}}} \\\\*")
         for topic in topics:
             m = metas[topic]
-            outcome = [outcomes.get((topic, s), "no decision").replace("not-merged", "not merged") if s in solvers_of(m)
-                       else None for s in SOLVERS]
+            outcome = [outcome_shown(topic, s, outcomes) if s in solvers_of(m) else None for s in SOLVERS]
             row = [topic, classified(m, "contribution", CONTRIBUTIONS), precedent_text(m), classified(m, "scope", SCOPES),
                    *outcome, Raw(f"\\ref{{ch:{topic}}}")]
             lines.append(" & ".join(tex(c) for c in row) + " \\\\[2pt]")
@@ -625,11 +629,11 @@ def topic_summary(parts, metas, outcomes):
             group[outcome_group(topic, m, outcomes)] += 1
             total += 1
     text = "\\raggedright\\arraybackslash\\hspace{0pt}"  # \hspace{0pt} lets TeX hyphenate a cell's first word
-    # The topic column fits the longest name of at most TOPIC_CHARS characters on one line; longer names break at a hyphen.
-    widest = max((t for _, topics in parts for t in topics if len(t) <= TOPIC_CHARS), key=len, default="Topic")
+    # The topic column fits every name of at most TOPIC_CHARS characters on one line; longer names break at a hyphen.
+    names = "\\\\".join(tex(t) for _, topics in parts for t in topics if len(t) <= TOPIC_CHARS) or "Topic"
     spec = (f"@{{}}>{{{text}}}p{{\\topicwidth}}>{{{text}\\hsize=0.85\\hsize}}X>{{{text}\\hsize=1.15\\hsize}}X"
             "@{\\hspace{10pt}}l@{\\hspace{10pt}}l@{\\hspace{10pt}}l@{\\hspace{6pt}}r@{}")
-    overview = (f"\\newlength{{\\topicwidth}}\n{{\\scriptsize\\setlength{{\\tabcolsep}}{{3pt}}\\settowidth{{\\topicwidth}}{{{tex(widest)}}}\n"
+    overview = (f"\\newlength{{\\topicwidth}}\n{{\\scriptsize\\setlength{{\\tabcolsep}}{{3pt}}\\settowidth{{\\topicwidth}}{{\\begin{{tabular}}{{@{{}}l@{{}}}}{names}\\end{{tabular}}}}\n"
                 f"\\begin{{xltabular}}{{\\textwidth}}{{{spec}}}\n\\toprule\n{' & '.join(columns)} \\\\\n\\midrule\n"
                 "\\endhead\n" + "\n".join(lines) + "\n\\bottomrule\n\\end{xltabular}}\n")
 
