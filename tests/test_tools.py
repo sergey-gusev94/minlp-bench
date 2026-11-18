@@ -714,8 +714,8 @@ class TableDecisionTest(unittest.TestCase):
         fields = "date,solver,kind,name,pr,commit,baseline,runs,outcome,chapter,note"
         (self.report / "decisions.csv").write_text(fields + "\n" + "\n".join(rows) + "\n")
 
-    def row(self, runs="6 7", outcome="off", name="x"):
-        return f"d,scip,feature,{name},,{'a' * 40},{'b' * 40},{runs},{outcome},,"
+    def row(self, runs="6 7", outcome="off", name="x", chapter=""):
+        return f"d,scip,feature,{name},,{'a' * 40},{'b' * 40},{runs},{outcome},{chapter},"
 
     def results(self, topic="x"):
         tables.generate(self.report, self.lists)
@@ -725,6 +725,26 @@ class TableDecisionTest(unittest.TestCase):
         path = self.report / "topics" / topic
         path.mkdir(parents=True)
         (path / "meta.json").write_text(json.dumps({"solvers": {"scip": {"class": cls}}}))
+
+    def test_a_separate_extension_switch_replaces_the_chapter_tables_not_its_history(self):
+        self.meta("C", topic="boolean-exact")
+        meta = self.report / "topics/boolean-exact/meta.json"
+        declaration = json.loads(meta.read_text())
+        declaration["solvers"]["scip"].update(feature="boolean-levels", legacy_feature="boolean-lowreach")
+        meta.write_text(json.dumps(declaration))
+        (self.lists / "scip-boolean-lowreach.txt").write_text("old\n")
+        (self.lists / "scip-boolean-levels.txt").write_text("new\n")
+        self.ledger(self.row("6", "on", "boolean-lowreach", "topics/boolean-exact"),
+                    self.row("7", "on", "boolean-levels", "topics/boolean-exact"))
+        self.write_run("6", 60, [row("old")], name="scip-boolean-lowreach")
+        self.write_run("7", 60, [row("new")], name="scip-boolean-levels")
+        tables.generate(self.report, self.lists)
+        generated = self.report / "generated"
+        affected = (generated / "boolean-exact-scip-affected.tex").read_text()
+        self.assertIn("new", affected)
+        self.assertNotIn("old", affected)
+        self.assertEqual((generated / "summary-scip.tex").read_text().count("boolean-exact"), 1)
+        self.assertIn(" 6 ", (generated / "boolean-exact-scip-history.tex").read_text())
 
     def test_the_summary_names_the_current_run_and_not_a_later_control(self):
         self.ledger(self.row("6 9"))

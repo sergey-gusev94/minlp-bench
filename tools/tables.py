@@ -715,6 +715,14 @@ def current_rows(report_dir, ledger_text, metas):
         if row["outcome"] == "not-merged" and topic not in metas:
             continue
         if (topic, row["solver"]) in found:
+            declared = metas.get(topic, {}).get("solvers", {}).get(row["solver"], {})
+            names = {found[topic, row["solver"]]["name"], row["name"]}
+            # An explicitly declared extension supersedes its inherited route
+            # in the chapter tables; both decisions stay in the ledger/history.
+            if declared.get("legacy_feature") and names == {declared.get("feature"), declared["legacy_feature"]}:
+                if row["name"] == declared["feature"]:
+                    found[topic, row["solver"]] = row
+                continue
             sys.exit(f"decisions.csv: {row['solver']} features {found[topic, row['solver']]['name']} and {row['name']} "
                      f"both have a current decision in {topic}")
         found[topic, row["solver"]] = row
@@ -769,7 +777,7 @@ def generate(report_dir, sets_dir):
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
                 summary.append([topic, None, None, row["outcome"], None, None, None, None, dates.get((s, row["baseline"])), None])
-            earlier = [r for r in ledger if (r["solver"], r["name"]) == (s, row["name"]) and r != row]
+            earlier = [r for r in ledger if r["solver"] == s and topic_of(r, report_dir) == topic and r != row]
             Path(f"{stem}-history.tex").write_text(history_table(earlier, dates))
         (out / f"summary-{solver}.tex").write_text(small_long_table(
             ["Topic", "\\shortstack{Protocol\\\\class}", "\\shortstack{Recom-\\\\mended}", "Final"]
