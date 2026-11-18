@@ -417,13 +417,26 @@ def glance_box(topic, topic_meta, outcomes):
             f"{body}\n\\end{{tabular}}\n\\end{{minipage}}}}\\end{{center}}\n")
 
 
+def switch_cell(opts):
+    """Switch settings as typewriter text, one setting per line, breakable after _ / . and =."""
+    if not opts:
+        return None
+    parts = []
+    for setting in str(opts).split():
+        text = tex(setting)
+        for mark in ("\\_", "/", ".", "="):
+            text = text.replace(mark, mark + "\\allowbreak{}")
+        parts.append(f"\\texttt{{{text}}}")
+    return Raw("\\newline ".join(parts))
+
+
 def declaration_table(topic_meta):
     """The declaration of a topic's features in the new layout, one column per solver, without the gate."""
     solvers = solvers_of(topic_meta)
     declared = [topic_meta["solvers"][s] for s in solvers]
     rows = [["Feature"] + [m.get("feature") for m in declared],
             ["Pull request"] + [f"{s}-dev #{m.get('pr')}" if m.get("pr") else None for s, m in zip(solvers, declared)],
-            ["Switch"] + [m.get("cand_opts") for m in declared],
+            ["Switch"] + [switch_cell(m.get("cand_opts")) for m in declared],
             ["Protocol class"] + [m.get("class") for m in declared]]
     width = f"{0.8 / len(solvers):.2f}\\textwidth"
     return table([""] + [SOLVER_NAMES[s] for s in solvers], rows,
