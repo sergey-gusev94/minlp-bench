@@ -197,12 +197,12 @@ scope, structure, outcome per solver, chapter) and the count of topics by mechan
 
 - Each topic has its own `references.bib`. The generator merges the topics' files and
   `references-common.bib` into `generated/references.bib`. Identical duplicate keys are merged; conflicting
-  duplicates fail the build. Cite with `\cite`; the style is numeric (`natbib` with `unsrtnat`), and the
+  duplicates fail the build. Cite with `\cite`; the style is numeric (`natbib` with `unsrturl`, which prints `url` and `doi` and needs no author-year labels), and the
   bibliography comes before the appendices.
 - Keys: `firstauthorYEARfirstword`, lowercase ASCII (e.g. `dechter1999bucket`). Reuse a key already used by
   another topic when it is the same work, with an identical entry.
-- The style prints `doi` and `url`, not `eprint`. For an arXiv entry whose only identifier is `eprint`, the
-  generator adds the arXiv URL; other eprints need a `url`.
+- The style (`unsrturl`) prints `doi`, `url` and an arXiv `eprint` as links. The generator copies `urldate` into
+  `lastchecked`, the field the style prints as the access date.
 - The build rejects `@string` and `@preamble` entries and values joined with `#`. Write each value in full, in
   braces or quotes.
 - Every entry is copied from the DOI record (Crossref), the publisher, arXiv, or the literature knowledge
