@@ -655,9 +655,11 @@ class TablesTest(unittest.TestCase):
             with open(report / "decisions.csv", "w", newline="") as f:
                 w = csv.writer(f)
                 w.writerow(fields)
-                w.writerow(["d", "scip", "feature", "boolean-lowreach", "", "1" * 40, base, "5", "off", "", ""])
-                w.writerow(["d", "scip", "feature", "boolean-lowreach", "", sha, base, "6 7", "on", "", ""])
+                w.writerow(["d", "scip", "feature", "boolean-lowreach", "", "1" * 40, base, "5", "off", "topics/boolean-exact.tex", ""])
+                w.writerow(["d", "scip", "feature", "boolean-lowreach", "", sha, base, "6 7", "on", "topics/boolean-exact", ""])
                 w.writerow(["d", "scip", "feature", "no-data", "", sha, base, "8", "off", "", ""])
+            (report / "topics/boolean-exact").mkdir(parents=True)
+            (report / "topics/boolean-exact/meta.json").write_text(json.dumps({"solvers": {"scip": {"class": "G"}}}))
             for run_id, limit in (("6", 60), ("7", 600)):
                 path = report / "data/scip-boolean-lowreach" / run_id
                 path.mkdir(parents=True)
@@ -712,8 +714,8 @@ class TableDecisionTest(unittest.TestCase):
         fields = "date,solver,kind,name,pr,commit,baseline,runs,outcome,chapter,note"
         (self.report / "decisions.csv").write_text(fields + "\n" + "\n".join(rows) + "\n")
 
-    def row(self, runs="6 7", outcome="off", name="x"):
-        return f"d,scip,feature,{name},,{'a' * 40},{'b' * 40},{runs},{outcome},,"
+    def row(self, runs="6 7", outcome="off", name="x", chapter=""):
+        return f"d,scip,feature,{name},,{'a' * 40},{'b' * 40},{runs},{outcome},{chapter},"
 
     def results(self, topic="x"):
         tables.generate(self.report, self.lists)
@@ -726,10 +728,14 @@ class TableDecisionTest(unittest.TestCase):
 
     def test_a_separate_extension_switch_replaces_the_chapter_tables_not_its_history(self):
         self.meta("C", topic="boolean-exact")
+        meta = self.report / "topics/boolean-exact/meta.json"
+        declaration = json.loads(meta.read_text())
+        declaration["solvers"]["scip"].update(feature="boolean-levels", legacy_feature="boolean-lowreach")
+        meta.write_text(json.dumps(declaration))
         (self.lists / "scip-boolean-lowreach.txt").write_text("old\n")
         (self.lists / "scip-boolean-levels.txt").write_text("new\n")
-        self.ledger(self.row("6", "on", "boolean-lowreach"),
-                    self.row("7", "on", "boolean-levels"))
+        self.ledger(self.row("6", "on", "boolean-lowreach", "topics/boolean-exact"),
+                    self.row("7", "on", "boolean-levels", "topics/boolean-exact"))
         self.write_run("6", 60, [row("old")], name="scip-boolean-lowreach")
         self.write_run("7", 60, [row("new")], name="scip-boolean-levels")
         tables.generate(self.report, self.lists)
@@ -940,7 +946,7 @@ class TableDecisionTest(unittest.TestCase):
         self.write_run("6", 60, [row("a", 60.0, 20.0, "limit", "solved"), row("b")])
         tables.generate(self.report, self.lists)
         summary = (self.report / "generated/summary-scip.tex").read_text()
-        self.assertIn("Recommended & Final", summary)
+        self.assertIn(r"\shortstack{Recom-\\mended} & Final", summary)
         self.assertIn("on & off * &", summary)
         self.ledger(self.row("6", "on"))
         tables.generate(self.report, self.lists)
