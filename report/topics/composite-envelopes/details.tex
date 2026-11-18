@@ -70,9 +70,9 @@ The handler uses the interval supplied by the native row machinery directly, pre
 infinite endpoints. It does not read row sides or infer an equality from equal stored numbers.
 For SCIP constraint roots, the absolute violation checker accepts $S\in[\ell-f,r+f]$. Native
 propagation sides include an epsilon relaxation, which is insufficient here. Use the
-same outward operations and bound-acceptance tests as native propagation. In particular
-$T$ includes the host's required row allowances; it is not replaced by an exact user
-equality. The native nonlinear violation scaling parameter changes display and enforcement
+same outward operations and bound-acceptance tests as native propagation. $T$ is the interval
+that the native machinery supplies, to which the handler adds $[-f,f]$; it is not replaced by an
+exact user equality. The native nonlinear violation scaling parameter changes display and enforcement
 scores, not the absolute feasibility check. The implemented gate admits only exclusive
 constraint roots; it refuses subexpressions whose connection to an accepted user row would
 require an unproved transport allowance. Native sign reversal of a row preserves this absolute
@@ -84,8 +84,8 @@ variable bounds through a linear link, and auxiliary bounds used by parent estim
 The supplied variable-interval callback defines the \texttt{INTEVAL} scope, including a
 global evaluation requested at a nonroot node. Carrier intervals use that callback
 before feasibility widening. Reverse propagation uses local bounds. A containing
-carrier interval reuses its completed range without subdivision. Changed or enlarged
-intervals may be recertified under the shared budget.
+carrier interval reuses its completed range without subdivision. Once a group holds a
+certificate, a carrier interval outside its box is refused.
 A larger-box certificate remains valid on a subbox and provides a fallback when a local
 refinement stops. Cache keys include the exact stored expression, carrier map, domain,
 bounds and scope. Domain contraction or node backtracking must not reuse a local range
@@ -173,13 +173,15 @@ remaining children. Both callbacks return immediately once the model allowance i
 exhausted, before scans, allocation or timer calls. Already published native bounds
 retain their normal scope. CPU time is measured for reporting only; it never controls
 admission or refinement. Publication must improve the native activity or reverse
-bound, so a native-covered case does not claim action from a whole-line input.
+bound, so a whole-line input never counts as action in a native-covered case.
 
 Discopt has 100000 scalar opcode evaluations, 2048 per fresh cover, and at most 4096
 new scalar lookup/carrier-construction calls per solve. A known root range is
 still checked for containment after the lookup allowance ends. Its fixed-size
 carrier check and cached return do not create new patterns or spend opcodes.
-Containing certificates are reused at nodes; no new cell work is spent there. Its radial route
+A containing certificate is reused at nodes without new cell work; an interval that no stored
+certificate contains gets a new cover while the limits allow, and the latest completed cover is
+stored for later containment checks. Its radial route
 initially permits 8000 atoms and 32000 component visits. For $N$ atoms and solve-layer limit
 $T$ seconds, define the structural short allowance
 \[
@@ -212,3 +214,19 @@ stop; it is not the work-sizing rule. Exact arithmetic retains its limits of
 $10^6$ rational operations, 16384 bits per number, and 4096 cover leaves.
 Continuation stops when native search finishes, on convergence, on a pass without
 new certified leaves, or on exhaustion.
+
+\subsection*{Evaluation error of the Discopt radial bound}
+
+The bound on the error of Discopt's floating-point evaluation of the captured objective holds at
+every point of the certified box and the widened box of every other variable that occurs. Each
+sum and product is charged $\gamma_N$, where $N$ is the number of nodes of its subtree with shared
+subexpressions expanded, times the depth of the objective plus one; this covers reassociation,
+splitting of sums, expansion of shared subexpressions and distribution of constant factors by
+the evaluator. Magnitudes come from interval enclosures, which these rewrites do not change. A
+library call to $\exp$, the square root or a power is charged $8u$. A division is charged two
+roundings, and a reciprocal that cannot be stored refuses. The radius $\sqrt{\sum_id_iy_i^2}$ is
+charged by Minkowski's inequality, which avoids the square-root growth of the error at a kernel
+centre inside the box. Each node adds $N$ underflow terms $2^{-1074}$ scaled by the magnitudes of
+its leaves, where a nonzero constant counts with the larger of its magnitude and the magnitude of
+its reciprocal; scales above $2^{700}$ refuse, and so do partial sums or products that could leave
+the finite range. Unsupported operations and unbounded inputs refuse.
