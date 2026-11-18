@@ -1,23 +1,14 @@
 \subsection{Recognition and work limits common to both solvers}
 \label{sec:nt-impl-common}
 
-Both solvers recognize (TN) from the stored model, using no model name, dimension,
-coordinate, radius or objective value. The objective is scanned first for terms
-$y_e\|p_i-p_j\|_2$. Each term is keyed by its unordered pair of regions; a self-loop
-or a second binary on the same pair, in either order, refuses the model. Parallel
-edges are not merged, because they would admit two-edge cycles that the search does
-not enumerate. A vertex with fewer than two possible neighbors also refuses. The
-objective and every checked row must be accounted for: a point block may occur only
-in its region row, its bounds and its distance terms, and a binary only in its
-distance term and the binary rows. An objective epigraph variable with unit
-coefficient and one checked defining inequality is allowed, with an allowance for
-that row. Products, explicit squares of differences and expanded quadratics are
-accepted only after exact coefficient matching, and affine terms are recovered from
-the nonlinear expression and its stored linear part, each counted once. Other
-auxiliary variables, foreign callbacks, modifiable premises, unrecognized
-restrictions, repeated stored columns and unsupported presolve substitutions refuse
-the whole model. Relaxation-only and conflict constraints are ignored and never used
-as premises; dropping restrictions only enlarges the set being bounded.
+Both solvers accept a model only if every objective term, row and variable plays
+one of the roles of (TN), verified by exact coefficient matching on the stored
+model, and refuse it otherwise; a refusal leaves the solve unchanged and never
+declares a model infeasible. The full list of roles and refusals is in
+Appendix~\ref{app:nt-details}. No model name, dimension, coordinate, radius or
+objective value enters the test. A census of the source files of all 1609 models of
+the benchmark set finds the binary-times-distance objective in exactly the five
+\texttt{tspn} models, and both solvers admit exactly these five.
 
 Recognition is capped at 4096 variables or rows, 16384 expression references, 65536
 polynomial operations, 4096-bit rationals and 256 MiB of private storage, and
@@ -26,57 +17,61 @@ allocation, and a limit refuses. After admission, the search has at most $2^{24}
 states and $2^{22}$ proposal evaluations; each star floor has at most 320
 projected-gradient iterations, each leaf at most 128 location-dual iterations, and
 each iteration at most 40 backtracking steps. These optimizers only propose
-directions; every published value passes the certificate path of
+directions; every published value passes the certificate of
 Section~\ref{sec:nt-arithmetic}. If the floors cannot all be generated, the attempt
-refuses; an interrupted search yields only $L_{\rm cheap}$. All work is
+refuses; otherwise the result is $L_*$ of (\ref{eq:nt-geometric}). All work is
 single-threaded and uses no optimization library. The feature adds no rows, no
-incumbent and no variable bounds; its only output is a lower bound. On the full set,
-both solvers admit exactly the five \texttt{tspn} models.
+incumbent and no variable bounds; its only output is a lower bound.
 
 \subsection{SCIP}
 
 SCIP captures the transformed problem at the root node during solving, after the
-final presolve round, and rebuilds (TN) from the rows that SCIP checks. Every column
-must be active and accounted for; eliminated, aggregated or fixed roles that the
-adapter does not model refuse. Coordinate alignment between point blocks is
-inferred from the exact cross terms of each norm, because presolve may permute the
-coordinates of each block independently. Integer margins, region bands, length caps,
-binary allowances and the epigraph allowance are recomputed on this representation.
-Bound tightenings made later are harmless, because the support certificates omit
-boxes and the evaluation envelope covers the expanded box. The binary rows may be
-linear, knapsack, set-partitioning, set-packing, set-covering or logic-or
-constraints, including negated binaries; nonintegral coefficients or sides, other
-handlers and local, modifiable, dynamic or removable rows refuse. Edge binaries that
-are only implied integral refuse, because the near-integer allowance needs enforced
-integrality.
+final presolve round, and rebuilds (TN) from the rows that SCIP checks. The bound
+therefore covers every point that SCIP's transformed-problem checks accept; the
+check in the original space is not used as a premise. Every column must be active;
+eliminated, aggregated or fixed roles that the recognizer does not model refuse.
+Coordinate alignment between point blocks is inferred from the exact cross terms of
+each norm, because presolve may permute the coordinates of each block
+independently, and all margins and allowances are recomputed on this
+representation. Bound tightenings made later are harmless, because the support
+certificates omit boxes and the evaluation error bounds cover the expanded box. The
+binary rows may be linear, knapsack, set-partitioning, set-packing, set-covering or
+logic-or constraints, including negated binaries; nonintegral coefficients or sides,
+other constraint types and local, modifiable, dynamic or removable rows refuse. Edge
+binaries that are only implied integral refuse, because the near-integer allowance
+needs enforced integrality.
 
 The bound is published when the root node is branched, after the root cut loop and
 the root primal heuristics, with an optimal root LP. The children already exist at
 that point, so the root and every child receive the bound. Publishing earlier, during
 root separation, puts the node bound far above its LP value; separation then stops
-early, NLP diving is suppressed, and RENS starts from a weak LP. The bound is
-computed in internal objective units, converted outward, and refused if an incumbent
-is already below it. A published bound cannot be withdrawn, so after publication the
-feature disables presolve restarts, which could change the acceptance premises, and
-restores the user's setting at the end of solving. The certificate gets at most half
-the remaining time and at most 30 seconds, checks its deadline between bounded
-operations, and publishes nothing after a solver stop.
+early, NLP diving is suppressed, and the RENS heuristic (relaxation-enforced
+neighborhood search) starts from a weak LP. The bound is computed in internal
+objective units and converted outward to external units, and it is published only if
+converting it back gives a value no greater than the certified internal bound and no
+incumbent is already below it. A published bound cannot be withdrawn, so after
+publication the feature disables presolve restarts, which could change the
+acceptance premises, and restores the user's setting at the end of solving. The
+certificate gets at most half the remaining time and at most 30 seconds, checks its
+deadline between bounded operations, and publishes nothing after a solver stop.
 
 \subsection{Discopt}
 
-Discopt runs the certificate as a separate preprocessing step before the ordinary
-solve and attaches the bound to the result afterwards when it is stronger than the
-native bound. It passes no cutoff into the tree, supplies no point and changes no
-status, time limit or route budget. The counted node and evaluation budgets govern
-the work; a wall-time safety cap of the smaller of 30 seconds and half the remaining
-requested time stops it early, and its time is added to the solve's wall time.
-Region bands take the maximum of the tree-incumbent check and the general point
-check, including native Jacobian error, because algebraically cancelled terms can
-still contribute derivative rounding. A private evaluator of the source model must
-be buildable before admission, and the final reported point must pass the point
-check against a private copy of the source model. If the ordinary solve falls back
-to keeping an incumbent after an exception, or any step of the feature fails, the
-feature withholds its bound and the native result is reported unchanged; an outward
-conversion of the bound that reaches infinity also refuses. The gap is
-computed by Discopt's native formula; a native gap close against the conservative
-bound, with all binary, region and evaluation allowances retained, is valid.
+Discopt computes the certificate in a separate step before the ordinary solve and
+attaches it to the result afterwards when the native bound is missing, invalid or
+weaker. It passes no cutoff into the tree, supplies no point and changes no status,
+time limit or solve budget. The counted node and evaluation budgets govern the work.
+After recognition and the setup of a private evaluator, a wall-time safety cap stops
+the geometric search at the smaller of 30 seconds and half the requested time that
+remains; a stop by this cap is logged separately, and the certificate's time is added
+to the solve's wall time. The region allowances cover both Discopt checks that can
+accept a point, the incumbent check in the tree and the general point check, including
+the rounding error of derivatives, because algebraically cancelled terms can still
+contribute rounding. A private evaluator of the source model must be buildable
+before admission, and the final reported point must pass Discopt's point check
+against a private copy of the source model. If the ordinary solve keeps an incumbent
+after an exception, or any step of the feature fails, the feature withholds its bound
+and the native result is reported unchanged; an outward conversion of the bound that
+reaches infinity also refuses. The gap is computed by Discopt's native formula; a
+native gap close against the conservative bound, with all binary, region and
+evaluation allowances retained, is valid.
