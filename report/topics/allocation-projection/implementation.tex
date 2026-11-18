@@ -6,41 +6,29 @@ its perspective handler strengthens an estimator only when another handler's
 estimate is violated~\cite{hojny2025scip}. Each of these tests suppresses exactly
 the perspective-only gap of Section~\ref{sec:allocation-projection-method}. The
 feature adds a pass to the separation of the nonlinear constraint handler that runs
-before these tests and judges the violation of the perspective
-cut~\eqref{allocation-projection:squarecut} itself. A successful pass still allows
-ordinary nonlinear separation in the same call; only a cutoff returns immediately.
-The pass claims no enforcement, leaves the participation of the other nonlinear
-handlers unchanged, and acts only in the main solve, not in sub-SCIPs.
+before these tests. It acts only at strictly fractional selectors where the ordinary
+square holds, separates the perspective cut~\eqref{allocation-projection:squarecut}
+when that cut is violated, and leaves other points to ordinary separation. A
+successful pass still allows ordinary nonlinear separation in the same call; only a
+cutoff returns immediately. The pass claims no enforcement, leaves the other
+nonlinear handlers unchanged, and acts only in the main solve, not in sub-SCIPs.
 
-The pass acts on a checked global epigraph $\sum_k q_kx_k^2-v\le0$ of the current
-presolved model, with $q_k>0$, zero constant and a positively priced carrier $v$.
-A bounded walk of the original expression must certify that the original checked
-cost is a positive diagonal sum with the same carrier, and that every current term
-has the same unaggregated original variable and a coefficient no larger than its
-original coefficient. Unmatched nonnegative original costs may be dropped. Cross
-products, cancellation, an aggregated carrier, and a square introduced through a
-tolerated equality are refused, so current ownership cannot import an uncertified
-premise. Both the cost row and the link row must be nonmodifiable. Each selected
-continuous $x$ has an original checked unit affine link $x-uz\le0$ with finite
-$u>0$, an original lower bound of at least zero, and a declared binary $z$; implied
-integrality of a continuous selector is not enough. The square auxiliary $w$ must
-be generated internally; a public carrier or an auxiliary with an original-variable
-representative is refused. Its natural lift is the stored evaluation of $x^2$, so
-the source cost and its checks stay unchanged. The three variables must already
-have LP columns, although they need not belong to the current LP. No demand
-balance is required.
-
-Each cut is certified for all points that SCIP's checks accept, after SCIP has
-stored and possibly rounded its coefficients (Appendix~\ref{app:allocation-projection}).
-The proposed cut has $r=x/z$ clipped to $[0,u]$ and pays the closed-state flow
-allowance through its $z$ coefficient, so open labels do not pay it.
+The pass acts on a checked positive diagonal cost epigraph $\sum_k q_kx_k^2\le v$
+of the presolved model whose terms are certified against the original cost, with
+square auxiliaries that SCIP generated internally, and on original checked unit
+links $x\le uz$ with $x\ge0$ and declared binary $z$; no demand balance is required.
+Appendix~\ref{app:allocation-projection} lists the full conditions. Each cut is
+certified for all points that SCIP's checks accept, after SCIP has stored and
+possibly rounded its coefficients. The proposed cut has $r=x/z$ clipped to $[0,u]$
+and pays the closed-state flow allowance through its $z$ coefficient, so open labels
+do not pay it.
 
 Work is bounded. Candidates are recognized once per restart with at most two
 million counted units. Each separation call visits at most 4096 candidates and adds
 at most 512 rows. The root allows 64 successful passes and 256 attempts, each other
 node two successful passes and four attempts, and the whole solve 200000 rows. A
 restart rebuilds the candidates and resets the root and node budgets; the row cap
-persists. The 14 plain \texttt{squfl} models form the affected set.
+persists. The affected set is the 14 plain \texttt{squfl} models.
 
 The private master of Section~\ref{allocation-projection:sec-paid} is not
 implemented in SCIP. At 600~s SCIP's baseline finishes 16 of the 28
@@ -57,60 +45,49 @@ cover them.
 
 Discopt's baseline treats $ax^2-htz\le0$ as a nonconvex quadratic row and relaxes
 it in its spatial branch and bound~\cite{kitchin2026discopt}. The feature, on by
-default, recognizes a complete scalar model: an affine minimization objective,
-affine rows, and canonical rows $ax^2-htz\le0$ (or the reversed orientation) with
-$a,h>0$, continuous $x$ and $t$, binary $z$, original $t\ge0$, a positive objective
-coefficient on $t$ and no affine uses of $t$. Other discrete domains, nonlinear
-remainders, duplicate or cancelling monomials, parameters, vector variables and
-rows defined only in the model builder refuse. Recognition reads the stored
-coefficients as exact fractions, within two million work units and 4096-bit
-intermediates; canonical monomials have at most one nonunit stored coefficient,
-which also bounds the evaluation error. Every flow needs a finite bound, certified
-from its declared bounds or from an actual two-term affine link. No allocation
-balances are required, so the 14 \texttt{persp} models of \texttt{squfl} form the
-affected set.
+default, recognizes a complete scalar model with an affine objective, affine rows
+and canonical rows $ax^2-htz\le0$ with continuous $x$, a nonnegative priced carrier
+$t$ and a binary $z$, where every flow has a finite certified bound; the conditions
+are listed in Appendix~\ref{app:allocation-projection}. No allocation balances are
+required. The affected set is the 14 \texttt{persp} models of \texttt{squfl}.
 
 The caller's model is unchanged. The route solves the model by nonlinear branch and
 bound with two internal models that keep the column names and order. The exact
-norm model~\eqref{allocation-projection:normcone} supplies primal search, with a
-finite zero subgradient at the apex; its KKT value is a search value, not a bound.
-A separate convex outer model, built from supports certified for all accepted
-points (Appendix~\ref{app:allocation-projection}), supplies domain propagation and
-node bounds: a safe LP bound with the dual correction of Neumaier and
+norm model~\eqref{allocation-projection:normcone} supplies primal search, inside the
+cone's nonnegative domain and with a finite zero subgradient at the apex; its KKT
+value is a search value, not a bound. A separate convex outer model, built from
+supports certified for all accepted points, supplies domain propagation and node
+bounds: a safe LP bound with the dual correction of Neumaier and
 Shcherbina~\cite{neumaier2004safe} bounds each widened node, even from a stalled
 iterate, and a failure keeps the inherited bound. Only infeasibility of the outer
-model prunes; an infeasibility verdict of the search is not a proof. Before every
-incumbent update, an evaluator of the original model checks bounds, rows and
+model prunes; an infeasibility verdict of the search is not a proof. When an
+integral point's value exceeds its node bound, the tree keeps the safe bound. Before
+every incumbent update, an evaluator of the original model checks bounds, rows and
 objective; a source-invalid node point abstains. Postsolve polishing is checked and
 repriced and cannot replace a verified incumbent. Multipliers of split or replaced
 rows are withheld.
 
-At return, a paid bound above the checked incumbent, or above the price of a point
-known before the solve (a supplied start or the model's last solve), is dropped and
-reported as a conflict, with status feasible; it is never kept within the gap
-allowance. The returned bound also takes part in the final comparison with the
-solve's incumbent of Section~\ref{sec:numerical-safety-guard}. If the incumbent and
-the bound do not close the gap, the route withdraws an optimal status and reports a
-feasible result. The route declines caller options it cannot preserve, including
-explicit decomposition and a native NLP owner that bypasses its deadlines; inside
-its gate it disables generic root cutting and the RENS and local-search submodels
-that do not share its certificates.
+At return, a paid bound above the checked incumbent, or above the price of the
+model's last solve, is dropped and reported as a conflict, with status feasible; it
+is never kept within the gap allowance. The returned bound also takes part in the
+final comparison with the solve's incumbent of
+Section~\ref{sec:numerical-safety-guard}. If the incumbent and the bound do not close
+the gap, the route withdraws an optimal status and reports a feasible result. The
+route declines caller options it cannot preserve, including explicit decomposition
+and a native NLP owner that bypasses its deadlines; inside its gate it disables
+generic root cutting and the RENS and local-search submodels that do not share its
+certificates.
 
 \subsection{Discopt: private allocation master}
 
-The extension is off by default and runs before routing, so the cone route stays
-on in both arms of its measurement. It recognizes complete scalar minimization
-models with private positive quadratic recourse
-(Proposition~\ref{allocation-projection:prop-master}) in stored scalar rows with
-zero right sides: positive demand equalities, continuous flows and carriers with
-stored lower bound zero, selectors with stored domain $[0,1]$, links with a unit
-flow coefficient and any positive selector coefficient, and either positive square
-objective costs or private, positively priced continuous cone carriers with no
-other uses. Extra flow or carrier couplings, repeated or cancelled monomials,
-scaled links, start points, callbacks, decomposition and other unsupported options
-refuse, and so does a model whose all-open capacity misses a demand. Of the 1609
-models of the test set, exactly the 28 \texttt{squfl} models match. Recognition has two million counted units, 4096-bit
-intermediates and, outside deterministic mode, two seconds.
+The extension is off by default and runs before the route is chosen; the cone route
+stays on by default. It recognizes complete scalar minimization models with private
+positive quadratic recourse (Proposition~\ref{allocation-projection:prop-master}),
+written either with squares in the objective or with private priced cone carriers,
+and with unit-flow links; Appendix~\ref{app:allocation-projection} lists the
+conditions. An independent scan of the 1609 models of the test set finds exactly
+the 28 \texttt{squfl} models in this class. Recognition has two million counted
+units, 4096-bit intermediates and, outside deterministic mode, two seconds.
 
 The bound pays the union of Discopt's acceptance profiles
 (Section~\ref{sec:numerical-safety-points}): the absolute row test of $10^{-4}$ of
@@ -123,9 +100,9 @@ Linux x86-64 platforms with glibc 2.34 or 2.39, and an error of at most four uni
 in the last place for a stored square evaluated through \texttt{pow}; other
 environments and JAX evaluation refuse.
 
-Pricing starts at the all-open point. Each round computes water-filling prices on
-the paid lower model at the current openings, certifies the
-bound~\eqref{allocation-projection:boxbound} in rational arithmetic, adds the
+Pricing starts at the all-open point. Each round solves the water-filling equation
+of the paid lower model at the current openings for prices by bisection, certifies
+the bound~\eqref{allocation-projection:boxbound} in rational arithmetic, adds the
 customer supports to a bank, and asks a single-threaded HiGHS LP over the bank for
 the next fractional openings. The LP only proposes points. Outside deterministic
 mode the attempt has at most one fifteenth of the remaining time, 32 rounds, 40
@@ -140,10 +117,10 @@ $F(x)\ge L$ on a quadratic objective would be reverse convex. After the ordinary
 route and its own checks finish, the reported bound becomes
 $\max(L_{\rm route},L_{\rm allocation})$, provided the result is not infeasible,
 unbounded or an error, the model is unchanged, the floor is at most the incumbent's
-objective in an exact comparison, and no known point (supplied starts, the earlier
-result and the returned point, each priced raw and after rounding its integers)
-prices below the floor. The checks run again immediately before installation, and
-the floor is never capped to hide a crossing. The floor can stand without an
-incumbent or a route bound. It never sets an optimal or infeasible status and never
-certifies a gap. The attempt is charged once to the ordinary clock and leaves the
-time limit argument unchanged.
+objective in an exact comparison, and neither the model's earlier result nor the
+returned point, each priced raw and after rounding its integers, prices below the
+floor. The checks run again immediately before installation, and the floor is never
+capped to hide a crossing. The floor can stand without an incumbent or a route
+bound. It never sets an optimal or infeasible status and never certifies a gap. The
+attempt is charged once to the ordinary clock and leaves the time limit argument
+unchanged.
