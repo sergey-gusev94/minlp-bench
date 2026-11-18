@@ -6,13 +6,18 @@ From report/decisions.csv and the runs in report/data/<solver>-<feature>/<run-id
 - <topic>-<solver>-history.tex: one row per earlier ledger row;
 - <topic>-<solver>-affected.tex: A instance by instance, at most 40 rows;
 - <topic>-<solver>-meta.tex: pull request, switch, class and gate from the topic's meta.json;
-- topic-<topic>.tex: the topic's chapter around its method, tables and decision;
+- topic-<topic>.tex: the topic's chapter around its hand-written files, tables and decision;
+- topics.tex: the chapters in Parts by mechanism, and the topics not yet classified in a final Part;
+- details.tex: the appendix with the gates and details.tex files of topics in the new layout;
+- references.bib and bibliography.tex: the topics' references.bib files and references-common.bib merged;
 - summary-<solver>.tex: the current decisions;
+- summary-topics.tex: the topic overview and the count of topics by mechanism and outcome;
 - baseline-<solver>.tex: the runs of the solver's baseline rows;
 - noise.tex: the measured noise of each solver;
 - run-index.tex: every run with its commits, the only table with commit IDs.
 
-The tables need the LaTeX packages adjustbox, booktabs and longtable.
+A topic is in the new layout when its folder has contribution.tex (report/README.md has the rules).
+The tables need the LaTeX packages adjustbox, array, booktabs and longtable.
 """
 import csv
 import json
@@ -27,18 +32,39 @@ from tools.metrics import (done, family_text, is_paired, latest_decisions, ratio
                            run_options, split_same_limit, time_at_least, value)
 
 SOLVERS = ("scip", "discopt")
-FEATURE_TO_TOPIC = {("scip", "boolean-lowreach"): "boolean-exact",
-                    ("scip", "composite"): "composite-envelopes",
-                    ("discopt", "composite"): "composite-envelopes",
-                    ("scip", "shared-scalar-cubic-cuts"): "shared-scalar-graphs",
-                    ("discopt", "shared-scalar-cubic-cuts"): "shared-scalar-graphs"}
 SOLVER_NAMES = {"scip": "SCIP", "discopt": "Discopt"}
 AFFECTED_ROWS = 40
 CURRENT_OUTCOMES = ("on", "off", "not-merged", "fail-correctness")
 
+# The classification of topics (report/README.md), as {value: name shown}. The mechanisms are in Part order.
+CONTRIBUTIONS = {"new-result": "New mathematical result", "generalization": "Generalization",
+                 "combination": "New combination", "application": "New application",
+                 "integration": "Solver integration", "implementation": "Implementation only"}
+PRECEDENTS = {"narrower-here": "narrower form in the baseline", "other-solver": "in another solver",
+              "specialist": "specialist code only", "none-found": "none found"}
+MECHANISMS = {"reformulation": "Reformulation", "domain-reduction": "Domain reduction",
+              "relaxation": "Relaxation strengthening", "cuts": "Cutting planes", "certified-bound": "Certified bound",
+              "exact-algorithm": "Specialized exact algorithm", "branching": "Branching and search"}
+SCOPES = {"whole-model": "Whole model", "part-of-model": "Part of model"}
+STAGES = {"presolve": "presolve", "root": "root", "separation": "separation", "propagation": "propagation",
+          "tree": "tree", "separate-solve": "separate solve"}
+CLASSIFICATION_TEXT = ("statement", "precedent_note", "structure")
+# Topics by outcome, in chapter order within a Part.
+OUTCOME_GROUPS = ("On in all", "On in one", "Off", "Not merged")
+# The hand-written sections of a topic in the new layout, in chapter order.
+NEW_LAYOUT_SECTIONS = (("contribution", "Contribution"), ("priorwork", "Prior work"), ("method", "Method"),
+                       ("implementation", "Implementation"))
+UNCLASSIFIED = "?"
+
+
+class Raw(str):
+    """LaTeX that a table cell keeps as it is."""
+
 
 def tex(value):
     """A value as LaTeX text."""
+    if isinstance(value, Raw):
+        return value
     text = "--" if value in (None, "") else str(value)
     special = {"\\": r"\textbackslash{}", "^": r"\textasciicircum{}", "~": r"\textasciitilde{}", "≥": r"$\geq$"}
     return re.sub(r"[&%$#_{}\\^~≥]", lambda m: special.get(m.group(), "\\" + m.group()), text)
@@ -291,20 +317,330 @@ def meta_table(topic_meta, solver):
     return table(None, rows, "lp{0.78\\textwidth}")
 
 
-def topic_chapter(topic, topic_meta):
-    """The chapter of a topic: the same structure for every topic."""
-    solvers = [solver for solver in SOLVERS if solver in (topic_meta.get("solvers") or {})]
-    lines = [f"\\chapter{{{tex(topic_meta.get('title', topic))}}}", f"\\label{{ch:{topic}}}", f"\\input{{topics/{topic}/method}}",
-             "\\section{Results}"]
-    for solver in solvers:
-        stem = f"generated/{topic}-{solver}"
-        lines += [f"\\subsection{{{SOLVER_NAMES[solver]}}}", f"\\input{{{stem}-meta}}",
-                  "\\subsubsection*{Results}", f"\\input{{{stem}-results}}",
-                  "\\subsubsection*{Affected instances}", f"\\input{{{stem}-affected}}"]
-    lines += [f"\\input{{topics/{topic}/decision}}", "\\section{History}"]
+def solvers_of(topic_meta):
+    return [solver for solver in SOLVERS if solver in (topic_meta.get("solvers") or {})]
+
+
+def new_layout(topic_dir):
+    """A topic is in the new layout when it has contribution.tex."""
+    return (Path(topic_dir) / "contribution.tex").exists()
+
+
+def classification_problems(topic_meta):
+    """What is wrong with the classification in a topic's meta.json, one line per problem."""
+    c = topic_meta.get("classification")
+    if c is None:
+        return []
+    if not isinstance(c, dict):
+        return ["classification is not an object"]
+    solvers = set(solvers_of(topic_meta))
+    allowed = {"contribution": CONTRIBUTIONS, "mechanism": MECHANISMS, "mechanism_secondary": MECHANISMS, "scope": SCOPES}
+    per_solver = {"precedent": PRECEDENTS, "stage": STAGES, "written_against": None}
+    found = [f"unknown field {key!r}" for key in c
+             if key not in (*allowed, *per_solver, *CLASSIFICATION_TEXT, "contribution_secondary", "elementary")]
+    for key, values in allowed.items():
+        if key in c and (not isinstance(c[key], str) or c[key] not in values):
+            found.append(f"{key} {c[key]!r} is not one of {', '.join(values)}")
+    secondary = c.get("contribution_secondary", [])
+    if not isinstance(secondary, list) or any(not isinstance(v, str) or v not in CONTRIBUTIONS or v == c.get("contribution")
+                                               for v in secondary):
+        found.append("contribution_secondary must list other contribution values")
+    if "mechanism_secondary" in c and c["mechanism_secondary"] == c.get("mechanism"):
+        found.append("mechanism_secondary repeats the mechanism")
+    if not isinstance(c.get("elementary", False), bool):
+        found.append("elementary must be true or false")
+    found += [f"{key} must be text" for key in CLASSIFICATION_TEXT if key in c and not isinstance(c[key], str)]
+    if c.get("precedent") and not str(c.get("precedent_note") or "").strip():
+        found.append("precedent needs a precedent_note: the component, solver or code, or the search date")
+    for key, values in per_solver.items():
+        if key not in c:
+            continue
+        if not isinstance(c[key], dict):
+            found.append(f"{key} must map solvers to values")
+            continue
+        for solver, v in c[key].items():
+            if solver not in solvers:
+                found.append(f"{key} names {solver!r}, which the topic does not declare")
+            elif values is None and not (isinstance(v, str) and re.fullmatch(r"[0-9]+", v)):
+                found.append(f"{key} for {solver} must be a run ID")
+            elif values is not None and (not isinstance(v, str) or v not in values):
+                found.append(f"{key} for {solver} {v!r} is not one of {', '.join(values)}")
+    return found
+
+
+def classified(topic_meta, key, names=None):
+    """A classification field as shown, or ? when it is missing."""
+    v = (topic_meta.get("classification") or {}).get(key)
+    return UNCLASSIFIED if v is None else names[v] if names else v
+
+
+def per_solver_text(topic_meta, key, names):
+    """A per-solver field as "SCIP: x; Discopt: y", with ? for a missing value."""
+    values = (topic_meta.get("classification") or {}).get(key) or {}
+    if not values:
+        return UNCLASSIFIED
+    return "; ".join(f"{SOLVER_NAMES[s]}: {names[values[s]] if s in values else UNCLASSIFIED}" for s in solvers_of(topic_meta))
+
+
+def outcome_text(topic, topic_meta, outcomes):
+    return "; ".join(f"{SOLVER_NAMES[s]}: {outcomes.get((topic, s), 'no decision')}" for s in solvers_of(topic_meta))
+
+
+def outcome_group(topic, topic_meta, outcomes):
+    """The index in OUTCOME_GROUPS: on in every declared solver, on in some, off, and not merged or not decided."""
+    values = [outcomes.get((topic, s)) for s in solvers_of(topic_meta)]
+    on = values.count("on")
+    return 0 if values and on == len(values) else 1 if on else 2 if "off" in values else 3
+
+
+def glance_box(topic, topic_meta, outcomes):
+    """The box at the head of a chapter in the new layout: the classification and the decisions."""
+    c = topic_meta.get("classification") or {}
+    contribution = classified(topic_meta, "contribution", CONTRIBUTIONS)
+    if c.get("elementary"):
+        contribution += ", elementary"
+    if c.get("contribution_secondary"):
+        contribution += "; also " + ", ".join(CONTRIBUTIONS[v].lower() for v in c["contribution_secondary"])
+    mechanism = classified(topic_meta, "mechanism", MECHANISMS)
+    if c.get("mechanism_secondary"):
+        mechanism += "; also " + MECHANISMS[c["mechanism_secondary"]].lower()
+    precedent = per_solver_text(topic_meta, "precedent", PRECEDENTS)
+    if c.get("precedent_note"):
+        precedent += ("; " if precedent == UNCLASSIFIED else ". ") + c["precedent_note"]
+    rows = [["Contribution", contribution], ["Closest prior work", classified(topic_meta, "statement")],
+            ["Precedent", precedent], ["Mechanism", mechanism], ["Scope", classified(topic_meta, "scope", SCOPES)],
+            ["Structure", classified(topic_meta, "structure")], ["Stage", per_solver_text(topic_meta, "stage", STAGES)],
+            ["Decision", outcome_text(topic, topic_meta, outcomes)]]
+    body = "\n".join(f"{tex(label)} & {tex(v)} \\\\" for label, v in rows)
+    return ("\\begin{center}\\fbox{\\begin{minipage}{0.95\\textwidth}\\small\n"
+            "\\begin{tabular}{@{}>{\\bfseries}l>{\\raggedright\\arraybackslash}p{0.75\\textwidth}@{}}\n"
+            f"{body}\n\\end{{tabular}}\n\\end{{minipage}}}}\\end{{center}}\n")
+
+
+def declaration_table(topic_meta):
+    """The declaration of a topic's features in the new layout, one column per solver, without the gate."""
+    solvers = solvers_of(topic_meta)
+    declared = [topic_meta["solvers"][s] for s in solvers]
+    rows = [["Feature"] + [m.get("feature") for m in declared],
+            ["Pull request"] + [f"{s}-dev #{m.get('pr')}" if m.get("pr") else None for s, m in zip(solvers, declared)],
+            ["Switch"] + [m.get("cand_opts") for m in declared],
+            ["Protocol class"] + [m.get("class") for m in declared]]
+    width = f"{0.8 / len(solvers):.2f}\\textwidth"
+    return table([""] + [SOLVER_NAMES[s] for s in solvers], rows,
+                 "l" + f">{{\\raggedright\\arraybackslash}}p{{{width}}}" * len(solvers))
+
+
+def topic_chapter(topic, topic_meta, topic_dir=None, outcomes=None):
+    """The chapter of a topic. A topic in the new layout gets the box, the generated section headings
+    and a reference to its appendix section; the others keep the old structure."""
+    solvers = solvers_of(topic_meta)
+    lines = [f"\\chapter{{{tex(topic_meta.get('title', topic))}}}", f"\\label{{ch:{topic}}}"]
+    if topic_dir is None or not new_layout(topic_dir):
+        lines += [f"\\input{{topics/{topic}/method}}", "\\section{Results}"]
+        for solver in solvers:
+            stem = f"generated/{topic}-{solver}"
+            lines += [f"\\subsection{{{SOLVER_NAMES[solver]}}}", f"\\input{{{stem}-meta}}",
+                      "\\subsubsection*{Results}", f"\\input{{{stem}-results}}",
+                      "\\subsubsection*{Affected instances}", f"\\input{{{stem}-affected}}"]
+        lines += [f"\\input{{topics/{topic}/decision}}"]
+    else:
+        lines.append(glance_box(topic, topic_meta, outcomes or {}))
+        for name, heading in NEW_LAYOUT_SECTIONS:
+            lines += [f"\\section{{{heading}}}", f"\\label{{sec:{topic}-{name}}}", f"\\input{{topics/{topic}/{name}}}"]
+        details = "the longer derivations, " if (Path(topic_dir) / "details.tex").exists() else ""
+        lines += ["", "\\noindent The table below gives, for each solver, the feature, its pull request, its switch and its "
+                  f"protocol class. Appendix~\\ref{{app:{topic}}} gives {details}the full gate and its cost.", "",
+                  "\\medskip", declaration_table(topic_meta), "\\section{Results}"]
+        for solver in solvers:
+            stem = f"generated/{topic}-{solver}"
+            lines += [f"\\subsection{{{SOLVER_NAMES[solver]}}}", f"\\input{{{stem}-results}}",
+                      "\\subsubsection*{Affected instances}", f"\\input{{{stem}-affected}}"]
+        lines += ["\\section{Decision}", f"\\label{{sec:{topic}-decision}}", f"\\input{{topics/{topic}/decision}}"]
+    lines.append("\\section{History}")
     for solver in solvers:
         lines += [f"\\subsection*{{{SOLVER_NAMES[solver]}}}", f"\\input{{generated/{topic}-{solver}-history}}"]
     return "\n".join(lines) + "\n"
+
+
+def details_section(topic, topic_meta, topic_dir):
+    """A topic's section of the appendix: its details.tex, if any, then each solver's gate and gate cost."""
+    lines = [f"\\section{{{tex(topic_meta.get('title', topic))}}}", f"\\label{{app:{topic}}}",
+             f"This section completes Chapter~\\ref{{ch:{topic}}}.", ""]
+    if (Path(topic_dir) / "details.tex").exists():
+        lines.append(f"\\input{{topics/{topic}/details}}")
+    for solver in solvers_of(topic_meta):
+        m = topic_meta["solvers"][solver]
+        lines += [f"\\subsection*{{Gate in {SOLVER_NAMES[solver]}}}",
+                  table(None, [["Gate", m.get("gate")], ["Gate cost", m.get("gate_cost")]], "lp{0.8\\textwidth}")]
+    return "\n".join(lines) + "\n"
+
+
+def read_order(path):
+    """Topic names from the legacy order file, one per line; # starts a comment."""
+    names = read_list(Path(path).read_text()) if Path(path).exists() else []
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        sys.exit(f"{path}: {', '.join(repeated)} listed more than once")
+    return names
+
+
+def chapter_order(metas, outcomes, legacy):
+    """[(Part title, [topic])]: Parts by primary mechanism, ordered by outcome then title within a Part.
+    Topics without a mechanism come last, in the legacy order, then by outcome and title."""
+    def key(topic):
+        return outcome_group(topic, metas[topic], outcomes), metas[topic].get("title", topic).lower(), topic
+
+    unknown = [topic for topic in legacy if topic not in metas]
+    if unknown:
+        sys.exit(f"report/topics/legacy-order.txt names topics without meta.json: {', '.join(unknown)}")
+    mechanism = {topic: (m.get("classification") or {}).get("mechanism") for topic, m in metas.items()}
+    parts = [(MECHANISMS[value], sorted((t for t in metas if mechanism[t] == value), key=key)) for value in MECHANISMS]
+    parts = [(title, topics) for title, topics in parts if topics]
+    rest = [t for t in legacy if mechanism[t] is None] + sorted((t for t in metas if mechanism[t] is None and t not in legacy), key=key)
+    if rest:
+        parts.append(("Other topics" if parts else "Topics", rest))
+    return parts
+
+
+def chapter_list(parts):
+    lines = ["% Generated by tools/tables.py from the topics' meta.json and report/topics/legacy-order.txt."]
+    for title, topics in parts:
+        lines += [f"\\part{{{title}}}"] + [f"\\input{{generated/topic-{topic}}}" for topic in topics]
+    return "\n".join(lines) + "\n"
+
+
+def topic_summary(parts, metas, outcomes):
+    """The topic overview and the count of topics by mechanism and outcome, for the Summary."""
+    def cell(width):  # \hspace{0pt} lets TeX hyphenate a cell's first word, so long labels do not overflow
+        return f">{{\\raggedright\\arraybackslash\\hspace{{0pt}}}}p{{{width}}}"
+
+    rows, counts = [], {}
+    for _, topics in parts:
+        for topic in topics:
+            m = metas[topic]
+            outcome = [outcomes.get((topic, s), "no decision") if s in solvers_of(m) else None for s in SOLVERS]
+            rows.append([topic, classified(m, "contribution", CONTRIBUTIONS), per_solver_text(m, "precedent", PRECEDENTS),
+                         classified(m, "mechanism", MECHANISMS), classified(m, "scope", SCOPES), classified(m, "structure"),
+                         *outcome, Raw(f"\\ref{{ch:{topic}}}")])
+            row = counts.setdefault(classified(m, "mechanism", MECHANISMS), [0] * len(OUTCOME_GROUPS))
+            row[outcome_group(topic, m, outcomes)] += 1
+    overview = small_long_table(
+        ["Topic", "Contribution", "Precedent", "Mechanism", "Scope", "Structure", "SCIP", "Discopt", "Ch."], rows,
+        "@{}" + cell("2.3cm") + cell("1.7cm") + cell("2.2cm") + cell("1.7cm") + cell("1cm") + cell("1.8cm") + "llr@{}",
+        column_gap=2)
+    order = [*MECHANISMS.values(), UNCLASSIFIED]
+    count_rows = [[name] + counts[name] + [sum(counts[name])] for name in order if name in counts]
+    count_rows.append(["All topics"] + [sum(c[i] for c in counts.values()) for i in range(len(OUTCOME_GROUPS))] + [len(rows)])
+    return ("\\section{Topics}\n\\label{sec:summary-topics}\n"
+            "The first table classifies each topic as Section~\\ref{sec:classification} defines: the kind of contribution, "
+            "the precedent in each solver it declares, the primary mechanism, the scope and the recognized structure. "
+            "The columns SCIP and Discopt give the current outcome in each solver, and Ch.\\ the chapter. "
+            "A question mark marks a field not yet classified, \\emph{no decision} a solver not yet decided, "
+            "and a dash a solver the topic does not declare. "
+            "The second table counts the topics by primary mechanism and outcome. A topic is \\emph{on in all} when "
+            "it declares at least one solver and is on in each, and \\emph{on in one} when it is on in one of two. It is "
+            "\\emph{off} when it is on in no solver and off in at least one. The remaining topics count as \\emph{not merged}: "
+            "those not merged, those that failed a correctness check and those not yet decided. The chapters follow the same order within "
+            "each Part.\n\n" + overview + "\n"
+            + table(["Mechanism"] + list(OUTCOME_GROUPS) + ["Total"], count_rows, "l" + "r" * (len(OUTCOME_GROUPS) + 1)))
+
+
+BIB_ENTRY = re.compile(r"@\s*(\w+)\s*([{(])")
+BIB_KEY = re.compile(r"[a-z]+[0-9]{4}[a-z0-9]+")
+CITE = re.compile(r"\\(?:[Cc]ite[a-zA-Z]*|nocite)\*?(?:\s*\[[^\]]*\]){0,2}\s*\{([^}]*)\}")
+
+
+def strip_comments(text):
+    """LaTeX text without its comments: a % ends a line's text unless an odd number of backslashes precede it."""
+    return "\n".join(re.match(r"(?:[^\\%]|\\.)*", line).group() for line in text.splitlines())
+
+
+def bib_fields(path, key, body):
+    """{field name: (whether the value is a bare word or number, value without its braces or quotes, spaces
+    collapsed)} of an entry's text after the key. Exits on a value joined with #, which the checks cannot read."""
+    parts, depth, quoted, start = [], 0, False, 0
+    for i, char in enumerate(body + ","):
+        if char == '"' and depth == 0:
+            quoted = not quoted
+        depth += {"{": 1, "}": -1}.get(char, 0)
+        if char == "#" and depth == 0 and not quoted:
+            sys.exit(f"{path}: {key} joins a value with #; write the value in full")
+        if char == "," and depth == 0 and not quoted:
+            parts.append(body[start:i])
+            start = i + 1
+    fields = {}
+    for part in filter(str.strip, parts):
+        name, _, value = part.partition("=")
+        value = value.strip()
+        delimited = value[:1] + value[-1:] in ("{}", '""')
+        fields[name.strip().lower()] = (not delimited, " ".join((value[1:-1] if delimited else value).split()))
+    return fields
+
+
+def bib_entries(path):
+    """{key: (entry text with spaces collapsed, entry type, fields as bib_fields gives them)} of a .bib file.
+    Text outside entries is ignored. An arXiv eprint without a url or doi gets its arXiv URL, because the
+    bibliography style prints url but not eprint."""
+    text, entries, pos = Path(path).read_text(), {}, 0
+    while match := BIB_ENTRY.search(text, pos):
+        kind = match.group(1).lower()
+        if match.group(2) == "(" or kind in ("string", "preamble"):
+            sys.exit(f"{path}: write @{match.group(1)} entries with braces, and without @string or @preamble")
+        depth, end = 1, match.end()
+        while depth:
+            if end == len(text):
+                sys.exit(f"{path}: unbalanced braces in the entry at offset {match.start()}")
+            depth += {"{": 1, "}": -1}.get(text[end], 0)
+            end += 1
+        pos = end
+        if kind == "comment":
+            continue
+        key, _, body = text[match.end():end - 1].partition(",")
+        key = key.strip()
+        if key in entries:
+            sys.exit(f"{path}: key {key} appears twice")
+        fields = bib_fields(path, key, body)
+        value = {name: v for name, (_, v) in fields.items()}
+        if value.get("eprint") and value.get("archiveprefix", "arxiv").lower() == "arxiv" and not {"url", "doi"} & set(fields):
+            body = body.rstrip().rstrip(",") + f", url = {{https://arxiv.org/abs/{value['eprint']}}}"
+            fields["url"] = (False, f"https://arxiv.org/abs/{value['eprint']}")
+        entries[key] = (" ".join(f"@{kind}{{{key},{body}}}".split()), kind, fields)
+    return entries
+
+
+def citations(path):
+    """The keys a .tex file cites, outside comments."""
+    text = strip_comments(Path(path).read_text())
+    return {key.strip() for group in CITE.findall(text) for key in group.split(",") if key.strip()}
+
+
+def bibliography(report_dir, topics):
+    """The merged bibliography as .bib text, after the checks of report/README.md; exits on a problem."""
+    report_dir = Path(report_dir)
+    sources = [report_dir / "references-common.bib"] + [report_dir / "topics" / t / "references.bib" for t in topics]
+    merged, problems = {}, []
+    for path in sources:
+        if not path.exists():
+            continue
+        entries = bib_entries(path)
+        for key, (entry, kind, fields) in entries.items():
+            if key in merged and merged[key][1] != (kind, fields):
+                problems.append(f"{path}: {key} differs from the entry in {merged[key][2]}")
+            merged.setdefault(key, (entry, (kind, fields), path))
+            if not BIB_KEY.fullmatch(key):
+                problems.append(f"{path}: key {key} is not firstauthorYEARfirstword in lowercase ASCII")
+            if not any(fields.get(name, (False, ""))[1] for name in ("doi", "url")):
+                problems.append(f"{path}: {key} has no doi or url, and no arXiv eprint")
+            problems += [f"{path}: {key} has an empty {name}" for name in ("doi", "eprint", "url")
+                         if name in fields and not fields[name][1]]
+        if path.parent.parent.name == "topics":
+            cited = set().union(*(citations(tex_path) for tex_path in path.parent.rglob("*.tex")))
+            problems += [f"{path}: {key} is not cited by the topic" for key in sorted(set(entries) - cited)]
+    for tex_path in sorted([*report_dir.glob("chapters/*.tex"), *(p for t in topics for p in (report_dir / "topics" / t).rglob("*.tex"))]):
+        problems += [f"{tex_path}: \\cite{{{key}}} is in no references.bib" for key in sorted(citations(tex_path) - set(merged))]
+    if problems:
+        sys.exit("\n".join(problems))
+    return "".join(f"{entry}\n\n" for entry, _, _ in merged.values())
 
 
 def baseline_table(solver, ledger, data):
@@ -349,6 +685,30 @@ def noise_table(report_dir):
             + "\n".join(lists))
 
 
+def topic_of(row, report_dir):
+    """The topic of a ledger row: the folder its chapter column names, when that folder has meta.json,
+    else the feature name."""
+    match = re.fullmatch(r"topics/([^/]+?)(?:\.tex)?/?", row.get("chapter") or "")
+    if match and (Path(report_dir) / "topics" / match.group(1) / "meta.json").exists():
+        return match.group(1)
+    return row["name"]
+
+
+def current_rows(report_dir, ledger_text, metas):
+    """{(topic, solver): the latest ledger row} for the current decisions the report shows. Older not-merged
+    rows whose topic has no folder are out of the report's scope and have no chapter."""
+    found = {}
+    for row in latest_decisions(ledger_text, CURRENT_OUTCOMES):
+        topic = topic_of(row, report_dir)
+        if row["outcome"] == "not-merged" and topic not in metas:
+            continue
+        if (topic, row["solver"]) in found:
+            sys.exit(f"decisions.csv: {row['solver']} features {found[topic, row['solver']]['name']} and {row['name']} "
+                     f"both have a current decision in {topic}")
+        found[topic, row["solver"]] = row
+    return found
+
+
 def generate(report_dir, sets_dir):
     report_dir = Path(report_dir)
     out = report_dir / "generated"
@@ -356,24 +716,29 @@ def generate(report_dir, sets_dir):
     runs = load_runs(report_dir / "data")
     ledger_text = (report_dir / "decisions.csv").read_text()
     ledger = list(csv.DictReader(ledger_text.splitlines()))
-    latest = {(row["solver"], row["name"]): row for row in latest_decisions(ledger_text, CURRENT_OUTCOMES)}
     dates = baseline_dates(ledger)
-    decided = set()  # (topic, solver) pairs with a ledger row
+    metas = {path.parent.name: json.loads(path.read_text()) for path in sorted((report_dir / "topics").glob("*/meta.json"))}
+    problems = [f"report/topics/{topic}/meta.json: {line}" for topic, m in metas.items() for line in classification_problems(m)]
+    for topic, m in metas.items():
+        topic_dir = report_dir / "topics" / topic
+        if new_layout(topic_dir):
+            problems += [f"report/topics/{topic}: the new layout needs {name}.tex" for name in [*(name for name, _ in NEW_LAYOUT_SECTIONS), "decision"]
+                         if not (topic_dir / f"{name}.tex").exists()]
+            problems += [f"report/topics/{topic}/meta.json: the new layout needs a declared solver"] if not solvers_of(m) else []
+    if problems:
+        sys.exit("\n".join(problems))
+    current = current_rows(report_dir, ledger_text, metas)
+    outcomes = {key: row["outcome"] for key, row in current.items()}
     for solver in SOLVERS:
         summary = []
-        for (s, feature), row in sorted(latest.items(), key=lambda item: FEATURE_TO_TOPIC.get(item[0], item[0][1])):
+        for (topic, s), row in sorted(current.items()):
             if s != solver:
-                continue
-            topic = FEATURE_TO_TOPIC.get((s, feature), feature)
-            # Older not-merged rows are out of the report's scope and have no chapter.
-            if row["outcome"] == "not-merged" and not (report_dir / "topics" / topic / "meta.json").exists():
                 continue
             noise_path = report_dir / "noise" / f"{s}.json"
             noise = json.loads(noise_path.read_text()) if noise_path.exists() else None
             found = current_runs(row, runs)
             affected = affected_of(row, sets_dir, [run for _, run, _ in found.values()])
             stem = out / f"{topic}-{s}"
-            decided.add((topic, s))
             if found:
                 feature_class = declared_class(report_dir, topic, s, affected)
                 found = settle(found, judge(found, affected, s, noise, feature_class))
@@ -392,25 +757,36 @@ def generate(report_dir, sets_dir):
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
                 summary.append([topic, None, None, row["outcome"], None, None, None, None, dates.get((s, row["baseline"])), None])
-            earlier = [r for r in ledger if (r["solver"], r["name"]) == (s, feature) and r != row]
+            earlier = [r for r in ledger if (r["solver"], r["name"]) == (s, row["name"]) and r != row]
             Path(f"{stem}-history.tex").write_text(history_table(earlier, dates))
         (out / f"summary-{solver}.tex").write_text(small_long_table(
-            ["Topic", "Class", "Recommended", "Final"] + [f"\\shortstack{{Clear\\\\{kind}\\\\{where}}}" for where in ("on A", "outside A")
-                                                       for kind in ("gains", "losses")] + ["\\shortstack{Baseline\\\\of}", "Run"],
-            summary, "@{}lcllrrrrll@{}", column_gap=2)
+            ["Topic", "\\shortstack{Protocol\\\\class}", "\\shortstack{Recom-\\\\mended}", "Final"]
+            + [f"\\shortstack{{Clear\\\\{kind}\\\\{where}}}" for where in ("on A", "outside A") for kind in ("gains", "losses")]
+            + ["\\shortstack{Baseline\\\\of}", "Run"],
+            summary, "@{}>{\\raggedright\\arraybackslash}p{2.2cm}cllrrrrl>{\\raggedright\\arraybackslash}p{1.8cm}@{}", column_gap=2)
             + "\n\\noindent A star marks a final decision that differs from the recommendation.\n")
         (out / f"baseline-{solver}.tex").write_text(baseline_table(solver, ledger, report_dir / "data"))
-    for meta_path in sorted((report_dir / "topics").glob("*/meta.json")):
-        topic_meta = json.loads(meta_path.read_text())
-        topic = meta_path.parent.name
-        (out / f"topic-{topic}.tex").write_text(topic_chapter(topic, topic_meta))
+    for topic, topic_meta in metas.items():
+        topic_dir = report_dir / "topics" / topic
+        (out / f"topic-{topic}.tex").write_text(topic_chapter(topic, topic_meta, topic_dir, outcomes))
         for solver in topic_meta.get("solvers") or {}:
             stem = out / f"{topic}-{solver}"
             (out / f"{topic}-{solver}-meta.tex").write_text(meta_table(topic_meta, solver))
-            if (topic, solver) not in decided:  # declared before its first decision
+            if (topic, solver) not in outcomes:  # declared before its first decision
                 for part in ("results", "affected"):
                     Path(f"{stem}-{part}.tex").write_text("\\noindent No decision yet.\n")
                 Path(f"{stem}-history.tex").write_text(history_table([], dates))
+    parts = chapter_order(metas, outcomes, read_order(report_dir / "topics" / "legacy-order.txt"))
+    (out / "topics.tex").write_text(chapter_list(parts))
+    (out / "summary-topics.tex").write_text(topic_summary(parts, metas, outcomes))
+    in_new_layout = [t for _, topics in parts for t in topics if new_layout(report_dir / "topics" / t)]
+    (out / "details.tex").write_text(
+        "\\chapter{Implementation details}\n\\label{ch:details}\n\n"
+        + "\n".join(details_section(t, metas[t], report_dir / "topics" / t) for t in in_new_layout) if in_new_layout else "")
+    references = bibliography(report_dir, list(metas))
+    (out / "references.bib").write_text(references)
+    (out / "bibliography.tex").write_text(
+        "\\bibliographystyle{unsrtnat}\n\\bibliography{generated/references}\n" if references else "")
     (out / "noise.tex").write_text(noise_table(report_dir))
     index = []
     for (name, run_id), (run, _) in sorted(runs.items(), key=lambda item: item[0][1]):

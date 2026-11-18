@@ -578,24 +578,39 @@ the tables and builds `report/build/main.pdf`, which is not committed. It shows 
 current state:
 
 1. a summary table per solver, with the recommended outcome and the final decision,
-   differences marked;
-2. methods: the harness, this rule and the measured noise;
+   differences marked, a table that classifies the topics, and a count of topics by
+   mechanism and outcome;
+2. methods: the harness, this rule, the measured noise and the classification of topics;
 3. one short section per baseline;
-4. one chapter per measured topic, for every outcome except `withdrawn`;
-5. a run index appendix, the only place with commit IDs.
+4. one chapter per measured topic, for every outcome except `withdrawn`, in Parts by
+   mechanism;
+5. one bibliography;
+6. appendices: the implementation details of the topics, and a run index, the only place
+   with commit IDs.
 
 Unmeasured theory is in the separate roadmap document, [report/roadmap.tex](report/roadmap.tex).
 
 Each topic lives in `report/topics/<topic>/` and has the same structure:
 
-1. **What the method does and why it should help.**
-2. **Mathematics:** the final version, with assumptions and the numerical contract.
-3. **Per solver:** PR, switch, class and gate, with the generated results table and
-   affected-instance table.
-4. **Decision:** the recommended outcome, the decision and the reasons, including possible
+0. **At a glance:** a generated box with the classification and the decision per solver.
+1. **Contribution:** the structure, the central claim with its conditions, the main measured
+   result, and the difference from the closest prior work.
+2. **Prior work:** the cited works the topic builds on or is close to, and what SCIP,
+   Discopt and other solvers already do.
+3. **Method:** the final mathematics, with assumptions and guarantees.
+4. **Implementation:** how each solver recognizes and uses it, the gate in brief, then the
+   generated declaration table (PR, switch, class). The full gate, its cost and long
+   derivations are in the appendix.
+5. **Results:** the generated results table and affected-instance table per solver.
+6. **Decision:** the recommended outcome, the decision and the reasons, including possible
    reasons when there was no gain. An `off` chapter names which problems to switch the
    feature on for.
-5. **History:** a generated table, one row per earlier run.
+7. **History:** a generated table, one row per earlier run.
+
+[report/README.md](report/README.md) gives the files of a topic, the section contents, the
+classification, the citation rules and the prose checks. Chapters not yet moved to this
+structure keep the older one (method, per-solver results with the gate, decision, history)
+until they are rewritten.
 
 Chapters are rewritten to their final state and never appended to. History goes in
 the ledger and the generated history table, not in prose. Tables are generated, never
