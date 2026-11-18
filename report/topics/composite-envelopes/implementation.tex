@@ -1,0 +1,93 @@
+Both implementations add bounds only. They add no rows and replace no row of the model, so the
+solvers' own tangent, secant and McCormick rows still handle the remaining violations of the
+linear relaxation, and every original constraint and objective evaluator remains. Recognition
+works on the expressions as each solver stores them and never on model names or data values. A
+shared allowance of 200\,000 recognition visits per model covers failed recognition and
+recognition repeated after presolve or a restart. Refusal leaves the solver's ordinary
+propagation and relaxation in place. The affected sets contain the models with a structurally
+eligible group and models whose capture could not be resolved; besides the
+\texttt{kriging\_peaks} models they include families such as \texttt{kan\_*},
+\texttt{eg\_*\_s}, \texttt{arki0015}, \texttt{hda}, \texttt{procurement*}, \texttt{feedtray} and
+the proportional ridge terms of \texttt{ex6\_2\_*}, and some groups that the solvers' own
+interval evaluation already covers. Appendix~\ref{app:composite-envelopes} gives the work limits
+in full, with the arithmetic of each solver.
+
+\paragraph{SCIP.}
+A nonlinear handler takes part in the activity computation of existing sums that are the root
+of exactly one nonlinear constraint; a shared root or a subexpression refuses publication. It
+groups the children of the sum by carrier: a variable, or an exactly common affine direction on
+at most eight variables, tested by exact binary64 product equality (platforms without a 128-bit
+integer type use an exact sufficient test and refuse undecided directions). A group needs at
+least two nonlinear operations and at most 256 expression occurrences, built from values,
+variables, sums, products, finite constant powers, $\exp$ and $\log$; trigonometric functions
+refuse. The carrier interval must be finite at detection and at each use. Each finite variable
+endpoint $b$ is widened by $f\max(1,|b|)/(1-f)$ for the feasibility tolerance $f<1$, the bound
+allowance of Lemma~\ref{numerical-safety:lem-relative} for an exact bound, and infinite
+endpoints refuse. The interval evaluation and reverse propagation callbacks of the parent sum
+use the ranges during presolve and at every node. The remainder $R$ is enclosed by the handler's
+own outward arithmetic on the same widened box, with at most 256 occurrences and depth 64 per
+walk; an unsupported remainder, or a child whose activity SCIP does not already maintain,
+makes the callback publish nothing. The row allowance in reverse propagation and in the
+published activity is the tolerance $f$ alone. It contains no bound on the floating-point error
+of SCIP's computed activity, which the allowance of Section~\ref{sec:numerical-safety-allowances}
+also includes. A published bound must improve on SCIP's own propagation, and an interval with
+an endpoint beyond SCIP's interval infinity refuses. A certificate for a larger box is reused on
+contained boxes. Sub-SCIPs do not run the handler, and a restart recaptures the surviving
+expressions without resetting the work limits.
+
+SCIP's simplifier distributes products, expands squared affine radii and folds multipliers into
+exponentials with rounded logarithms. The stored function is then a different expression from
+\eqref{composite-envelopes:radial}: the exact cancellation at the kernel centre can fail, and an
+expanded squared radius can have a slightly negative minimum, so the proofs of
+Section~\ref{composite-envelopes:sec-radial} do not cover it. SCIP therefore has only the
+scalar route, applied to the simplified groups that it stores. The method in SCIP has its own
+outward binary64 arithmetic with verified series for $\exp$ and $\log$ and needs no error premise
+for the C library.
+
+\paragraph{Discopt.}
+The scalar route certifies the factorable node that owns a column of Discopt's relaxation, and
+the range tightens the bounds from which Discopt builds its relaxation of that column,
+intersected with Discopt's own interval enclosure. Each variable endpoint $b$ is widened by the
+verifier's bound allowance $10^{-6}+10^{-4}|b|$ plus a margin of
+$2^{-45}(1+|b|+\text{allowance})$ for the rounding of the verifier's comparison, rounded outward,
+before the affine carrier coefficients are applied. A certificate computed at the root is reused
+at nodes whose carrier interval it contains; a larger interval needs a new complete certificate
+or refuses. A partially undefined argument interval refuses. The route publishes an enclosure
+of the real value of the column, not an objective bound.
+
+The radial route captures the complete objective \eqref{composite-envelopes:radial} before
+Discopt rewrites the model, checks every profile identity exactly, and requires at most two
+nonfixed variables, at most two scalar variables in the objective and a nonzero nonconstant atom
+after cancellation. It uses no model equalities. Its box is the declared box widened in the same
+way as the scalar route, and fixed coordinates stay in it. Only after a complete certificate
+exists does Discopt keep the literal objective in place of its rounded factorable rewrite; the
+ordinary factorable relaxation still runs. The certified lower bound minus a bound on the error
+of Discopt's own floating-point evaluation of the objective over the box is the root dual bound;
+it is combined by maximum with Discopt's own bounds and inherited by every node. The result is a
+paid bound in the sense of Section~\ref{sec:numerical-safety-publication}, valid at every point
+of the box whatever the rows. A change of expression, variable layout, objective sense or
+bounds discards the capture and its certificate before a new capture.
+
+The evaluation error bound follows Section~\ref{sec:numerical-safety-allowances}. Each sum and
+product is charged $\gamma_N$, where $N$ is the number of operations of its subtree with shared
+subexpressions expanded, times the depth of the objective plus one; this covers reassociation,
+splitting of sums, expansion of shared subexpressions and distribution of constant factors by
+the evaluator. A library call to $\exp$, the square root or a power is charged $8u$, four times
+the largest error of one unit in the last place that the C library lists for $\exp$ and
+\texttt{pow} on x86\_64 in releases 2.34 and 2.39~\cite{glibc2021libm,glibc2024libm}. A division
+is charged two roundings, and a reciprocal that cannot be stored refuses. The radius
+$\sqrt{\sum_id_iy_i^2}$ is charged by Minkowski's inequality, which avoids the square-root growth
+of the error at a kernel centre inside the box. Each operation adds underflow terms $2^{-1074}$
+scaled by the magnitudes of its operands, and partial sums or products that could overflow, or
+scales above $2^{700}$, refuse. On the \texttt{kriging\_peaks} models the charge lies between
+$2\times10^{-10}$ and $3\times10^{-5}$. The premise is x86\_64 with glibc 2.34 or 2.39,
+round-to-nearest binary64 arithmetic and gradual underflow, both probed by bit patterns, and
+Discopt's native evaluator as the evaluator that prices verified points. It is checked at
+capture and again before a stored certificate is reused or the literal objective is kept; on any
+other platform the route refuses. The benchmark server runs glibc 2.34.
+
+Both routes compute with 40-digit decimal arithmetic rounded toward $-\infty$ or $+\infty$, and
+with exact rationals for the radial identities and the quadratic minimum. The radial work limit
+grows with the requested time limit (Appendix~\ref{app:composite-envelopes}): the first pass
+admits a sum only if a parent cell and both children fit in 8000 atom evaluations and 32\,000
+component visits, and later passes run after Discopt's root processing.
