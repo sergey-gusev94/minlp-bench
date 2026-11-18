@@ -1,858 +1,212 @@
-\section{What the method does and why it should help}
+\subsection{Model class}
+\label{sec:dl-model}
 
-A fixed-outline layout places rectangles with prescribed minimum areas inside a
-container and minimizes weighted distances between their centres. When the
-minimum areas sum to the container area, every exact feasible layout tiles the
-container. Fixing all pairwise separation directions then fixes the geometry.
-This suggests replacing continuous search by a bounded search over dissections.
-
-The feature is one bounded root presolver, \texttt{dissection-layouts}. It
-searches pairwise separation relations and independently checks objective
-floors. The implementation does not construct a dissection catalogue.
-It is a new topic. Fixed-separation rectangle layouts have different shape and
-objective oracles; the two topics may share small arithmetic and relation
-utilities, but neither owns the other's search or affected set.
-
-\paragraph{Implementation scope.}
-The discopt implementation has a five-second,
-$2^{20}$-operation cap. At this budget the static search gives material floors
-on all seven discopt targets but only one SCIP target, already passed by the
-root pair floor. SCIP is not implemented in this topic. Its other four static
-passes need 19--30 seconds and do not justify the planned budget. The proof
-also covers positive slack. No completion, solver speedup or primal--dual
-integral improvement has been established.
-
-A dissection-only certificate remains insufficient under the adopted rulings.
-The effective bound route is a search over tolerant packing relations; exact
-zero-slack geometry is an optional candidate source, not exclusion authority.
-
-\section{Model and structural gate}
-
-For rooms $i=1,\ldots,n$, let $w_i,h_i$ have positive finite lower and upper
-bounds, let $X_i,Y_i$ be centres, and let $a_i>0$. Require one or both reciprocal
-area rows $a_i/w_i-h_i\le0$, $a_i/h_i-w_i\le0$. If both occur, require the same
-area constant. Container dimensions $W,H>0$ are constants or explicitly fixed
-variables, with the four rows
-\[
- w_i/2\le X_i\le W-w_i/2,\qquad h_i/2\le Y_i\le H-h_i/2.
-\]
-Every pair has its own two nonnegative bounded integer columns $b_1,b_2$ and
-four rows with axis coefficients $M_x,M_y>0$, writing $s_w=(w_i+w_j)/2$, $s_h=(h_i+h_j)/2$:
-\begin{align*}
+Rooms $i=1,\dots,n$ have widths $w_i$ and heights $h_i$ with finite positive lower
+and upper bounds, centres $(X_i,Y_i)$ and area constants $a_i>0$. Each room has one
+or both of the reciprocal area rows $a_i/w_i-h_i\le0$ and $a_i/h_i-w_i\le0$; if both
+occur, they have the same constant. The container has constant width $W>0$ and height
+$H>0$, given as numbers or as variables fixed by their bounds, and every room lies in
+it:
+\begin{equation}\label{eq:dl-contain}
+ w_i/2\le X_i\le W-w_i/2,\qquad h_i/2\le Y_i\le H-h_i/2 .
+\end{equation}
+Every pair $i<j$ has its own two nonnegative bounded integer variables $b_1,b_2$ and
+four rows with stored constants $M_x,M_y>0$. Writing $s_w=(w_i+w_j)/2$ and
+$s_h=(h_i+h_j)/2$, they are
+\begin{equation}\label{eq:dl-pair}
+\begin{aligned}
  X_i-X_j&\ge s_w-M_x(b_1+b_2), &
  X_j-X_i&\ge s_w-M_x(1+b_1-b_2),\\
  Y_i-Y_j&\ge s_h-M_y(1-b_1+b_2), &
  Y_j-Y_i&\ge s_h-M_y(2-b_1-b_2).
-\end{align*}
-The integer columns appear nowhere except these rows, optional separation
-strengthening rows for the same pair, and affine side rows within that pair.
-The big-$M$ coefficients must be stored constants; a fixed
-container variable in a container row is substituted only in the exact model.
+\end{aligned}
+\end{equation}
+A distance variable $D^x_{ij}$ belongs to one pair and one axis and has both rows
+$D^x_{ij}\ge X_i-X_j$ and $D^x_{ij}\ge X_j-X_i$, and $D^y_{ij}$ likewise. The model is
+\begin{equation}\label{eq:dl-model}
+ \min\ f=\sum_{i<j}\bigl(c^x_{ij}D^x_{ij}+c^y_{ij}D^y_{ij}\bigr)
+ \quad\text{subject to the rows above,}
+ \tag{TL}
+\end{equation}
+where every coefficient that occurs is positive, so the objective is a weighted sum of
+rectilinear distances between centres. Three kinds of side rows are allowed: affine
+shape rows in the dimensions of one room, such as rounded aspect-ratio limits; affine
+geometry rows in dimensions and centres, such as symmetry-breaking rows; and affine
+rows in the two integer variables of one pair. The optional strengthening rows
+$D^x_{ij}\ge s_w-M_xb_1$ and $D^y_{ij}\ge s_h-M_y(1-b_1)$ are also allowed. Any other
+row or objective term, or a variable that occurs in the rows of two roles, is outside
+the class. The slack $WH-\sum_ia_i$ is unrestricted.
 
-Private distance columns have both lower epigraph rows
-$D^x_{ij}\ge\pm(X_i-X_j)$ and $D^y_{ij}\ge\pm(Y_i-Y_j)$.
-The complete objective is minimization of
-\[
- f=f_0+\sum_{i<j}(c^x_{ij}D^x_{ij}+c^y_{ij}D^y_{ij}),\qquad c^x,c^y\ge0.
-\]
-Allow affine shape rows on one room, affine geometry side rows, and affine
-encoding side rows on one pair. Recognize and retain every stored row,
-including optional rows $D^x\ge s_w-M_xb_1$ and
-$D^y\ge s_h-M_y(1-b_1)$. Reject unknown rows, shared role columns, repeated
-columns in stored affine rows, nonfinite sides used as equalities, extra
-objective terms, unsupported callbacks and unsupported evaluation programs.
-Unknown-row rejection is deliberately stricter than validity requires: an
-additional restrictive row could safely be omitted when it cannot alter role
-decoding or objective transfer. The implementation accepts only a zero-offset
-objective. Fixed container columns are widened explicitly.
-
-The bound route uses this fixed-outline structure without restricting the
-slack $WH-\sum_i a_i$. Its proposed affected set is all 41 models admitted by
-the structural census, including 34 with positive slack; the seven zero-slack
-models remain the primary screen. Variable outlines, unsupported reciprocal
-forms and incomplete pair systems refuse. Resource and numerical-program
-limits can refuse any model; no name, particular area vector, aspect ratio or
-room count establishes applicability. The verifier has no mathematical cutoff
-at ten rooms.
-
-Only the exact dissection specialization requires
-\[
-                    \sum_i a_i=WH.
-\]
-Test this equality in exact arithmetic on stored coefficients. Decimal source
-arithmetic is a separate audit, not authority over binary64 coefficients.
-A nearly zero difference is not zero. This specialization supplies no
-zero-slack exclusion in the tolerance-aware bound route.
-
-\section{Exact mathematics}
-
-\begin{lemma}
-With exact containment, positive dimensions and the strict axis margins
-$2s_w+M_x>W$, $2s_h+M_y>H$, the four integer rows encode
-exactly four separation directions.
+\begin{lemma}\label{lem:dl-codes}
+Assume exact containment~(\ref{eq:dl-contain}), positive dimensions and the strict
+margins $2s_w+M_x>W$ and $2s_h+M_y>H$. Then the rows~(\ref{eq:dl-pair}) admit exactly
+the four integer codes $(b_1,b_2)\in\{(0,0),(0,1),(1,0),(1,1)\}$, which require $i$
+right of $j$, left of $j$, above $j$ and below $j$, respectively.
 \end{lemma}
 \begin{proof}
-For $M_x=W,M_y=H$ the margins follow from positive dimensions. In general
-the runtime gate checks their finite-tolerance versions below. Containment implies $|X_i-X_j|\le W-s_w$ and
-$|Y_i-Y_j|\le H-s_h$. Thus $b_1-b_2\le-2$, $b_1-b_2\ge2$, or
-$b_1+b_2\ge3$ is impossible in one of the second, third or fourth rows.
-Nonnegativity and integrality leave $(0,0),(0,1),(1,0),(1,1)$.
-Substitution gives respectively right, left, above and below. For $M_x=W,M_y=H$, each inactive
-row follows from containment. For other coefficients the inactive rows may
-restrict a direction further; retaining the direction is still a valid outer cover. Side rows can forbid a code, so all allowed
-codes must still be checked against those rows.
+For $M_x=W$ and $M_y=H$ the margins follow from positive dimensions. Containment
+implies $|X_i-X_j|\le W-s_w$ and $|Y_i-Y_j|\le H-s_h$. Thus $b_1-b_2\le-2$,
+$b_1-b_2\ge2$, or $b_1+b_2\ge3$ is impossible in one of the second, third or fourth
+rows. Nonnegativity and integrality leave $(0,0),(0,1),(1,0),(1,1)$. Substitution
+gives respectively right, left, above and below. For $M_x=W,M_y=H$, each inactive
+row follows from containment. For other coefficients the inactive rows may restrict a
+direction further; retaining the direction is still a valid outer cover. Side rows
+can forbid a code, so all allowed codes must still be checked against those rows.
 \end{proof}
 
-\begin{proposition}
-If $\sum_i a_i=WH$, every exact feasible point has $w_ih_i=a_i$ for every
-room and its rectangles tile $[0,W]\times[0,H]$.
+At a fractional code such as $b_1=b_2=1/2$ with $M_x=W$ and $M_y=H$, the
+rows~(\ref{eq:dl-pair}) allow every pair of rooms to share its centre, so the
+continuous relaxation of~(TL) has optimal value zero. A solver that relaxes each
+pair's rows separately therefore starts from a bound near zero and must branch on the
+integer variables to improve it.
+
+\subsection{Accepted points and the acceptance relaxation}
+\label{sec:dl-accepted}
+
+The bound is published to a solver that accepts points within its feasibility
+tolerances, so it must hold for every accepted point, not only for the exactly
+feasible ones (Section~\ref{sec:numerical-safety-points}). For this class the
+difference is large. When the slack is zero, every exactly feasible layout tiles the
+container, and fixing all pair codes leaves at most one layout
+(Appendix~\ref{app:dissection-layouts}). Accepted points can be far from every such
+layout, because small violations of several rows add up. Take two rooms of area one
+in a $1\times2$ container, $\tau=10^{-6}$, the bound $w_A\le1-3\tau$ and the
+objective $10|X_A-X_B|+|Y_A-Y_B|$. The exact stacked layout is forbidden, so the exact
+optimum places the rooms side by side and has value five. The point
+\[
+ w_A=1-3\tau,\quad h_A=1/w_A-0.9\tau,\quad w_B=1,\quad h_B=1-0.9\tau,
+\]
+with $A$ below $B$ and equal horizontal centres, violates both reciprocal rows by less
+than $\tau$, has total height below $2+2\tau$, and passes every stored pair row under
+the relative test $\tau\max(1,|\mathrm{activity}|,|\mathrm{side}|)$. Its value is
+about one. A second example in the appendix moves the seams of a four-room junction
+and lowers the objective by more than the objective-comparison tolerance while all
+violations stay below $10^{-6}$; so no allowance that is linear in the tolerance can
+replace a bound proved for the accepted points.
+
+The method therefore bounds the \emph{acceptance relaxation} of~(TL)
+(Section~\ref{sec:numerical-safety-allowances}). With $\rho=2^{-13}$ and the
+integrality allowance $\eta$ of Discopt, every finite bound $b$ of a variable is
+widened by $\beta(b)=\rho(1+|b|)/(1-\rho)$, every affine row $a^{\mathsf T}z\le b$ by
+$\tau=\rho\bigl(1+|b|+\sum_j|a_j|B_j\bigr)$, where $B_j$ bounds $|z_j|$ on the widened
+box, and every reciprocal row $a/w-h\le0$ by $\tau_A=\rho(1+a/\ell_w+u_h)$, where
+$\ell_w$ and $u_h$ are widened bounds of $w$ and $h$. These allowances cover Discopt's
+point checks, whose row thresholds are at most
+$10^{-4}\bigl(1+|b|+\sum_j|a_jz_j|\bigr)$ and whose bound thresholds are at most
+$10^{-6}+10^{-4}|b|$, together with the rounding error of the
+short stored expressions. An integer variable is relaxed to within $\eta$ of an
+integer; a code other than the four of Lemma~\ref{lem:dl-codes} is excluded only when
+a margin of the form
+\begin{equation}\label{eq:dl-margin}
+ 2s_{\min}+M-W^+-\tau_{\mathrm{walls}}-\tau_{\mathrm{source}}-2M\eta>0
+\end{equation}
+is checked on each axis of each pair, with widened lower bounds in $s_{\min}$, the
+widened outline $W^+$ and the allowances of the wall and pair rows; otherwise the
+model is refused. The rounded code of an accepted point then selects one direction
+row, such as $X_i-X_j\ge s_w-\tau_{\mathrm{dir}}$, whose allowance
+$\tau_{\mathrm{dir}}$ is computed on $b\in[-\eta,1+\eta]$ and includes $2M\eta$. A
+weighted distance variable satisfies $D_{ij}\ge|X_i-X_j|-\tau_D$ with
+$\tau_D=\rho(1+2B_{ij})/(1-\rho)$, where $B_{ij}$ bounds $|X_i|+|X_j|$, so each
+distance is replaced by a surrogate $d_{ij}\in[0,B_{ij}]$ with
+$d_{ij}\ge\pm(X_i-X_j)$. With the geometric objective
+$g=\sum_{i<j}\bigl(c^x_{ij}|X_i-X_j|+c^y_{ij}|Y_i-Y_j|\bigr)$, every accepted point
+then satisfies $f\ge g-E$ with $E=\sum c_{ij}\tau_{D,ij}$. No part of the relaxation uses the area identity
+$\sum_ia_i=WH$. Appendix~\ref{app:dissection-layouts} derives each allowance.
+
+\subsection{A certified bound for one partial assignment}
+\label{sec:dl-node}
+
+A node of the search fixes the direction of some pairs. Its linear relaxation
+$Az\le b$, $z\in[l,u]$, contains the widened containment, shape and geometry rows; for
+each reciprocal row, the tangents
+\begin{equation}\label{eq:dl-tangent}
+ \frac{2a}{t}-\frac{a}{t^2}\,w-h\le\tau_A
+\end{equation}
+at 13 points $t$ equally spaced over the widened interval of the denominator (here
+$w$; the same with $w$ and $h$ exchanged for $a/h-w\le0$), which are valid because
+$a/w$ is convex and its tangent at $t$ lies below it; the direction row of
+every fixed pair; the surrogate distance rows; and, for each pair with weighted
+distances on both axes, the pair floor
+\begin{equation}\label{eq:dl-pairfloor}
+ d^x_{ij}+d^y_{ij}\ge\max\bigl\{0,\min(s^{\min}_x-\tau^x_{\mathrm{dir}},\,s^{\min}_y-\tau^y_{\mathrm{dir}})\bigr\},
+\end{equation}
+where $s^{\min}_x$ and $s^{\min}_y$ are half the sums of the pair's widened lower
+bounds on widths and heights and $\tau^x_{\mathrm{dir}},\tau^y_{\mathrm{dir}}$ are the
+allowances of its direction rows on each axis. The pair floor holds because every accepted point
+satisfies one of the four direction rows, which bounds $|X_i-X_j|$ or $|Y_i-Y_j|$ from
+below. The lower bound of each denominator is first raised by $w\ge a/(u_h+\tau_A)$. Encoding side
+rows and the optional strengthening rows are omitted, which keeps the relaxation outer.
+Every row is rounded to dyadic coefficients with 32 fractional bits and its side
+moved outward by the rounding error over the box, as in~(\ref{numerical-safety:eq-cut}).
+
+\begin{proposition}\label{prop:dl-safe}
+For any $\lambda\ge0$ and finite box $[l,u]$, a valid lower bound on $c^{\mathsf T}z$
+over $Az\le b$, $z\in[l,u]$, is
+\[
+ q=-\lambda^{\mathsf T}b+
+   \sum_j\min\bigl\{(c+A^{\mathsf T}\lambda)_j l_j,\ (c+A^{\mathsf T}\lambda)_j u_j\bigr\}.
+\]
+If the same expression with $c=0$ is positive, the node contains no point.
 \end{proposition}
-\begin{proof}
-Containment and pair separation give
+
+This is the safe dual bound of Neumaier and
+Shcherbina~\cite{neumaier2004safe} for the node relaxation; its proof is the first part
+of Lemma~\ref{numerical-safety:lem-multipliers}. A floating-point simplex solve
+proposes $\lambda$. The proposal is rounded to dyadic multipliers with 24 fractional
+bits, negative entries are set to zero, and $q$ is computed in exact integer
+arithmetic, so an inaccurate proposal weakens $q$ but cannot invalidate it. A node
+whose relaxation the floating-point solve declares infeasible is removed only if its
+Farkas ray, checked in the same way, gives a positive contradiction; otherwise it
+keeps the bound of its parent.
+
+\subsection{Search and the published bound}
+\label{sec:dl-search}
+
+The search is a best-first branch-and-bound over pair directions. Each node solves
+its linear relaxation, takes the larger of its certified bound and its parent's, and
+branches on the unassigned pair whose separation the relaxation solution violates
+most, measured by $\min\{s_w-|X_i-X_j|,\ s_h-|Y_i-Y_j|\}$, into its four directions.
+Branching uses no reference value and no instance data beyond the model. A node with
+all pairs fixed is terminal. A complete search can have $4^{n(n-1)/2}$ leaves, so the
+search is stopped by a work limit, and the following theorem makes every stopped
+search useful.
+
+\begin{theorem}\label{thm:dl-frontier}
+Let $T$ be the set of accepted points. Suppose all roots cover $T\cap\{f\le B\}$ for
+some $B\le+\infty$, and the terminal nodes cover their roots. If every terminal node
+has a certified lower bound $q_v$ on the geometric objective $g$, then
 \[
- \sum_i a_i\le\sum_i w_ih_i
-   =\left|\bigcup_i R_i\right|\le WH=\sum_i a_i.
+ L=\min\{B,\min_v q_v\}\le\inf_{x\in T}g(x).
 \]
-Every area surplus is nonnegative, so every surplus is zero. The uncovered
-set is relatively open, since the union is closed. Any nonempty relatively
-open subset of a nondegenerate rectangle has positive area. Therefore there
-is no uncovered point.
-\end{proof}
-
-\begin{proposition}
-Assume $\sum_i a_i=WH$ and fix one integer code for every pair. The exact
-feasible set projected onto
-$(X,Y,w,h)$ is empty or a singleton.
-\end{proposition}
-\begin{proof}
-After fixing codes the projected constraints are affine constraints and
-convex epigraphs $h_i\ge a_i/w_i$, $w_i\ge a_i/h_i$ on positive domains.
-The full fixed-code system is convex, including any affine bounds on the
-private distance columns. Its projection is therefore convex. At two feasible points $p,q$ and their midpoint, the
-preceding proposition forces exact area. The midpoint product is
-\[
- \frac{(w_i^p+w_i^q)(h_i^p+h_i^q)}4
- =\frac{2a_i+w_i^ph_i^q+w_i^qh_i^p}4\ge a_i.
-\]
-Equality in the arithmetic--geometric mean inequality forces equal widths
-and heights at the two points.
-
-For fixed dimensions write $l_i=X_i-w_i/2$. In a tiling, any room with
-$l_i>0$ touches a room on its left along a positive-length vertical interval:
-choose a height inside the room away from all horizontal edges, and approach
-its left side from outside. The selected pair code must be left-to-right,
-since a vertical separation is impossible on that interval. Consequently
-\[
- l_i=\max\bigl(0,\max_{j:\,j\text{ is coded left of }i}(l_j+w_j)\bigr).
-\]
-The directed graph is acyclic because widths are positive. Topological order
-determines every $l_i$. The bottom coordinates follow by the same argument.
-Distance values are not part of this uniqueness claim.
-\end{proof}
-
-A vertical slice of a region of height $H_Q$ allocating area $A_S$ to its
-left part has width $A_S/H_Q$. Horizontal slices follow symmetrically.
-Thus a labelled slicing tree has rational geometry for rational data.
-Grouping rooms with identical area, shape bounds and shape rows avoids
-repeating geometry, but every permitted labelling must be retained when
-objectives or side rows distinguish rooms. In particular, geometric equality
-of room data does not imply objective symmetry.
-
-Slicing trees are a candidate generator, not a complete proof search.
-Pinwheels, other nonslicing layouts, four-room junctions and layouts with no
-exact-area realization of their selected directions cannot be discarded.
-An optional topology generator may propose more candidates; none has authority
-to certify absence of a better point. This avoids a catalogue-completeness
-assumption and the ambiguity about the order of junctions on opposite sides
-of a segment. No pinwheel formula or catalogue count is needed for the
-certificate theorem below.
-
-\section{Adopted protocol rulings}
-
-Let $T$ be the original solver's tolerance-accepted set, with the chosen
-publication path and its evaluator fixed. Let $N\subseteq T$ contain accepted
-points whose separation relations, or the specified adjacency relations,
-match an exact-area dissection. Write $C=T\setminus N$.
-A proof on $N$ has no implication about $C$ merely because $C$ becomes empty
-as tolerances tend to zero. There must be a bound at the actual tolerances.
-
-\paragraph{Ruling 1: fixing or terminating at a dissection value.}
-The precise question is whether a checked incumbent of value $U$, an exact-model
-optimum certificate, and a proof
-\[
-       \inf_{x\in N} f(x)\ge U-\gamma(U),\qquad
-       \gamma(U)=10^{-6}+10^{-4}|U|,
-\]
-permit fixing at $U$ without a certificate for $C$. The ruling is \emph{no}.
-Require the proof over all of $T$, including $C$, rather than infer it from
-asymptotic disappearance, benchmark agreement or past features. The harness's
-comparison tolerance is not permission to change the solver's requested gap.
-
-The implemented floor pays the full allowance and gives dual progress only.
-It does not fix variables, add a cutoff or close the ordinary tree. Publication
-refuses if an existing incumbent is below the certified $L$; such a point would
-contradict the acceptance-envelope contract. A positive difference smaller than
-a solver's absolute comparison epsilon is not sufficient protection against
-native closure. This adapter therefore also withholds a paid floor within
-$10^{-9}$ of the final incumbent and preserves the ordinary status.
-
-The refined protocol has a separate proved-optimum exception. An unpaid bound
-$m$ needs a checked lower certificate over every exactly feasible point and a
-rational exactly feasible witness. Its binary64 rounding must pass the native
-original-model check. In the solver's own objective units, including outward
-transport of $m$, the certified witness value $v$ must satisfy
-$v-m\le\epsilon$, where the existing absolute comparison epsilon is at most
-$10^{-9}$ and is never enlarged. Publish that bound only together with the
-stored witness after checking native closure; refuse if an existing incumbent
-is below $m$ minus the tolerance. Otherwise only a paid bound is allowed.
-The exception is not used here: a 2,048-LP exact-data search reaches about
-$25.1$ on \texttt{fo9\_ar2\_1}, far below its $261/8=32.625$ witness.
-
-\paragraph{Ruling 2: publishing a dissection-derived objective floor.}
-The precise question is whether $f\ge L_N$, proved for every point in $N$
-and every exact feasible point, may be added without any bound for $C$.
-The ruling is \emph{no} under the existing requirement for derived-row allowances.
-Exact-model validity alone does not certify that the new row retains all
-originally accepted points. Publish
-\[
-                      L=\min(L_N,L_C)
-\]
-only when $L_C\le\inf_{x\in C}f(x)$ is independently certified, or publish
-a direct bound for all of $T$. The required accuracy is much weaker than
-for completion: a coarse useful floor suffices. A previous solver completion
-is empirical evidence, not a certificate for this accepted set.
-
-The coordinator has adopted both rulings as the conservative reading of the
-existing derived-row allowance rule. Partial bounds and reductions have no exemption for class $C$. The separate
-proved-optimum exception above has its own full certificate and witness requirements. The discopt acceptance convention below is adopted
-as an adapter requirement covering the union of publishable points.
-
-\paragraph{Discopt acceptance convention.}
-The notes also ask which discopt check defines $T$. This is an adapter decision
-under both rulings, not a third mathematical exemption. Cover the union of
-points publishable by the supported original solve paths, using a conservative
-outer envelope when necessary. The declared-model \texttt{verify\_point}
-checks bounds, snaps integer coordinates, rechecks bounds, and then evaluates
-rows and the objective. Its bounds allow an absolute plus relative margin;
-row tolerances use row scales and additional caps. The tree's absolute exit
-test cannot replace this wider declared check without a proof about the whole
-publication path. Conversely, do not automatically multiply big-$M$ coefficients
-by the integrality tolerance on a path that checks rows after snapping.
-Any unsnapped path must be covered separately or refused.
-
-\section{Complete, independently checked certificates}
-
-\subsection{Outer envelope of the accepted set}
-An adapter must produce a bounded outer domain and numbers $\tau_r\ge0$ such
-that every relevant $x\in T$ satisfies every stored row in the form
-$g_r(x)\le\tau_r$. Include bounds, nonlinear evaluation error, affine summation
-error and integrality. Two-sided rows have two inequalities. Do not impose
-$w_ih_i=a_i$ in this envelope. Fixed container variables receive their accepted
-bound intervals; do not substitute their exact bound value in this proof.
-Require the widened dimension lower bounds to stay strictly positive.
-
-For an original reciprocal row use $g=a/w-h$, not a product row with the same
-absolute tolerance. A row whose acceptance depends on a scale needs a certified
-upper bound on that scale over the domain. The adapters must derive these bounds
-from the stored evaluation program and the runtime settings, including the declared discopt checks. Infinite or uncertified allowances refuse.
-The adapter is a proof obligation, not an assumption that every row has tolerance
-$10^{-6}$. Original floating checks still judge every submitted witness.
-
-Geometric bounds follow from widened container and dimension rows. Private
-zero-weight distances can be projected away in the lower-bound proof. For a
-positive-weight distance, the two epigraph rows give a finite lower bound once
-centres are bounded. If its row tolerance involves $|D|$, solve that inequality
-explicitly, requiring its coefficient of $|D|$ to be less than one. For example,
-for negative $D$, $|D|\le |X_i-X_j|+\epsilon\max(K,|D|)$ implies
-$|D|\le (|X_i-X_j|+\epsilon K)/(1-\epsilon)$. Other distance columns have
-analogous bounds.
-
-To prove a target floor $B$, restrict attention to $f\le B$. The finite lower
-bounds on other positive-weight distances then give each such distance a
-finite upper bound. The remaining points have $f>B$ already. This supplies a
-compact verification domain without inventing upper bounds on unweighted
-original epigraph columns. Unsupported uses of such columns refuse.
-
-\subsection{Search tree and lower-bound checker}
-Start with every bounded integer code allowed by the widened source domain.
-For SCIP the cell for rounded integer $k$ includes its accepted interval around
-$k$; for the declared discopt snapped path it uses $b=k$. Do not restrict an
-integer declared on $[0,100]$ to $\{0,1\}$ using the exact-area lemma alone.
-The outer verifier must prove the other cells impossible under its enlarged
-rows, or retain them. A node fixes some code intervals and keeps all unassigned
-ones. Children partition or cover the parent. Every terminal or interrupted
-node retains a valid lower bound. Branching can include geometric boxes.
-No assumed dissection matching is needed.
-
-At any rational $t>0$, convexity gives
-\[
-                 2a/t-(a/t^2)w-h\le a/w-h.
-\]
-Thus replacing an area inequality by any collection of these tangent
-inequalities is an outer relaxation. Combined with the widened affine rows
-and a finite verification box, it gives a rational linear system $Az\le b$.
-A floating LP or nonlinear optimizer may propose multipliers and new tangent
-points, but its status has no mathematical authority.
-
-\begin{proposition}
-For any rational $\lambda\ge0$ and finite box $[l,u]$, a valid lower bound
-on $c^Tz+f_0$ over $Az\le b$, $z\in[l,u]$, is
-\[
- q=f_0-\lambda^Tb+
-   \sum_j\min\{(c+A^T\lambda)_j l_j,(c+A^T\lambda)_j u_j\}.
-\]
-\end{proposition}
-\begin{proof}
-For a feasible $z$, adding $\lambda^T(Az-b)\le0$ can only lower the
-objective. Minimizing the resulting affine expression over the box separates
-by coordinate and yields the displayed formula. Tangents and widened rows
-contain every accepted point in the node, so the bound also applies there.
-\end{proof}
-
-This residual formula tolerates an inexact proposed LP dual. The checker reads
-exact binary64 coefficients as rationals, clamps proposed negative multipliers
-to zero, computes $q$ exactly or with certified outward intervals, and rounds
-published bounds downward. With no useful multipliers, box bounds are still
-valid. A solver-declared infeasibility is never a certificate by itself.
-An infeasible node needs a checked contradiction, such as a negative cycle
-in rational difference constraints or a Farkas certificate checked with the box.
-
-\begin{theorem}
-Suppose all roots cover $T\cap\{f\le B\}$ and the terminal nodes cover their
-roots. If every terminal node has a certified lower bound $q_v$, then
-\[
-             L=\min\{B,\min_v q_v\}\le\inf_{x\in T}f(x).
-\]
-The same formula is valid after any budget stop with the unexplored frontier
-included among the terminal nodes.
+The same formula is valid after any budget stop with the unexplored frontier included
+among the terminal nodes.
 \end{theorem}
 \begin{proof}
-Every accepted point with $f>B$ satisfies the bound. Every other accepted
-point belongs to a root and then to a terminal node whose $q_v$ bounds its
-objective. Taking the minimum proves the claim. A budget stop changes neither
-coverage nor the bounds already proved. If a node is dropped at a cutoff,
-its certified lower bound remains in this minimum; it cannot be replaced by
-infinity just because its search has stopped.
+Every accepted point with $f>B$ satisfies the bound. Every other accepted point
+belongs to a root and then to a terminal node whose $q_v$ bounds its objective.
+Taking the minimum proves the claim. A budget stop changes neither coverage nor the
+bounds already proved. If a node is dropped at a cutoff, its certified lower bound
+remains in this minimum; it cannot be replaced by infinity just because its search
+has stopped.
 \end{proof}
 
-This search covers tolerance-only relation assignments as well as neighbourhoods
-of exact layouts. It is a complete replacement for the missing finite-tolerance
-coverage, but no claim is made that it finishes quickly. The exact rigidity
-proof and slicing candidates can guide its proposals; they cannot delete its
-frontier. Shared subproblem caches may store only context-independent bounds.
-Bounds involving outside rooms, translations, side rows or cross-region pairs
-must be evaluated in their full context. No mirror quotient is used unless the
-entire widened model, including asymmetric wall allowances, is invariant.
-
-\section{Why the numerical gap matters}
-
-Two rooms of area one in a $1\times2$ container illustrate failure of a
-leaf-only test. With $w_A\le1-3\tau$, $\tau=10^{-6}$, and objective
-$10|X_A-X_B|+|Y_A-Y_B|$, the stacked exact dissection is forbidden and the
-side-by-side exact optimum is five. Set
-\[
- w_A=1-3\tau,\quad h_A=1/w_A-0.9\tau,\quad
- w_B=1,\quad h_B=1-0.9\tau.
-\]
-Place $A$ on the bottom and $B$ directly above it, with equal horizontal
-centres. Both reciprocal rows violate by less than $\tau$; the total height
-is less than $2+2\tau$, and every stored pair row passes the relative rule
-$\tau\max(1,|\mathrm{activity}|,|\mathrm{side}|)$. Its value is about one.
-Excluding the exact stacked leaf by its width error therefore misses a large
-improvement achievable by sharing violations between several premises.
-
-A different instability occurs at a four-room junction. In a $12\times13$
-container put four area-24 rooms around $(6,4)$ and a $12\times5$ area-60 strip
-above them. Move the seams to $6\pm3s$ and $4\pm2s$ cyclically. Each small room
-has area $24-6s^2$, the central hole has area $24s^2$, and the distance from one
-upper room's centre to the strip decreases from $4.5$ to $4.5-s$.
-At $s=0.0007$, the largest reciprocal violation is less than $10^{-6}$, yet
-the objective decreases by $0.0007$, larger than $\gamma(4.5)=0.000451$.
-Bounds $w\in[5.9,6.1]$, $h\in[3.9,4.1]$ for the small rooms and
-$w\in[11.9,12]$, $h\in[4.9,5.1]$ for the strip preserve this example.
-In an exact tiling the strip spans the width: a positive side strip of width
-at most $0.1$ cannot hold another room. The other rooms then form two-wide
-rows or two-high columns and have dimensions $6\times4$, giving optimum
-$4.5$. Consequently no generic linear-in-tolerance objective allowance can
-replace finite-tolerance verification. These are exact rational checks of the
-stated template rules, not claims of new native-solver executions.
-
-\section{Structural census and headroom}
-
-An independent scan of all 1,609 cached NL files, including large files through
-bounded chunks, found 81 literal positive-constant reciprocal candidates.
-Parsing their OSiL rows identified 41 fixed-container area models and ten
-variable-container candidates. Among the fixed-container models exactly seven
-in the benchmark set have zero slack:
-\texttt{fo9}, \texttt{fo9\_ar2\_1}, \texttt{fo9\_ar25\_1},
-\texttt{fo9\_ar3\_1}, \texttt{fo9\_ar4\_1},
-\texttt{fo9\_ar5\_1}, and \texttt{o9\_ar4\_1}.
-Every row and role on these seven was classified independently. Each has nine
-rooms, 36 complete pair systems and 18 reciprocal rows. Six have 18 rounded
-shape rows, two geometry side rows, one encoding equality and 72 strengthening
-rows; the plain model has a different symmetry row and no such extras.
-Rounded shape rows remain original constraints, even if intended as tangents.
-
-All seven use the area multiset $\{16,16,16,36,36,9,9,9,9\}$ in a
-$12\times13$ container. The two protocol families are \texttt{fo} and
-\texttt{o}, but this is one correlated geometric test case. The 26 nearby
-seven- and eight-room models have positive slack $0.02$ or $0.03$ and are
-admitted by the bound route.
-Other fixed-container candidates have larger positive slack. No claim is made
-about equivalent encodings outside the literal reciprocal structural class.
-
-The current 60-second baseline and main data leave all seven unfinished in
-both solvers. Their reference dual gaps range from about 18.8\% to 51.4\%
-in the SCIP baseline and 26.2\% to 77.4\% in discopt. None is merely a
-time-limit status with gap below $10^{-4}$. At 600 seconds the current SCIP
-baseline finishes four, in about 158--522 seconds; \texttt{fo9\_ar2\_1},
-\texttt{fo9\_ar25\_1} and \texttt{o9\_ar4\_1} remain unfinished.
-Discopt finishes none. The old five-completion SCIP reference is superseded.
-
-A freshly constructed slicing layout for \texttt{fo9\_ar2\_1} has objective
-$261/8$. Exact rational evaluation passes all 435 stored rows and all 180
-variable bounds. This is an upper bound, not a new optimum certificate.
-No catalogue, pressure-certificate margin or residual objective bound from the
-idea notes has been reused as a measured result.
-
-The completion ceiling on the original seven targets is seven per solver;
-no new completion has been established. The static floor criterion below is
-met, while the runtime implementation and its integral effect remain untested. The necessary 60-second floor thresholds range
-from about 54\% to 87\% of the reference in SCIP and 30\% to 76\% in discopt.
-These thresholds are diagnostic only and must never enter the feature gate
-or certificate search. Incumbents alone do not meet the report's scope.
-
-\section{Bounded static accepted-set prototype}
-
-The static proof prototype is independent of the source solvers. It does not modify either solver. HiGHS proposes LP duals; a
-separate replay reuses the envelope builder, checks the rational lower bounds and
-verifies coverage of the complete search frontier. It independently checks arithmetic and tree coverage, not envelope construction.
-Phase 2 adds a separately derived small-model envelope oracle. Neither an LP optimum
-status nor an infeasibility status is accepted as a proof by itself.
-
-\paragraph{Acceptance envelope.}
-The static experiment uses $\rho=1/8192$, $\eta=10^{-5}$ and objective
-evaluation reserve $u=2^{-40}$. The runtime contract instead reads the actual
-binary64 \texttt{INT\_TOL} and \texttt{BOUND\_REL\_TOL} constants as exact
-rationals and rounds them outward; unsupported larger settings refuse. For discopt, the envelope is wider than the identified default publication checks: it permits a row
-residual of $10^{-4}$ times one plus its term magnitudes and side magnitude,
-bound errors of $10^{-6}+10^{-4}|b|$, and unsnapped integer error $\eta$.
-The larger $\rho$ covers these terms and the rounding of the small stored
-programs. Snapped discopt publication is a subset. The absolute tree exit
-check is not used to narrow this union. This is a static certificate for the
-stated profile, not a runtime adapter for arbitrary settings or callbacks.
-
-A finite variable side $b$ is widened by
-\[
-                 \beta(b)=\frac{\rho(1+|b|)}{1-\rho}.
-\]
-All widened dimension lower bounds stay positive. From containment, an upper
-outline $W^+$ and an upper dimension $v$ give the safe centre magnitude
-\[
- B=\frac{W^++v/2+\rho(1+W^++v/2)}{1-\rho}.
-\]
-For an affine row $a^Tz\le b$, these finite magnitudes give
-$\tau=\rho(1+|b|+\sum_j|a_j|B_j)$. Fixed outline columns are widened before
-this calculation. A reciprocal row has
-$\tau_A=\rho(1+a/l_w+u_h)$. Thus every admitted original point satisfies
-$a/w-h\le\tau_A$ and the corresponding affine outer rows. The resulting
-bounds can be tightened with $w\ge a/(u_h+\tau_A)$, independently of any
-zero-slack identity.
-
-Integer values above one are not dropped by the exact dissection lemma.
-For each forbidden rounded code, the source rows and widened containment
-instead give a strict positive contradiction margin. For example a
-forbidden sum or difference requires an extra big-$M$ separation. On each
-axis let $s_{\min}=(\ell_i+\ell_j)/2$, where $\ell_i,\ell_j$ are the widened
-side lower bounds, and let $W^+$ be the widened outline upper bound. A safe
-margin is
-\[
-  2s_{\min}+M-W^+-\tau_{\mathrm{walls}}
-       -\tau_{\mathrm{source}}-2M\eta.
-\]
-The prototype checks these margins in rational arithmetic on every pair,
-using the original integer domains to bound $\tau_{\mathrm{source}}$.
-Only after they pass does it retain the four ordinary codes. Their active
-geometric rows receive the smaller allowance computed on
-$[-\eta,1+\eta]$, plus $2M\eta$. This includes relation assignments with no
-exact-area realization.
-
-For a weighted distance column put $B_{ij}=B_i+B_j$. Both source epigraph
-rows imply
-\[
- D_{ij}\ge |X_i-X_j|-\tau_D,\qquad
- \tau_D=\frac{\rho(1+2B_{ij})}{1-\rho}.
-\]
-Indeed, if $D\ge|X_i-X_j|$ there is nothing to prove. Otherwise the active
-row has violation at most $\rho(1+B_{ij}+|D|)$. In the case being proved, $D<|X_i-X_j|\le B_{ij}$. For $D\ge0$, use
-that inequality; for $D<0$, move $\rho|D|$ to the other side. Both cases give
-the displayed bound. Hence private source distances can be projected out.
-The LP uses surrogate distances equal to the absolute centre differences,
-with domain $[0,B_{ij}]$, and subtracts
-$E=\sum c_{ij}\tau_{D,ij}$ from its geometric bound $q$.
-Source distances may be negative, so the objective evaluation reserve is
-\[
-                       L=(1-u)(q-E)-2uE.
-\]
-This follows from $\sum c|D|\le f+2E$ and the forward summation bound
-$|\widehat f-f|\le u\sum c|D|$. The stored objectives have zero offset,
-nonnegative coefficients and at most 128 nonzero terms; these conditions and
-the private distance rows are checked. Discopt reports the objective in the
-declared units; no SCIP transformed-objective transport is claimed. The reserve
-covers its positive weighted binary64 objective program, with at most 128
-operations. A tiny absolute underflow reserve is additionally subtracted, and
-the final conversion to binary64 is downward. Runtime publication additionally
-subtracts $10^{-8}$ in declared objective units. If $B$ is the verified
-allowance-paid bound before this extra reserve, every accepted native incumbent
-satisfies $U\ge B$, so the published floor remains more than $10^{-9}$ below it.
-This avoids an epsilon-close paid certificate without enlarging the protocol's
-comparison epsilon. Unsupported objective programs
-refuse.
-
-\paragraph{Proof search and replay.}
-Each reciprocal row receives thirteen tangents, uniformly spaced over its
-positive denominator interval (height for $a/h-w$). Affine geometry and shape rows are retained; other
-restrictive side rows can be omitted without losing the outer property.
-An elementary pair floor bounds the sum of the two surrogate distances by
-the smaller of the two minimum side-sum separations, after their allowances.
-The stronger hull $D_x/s_x+D_y/s_y\ge1$ for positive allowance-adjusted
-$s_x,s_y$ is optional. It is not needed by the present implementation; add it
-only if it is cheap and helps discopt. The search then branches on the pair with the largest minimum separation
-violation at the proposed LP point, creating all four directions. It uses
-no reference value or benchmark bound to choose branches or cuts.
-
-Row coefficients are rounded to dyadics with 32 fractional bits. For a
-rounded row $a'^Tz\le b'$, the checker uses
-\[
-             b'\ge b+\max_{z\in[l,u]}(a'-a)^Tz,
-\]
-rounded upward. Boxes are rounded outward. Thus coefficient rounding cannot
-exclude an originally covered point. Proposed nonnegative dual multipliers
-are quantized to dyadics with 24 fractional bits and checked with the box
-residual formula. A Farkas ray removes a node only when the same formula,
-with zero objective, gives a strictly positive contradiction. Failed checks
-retain the inherited bound. The replay also verifies that each expanded node
-has all four children and that every pending child retains its parent's
-checked bound. Stopping between node operations therefore preserves the
-all-set certificate.
-
-An explicit variable bijection and exact multiset comparison verify that the
-OSiL and benchmark NL files have the same bounds, objective coefficients,
-reciprocal programs and affine rows for every experiment. The allowance
-envelope covers their different summation orders.
-
-The model decoder admits all 41 fixed-container reciprocal layouts found by
-the census, including the 34 positive-slack models. It derives the axis roles
-from row incidence rather than comparing container sides. A separate square
-outline test verifies that equal container sides do not cause refusal. No part of the envelope,
-pair floor or search proof uses $\sum_i a_i=WH$. Variable-outline models
-remain outside this prototype.
-
-Two independent small constructions test coverage rather than just successful
-optimization. The accumulated-tolerance two-room point with objective about
-one satisfies the complete outer model and at least one branch at every
-pair; it is not replaced by the exact dissection optimum five. The junction
-twist at value $4.4993$ also stays inside the envelope. A positive-slack
-version of the two-room example passes the same tests. Separate mutations
-confirm that replay rejects a missing child and an unsupported root bound.
-
-\paragraph{Result and scope.}
-The fixed cap is 8,192 LP calls and 120 seconds per model. Each of the ten
-experiments stops at 8,189 calls, with all unfinished branches retained.
-For the stated original-row profile, the full target certificates pass the
-material-floor comparison on five SCIP and seven discopt targets. SCIP numbers
-are conditional diagnostics, not certified bounds on its presolved accepted set. Values in the table are rounded downward for
-bounds and upward for thresholds; the replay uses exact fractions.
-\input{topics/dissection-layouts/prototype.tex}
-
-The full-search conditional SCIP passes are \texttt{fo9}, \texttt{fo9\_ar25\_1},
-\texttt{fo9\_ar3\_1}, \texttt{fo9\_ar4\_1} and
-\texttt{fo9\_ar5\_1}. No completion certificate is obtained on any target.
-In particular the floor on \texttt{fo9\_ar2\_1} remains well below its checked
-$261/8$ witness. A material floor is not a clear completion or a measured
-primal--dual integral benefit.
-
-The full searches take about 19--30 seconds per target in the static Python
-prototype, using two single-threaded worker processes, not more threads in a
-solve. Each process is limited to 5 GiB and 150 seconds; the LP search itself
-has the smaller 120-second ceiling. A separate rational replay verifies every
-node bound and every final frontier. These are local proof-cost diagnostics,
-not solver speed comparisons.
-
-A predeclared 512-LP prefix provides a smaller complete certificate. Independently
-replaying those prefixes gives discopt floors $23.886774$ on
-\texttt{fo9\_ar2\_1}, $14.820943$ on \texttt{fo9\_ar5\_1}, and
-$93.495179$ on \texttt{o9\_ar4\_1}, exceeding thresholds $23.793323$,
-$13.564474$ and $71.548005$, respectively. The prefixes take about 1.2--1.6
-seconds to produce on these three cases; replay cost is separate. The initial
-pair floor alone passes on one SCIP and two discopt targets. Thus search, not
-just republishing that pair floor, supplies the third discopt pass. The chosen
-prefix is an existing work checkpoint, not a new gate tuned to the targets.
-
-Positive slack is tested directly. On \texttt{fo7} (slack about $0.02$),
-\texttt{fo8} (about $0.03$), and \texttt{m6} (slack $1$), full certified floors
-are about $17.265$, $19.221$ and $81.433$. All three are material against
-discopt's current 60-second baseline; \texttt{fo7} is also material in SCIP.
-Their 512-LP prefixes already give material discopt floors. These are different
-area vectors in three different outlines, not copies of the zero-slack vector.
-They establish positive-slack coverage and useful bounds, not completions or
-timing gains. SCIP already finishes \texttt{m6} in about 2.9 seconds, so this
-control also exposes a concrete preparation-cost risk.
-
-The at-budget checkpoint is the first saved node checkpoint at about five
-seconds, not a new run or a production-operation count. Use the preceding 2,048-LP checkpoint for \texttt{fo9\_ar3\_1}, whose
-five-second checkpoint exceeds $2^{20}$ visits. The selected checkpoints stay
-below $2^{20}$ recorded checker-term visits; proposal costs were not
-fully counted. Bounds are shown downward and thresholds upward.
-\input{topics/dissection-layouts/at-budget.tex}
-Only \texttt{fo9} passes the conditional SCIP comparison. Discopt passes all
-seven. The production implementation must count proposal construction and
-checking together and measure the resulting floors again.
-
-\section{Implementation contract}
-
-\paragraph{Common contract and budgets.}
-One switch controls recognition, proposal construction and proof checking.
-The initial classification is C until full-set gate measurements justify G.
-Use a streaming necessary screen, then at most 65,536 charged capture
-operations, including repeated expression references. Search and checking share
-at most $2^{20}$ charged arithmetic and row operations, 4,096-bit rationals,
-a frontier cap of 65,536 records and a five-second wall budget bounded by the
-caller deadline. These are provisional resource safeguards, not measured time
-predictions. Every generated term, certificate coefficient and cached object
-is charged. Limit checks occur between bounded work chunks. Refuse overflow,
-nonfinite arithmetic, missing allowances, an unverified proposal or exhausted
-resources without a useful complete bound.
-
-Enclose the original objective evaluation as well as its exact stored-coefficient
-sum. Use an upper endpoint for the witness value and a downward endpoint for
-the lower bound, including any error in conversion to the solver's objective
-units. A finite native objective alone is not an error certificate. Refuse an
-unsupported summation program or an unbounded evaluation error.
-
-Build all results privately. A structural gate refusal changes no model,
-options, argument, incumbent, random state, time-limit value or route budget.
-Its elapsed time is recorded in the feature marker but is not charged to the
-ordinary solve's limit or route budgets. An admitted search charges its elapsed
-preparation once, even if it ends without a floor or publication. Partial bounds can be published only under the
-frontier theorem, never as a special exception to refusal. Publish no point
-alone as this feature's action. Original rows and objective remain in the
-ordinary solve. The implementation publishes only a checked useful bound. It does not
-submit an incumbent. Failures before publication discard private preparation. Never report a refusal
-after modifying solver state.
-
-\paragraph{SCIP: not implemented.}
-The at-budget result is one target, below the three-target progress route;
-the root pair floor already supplies it. The other four full-search gains cost
-19--30 seconds. A future SCIP version would additionally need allowances
-transferred from actual presolved rows, including scaling, aggregation and
-variable reconstruction. Original-space checks only warn and cannot certify
-that accepted set. Publish only at end-of-presolve or root start after checking
-that transfer; cover subsequent restarts or refuse. An irreversible bound
-published earlier cannot be withdrawn when a later transformation widens the
-accepted set. For example, normalizing $10^6(w-h)\le0$ to $w-h\le0$ permits an original
-residual $0.9$ at $w=0.0010009$, $h=0.001$, while the normalized residual is
-$9\cdot10^{-7}$. In the reviewed two-room profile the original-row allowance
-is below $0.299$. Aggregation also transports errors through its coefficients.
-These are counterexamples to a general original-row transfer premise, not
-claims that a whole native solve returned those points. They explain
-this obligation; this topic supplies no SCIP adapter or implementation plan.
-
-\paragraph{Discopt.}
-The implementation in \path{python/discopt/solvers/dissection_layouts.py} uses
-\path{DISCOPT_DISSECTION_LAYOUTS=1}; the decision enables it by default, with
-\path{DISCOPT_DISSECTION_LAYOUTS=0} as the startup opt-out. The bounded Python checker
-uses exact integer dyadic arithmetic and the existing HiGHS dependency only
-for untrusted LP proposals. No exact catalogue or new backend is added.
-Preparation returns before the ordinary solve starts. Do not add a wrapper or locals to
-\texttt{Model.solve} or \texttt{solve\_model}; the helper must return before
-ordinary recursive expression work. Pin the active chain to the frozen
-baseline fingerprint, not the latest main frame size. Snapshot declared rows,
-variables and objective before any rewrite; the original native publication checks retain responsibility for points and
-their snapped objectives. This feature submits no point.
-Publish only a bound certified for all supported publication paths. After the
-ordinary solve restores the declared model, compare the paid floor with the
-native reported bound. If the native bound is finite and at least the floor,
-leave the entire result unchanged, including its validity flag, provenance,
-root bound, gaps, status, statistics and wall time. This also preserves a larger
-unverified native number without promoting it to a validity claim. Otherwise,
-recheck the frozen program and bound fingerprint, withhold a contradictory or
-epsilon-close floor, then publish a higher floor through \texttt{\_set\_bound}
-with checked validity and provenance and recompute the reported gaps.
-The marker reports \texttt{acted=1} only when this publication occurs;
-keeping the native bound reports \texttt{acted=0}. Retain the native status.
-This deliberately supplies dual progress
-without using a paid bound as a cutoff. Preparation is charged once for an
-admitted search, including one that produces no floor; gate refusals refund that interval to route clocks
-without changing the caller's time-limit argument. A final guard failure cannot
-retroactively refund already admitted work. The import-time availability
-snapshot prevents a late environment change from enabling the feature. Never
-change a general solver option, cut-pool policy or tolerance through this
-switch. Unsupported callback, ownership, objective or publication paths refuse.
-
-SCIP is excluded for the at-budget evidence above. Discopt retains substantial
-headroom, but broadened-set preparation cost still needs measurement. Across the broadened set, the current 60-second baselines leave 21 of
-41 unfinished in SCIP and 40 in discopt. SCIP finishes four in less than five
-seconds, including one in less than one second; discopt finishes one in less
-than one second. Preparation cost on these easy cases is a concrete risk.
-The broader gate must be measured on all 41, not just the original seven.
-
-\paragraph{Tests and conditions for proceeding.}
-The static prerequisite is met by the replayed floor certificates. The math panel accepted the certificate arithmetic and coverage with the
-coordinator decisions recorded above. Implementation is limited to discopt. The original pair floor alone passes on only
-one SCIP and two discopt targets; it does not account for the search result.
-
-Implementation tests then cover exact zero versus small positive/negative
-slack; reciprocal orientations; a missing unweighted pair; integer codes above
-one; the two tolerance constructions; expanded fixed-container bounds;
-asymmetric wall margins; rounded shape rows; repeated-column refusal; objective
-offset and scale; unweighted private distances; a nonslicing candidate;
-context-dependent cached bounds; corrupted and interrupted certificates;
-a nonzero dual residual; and a floor stopped before its proof tree completes.
-Every uncertain row or evaluator outcome must either stay in an outer bound
-or refuse, never become an exclusion. A two-room complete brute-force oracle
-and deliberately false certificates test the checker independently.
-
-For solver integration, require deterministic off checks, switch-on identity on
-refused models, all 41 full 60-second local on/off solves with objective and
-status comparison, native acceptance tests at tolerance boundaries, and marker
-parsing through the harness. Discopt additionally runs the pinned frame and
-lifecycle tests, the specified NLP timing controls and its full switched-on
-test suite. Local timing establishes no server
-speedup. Mathematical and code review precede the server decision run.
-
-\section{Local implementation checks}
-
-The discopt implementation retains the same five-second and $2^{20}$ charged
-work cap. Production accounting includes capture, LP data construction,
-quantized sparse proof arithmetic, simplex iterations, pair scoring and
-frontier-path copies. Native proposal instructions are not counted individually;
-remaining wall time and a per-call iteration ceiling additionally bound them.
-The operation units are therefore broader than the static checker-visit count.
-Production charges roughly 1,120--1,130 units per LP on the two missed targets,
-including fourteen pair-scoring units per group and node, compared with roughly
-460 checker-term visits per LP in the prototype. It reserves 65,536 units for
-the final source-fingerprint check and reaches about 983,000 search units.
-At this cap the production proof alone gives material floors on five of the
-seven primary targets, rather than the static table's seven. Production reaches
-719--873 LPs; the static checkpoints used 1,476--2,247 LPs. The local work cap
-binds at about 1.2--1.8 seconds, before the five-second wall safeguard.
-On a slower or contended machine the wall limit can bind first and the partial
-floor can depend on timing; the frontier certificate remains valid.
-
-The production search also reuses one warm-started HiGHS instance and changes
-row bounds between nodes; the prototype solved each node from scratch.
-Different optimal vertices and duals can change the branching path, so equal
-LP counts do not imply equal floors across implementations. For
-\texttt{fo9\_ar2\_1}, production reaches $23.6487$ after 873 LPs, below the
-prototype's 512-LP prefix $23.8868$ and threshold $23.7933$.
-For \texttt{fo9}, production remains on the $16.0305$ plateau, below threshold
-$16.5290$, whereas the prototype reaches $17.4436$ after 1,771 LPs.
-The accepted-set envelope has not weakened. Five material floors still exceed
-the three-target progress prerequisite. No cap was enlarged to recover those
-two passes. Serial proposal LPs retain the backend's default thread setting;
-a nonzero setting would change HiGHS's process-wide scheduler and is forbidden. These are proof diagnostics, not server speed comparisons.
-\input{topics/dissection-layouts/runtime-floors.tex}
-The work column precedes the reserved final source-fingerprint check;
-publication shares the same total cap. All seven admit and obtain a paid floor.
-The final structural census reproduces all 41 expected layouts, including all
-34 positive-slack members. All 1,609 benchmark models load and are analysed
-without an error. Outside the affected set, gate time has median $6.04$ ms,
-95th percentile $56.1$ ms, 99th percentile $179$ ms and maximum $243$ ms;
-the sum over 1,568 models is $20.81$ seconds. Total feature work over the
-census takes $77.66$ seconds. On the affected set, preparation ranges from
-$0.316$ to $1.583$ seconds, with median $1.412$ seconds. Class C is retained.
-
-The initial 60-second local on/off comparison covers all 41 models. All obtain
-a paid floor within the work cap; the largest published counter is
-992,600. There are no errors or status mismatches, and the completed optimum
-agrees. One unfinished pair, \texttt{m7\_ar2\_1}, returns different feasible
-incumbents; it is not an optimum disagreement. Under the initial publication
-policy, finite reported bounds increased on 37 models, a bound became available
-on one, two decreased and one was unchanged. The two decreases on \texttt{m7}
-and \texttt{m7\_ar3\_1} came from replacing larger unverified native numbers
-with smaller certified floors, not from preparation cost: both arms had
-identical node counts and incumbents. In the reviewer's pairs these were
-$91.633462$ versus floor $89.330760$, and $109.030725$ versus floor $107.555755$.
-The harness ignores the validity flag. The corrected policy keeps such native
-results unchanged and publishes only a higher floor. The initial publication
-counts therefore describe the earlier policy, not the corrected one.
-Scheduling-pressure refusals
-and status mismatches were repeated in both arms on quieter CPUs, with all
-initial observations retained. These local checks make no server timing or
-clear-gain claim.
-
-A focused publication delta checks \texttt{m7}, \texttt{m7\_ar3\_1},
-\texttt{m3} and \texttt{fo9\_ar3\_1}, with a 60-second solve limit.
-It compares each native result immediately before publication with the returned
-result and checks the emitted marker through the harness parser. The reported
-bound is the larger of the native number and the floor. On \texttt{m3}, the
-entire result stays unchanged: bound $37.7999999998928$, gap zero, no root bound
-and \texttt{acted=0}. On \texttt{fo9\_ar3\_1}, the native bound $18.109659$
-is raised to floor $20.105399$ with \texttt{acted=1}. The iteration-limited
-native cross-solve numbers on \texttt{m7} and \texttt{m7\_ar3\_1} vary between
-runs; a native number below the floor still triggers publication. These checks
-establish publication behavior and make no new timing claim.
-
-Local controls show a resource-limit artifact on
-\texttt{m7\_ar3\_1}: two of five switched-on runs aborted with
-``cannot allocate memory for thread-local data'' under \path{solver.sh}'s
-5~GB address-space cap; none of the three switched-off runs aborted.
-Both arms reached about 6.6~GB of virtual memory,
-with about 200~MB resident, so this cap was below either arm's observed needs.
-The server harness does not use \path{solver.sh} and imposes no address-space
-cap. These are local allocation failures under an undersized wrapper limit;
-local checks of this path need a higher explicit address-space limit.
-
-Deterministic off checks match the baseline's status, objective, bound, node
-count and gap-certification flag on all eight controls. Refused-on NLP controls
-also agree. Three timing repetitions on each of the five prescribed NLP
-controls give median off/baseline ratios between $0.96$ and $1.06$, and
-refused-on/baseline ratios between $0.86$ and $1.07$. The pinned worker and
-inline frame chains match the frozen baseline with availability off and on.
-Raw scheduling outliers are retained; these timings exclude no frame test
-and establish no speedup.
-
-Fifty-four feature tests cover independently constructed native-accepted
-boundary points and their projections into every envelope row and pair cover,
-positive slack, a square outline, distinct outline and big-$M$ values,
-expanded fixed-outline bounds, the strict tiling margin, objective underflow
-amplification refusal, exact box residuals and Farkas signs, a deliberately
-interrupted last frontier node, incumbent guards, source restoration, verified bound validity and provenance,
-unchanged results for equal or stronger native bounds regardless of validity,
-publication-only activation markers, admitted no-floor time accounting,
-unsupported publication options, import-time availability, refusal clocks and the pinned baseline worker and
-inline frame chains. Options are passed explicitly from \texttt{Model.solve};
-its pinned frame layout is unchanged. The independent small-model checks validate envelope
-construction separately from the LP arithmetic checker. A paid floor is
-published only after all fallible calculations; instrumentation cannot turn an
-already published bound into a reported refusal.
-
-
-The switched-on default Python suite on the reviewed candidate runs in the
-documented test environment through the shared slot with four workers:
-18,942 tests pass, 123 skip, three xfail and one xpass. Its three failures are
-all documented missing-IPOPT baseline failures; no failure falls outside
-\path{solvers/known-test-failures/discopt.txt}. The run takes 850.41 seconds.
-The publication and time-accounting corrections are included in this full run.
-A focused delta check also covers the changed contracts and solver integration:
-all 119 default-profile feature,
-flag-audit, model-ownership, recentring and presolve-budget cases pass with the
-switch on, and all 119 pass with it off. This includes the 54 feature cases
-and both pinned frame chains.
-The unchanged baseline native extension is shared by a hard link; no native
-code was modified. Whole-tree Ruff, the focused type check, 339 benchmark tests
-and 75 subtests, the repository check and the standalone chapter build pass.
-The decision enables the feature by default, with a startup opt-out. Its
-integration retains the existing ordinary frames, covers both ownership
-bodies and keeps the layout scope when facility-Lagrangian dispatch replaces
-the original depth wrapper. The certificate arithmetic and work caps are unchanged.
-
-The integration checks pass 562 feature, frame and affected-lifecycle tests,
-with seven skipped. With earlier default-on features disabled, five affected
-models reproduce the measured candidate exactly in status, objective, bound
-and node count: \texttt{m3}, \texttt{fo7}, \texttt{fo9\_ar2\_1},
-\texttt{fo9\_ar3\_1} and \texttt{o9\_ar4\_1}. These use deterministic
-solves, a 100-node setting and a nonbinding 120-second limit. The main-default
-activation check passes all 23 selected features, including the layout witness
-\texttt{fo9\_ar3\_1} and the existing checked integer-quadratic pre-emption.
+The implementation uses $B=+\infty$; the surrogate distances have finite domains, so
+the root box is compact without an objective cutoff. Each child keeps its parent's
+checked bound until its own is checked, so a stop between two operations leaves a
+complete frontier. Every node bound is computed for the full model, without caches shared between nodes
+and without a reduction by symmetry. The published value is
+\begin{equation}\label{eq:dl-paid}
+ L_{\mathrm{pub}}=(1-u)(L-E)-2uE-2^{-1000}-10^{-8},\qquad u=2^{-40},
+\end{equation}
+rounded down to binary64. The term $E$ pays the distance allowances, and $u$ covers
+the floating-point evaluation of the objective, which has at most 128 positive terms:
+because $\sum c|D|\le f+2E$, the computed value $\widehat f$ satisfies
+$\widehat f\ge(1-u)f-2uE\ge(1-u)(L-E)-2uE$. The last two terms cover underflow and keep the bound more than $10^{-9}$ below every
+accepted incumbent, so that it is never mistaken for an optimum certificate
+(Section~\ref{sec:numerical-safety-publication}). $L_{\mathrm{pub}}$ is a paid bound:
+a valid lower bound for every point that Discopt accepts. It is never an optimum or
+an infeasibility proof; if every node is refuted, the published value is the bound of
+the root box. Proving optimality would need far more search: on exact data, without
+allowances, 2048 relaxations reach about 25.1 on \texttt{fo9\_ar2\_1}, whose best known
+value is $261/8=32.625$, attained by a slicing layout that satisfies all 435 stored
+rows and 180 bounds in exact arithmetic.
