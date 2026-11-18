@@ -1,5 +1,5 @@
 Both solvers compile the same C++ engine. It receives the objective as an expression graph with
-exact binary64 constants, a box of at most three free coordinates, an absolute gap target and a
+exact binary64 constants, a box of at most three non-fixed coordinates, an absolute gap target and a
 time allowance, and it returns a certificate, a bound or a refusal
 (Section~\ref{low-dimension-engine:sec-class}). Exact constants use multiprecision rationals of
 the Boost library. Interval arithmetic computes each endpoint in binary64 with rounding to nearest
@@ -11,20 +11,30 @@ bounds, and the square root uses the correctly rounded binary64 result widened b
 no accuracy premise for library functions is needed (Section~\ref{sec:numerical-safety-arithmetic}).
 The series are stated in Appendix~\ref{app:low-dimension-engine}.
 
-The engine asks for the absolute gap $\epsilon_{\mathrm{obj}}/2$, where $\epsilon_{\mathrm{obj}}$ is
-the smaller of the solver's objective tolerance and $10^{-9}$, and no relative gap. A result is
-published only as an optimum under the exception of Section~\ref{sec:numerical-safety-publication};
-there is no paid bound and no fallback publication of a partial bound.
+The engine asks for the absolute gap $\epsilon_{\mathrm{obj}}/2$ in the objective units of its
+input,
+where $\epsilon_{\mathrm{obj}}$ is the smaller of the solver's objective tolerance and $10^{-9}$,
+and
+no relative gap. A certificate is only a candidate: it is published as an optimum under the
+exception of Section~\ref{sec:numerical-safety-publication} only if the solver's checks of the
+witness, of the incumbents and of the gap test below pass. There is no paid bound and no fallback
+publication of a partial bound.
 
 Work limits apply to both solvers. Structural recognition and a first certificate probe share a
 wall-clock deadline of $0.045$~s, $400\,000$ units of primitive work and 64~MiB of private memory;
-a run that reaches them publishes nothing. Only an objective that contains both $\exp$ and a square root
-then receives more time, once its first bound is finite: at most $\min(1\text{ s},T/60)$ in total, where $T$ is the solve's time
-limit, extended to $\min(4\text{ s},T/15)$ once the cover's lower bound has closed one tenth of the
-gap that remained after the first cell bound. The longer run also stops at $65\,536$ open cells,
+a run that reaches them publishes nothing. Only an objective that contains both $\exp$ and a square
+root
+then receives more time, once its first bound is finite: at most $\min(1\text{ s},T/60)$ in total,
+where $T$ is the solve's time
+limit, extended to $\min(4\text{ s},T/15)$ once the cover's lower bound has risen above its value
+after
+the first cell bound by one tenth of the gap between that value and the current $U$. The longer run
+also stops at $65\,536$ open cells,
 $3.2\times10^{8}$ units of interval work and 128~MiB. Other objectives are closed only within the
 probe. Each solver subtracts a reserve for its publication checks from these allowances, 0.005~s
-in SCIP and 0.5~s in Discopt. A run that stops at a limit publishes nothing. These limits are wall-clock limits, so the
+in SCIP and 0.5~s in Discopt, so that at a 60-second limit the longer run may take 3.995~s in SCIP
+and 3.5~s in Discopt, including recognition. A run that stops at a limit publishes nothing. These
+limits are wall-clock limits, so the
 same model can close on one machine and not on a slower or busier one.
 
 \paragraph{SCIP.} A presolver runs once per solve, in the first presolving round; a restart does not
@@ -36,11 +46,16 @@ infinite bounds, and the row must be affine in it with a constant nonzero coeffi
 coefficient, the side and the sign are normalized exactly. The presolver also
 requires that SCIP allow dual reductions and does not run in a sub-SCIP. Every other objective
 variable must have finite bounds, and the inputs of the row and objective must be original
-continuous variables, at most three of them with distinct bounds. The capture reads sums, products,
+continuous variables, at most three of them not fixed by their bounds. The capture reads sums,
+products,
 integer powers, the square root, $\exp$, $\log$ and $|\cdot|$, with at most $50\,000$ nodes, depth
 128 and $500\,000$ work units.
 
-On a certificate, the presolver builds the witness from the engine's point, sets variables outside
+The engine works in original objective units; its target is half of $\epsilon_{\mathrm{obj}}$
+converted from transformed units by SCIP's objective scale and capped at $10^{-9}$, and the constant
+objective offset is kept outside the search and added exactly. On a certificate, the presolver
+builds the
+witness from the engine's point, sets variables outside
 the objective to their lower bound, or to $\min\{0,u\}$ when that bound is infinite, and rounds the
 carrier outward. It checks in exact arithmetic that the witness value is within $10^{-9}$ of the
 bound in original units and within $\epsilon_{\mathrm{obj}}$ in transformed units, that no stored
@@ -49,7 +64,9 @@ SCIP's check of the original model; then it stores the witness. If SCIP declines
 an incumbent with the same inputs and a higher carrier is already stored, that incumbent becomes
 the witness after the same checks. Publication then goes through SCIP's shared optimum guard
 (Section~\ref{sec:numerical-safety-shared}), and the presolver reports the problem as cut off, so
-SCIP ends optimal on the witness with its dual bound equal to the witness value. No variable bound
+SCIP ends optimal on the witness with its dual bound equal to the witness value, provided that no
+plugin stores a better point after the presolver returns
+(Section~\ref{sec:numerical-safety-limitations}). No variable bound
 is changed. A refusal at any point changes nothing, except that a witness already stored stays as an
 ordinary incumbent.
 
@@ -59,12 +76,15 @@ default solver selection and no callbacks, and not inside a recentred twin
 (Section~\ref{sec:numerical-safety-shared}). The model must have no constraints and no parameters,
 and at most three scalar variables in total, all continuous with finite bounds; the objective may
 use the operations of Section~\ref{low-dimension-engine:sec-class} and must contain both $\exp$ and
-a square root. The capture reads a fresh copy of the model with at most 8192 nodes and 16384
+a square root, the radial class for which the longer time allowance is meant, whereas SCIP tries
+every admitted objective within its probe. The capture reads a fresh copy of the model with at most
+8192 nodes and 16384
 references, within $500\,000$ work units and a deadline of $0.03$~s inside the probe. The engine
 proves the bound on the declared box, and the hook checks that the returned point lies in the box
 and that $U-L\le\epsilon_{\mathrm{obj}}$ in exact arithmetic. Discopt's shared exact-optimum gate
 then checks the witness with the original-model verifier, compares it with the known points, and
 publishes the pair; the bound is recorded for the final check of feature bounds
 (Section~\ref{sec:numerical-safety-shared}). The result reports status optimal with zero nodes. A
-refusal leaves the model, the arguments and the time limit unchanged; a run that ends with only a
-bound subtracts its elapsed time from the time limit of the ordinary solve that follows.
+structural refusal leaves the model, the arguments and the time limit unchanged. Any run that the
+engine does not refuse but that publishes nothing, including a certificate that fails the gate,
+subtracts its elapsed time from the time limit of the ordinary solve that follows.
