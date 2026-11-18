@@ -348,3 +348,11 @@ class CurrentReportTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SwitchCellTest(unittest.TestCase):
+    def test_settings_wrap_and_escape_underscores_once(self):
+        cell = tables.switch_cell("DISCOPT_FOO=1 presolving/x/enabled=TRUE")
+        self.assertEqual(cell, r"\texttt{DISCOPT\_\allowbreak{}FOO=\allowbreak{}1}\newline "
+                               r"\texttt{presolving/\allowbreak{}x/\allowbreak{}enabled=\allowbreak{}TRUE}")
+        self.assertIsNone(tables.switch_cell(""))
