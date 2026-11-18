@@ -1,97 +1,73 @@
-\section{What the method does and why it should help}
+\subsection{Model class}
 
-A fractional objective divides a profit or cost by a positive quantity such as
-production, cycle length or resource use. Relaxing its numerator and denominator
-separately can give a very weak objective bound. A common change of scale,
-$s=1/D(x)$ and $y=sx$, removes an affine denominator and keeps the linear side
-rows coupled to the objective. This is the classical Charnes--Cooper
-transformation.\footnote{A. Charnes and W. W. Cooper, \emph{Programming with
-linear fractional functionals}, Naval Research Logistics Quarterly 9 (1962),
-181--186, \url{https://doi.org/10.1002/nav.3800090303}. For nonlinear fractional
-duality see S. Schaible, \emph{Duality in fractional programming: a unified
-approach}, Operations Research 24 (1976), 452--461,
-\url{https://doi.org/10.1287/opre.24.3.452}.}
-
-Both solvers implement a separate root relaxation and verify its dual bound
-before composing it with the original solve. The original rows and objective
-remain the authority for incumbents, cutoffs and completion. Neither feature
-generates candidates, solves a fixed-integer recovery LP, or searches an integer
-tree. An outer solution is never an incumbent or evidence of feasibility.
-
-There are two useful source forms: an affine numerator divided by an affine
-positive denominator, and a concave sum of exponential production perspectives
-divided by an affine positive denominator, with the profit maximized. The first
-gives an LP relaxation; the second gives a convex relaxation with LP outer
-approximations. Bounded binary products give an exact MILP formulation for the
-affine class.
-Its LP projection is the continuous homogenized relaxation; its additional
-strength comes from integer search. That exact reformulation is established
-below but its search consumer is deferred in both solvers. A numerical MILP
-status alone does not certify the original fractional optimum.
-
-\section{Mathematics}
-\subsection{Source ownership and domains}
-
-Write a minimization objective as
+The objective, in its original sense, is $\kappa_0+\alpha_0 f(x)$ with the ratio
+$f(x)=Q(x)/D(x)$ and $\alpha_0>0$. We write it in minimization form,
 \[
- F(x)=\kappa+\alpha N(x)/D(x),\qquad \alpha>0.
+ F(x)=\kappa+\alpha\,\frac{N(x)}{D(x)},\qquad \alpha>0,
 \]
-Negating a maximization objective gives this convention. An affine objective
-carrier $z$ with a row $D(x)z=N(x)$ supplies this form
-when its objective coefficient and every observation, including its bounds, are
-accounted for. Another admitted form is a private one-sided objective carrier,
-as follows. A private carrier occurs only in its defining row and objective;
-its declared bounds are still observations. The bound consumer retains every
-original row and omits the carrier coordinate from its finite auxiliary box.
+with $\alpha=\alpha_0$, and with $N=Q$, $\kappa=\kappa_0$ for a minimization and $N=-Q$,
+$\kappa=-\kappa_0$ for a maximization. A
+\emph{source point} is a point of the model as stored after import
+(Section~\ref{sec:numerical-safety-points}). The feasible set $P$ is the set of source
+points, including all rows, variable bounds, integrality conditions and the domain of
+every division in the model, after the objective variable that carries the ratio, if
+any, is eliminated as described below. The denominator is affine,
+$D(x)=d_0+d^{\mathsf T}x$ with $d\neq0$, and a positivity proof supplies bounds
+$0<\delta\leq D(x)\leq M<\infty$ on the set being certified. These bounds are derived from
+the model, never from an incumbent. A negative sign known throughout the domain is
+handled by negating both $Q$ and $D$; with production terms SCIP then requires the
+negated numerator to have the needed curvature, and Discopt refuses. A possible zero or
+sign change refuses. The exact substitution below keeps every division domain, because
+it keeps membership in $P$; in particular, a positive floor on a count is not replaced
+by a closure at zero count. The auxiliary LP of the implementation omits unsupported rows
+and with them their domains, which only enlarges the relaxed set.
+
+The numerator is one of two forms. In the \emph{affine} form,
+$Q(x)=c_0+c^{\mathsf T}x$ with no sign condition on $Q$. In the \emph{production} form the
+objective maximizes $G/D$, equivalently minimizes $-G/D$, with
+\begin{equation}\label{ratio:profit}
+ G(x)=c_0+c^{\mathsf T}x+\sum_i p_i\,n_i\bigl(1-\exp(-\beta_it_i/n_i)\bigr),
+ \qquad p_i\geq0,\ \beta_i>0,\ t_i\geq0,\ n_i>0.
+\end{equation}
+Here $t_i$ and $n_i$ are variables of the model, the time and the count (or length) of
+the runs of unit $i$, and $\beta_i$ is a decay rate; the affine part may contain negative
+setup charges. This is the profit-per-cycle objective of the \texttt{csched} models.
+
+A model can state the ratio in three ways: as a quotient in the objective, as an equality
+$D(x)z=Q(x)$ or $z=Q(x)/D(x)$ on an objective variable $z$, or as a one-sided row on an
+objective variable $z$. Such a $z$ is called a \emph{carrier}; it is \emph{private} if it
+occurs only in its defining row and the objective. The third form is how SCIP stores a
+nonlinear objective that it reads from a \texttt{.nl} file. An equality gives $z=f(x)$ at
+every point, so eliminating $z$ is exact, and bounds on $z$ become rows on the ratio. A
+one-sided row is equivalent only in one orientation, and only in optimal value.
 
 \begin{lemma}\label{ratio:one-sided}
-Let $f(x)=N(x)/D(x)$ be defined on the source domain and $\alpha>0$.
-For minimization of $\kappa+\alpha z$ with $f(x)-z\le0$, a lower bound $B$
-on $f$ gives the objective floor $\kappa+\alpha B$.
-For maximization with $f(x)-z\ge0$, an upper bound $U$ on $f$ gives the
-objective ceiling $\kappa+\alpha U$. If $z$ is private and free, replacing
-the carrier by $f$ preserves the optimum value and recovers an optimum by
+Let $f$ be defined on $P$ and $\alpha_0>0$. For minimization of $\kappa_0+\alpha_0 z$
+with $f(x)-z\le0$, a lower bound $B$ on $f$ gives the objective floor
+$\kappa_0+\alpha_0 B$. For maximization with $f(x)-z\ge0$, an upper bound $U$ on $f$
+gives the objective ceiling $\kappa_0+\alpha_0 U$. If $z$ is private, continuous and
+free, replacing the carrier by $f$ preserves the optimum value and recovers an optimum by
 $z=f(x)$. It does not preserve all slack carrier points.
 \end{lemma}
 \begin{proof}
 In the minimizing case $z\ge f(x)\ge B$; in the maximizing case
-$z\le f(x)\le U$. Positivity of $\alpha$ gives the claims. A free private
+$z\le f(x)\le U$. Positivity of $\alpha_0$ gives the claims. A free private
 carrier can always be set to $f(x)$, improving or preserving the objective and
 satisfying its defining row. Thus the two optimal values coincide.
 \end{proof}
-The opposite orientation refuses: with $f=3$, minimizing a free $z\le f$ or
-maximizing a free $z\ge f$ is unbounded in the wrong direction. A nonpositive
-objective coefficient also refuses this carrier rule. The coefficient sign is
-tested in the original objective sense, before negating a maximization objective
-for the auxiliary minimization. Finite carrier bounds
-may be ignored for a bound, but exact elimination of a one-sided carrier requires
-it to be free; otherwise its bound observations must be modeled separately.
-For a product equality, finite carrier bounds become affine restrictions on
-$sN(y/s)$ when $N$ is affine, and can be retained exactly.
 
-If the stored minimizing row is $\rho(f-z)\le0$, $\rho>0$, and its absolute
-accepted violation is $\epsilon$, then $z\ge f-\epsilon/\rho$.
-The bound is $\kappa+\alpha(B-\epsilon/\rho)$, with evaluator error paid
-separately. The maximization ceiling is
-$\kappa+\alpha(U+\epsilon/\rho)$. This allowance is in the units of the
-stored quotient row; it is not divided by a denominator floor. In particular,
-SCIP's imported unit-coefficient row pays $\alpha\epsilon$, whereas a genuine
-product equality pays $\alpha\epsilon_z/\delta_{\rm acc}$.
+The opposite orientation is refused: with $f=3$, minimizing a free $z\le f$ or
+maximizing a free $z\ge f$ is unbounded. A nonpositive objective coefficient is also
+refused; its sign is tested in the original objective sense, before a maximization
+objective is negated. Finite bounds on the carrier may be ignored for a bound, because
+dropping them enlarges the set. For an equality with affine $Q$, carrier bounds become
+affine restrictions on $sQ(y/s)$ below and can be kept exactly.
 
-A positivity proof supplies $0<\delta\le D(x)\le M<\infty$ on the domain being
-certified. These are derived bounds, never starting levels or incumbent data.
-The initial operational gate requires both finite bounds. Positivity only on the
-exact feasible set is insufficient for a bound advertised for the solver's
-accepted row neighborhood; that neighborhood needs its own bounds. A negative
-sign known throughout the domain can be handled by negating both $N,D$.
-A sign change, an unknown sign or a possible zero refuses this normalization.
-The domain of each internal division is retained. In particular, a positive
-count floor is not replaced by an invented zero-count closure.
+\subsection{Homogenization}
 
-\subsection{Exact affine-denominator transformation}
-
-Suppose $D(x)=d_0+d^{\mathsf T}x$. Let $P$ be any source feasible set, including
-its domains and integer restrictions. Define
+Charnes and Cooper~\cite{charnes1962programming} change the scale of a linear fractional
+program by $s=1/D(x)$ and $y=sx$. The same map is exact for any feasible set, which is
+the form we use. Define
 \[
  \mathcal H(P)=\{(y,s):1/M\le s\le1/\delta,\quad
  d^{\mathsf T}y+d_0s=1,\quad y/s\in P\}.
@@ -109,85 +85,182 @@ Finally $N(x)/D(x)=sN(y/s)$. All original predicates are retained in
 $y/s\in P$, so this argument also covers nonlinear rows and integers.
 \end{proof}
 
-This identity does not make arbitrary fractional models convex. For an affine
-numerator $N(x)=c_0+c^{\mathsf T}x$, its perspective is
-$c^{\mathsf T}y+c_0s$. Every affine row and bound becomes
+The theorem changes variables; it does not make a model convex. For an affine numerator
+the transformed numerator is $c^{\mathsf T}y+c_0s$: the numerator offset is multiplied
+by $s$, while the objective offset $\kappa$ stays constant. Every affine row and bound
+becomes
 \[
  a^{\mathsf T}x\le b\ \Longleftrightarrow\ a^{\mathsf T}y\le bs,
- \qquad \ell_js\le y_j\le u_js.
+ \qquad \ell_js\le y_j\le u_js,
 \]
-Equalities keep both sides. Thus a continuous linear fractional program becomes
-an LP. An offset in the numerator must be multiplied by $s$; an objective offset
-$\kappa$ stays constant. There is no numerator-sign assumption in this affine
-case. When all scaled coordinates have finite bounds, $s=0$ forces $y=0$ through
-$\ell_js\le y_j\le u_js$, contradicting the normalization. Thus the
-explicit floor $s\ge1/M$ is not needed to prove positivity in that case. It
-provides a known scale interval for conditioning, residual boxes and mapping
-errors. If some coordinates are unbounded, that contradiction need not hold;
-a proved finite $M$ then also excludes spurious zero-scale points. Without it,
-retaining $s>0$ is bijective, but closing at zero needs a separate proof.
-The operational gate still requires a certified finite scale interval.
+and equalities keep both sides. A continuous linear fractional program therefore
+becomes an LP. When all scaled coordinates have finite bounds, $s=0$ forces $y=0$
+through $\ell_js\le y_j\le u_js$, which contradicts the normalization, so the floor
+$s\ge1/M$ is not needed for positivity. It gives a known scale interval for
+conditioning, for the residual boxes of Section~\ref{ratio:sec-certificate} and for
+mapping errors. If some coordinate is unbounded, a proved finite $M$ also excludes
+spurious points with $s=0$; without it, $s>0$ keeps the map bijective, but closing the
+set at $s=0$ needs a separate proof. The implementation requires a certified finite
+scale interval in all cases.
 
-\begin{lemma}\label{ratio:perspective}
+For nonlinear terms the transformed objective is a perspective.
+\begin{lemma}[\cite{boyd2004convex}]\label{ratio:perspective}
 If $f$ is convex on a convex domain, $\widehat f(y,s)=sf(y/s)$ is convex for
 $s>0$. If $f$ is concave, its perspective is concave.
 \end{lemma}
-\begin{proof}
-For two points $(y_i,s_i)$ and $0\le\theta\le1$, put
-$s=\theta s_1+(1-\theta)s_2$. Then
-$y/s=(\theta s_1/s)(y_1/s_1)+((1-\theta)s_2/s)(y_2/s_2)$.
-Convexity, multiplied by $s$, gives the claimed inequality. Reverse the
-inequality for concavity.
-\end{proof}
+Hence a convex minimized numerator, a positive affine denominator and convex inequalities
+$g_r(x)\le0$ give a convex continuous formulation with rows $sg_r(y/s)\le0$; a concave
+maximized numerator works in the opposite orientation. Nonlinear equality rows generally
+stay nonconvex, because both orientations must be convex. A function homogeneous of degree
+one satisfies $sN(y/s)=N(y)$, but homogeneity alone gives no convexity, and a
+nonhomogeneous convex function needs its full perspective; its powers of $s$ cannot be
+deleted.
 
-Consequently a convex minimized numerator, affine positive denominator and
-convex inequalities $g_r(x)\le0$ give a convex continuous formulation with
-$\widehat g_r(y,s)\le0$. A concave maximized numerator works with the opposite
-objective orientation. Nonlinear equality rows generally remain nonconvex:
-both orientations must be valid. A function homogeneous of degree one satisfies
-$sN(y/s)=N(y)$, but homogeneity alone proves no convexity. Nonhomogeneous convex
-functions are also allowed by the theorem; they require their full perspective,
-not deletion of their powers of $s$.
+\subsection{Production perspectives and their tangent outer approximation}
 
-\subsection{Binary and general integer coordinates}
+Each term of~\eqref{ratio:profit} is concave and homogeneous of degree one. With
+$r=t/n$, the Hessian of $n(1-\exp(-bt/n))$ is
+\[
+ -\frac{b^2e^{-br}}n
+ \begin{pmatrix}1&-r\\-r&r^2\end{pmatrix},
+\]
+which is negative semidefinite since the matrix is $(1,-r)^{\mathsf T}(1,-r)$. This holds
+for all real $t$ when $n>0$. With $u_i=y_{t_i}$ and $v_i=y_{n_i}$, the homogenized
+objective of $-G/D$ (with $\kappa=0$ and $\alpha=1$) is therefore the convex function
+$-c_0s-c^{\mathsf T}y-\sum_i p_i v_i(1-\exp(-\beta_iu_i/v_i))$. Over the continuous
+relaxation with the supported affine rows, it is a convex program.
 
-Let $L\le s\le U$ with finite $L\le U$, and retain a source binary $b$ in addition to
-$w=sb$. The four rows
+The implementation does not solve this convex program. It replaces each reward
+$v_i(1-\exp(-\beta_iu_i/v_i))$ by a variable $h_i$ bounded by tangents. For any anchor
+$a\ge0$, concavity of $q(r)=1-e^{-r}$ gives the global tangent
+\begin{equation}\label{ratio:tangent}
+ h_i\le [1-(1+a)e^{-a}]v_i+\beta_ie^{-a}u_i .
+\end{equation}
+The exact reward satisfies every such row, and for $u_i\ge0$ it also satisfies
+$0\le h_i\le v_i$. Maximizing $c_0s+c^{\mathsf T}y+\sum_i p_ih_i$ over any finite set of
+tangents is thus an LP whose value bounds the profit per unit from above, because every
+point of the continuous relaxation supplies feasible rewards after normalization. More anchors can only
+tighten it. The LP maximizer need not be a source point, and its numerical value is not
+a bound until it is certified as in Section~\ref{ratio:sec-certificate}.
+
+The tangent coefficients involve $e^{-a}$, which is irrational for rational $a>0$. For
+nonnegative $u,v$, rational enclosures $E_-\le e^{-a}\le E_+$ give the valid rational
+tangent $h\le Av+Bu$ with $A=1-(1+a)E_-$ and $B=\beta E_+$. For rational $a\ge0$ and a
+nonnegative integer $K$ with $a<K+2$, let
+\[
+ S_K=\sum_{j=0}^K a^j/j!,\qquad
+ R_K=\frac{a^{K+1}}{(K+1)!}\frac1{1-a/(K+2)}.
+\]
+The series has positive terms, and the ratio of successive tail terms is at most
+$a/(K+2)$, so $S_K\le e^a\le S_K+R_K$ and $1/(S_K+R_K)\le e^{-a}\le1/S_K$. SCIP keeps
+these rational endpoints, and Discopt rounds them outward to fixed dyadic numbers, which
+keeps the enclosure; no library exponential enters a tangent coefficient. Points that the solver accepts with slightly negative
+$u$ are treated in Appendix~\ref{app:ratio-objectives}.
+
+\subsection{Certified dual bound}
+\label{ratio:sec-certificate}
+
+Consider a minimized LP with exact coefficients,
+\[
+ \min\ c_0+c^{\mathsf T}v,\qquad l\le Av\le u,\quad L\le v\le U,
+\]
+with a finite variable box. For any rational row vector $\pi$, use only finite lower
+sides when $\pi_i>0$ and finite upper sides when $\pi_i<0$, and set the multiplier to
+zero otherwise. Define
+\begin{equation}\label{ratio:dual}
+ B=c_0+\sum_{\pi_i>0}\pi_i l_i+\sum_{\pi_i<0}\pi_i u_i
+       +\sum_j\min\{r_jL_j,r_jU_j\},\qquad r=c-A^{\mathsf T}\pi.
+\end{equation}
+\begin{theorem}\label{ratio:certificate}
+Every feasible point of this LP has objective at least $B$. No optimality,
+stationarity or primal-feasibility property of the multipliers is needed.
+\end{theorem}
+This is the safe dual bound of Neumaier and
+Shcherbina~\cite[Section~3, Equations~(6)--(10)]{neumaier2004safe}. It follows by adding
+$\pi_i(Av)_i\geq\pi_i\cdot(\text{selected side})$ and $r_jv_j\geq\min\{r_jL_j,r_jU_j\}$ to
+the identity $c^{\mathsf T}v=\pi^{\mathsf T}Av+r^{\mathsf T}v$. A floating-point LP solve only
+proposes $\pi$. SCIP takes the multipliers only from an LP solve that ends optimal, and
+Discopt only from a complete dual vector; otherwise the attempt keeps an earlier
+certificate or refuses. SCIP evaluates~\eqref{ratio:dual} exactly in rational arithmetic,
+with the exact objective coefficients and the stored binary64 row coefficients and sides,
+and rounds the result down; Discopt evaluates it with directed interval arithmetic, with
+error bounds for every sparse column sum and for the final sum. A poor $\pi$ gives a weak
+bound, never an invalid one. A bound for a maximization objective is obtained by negating the certified
+bound of the negated objective, with rounding in the safe direction. A primal objective
+value, a solver status, a small reported gap or a small optimality residual is not used
+as a bound, and no infeasibility or unboundedness conclusion is taken from the
+auxiliary LP.
+
+The bound must hold for the points that the solver accepts, not only for exact source
+points (Section~\ref{sec:numerical-safety}). Its covered set is the set of points that
+SCIP's checks of the original rows and Discopt's original-model verifier accept; the
+routes it does not cover are stated in Section~\ref{sec:ratio-objectives-implementation}.
+The certificate uses expanded sides $l_i-\eta_i^-\le(Av)_i\le u_i+\eta_i^+$ and an
+expanded finite box $[L^{\rm acc},U^{\rm acc}]$ that contain every covered point after
+mapping, and
+the denominator floor $\delta_{\rm acc}$ and ceiling $M_{\rm acc}$ are derived on that
+expanded set. For example, $a^{\mathsf T}x\le b+\epsilon$ implies
+$a^{\mathsf T}y-bs\le\epsilon s\le\epsilon/\delta_{\rm acc}$. With these sides
+and box,~\eqref{ratio:dual} pays each row allowance with the sign of its multiplier, by
+the same proof as Theorem~\ref{ratio:certificate}. Errors of coefficient conversion,
+tangent rounding and expression evaluation enter these allowances or a separate
+objective allowance. The carrier pays its own allowance. With a uniform absolute
+allowance on the stored row, a product equality with $|D(x)z-Q(x)|\le\epsilon_z$ gives
+$|z-f(x)|\le\epsilon_z/\delta_{\rm acc}$, an objective allowance of
+$\alpha\epsilon_z/\delta_{\rm acc}$ in either sense. A one-sided quotient row with $\rho>0$
+and absolute allowance $\epsilon$ is accepted when $\rho(f-z)\le\epsilon$ in
+minimization, which gives $z\ge f-\epsilon/\rho$, and when $\rho(f-z)\ge-\epsilon$ in
+maximization, which gives $z\le f+\epsilon/\rho$; the floor of
+Lemma~\ref{ratio:one-sided} becomes $\kappa_0+\alpha_0(B-\epsilon/\rho)$ and the ceiling
+$\kappa_0+\alpha_0(U+\epsilon/\rho)$. Evaluation error and allowances that grow with
+$|z|$ are treated in Appendix~\ref{app:ratio-objectives}. The quotient allowance is in the units of the stored
+row and is not divided by a denominator floor. SCIP's imported unit-coefficient row thus
+pays $\alpha\epsilon$, and a product equality pays $\alpha\epsilon_z/\delta_{\rm acc}$.
+A missing positivity proof on the accepted set, an unbounded residual direction, an
+unknown allowance, an overflow, an exhausted work limit or a failed certificate refuses
+with no published bound; a certificate completed earlier in the same attempt stays
+usable. The allowances of each solver are derived in Appendix~\ref{app:ratio-objectives}.
+
+\subsection{Integer variables}
+
+The implemented bound relaxes integrality. The exact mixed-integer reformulation shows
+why this loses nothing in the LP bound, under the conditions of
+Lemma~\ref{ratio:projection}. Let $\underline s\le s\le\overline s$ with finite
+$\underline s\le\overline s$, and keep a source binary $b$ together with $w=sb$. The four
+rows
 \begin{equation}\label{ratio:binary}
- Lb\le w\le Ub,\qquad s-U(1-b)\le w\le s-L(1-b)
+ \underline sb\le w\le\overline sb,\qquad s-\overline s(1-b)\le w\le s-\underline s(1-b)
 \end{equation}
 are exact for $b\in\{0,1\}$.
 \begin{proof}
-At $b=0$ the first pair forces $w=0$; the second pair states $L\le s\le U$.
+At $b=0$ the first pair forces $w=0$; the second pair states $\underline s\le s\le\overline s$.
 At $b=1$ the second pair forces $w=s$ and the first states its bounds.
 For $0<b<1$ these rows describe the convex hull: set
-$s_1=w/b$, $s_0=(s-w)/(1-b)$. The four rows say $s_0,s_1\in[L,U]$, and the
+$s_1=w/b$, $s_0=(s-w)/(1-b)$. The four rows say $s_0,s_1\in[\underline s,\overline s]$, and the
 point is the convex combination of $(s_0,0,0)$ and $(s_1,1,s_1)$.
 The endpoint cases follow directly.
 \end{proof}
+These are the McCormick envelopes of $sb$, which are exact for binary
+$b$~\cite{mccormick1976computability,glover1975improved}. The transformed coordinate of
+the binary is $y_b=w$, and all scaled rows use $w$; declaring $y_b$ itself binary would
+change the model. A certified finite $\overline s=1/\delta$ is essential; an underestimated
+$\overline s$, or one obtained from an incumbent cutoff that is later withdrawn,
+invalidates the formulation. A finite $\underline s=1/M$ strengthens the rows and keeps the
+normalization closed.
 
-The transformed coordinate of a binary is $y_b=w$, not the retained binary
-$b$. All scaled linear rows use $w$. Setting $y_b$ itself binary would change
-the model. A certified finite $U=1/\delta$ is essential for these rows.
-A finite $L=1/M$ strengthens them and keeps the normalization closed.
-An underestimated $U$, or a bound obtained only after an incumbent cutoff that
-is later withdrawn, invalidates the global formulation.
-
-An integer $k\in\{\ell,\ldots,u\}$ with integer endpoints has an exact finite
-encoding
+An integer $k\in\{\ell,\ldots,u\}$ with integer endpoints has the exact finite encoding
 \[
  k=\ell+\sum_{j=0}^{m-1}2^jb_j,\qquad
- \sum_j2^jb_j\le u-\ell,\qquad 2^m>u-\ell.
+ \sum_j2^jb_j\le u-\ell,\qquad 2^m>u-\ell,
 \]
-Then $y_k=\ell s+\sum_j2^jw_j$ with~\eqref{ratio:binary} is exact. Every allowed
-integer has its binary expansion, and every allowed bit pattern gives an
-allowed integer, which proves both directions. Fixed integers need no bits.
-The expansion needs explicit finite bounds and an output budget. Unbounded
-integers cannot be replaced this way. Simply dropping integrality gives a valid
+so $y_k=\ell s+\sum_j2^jw_j$ with~\eqref{ratio:binary} is exact: every allowed integer
+has its binary expansion, and every allowed bit pattern gives an allowed integer. Fixed
+integers need no bits. The expansion needs finite bounds and an output budget, and
+unbounded integers cannot be encoded this way. Dropping integrality gives a valid
 relaxation; declaring $y_k$ integer does not preserve $k=y_k/s$.
 
 \begin{lemma}\label{ratio:projection}
-For a positive scale $s\in[L,U]$, $L>0$, projecting $b\in[0,1]$ out of
+For a positive scale $s\in[\underline s,\overline s]$, $\underline s>0$, projecting $b\in[0,1]$ out of
 \eqref{ratio:binary} leaves exactly $0\le w\le s$. Thus, when every
 source row uses the scaled coordinates and no other row observes the retained
 bits, relaxing the binaries in the exact formulation gives precisely the scaled
@@ -196,715 +269,49 @@ continuous LP.
 \begin{proof}
 Any convex combination in the hull proof has $0\le w\le s$.
 Conversely take $b=w/s$. Then $w=sb$, so the four inequalities hold because
-$s\in[L,U]$ and $b\in[0,1]$. This includes the endpoints $w=0,s$.
+$s\in[\underline s,\overline s]$ and $b\in[0,1]$. This includes the endpoints $w=0,s$.
 For a bounded general-integer expansion, the projected relaxed bit sum fills
 $[0,u-\ell]$: for any $q$ in that interval multiply each bit of the expansion
 of $u-\ell$ by $q/(u-\ell)$. The weighted sum is $q$ and all bits lie in
-$[0,1]$. Fixed integers are immediate. Hence the same projection conclusion
-holds for the private bounded-integer expansion.
-\end{proof}
-This explains why exact binary rows add search capability rather than root
-strength. A declared integer with domain $\{0,1\}$ is a binary for this
-argument, even if the reader calls its type integer.
-
-With affine numerators and affine side rows this gives an exact MILP for bounded
-mixed-integer linear fractional programs. With convex oriented nonlinear rows
-it gives a mixed-integer convex formulation, provided their perspectives are
-represented with their certified domains. An arbitrary extra nonlinear row
-still has the exact substitution of Theorem~\ref{ratio:exact}, but there is no
-promise of a convex or easier model. Omitting the row is permitted only in a
-bound relaxation. The bound consumer relaxes integer coordinates. The exact affine consumer
-retains their domains, using the four binary rows and a budgeted finite expansion
-for general integers. Its complete-model gate refuses any unsupported side row;
-such a row can be omitted only by the separate bound consumer.
-
-\subsection{Nonlinear denominators: the additional Schaible assumptions}
-
-A nonlinear denominator makes $sD(y/s)=1$ a nonlinear equality. Convexity of
-$D$ alone does not make this equality convex. For completeness, a useful
-value-equivalent convex transformation is available for minimization when
-$N\ge0$ is convex, $D>0$ is concave and the continuous feasible set is convex:
-\[
- \inf_{s>0,\ y/s\in P}\{sN(y/s):sD(y/s)\ge1\}.
-\]
-\begin{proof}
-For any transformed feasible point put $x=y/s$. The constraint says
-$s\ge1/D(x)$; nonnegativity of $N$ gives $sN(x)\ge N(x)/D(x)$.
-Every source point has the equal-value image with $s=1/D(x)$. These two
-inequalities prove equality of infima, including unattained infima.
-The objective is convex and the denominator superlevel set is convex by
-Lemma~\ref{ratio:perspective}; the perspective of the source convex set is convex
-by the same mixing argument. A finite transformed point recovers a source point
-with no larger objective, but arbitrary slack points need not have equal values.
-\end{proof}
-For maximization use a nonnegative concave numerator, a positive convex
- denominator and $sD(y/s)\le1$; then $sN(x)\le N(x)/D(x)$ and the same
-argument reverses. These sign assumptions matter: minimizing $N=-1,D=1$ with
-$s\ge1$ gives $-\infty$, while the original value is $-1$.
-These nonlinear-denominator cases are theory extensions, not in the initial
-recognizer. Integer restrictions still require their exact scaled encoding or
-relaxation; they do not disappear in this theorem.
-
-\subsection{Fractional constraints and several denominators}
-
-For a constant $b$ and a denominator known positive on the admitted domain,
-\[
- N(x)/D(x)\le b\quad\Longleftrightarrow\quad N(x)-bD(x)\le0.
-\]
-Multiplication by $D>0$ proves the equivalence; reverse the row for $\ge$.
-Affine $N,D$ therefore give an affine row even without changing variables.
-This works separately for any number of different denominators. Their positivity
-proofs and every native division domain must remain valid. If a row has a
-variable right side or an additional nonconstant affine expression outside the
-quotient, multiplication introduces a product and is not a linearization.
-For nonlinear $N,D$, convexity must be checked for the complete oriented cleared
-row; for example convex $N$ and concave $D$ suffice for $b\ge0$.
-This cheap row operation can assist the relaxation, but the initial action is
-triggered by a fractional objective, not by a quotient hidden inside an arbitrary
-constraint expression.
-
-A sum of ratios with one common positive affine denominator can be combined into
-one numerator, including its signed weights. Convexity is tested on that complete
-numerator. For distinct denominators, separate scales $s_k=1/D_k(x)$,
-$y^k=s_kx$ are exact only if their common-point links are retained:
-\[
- s_\ell y^k=s_k y^\ell.
-\]
-\begin{proof}
-A source point satisfies every link. Conversely $s_k>0$ and the links imply
-$y^k/s_k=y^\ell/s_\ell$, so all normalized blocks represent the same $x$.
-Each normalization then recovers its denominator and objective term.
-\end{proof}
-Those links are bilinear. Dropping them enlarges the feasible set and gives a
-valid bound, not an exact reformulation. Each ratio's full domain and objective
-must be retained in its copy, or bounded with the correct orientation. Finite
-boxes allow McCormick outer rows for the cross products, which are valid because
-each product lies between its four rectangle planes; the planes follow by
-expanding $(a-\ell_a)(b-\ell_b)\ge0$ and its three endpoint variants.
-These rows do not generally make the links exact.
-
-For example, minimizing $x/(1+x)+(1-x)/(2-x)$ on $[0,1]$ has value $1/2$:
-the sum equals $2-3/((1+x)(2-x))$, and the product ranges from $2$ to $9/4$.
-Independent copies attain zero by choosing $x=0$ for the first and $x=1$ for the
-second. Thus independent normalizations lose essential coupling even with
-positive affine denominators. Negative weights must be absorbed into each
-oriented numerator before constructing a lower relaxation; a lower estimate
-cannot be multiplied by a negative weight and called a lower estimate.
-The initial recognizer refuses distinct-denominator sums. Nested quotients in
-logs, powers, norms or other nonlinear functions are not mistaken for a single
-fractional objective.
-
-\subsection{Production perspectives and a certified LP outer approximation}
-
-The second admitted numerator, in maximization convention, is
-\begin{equation}\label{ratio:profit}
- G(x)=c_0+c^{\mathsf T}x+\sum_i p_i n_i(1-\exp(-b_it_i/n_i)),
- \qquad p_i\ge0,\ b_i>0,\ t_i\ge0,\ n_i>0.
-\end{equation}
-The affine part may include negative setup charges. The denominator is affine
-and positive. The complete objective is $-G/D$ in minimization convention.
-Each nonlinear term is homogeneous of degree one and concave. Indeed, with
-$r=t/n$, the Hessian of $n(1-\exp(-bt/n))$ is
-\[
- -\frac{b^2e^{-br}}n
- \begin{pmatrix}1&-r\\-r&r^2\end{pmatrix},
-\]
-which is negative semidefinite since the matrix is $(1,-r)^{\mathsf T}(1,-r)$.
-It follows that the homogenized objective is the convex function
-$-c_0s-c^{\mathsf T}y-\sum_i p_i v_i(1-\exp(-b_iu_i/v_i))$,
-where $u_i=y_{t_i}$ and $v_i=y_{n_i}$.
-This argument holds for all real $t$ with $n>0$; the extra $t\ge0$ gives the
-nonnegative reward bound used below.
-
-Let $u_i=y_{t_i}$, $v_i=y_{n_i}>0$ and introduce a reward $h_i$. For any anchor
-$a\ge0$, concavity of $q(r)=1-e^{-r}$ gives the global tangent
-\begin{equation}\label{ratio:tangent}
- h_i\le [1-(1+a)e^{-a}]v_i+b_ie^{-a}u_i.
-\end{equation}
-The exact reward $v_iq(b_iu_i/v_i)$ satisfies this row. It also satisfies
-$0\le h_i\le v_i$ for $u_i\ge0$. Use any finite bank of these rows and maximize
-$c_0s+c^{\mathsf T}y+\sum_i p_ih_i$. Every original feasible point supplies these
-rewards after normalization, so this LP is an upper bound on profit per unit
-and its negation is a lower bound on the minimized objective. Adding anchors
-can only strengthen the exact outer LP. Its maximizer need not be a source
-point, and its primal value is not by itself a certified bound.
-
-For nonnegative $u,v$, rational enclosures $E_-\le e^{-a}\le E_+$ give the
-safe rational tangent coefficients
-$A=1-(1+a)E_-$, $B=bE_+$. The safe tangent is $h\le Av+Bu$.
-A simple enclosure needs no transcendental oracle. For rational $a\ge0$ and
-integer $K$ with $a<K+2$, let
-\[
- S_K=\sum_{j=0}^K a^j/j!,\qquad
- R_K=\frac{a^{K+1}}{(K+1)!}\frac1{1-a/(K+2)}.
-\]
-The positive series and the geometric bound on successive tail ratios imply
-$S_K\le e^a\le S_K+R_K$, hence
-$1/(S_K+R_K)\le e^{-a}\le1/S_K$. Outward rounding to fixed dyadic endpoints
-preserves this enclosure. The anchor and arithmetic budgets are explicit.
-For accepted slightly negative $u$, coefficient rounding is instead paid by
-interval dot-product error on its full signed box. The bound $h\ge0$ must then
-be replaced by a valid interval lower bound or paid as row debt; it cannot be
-retained without justification.
-
-\subsection{A dual certificate with residual and row allowances}
-
-Consider a minimized outer LP with exact coefficient records,
-\[
- \min c_0+c^{\mathsf T}v,\qquad l\le Av\le u,\quad L\le v\le U,
-\]
-where the variable box is finite. For any rational row vector $\pi$, use only
-finite lower sides when $\pi_i>0$ and finite upper sides when $\pi_i<0$;
-otherwise set that multiplier to zero. Define
-\begin{equation}\label{ratio:dual}
- B=c_0+\sum_{\pi_i>0}\pi_i l_i+\sum_{\pi_i<0}\pi_i u_i
-       +\sum_j\min\{r_jL_j,r_jU_j\},\qquad r=c-A^{\mathsf T}\pi.
-\end{equation}
-\begin{theorem}\label{ratio:certificate}
-Every feasible point of this LP has objective at least $B$. No optimality,
-stationarity or primal-feasibility claim about the proposed multipliers is needed.
-\end{theorem}
-\begin{proof}
-For a feasible point, each $\pi_i(Av)_i$ is at least its selected side times
-$\pi_i$. Each residual term $r_jv_j$ is at least the smaller of its two box
-endpoint values. Add these inequalities to
-$c^{\mathsf T}v=\pi^{\mathsf T}Av+r^{\mathsf T}v$.
+$[0,1]$. Conversely, the scaled source bounds $\ell s\le y_k\le us$, which are among the
+scaled source rows, confine $y_k$ to the scaled interval. Fixed integers are immediate.
+Hence the same projection conclusion holds for the private bounded-integer expansion.
 \end{proof}
 
-This is also the numerical contract for an interrupted LP solve: its multipliers
-are only proposals. Production verification uses Neumaier--Shcherbina style directed interval
-evaluation: enclose $r=c-A^{\mathsf T}\pi$ and every contribution to $B$,
-minimize each residual interval times its variable interval, and take the final
-lower endpoint. Coefficient and allowance enclosures enter the same calculation.
-This is the interval form of the preceding proof and does not assume
-stationarity. Exact rational recomputation remains the prototype reference.
-Overflow or an unsupported rounding environment refuses publication. A maximization bound is obtained
-by negating the certified lower bound for the negated objective, with outward
-rounding in that direction. A primal objective, solver status, near-zero gap,
-KKT norm or \texttt{optimal\_inaccurate} flag is not this certificate.
-No infeasibility or unboundedness conclusion is imported from the auxiliary LP.
+A declared integer with domain $\{0,1\}$ counts as a binary here. With affine numerator
+and affine side rows, Theorem~\ref{ratio:exact} and~\eqref{ratio:binary} give an exact
+MILP for bounded mixed-integer linear fractional programs. With a perspective objective of
+convex curvature in minimization, convex inequalities, affine equalities and convex
+continuous domains, whose perspectives are represented on their certified domains, they
+give a mixed-integer convex formulation. By Lemma~\ref{ratio:projection}, when all
+original occurrences are scaled, the bits are private and the scaled integer bounds are
+kept, the LP relaxation of this lift gives the same bound as the scaled continuous
+relaxation; they add branching capability, and other
+formulations, cuts or reductions are not compared here. On \texttt{milinfract} the
+published ceilings, $2.633937$ in SCIP and $2.634069$ in Discopt, are within
+$1.5\cdot10^{-5}$ and $6.5\cdot10^{-5}$ (relative) of the best known value
+$2.63389959$~\cite{minlplib2026instances}; the remaining difficulty there is to find and
+prove a good integer point.
+Under SCIP's zero gap limit, with SCIP's default unit quotient carrier, a bound paid
+under this carrier contract cannot close the gap against an incumbent whose carrier takes
+the exact ratio at the optimum, because the carrier allowance is at least $10^{-6}$, more
+than SCIP's default objective-comparison tolerance $10^{-9}$. The implementation
+stops at the continuous certificate; SCIP publishes it at the root, and Discopt attaches
+it to the result at return. A certified search over the homogenized model, the Schaible transformation
+for concave denominators~\cite{schaible1974parameter}, fractional constraints and sums of
+ratios with distinct denominators are treated in Appendix~\ref{app:ratio-objectives}.
+Unsupported nonlinear side rows still have the exact substitution of
+Theorem~\ref{ratio:exact}, but no convex or easier form; the bound omits them, which only
+enlarges the relaxed set.
 
-\subsection{Accepted rows, carrier errors and refusal}
+\subsection{What the method returns}
 
-The exact-source theorems and a numerical solver's accepted set are different
-contracts. The implementation must authenticate the original row evaluator,
-its actual scaling, feasibility tolerance, bound allowances and internal division
-domains. Each required original row has three outcomes: exactly satisfied may be
-accepted; a violation greater than its feasibility tolerance may exclude a point;
-a positive violation within tolerance makes the entire point-based attempt refuse
-and leaves the model unchanged. Structural identities are checked exactly on the
-stored coefficients, not with an almost-equal test. No coordinate is snapped to
-make a proof pass.
-
-For bounds, the stronger all-point contract is needed. Enclose the source accepted
-set by a box and row allowances before deriving $\delta_{\rm acc}>0$ and
-$M_{\rm acc}<\infty$. For example,
-$a^{\mathsf T}x\le b+\epsilon$ implies
-$a^{\mathsf T}y-bs\le\epsilon s\le\epsilon/\delta_{\rm acc}$.
-Alternatively retain $(b+\epsilon)s$ exactly. Affine propagation uses these
-expanded rows and bounds, with outward arithmetic. Every substitution and helper
-row used in deriving the denominator floor pays its own allowance. Scaled or
-relative tolerances need finite magnitude covers; a nominal fixed tolerance is
-not automatically an absolute allowance on an unscaled source row.
-
-More generally, certify that the mapped source accepted points obey
-$l_i-\eta_i^-\le(Av)_i\le u_i+\eta_i^+$ and lie in a finite box
-$[L^{\rm acc},U^{\rm acc}]$. Formula~\eqref{ratio:dual} then uses these expanded
-sides and this expanded box. This pays every row residual with its actual
-multiplier sign, as well as the residual $c-A^{\mathsf T}\pi$. Tangent rounding,
-expression evaluation and coefficient-conversion errors must enter these
-allowances or a separate objective allowance. This follows from the same proof
-as Theorem~\ref{ratio:certificate}, so it covers every accepted source point,
-not just a recovered optimizer.
-
-For a genuine product-equality objective carrier with
-$|D(x)z-N(x)|\le\epsilon_z$ the objective may be below the ideal ratio by
-$\epsilon_z/\delta_{\rm acc}$. Subtract the correspondingly scaled allowance
-and any objective evaluator allowance from the certified floor. For a direct fractional objective there is no carrier debt, but its actual
-evaluation error still needs a cover. For an imported one-sided quotient carrier,
-use Lemma~\ref{ratio:one-sided}: the accepted allowance is on $f-z$ itself,
-not on $Dz-N$. In the inspected SCIP nonlinear constraint handler,
-\texttt{consCheckNonlinear} checks absolute violation against
-\texttt{SCIPfeastol}; its relative violation scale is not the feasibility test.
-Thus an unscaled unit carrier pays $\epsilon$, plus evaluator error, rather
-than $\epsilon/\delta$. A stored multiplier $\rho$ or a later row scaling
-must be authenticated and paid at its actual scale. In particular, rescaling a carrier by a small $s$ does not
-preserve its absolute feasibility tolerance.
-
-Missing accepted-domain positivity, an unbounded residual direction, an unknown
-row or evaluator allowance, arithmetic overflow, a work limit, or a failed
-certificate means refusal with no published bound. If an earlier complete
-certificate exists it remains usable. The source prototypes and the installed bounds therefore have different numerical values. The implementations below expand the accepted rows and boxes before normalization, and pay carrier and evaluator error afterward. Exact source bounds are not installed as accepted-set bounds.
-
-\subsection{Stored-row acceptance in the implementations}
-
-Write $e$ for the native feasibility tolerance. SCIP's default linear checker
-uses relative difference with scale $\max(1,|a^Tx|,|b|)$, whereas its nonlinear
-checker uses absolute violation. This distinction applies to every retained
-premise row, including an affine row stored by the nonlinear handler.
-The feature refuses the nondefault linear \texttt{checkrelmaxabs} mode.
-For a linear upper row, accepted floating activity implies the mathematical
-containing row
-\[
- a^Tx\le b+{e\over1-e}\max(1,|b|)+E_a.
-\]
-Indeed $v=a^Tx-b>0$ and
-$v\le e\max(1,|b|,|b+v|)\le e(\max(1,|b|)+v)$.
-Here $E_a$ covers activity evaluation. A stored nonlinear affine upper row instead
-pays $e+E_a$ in its own units. Lower sides are negated with their own allowances.
-SCIP variable bounds receive the analogous relative expansion. These are
-allowances for the original rows read before presolve. Presolve may upgrade or
-scale a row and accept transformed-space points that violate its original
-nonlinear-handler tolerance; such points are outside this certificate's
-original-row contract and still require SCIP's original-space solution check.
-
-Discopt uses its canonical verifier's bound allowance
-$10^{-6}+10^{-4}|b|$ and integrality neighborhood $10^{-5}$. The containing
-box additionally pays $16u(1+|b|)$, where $u=2^{-52}$, for the actual floating
-subtraction and threshold arithmetic; the exact real-valued tolerance formula
-alone need not contain every accepted binary64 point. Its row test uses
-$e\max(1,|b|,\max_j|J_jx_j|)$ with $e=10^{-6}$; the additional distance cap only
-shrinks that accepted set. For an affine stored expression, retain the absolute
-weights of its uncombined coefficient paths. These weights bound the gradient
-scale even in a cancellation. If $w_j$ are these weights and $c_a$ bounds its
-constant paths, a containing allowance is the row tolerance on that scale plus
-$\gamma_k(c_a+1+\sum_jw_j|x_j|)$ for evaluation and gradient error. Here
-$\gamma_k=k\,2^{-52}/(1-k\,2^{-52})$, with an operation-count overestimate $k$.
-
-An unbounded coordinate cannot be made finite using a nominal exact premise.
-The twelve propagation sweeps instead isolate a coordinate in rows of the form
-\[
- \sum_j(a_jx_j-\tau w_j|x_j|)\le B.
-\]
-SCIP's $\tau$ pays evaluation error; discopt's also pays its relative row
-allowance. A summand is monotone only if $|a_j|>\tau w_j$. Its minimum over an
-already certified interval bounds all other summands. In the coordinate
-$u=a_jx_j$, solve $u-t|u|\le C$ using the upper endpoint
-$C/(1-t)$ for $C\ge0$ and $C/(1+t)$ otherwise, where
-$t=\tau w_j/|a_j|<1$. Outward rounding preserves containment at each sweep.
-If a required endpoint remains missing, the whole attempt refuses. Thus a large
-objective coefficient cannot amplify an uncharged premise violation into a
-false floor. Both forks test an accepted premise violation near $5\cdot10^{-7}$
-whose objective change is about $125$, and require the bound to cover it.
-
-Floating LP coefficients also receive a box support allowance: replacing exact
-$q_j$ by stored $\widehat q_j$ weakens a row by
-$\sum_j|q_j-\widehat q_j|\max(|L_j|,|U_j|)$. This covers the normalization row,
-scaled source rows, tangents and branch rows. SCIP then recomputes every signed
-dual and residual term as an exact rational of the stored binary64 values and
-rounds the final floor downward. Discopt uses directed interval evaluation of
-the same formula, with finite-sum error bounds for each sparse column and the
-final support sum. A deliberately poor dual is still valid after its complete
-residual is paid; neither an LP status nor a small residual is a certificate.
-
-The evaluator contract is IEEE binary64 with bounded-error elementary functions;
-the exponential cover allows four ulps. The local native exponential is the
-GNU libm implementation, whose published polynomial error is below one ulp.\footnote{GNU C Library,
-\url{https://github.com/bminor/glibc/blob/glibc-2.39/sysdeps/ieee754/dbl-64/e_exp_data.c}.}
-Original operation counts, uncombined magnitudes and a denominator evaluation
-error $E_D<\delta_{\rm acc}/2$ bound the quotient's error before publication.
-Outside-objective constants also keep their uncombined absolute mass. The
-corresponding $\gamma_k$ debt uses that mass, rather than the absolute value of
-the cancelled offset. For example, at $x=3$, evaluating
-$(10^{12}+1/(x+3))-10^{12}$ in the native order gives
-$0.1666259765625$, below the exact expression value $1/6$.
-The direct-objective and stored-carrier regressions require the floor to cover
-that evaluated value. Production exponent factors must be pure one-coordinate
-multiples without hidden constant or coefficient cancellation. Discopt also
-refuses such denominator cancellation before affine normalization; SCIP retains
-the denominator's full absolute source weights in its error cover. Carrier
-coefficients must likewise have an authenticated single source term. Other
-forms refuse instead of using an unproved evaluation cover.
-The implementation limits coefficient exponents and scalar coefficient paths to
-$[-128,128]$, box magnitudes to $2^{128}$, denominator floors to at least
-$2^{-128}$ and numerator/denominator magnitude covers to $2^{256}$.
-These arithmetic range limits leave room for the underflow cover and refuse
-unsupported scales. They are independent of model names and baseline values.
-The production tangent enclosure uses the positive rational series, rather than
-trusting a library exponential as a tangent coefficient.
-
-A relative carrier allowance can contain its own unknown magnitude. After
-normalizing to a minimizing carrier value $v$, the checked implication has form
-$v\ge B-\eta-\tau|v|$, with $0\le\tau<1$. Its global lower floor is
-\[
- \min\{B-\eta,(B-\eta)/(1-\tau),(B-\eta)/(1+\tau)\}.
-\]
-This follows by solving separately on $v\ge0$ and $v\le0$ and weakening to the
-minimum. Restore the outside objective offset only afterward. A product carrier
-pays its actual denominator and row scale; a quotient carrier pays its quotient
-row scale. The evaluator debt on a product carrier's $Dz$ term includes
-$\gamma_k M_{\rm abs}/\delta_{\rm acc}$ times $|v|$, not just $\gamma_k|v|$.
-
-\subsection{Deferred exact affine search with original-model authority}
-
-This subsection specifies a possible future certified search; neither current
-feature implements it.
-
-The exact consumer admits only an affine numerator and denominator and a complete
-remaining affine model with bounded integer domains. It keeps an immutable source
-packet and its original evaluator. Normalization, integer encoding and all source
-row/bound observations are covered by Theorem~\ref{ratio:exact} and
-Lemma~\ref{ratio:one-sided}; no nonlinear side row is dropped on this route.
-The source's minimizing objective, including offsets and carrier semantics,
-is the comparison quantity throughout.
-
-A safe certificate-driven branch and bound can use the homogenized LP as a node
-oracle. Branching on an original integer $x_j$ at an integer $m$ adds the affine
-rows $y_j\le ms$ and $y_j\ge(m+1)s$ to its children. For binaries these are
-$y_j=0$ and $y_j=s$. Every original integer point belongs to a child. Node LP
-multipliers are proposals; verify each node bound with the accepted-row packet
-and its node box before using it for a cutoff. A node infeasibility assertion
-requires a verified Farkas certificate. With the finite node box, this can be
-checked by applying~\eqref{ratio:dual} to the identically zero objective:
-a strictly positive verified floor contradicts $0=0$ at every feasible point.
-A finite integer-domain contradiction
-can also close a node; a numerical LP status cannot.
-
-\begin{theorem}\label{ratio:cover}
-Let the live leaves of a finite such branching cover have certified source-objective
-floors $B_t$. Closed leaves have either verified infeasibility or a proved floor
-at least a source-validated incumbent upper bound $P$. Then
-$\min(\{P\}\cup\{B_t:t\text{ live}\})$ is a global lower bound.
-If no live leaf remains, $P$ is a certified optimum.
-\end{theorem}
-\begin{proof}
-An interrupted or failed child inherits its parent's verified floor; it does not
-lose its bound or disappear. Integer branching preserves a cover of all source
-integer points. A source point
-in a closed leaf is infeasible or has objective at least $P$; a point in a live
-leaf has objective at least its $B_t$. The minimum gives the global bound.
-A validated incumbent attains $P$, proving the final statement.
-\end{proof}
-
-For zero-gap stopping, equality to an incumbent needs matching exact rational
-primal/dual witnesses or another independently checked optimality certificate.
-A directed interval with positive width does not prove equality. Basis-derived
-rational proposals may be checked within the arithmetic/work budget; their
-acquisition is not free. For a requested positive gap, the enclosing bound and
-source objective may instead satisfy that ordinary gap test. Native MILP cuts,
-presolve reductions and cutoff deletions may participate only when their
-certificate authority covers the original packet. Such an implementation would use verified LP node bounds and original-integer branching; unverified backend
-MIP duals or deletions are not imported as a closed cover.
-
-Integer labels may be proposed by retained coordinates, branch fixings or
-rounding $y_j/s$; none of these proposals establishes feasibility. The original
-model check, or a newly solved fixed-integer original-space LP, decides.
-Continuous coordinates are proposed by $y/s$. Re-evaluate the original
-rows, variable bounds, integer domains and objective, with their actual
-numerical contract, before it can set any native or auxiliary cutoff. If recovery
-fails, a fixed-integer original-space feasibility/optimization solve may propose
-a new point; that new point undergoes the same checks. No coordinate is silently
-clipped or snapped. A positive violation within tolerance triggers the protocol's
-refusal; native acceptance alone is insufficient to bypass that rule. An equality carrier would require exact representability of its recovered
-ratio value in the stored coordinate; a one-ulp violation would refuse. For a
-free one-sided carrier, round $f(x)$ toward its feasible side
-(up for a minimizing epigraph, down for a maximizing hypograph), then check the
-stored row. Use the stored carrier objective for cutoffs. Never compare auxiliary objective values to
-a source cutoff without this map.
-
-To cover the solver's accepted integer neighborhood in a global certificate,
-branch on integer labels with their certified integrality allowances: a lower
-label branch covers $x_j\le m+\eta_j$, and an upper label branch covers
-$x_j\ge m+1-\eta_j$. Their scaled rows include these allowances. The accepted
-neighborhood must lie in their union; otherwise retain the node without pruning.
-On this accepted-set certificate route, use these expanded source-coordinate
-LPs; do not add strict $w=sb$ rows for integer labels that would exclude the
-covered neighborhoods. Alternatively every product row needs its own verified
-allowance expansion. This is a cover for a bound, not permission to snap a
-recovered incumbent.
-At exact-source level $\eta_j=0$ and the preceding theorem applies directly.
-
-An interrupted future search could transfer only completed source-valid
-certificates and checked incumbents. The current feature transfers bounds only.
-A candidate-only helper is an incumbent heuristic and is outside this feature.
-
-\section{Gate and implementation}
-
-\paragraph{Stored-model recognition.}
-The gate reads the complete scalar objective as held after the benchmark's
-\texttt{.nl} import. It accepts a direct quotient, a private product-equality
-carrier, or the correctly oriented private one-sided carrier of
-Lemma~\ref{ratio:one-sided}, with a positive carrier objective coefficient.
-It refuses the opposite side, unexplained objective terms and unsupported
-carrier observations and unauthenticated cancellation in carrier coefficients.
-It recognizes division both as an explicit quotient and
-as a product with an exponent exactly $-1$, preserving the denominator domain.
-Only exact algebraic identities on stored coefficients are normalized.
-
-SCIP's \texttt{reader\_nl.cpp} stores direct nonlinear objectives as a linear
-objective on a free private carrier with $f-z\le0$ for minimization or
-$f-z\ge0$ for maximization. Its divisions are products with reciprocal powers.
-Discopt's \texttt{from\_nl} retains literal quotient expressions in the direct
-objectives inspected here. A source product equality remains a product equality.
-The imported forms, variable ordering, types, sides and coefficients are checked
-on \texttt{.nl} in both solvers; OSiL is census evidence, not the import contract.
-No generated variable or constraint name enters recognition.
-
-The denominator must be nonconstant affine in the implemented gate; constant-denominator objectives already belong to ordinary linear or convex routes. The complete oriented numerator must be affine or the production perspective
-sum~\eqref{ratio:profit}. Each atom is matched in full, including all factors,
-children, coefficients, domains, sums and observations. Finding the first
-exponential and a matching constant is not a complete match; extra nonlinear
-children or objective remainders refuse. Bounded integers with domain $\{0,1\}$
-are recognized as binaries regardless of the reader's type name.
-
-\paragraph{Affected sets and denominator proof.}
-For the bound consumer, $A_B$ consists of the recognized objectives above with
-an affine denominator, a proved finite positive scale interval and finite
-bounds on every retained packet coordinate. Bounds come first from the declared
-box and a bounded affine propagation pass. Unsupported side rows remain in the
-original model and are omitted only from this outer packet. Carrier coordinates
-removed by their bound implication are excluded from its finite box.
-The source census gave nine candidates: \texttt{milinfract}, the four
-\texttt{csched} models, \texttt{primary}, \texttt{st\_e32},
-\texttt{ex7\_2\_2} and \texttt{super3t}. The first five have useful bound headroom. Actual \texttt{.nl} recognition refuses \texttt{ex7\_2\_2}, whose complete stored objective has an additional linear term. Both declared affected sets contain the other eight models. Their weak bounds do not justify removing a model from a structural set. Discopt recognizes \texttt{super3t} but its LP acquisition returns no usable dual; this is a tested fallback, not an imported infeasibility conclusion.
-
-The affected set is $A_B$ for both solvers. No exact-search subset is
-implemented. Both readers and discopt's public preprocessing are checked:
-\texttt{SumOverExpression} is treated as an ordinary scalar sum, so
-\texttt{primary} remains in discopt's structural set.
-
-The initial source census used twelve propagation sweeps followed by denominator
-box evaluation, not an LP denominator minimization. Thus its refusals of
-\texttt{ex8\_3\_7} and \texttt{feedtray2} do not prove that an LP positivity
-proof is impossible. An optional additional LP may minimize $D$ over the affine
-outer model; a verified lower bound from~\eqref{ratio:dual}, with its constant
-term and accepted-row allowances, certifies a stronger floor. An upper bound on
-$D$ follows analogously by minimizing $-D$. Only a complete positive certificate
-admits a newly reached model, and the structural affected list must then be
-updated. The initial implementation uses propagation; this optional extension
-is deferred until its reach is measured.
-
-Recognition, construction, LP acquisition and verification share a deterministic
-budget of eight million visits and 100000 charged simplex iterations. Source coefficient
-paths are limited to 4096 bits; the packet and emitted LP each have at most two
-million nonzeros. Twelve propagation sweeps are available only when a retained
-coordinate lacks a finite bound. The gate is class C: its total cost belongs in
-the full-set comparison. A refusal leaves the original model unchanged.
-
-\paragraph{Local gate-cost census.}
-The discopt recognizer was measured on all 1609 direct \texttt{.nl}
-imports with four one-CPU workers. It admitted exactly the eight declared
-models, with no errors. The 1601 outside-A models used $7.458$ seconds of gate
-wall time in total, or $0.01120\%$ of their recorded baseline total
-$66581.29$ seconds. There were no per-instance violations even against the
-conservative limit $\max(0.05\,t_{\rm base},0.1\mathrm{s})$. The largest local
-gates were \texttt{hadamard\_9} at $2.260$ seconds and \texttt{faclay80} at
-$0.540$ seconds. Import time is excluded and retained separately in the census.
-These local checks validate the recognition order and small-cost contract;
-they do not establish comparative solve speed.
-
-Gate wall time is sensitive to CPU sharing. A contended local sample, with the
-census and test suite sharing four pinned CPUs, used $13.634$ seconds outside A
-($0.02048\%$); \texttt{hadamard\_9} took $4.680$ seconds and exceeded the
-conservative per-instance proxy. The $7.458$-second sample uses a separate
-four-CPU allocation. Both measurements are retained. Actual cost and fairness
-remain measurements for the decision run.
-
-\paragraph{Bound action and budgets.}
-Build the normalized continuous root relaxation, preserving all supported affine
-rows and bounds and relaxing integrality. Production perspectives start with
-seventeen rational tangent anchors and permit eight LP-guided refinement rounds;
-there are at most nine root LP acquisitions. If time and count use the same
-coordinate, add both tangent coefficients into that column; assigning one over
-the other would invalidate the outer approximation. Verify the signed residual
-certificate with accepted-row allowances before using its value.
-The binding budgets are the deterministic visit and pivot counts. The ordinary
-remaining solve deadline is a safety cap shared by the entire attempt, rather
-than a fresh allowance for each LP. SCIP additionally caps that safety deadline
-at one hour. A completed earlier certificate survives a failed later refinement.
-No solve-time speedup is inferred from this local budget choice.
-
-Discopt requires the pivot-capped Rust simplex backend. If it is unavailable,
-the feature reports inapplicable and refuses safely rather than calling POUNCE with an unsupported
-iteration option. Each call reserves its full remaining pivot grant. A successful
-call refunds only its trustworthy unused count; an unsuccessful call keeps the
-full grant charged. Feature proposal calls disable the adapter's failure
-verification: a numerical failure returns immediately without an auxiliary
-HiGHS feasibility LP or uncharged ray verification. Ordinary native callers
-retain the adapter's existing default recovery. At tiny iteration caps the Rust
-backend can report one or two extra pivots; an optimal proposal exceeding its
-grant is refused, and a failed call exhausts the reserved grant.
-There are no candidate or child LPs. A failed refinement
-retains an earlier complete certificate. Every source and algebra traversal,
-including shared-expression expansion and compact affine dictionaries, pays the
-same work counter. Budget exhaustion escapes structural alternatives immediately.
-
-The current \texttt{milinfract} import consumes 7558467 of eight million visits,
-leaving about $5.5\%$ headroom. A changed representation may exhaust this limit
-and safely refuse. Exact integer comparisons for the dyadic coefficient range
-replace repeated rational comparisons without changing the certificate or visit
-count. One local paired attempt took $33.2$ seconds before this change and
-$30.9$ seconds after it; the bound was identical. This remains a substantial
-class C cost inside the affected set. In the public 60-second check, the final
-attempt took $22.5$ seconds and retained the same ceiling. These local costs
-are not a comparative solve-speed claim.
-
-A root floor more than SCIP's comparison epsilon below its cutoff cannot by
-itself prune the focus node. A valid published bound within $10^{-9}$ of the
-cutoff may let SCIP close itself even at gap limit zero. This must be tested
-inside the root event handler, including bounds at and beyond that cutoff. Its benefit
-is dual-bound progress. In \texttt{milinfract} the LP upper bound is within
-about $3.6\cdot10^{-6}$ relative of the optimum, while SCIP's baseline incumbent
-is about $1.89$ against $2.634$ and discopt has none. The remaining difficulty
-is finding and certifying a good integer solution; adding relaxed binary hull
-rows does not strengthen the root. Under the accepted-row contract,
-SCIP's imported quotient carrier alone pays at least $10^{-6}$ of allowance,
-larger than its $10^{-9}$ comparison epsilon. On the current affine target,
-SCIP's exact search would therefore add only an incumbent beyond the root bound,
-which is outside the feature scope. Discopt's earlier attempt completed this
-target using only root rounding and one fixed-integer LP, recorded as
-\texttt{root\_gap}, without improving the root bound. That is the same
-incumbent-only effect. Its first infeasible child or non-closing integral leaf
-also stopped the search, and no Farkas closure was implemented. Both solvers
-therefore retain only certified root bounds; the candidate and search code are
-removed from this feature. Discopt's
-relative gap tolerance $10^{-4}$ may also let the bound consumer finish
-\texttt{csched1} once the original incumbent and corrected floor pass its gap
-test. SCIP's \texttt{csched1} is already quick; \texttt{csched1a} is a tiny-gap
-600-second tail. Neither is a SCIP completion claim for this root bound.
-
-\paragraph{SCIP decision and publication.}
-SCIP implements only the certified root-bound consumer in the named plugin \texttt{fractional}, behind the
-default-off switch \texttt{presolving/fractional/enabled=TRUE}. Recognition and owned packets are in \texttt{src/scip/presol\_fractional.cpp}. A plugin initialization callback reads \texttt{SCIPgetOrigConss} and \texttt{SCIPgetOrigVars} before
-aggregation; no change to \texttt{scip\_solve.c} is needed. Acquire LP proposals
-through LPI/SoPlex. SCIP neither searches the affine reformulation nor transfers incumbents.
-Its declared effect is dual-bound progress on the structural affected set.
-
-Store the original-objective bound during presolve. Publish it once, on the first
-root \texttt{NODEFOCUSED} event, after asserting
-\texttt{SCIPgetStage(scip)==SCIP\_STAGE\_SOLVING} and root depth zero, using
-\texttt{SCIPupdateLocalDualbound(scip, bound)} in original objective units.
-Do not call that API from presolving or presolved stages: the inspected baseline
-converts the argument as if it were transformed-space there, reversing a
-maximization bound or shifting an offset bound. The solving-stage path converts
-original units correctly. A solve ending before that event simply does not
-publish the packet. No workaround relying on the presolve inconsistency is used.
-At that event, refuse and log a bound crossing an existing incumbent beyond
-SCIP's comparison epsilon. Publish only if it improves both SCIP's stored local
-dual bound and its domain bound (the pseudo objective). At
-\texttt{NODEFOCUSED}, the latter has not yet been copied into the node;
-comparing only the node bound would overstate activity. Compare these two bounds
-and the transformed proposal in SCIP's minimization units, while the publication
-API still receives original objective units. The activity marker reports
-\texttt{acted=1} only for that improvement; recognizing a weaker certificate
-reports \texttt{acted=0}. Both senses are tested for weaker certificates and
-incumbent crossings as well as valid cutoff publication. A separate min/max
-regression checks a stronger domain bound before its copy into the node.
-Do not confuse the primal cutoff API with a dual bound. Test both objective
-senses with nonzero original offsets and with presolve-induced offsets/scales;
-check the bound actually stored, not only final solution status. Actual solve
-restart tests cover both senses and nonzero offsets: the saved bound survives
-in original units without another recognition attempt or publication.
-The reader's fixed-variable objective-constant form is currently refused when
-it gives a second nonzero objective coordinate; actual \texttt{.nl} offset
-fixtures test that refusal. Native objective-offset forms remain supported.
-
-The existing \texttt{nlhdlr\_perspective.c} handles binary on/off implications,
-not general continuous exponential perspectives. The bound route needs no new
-nonlinear handler or conic dependency. The root publication handler tests publication at and beyond an existing
-cutoff; it does not implement an independent solved path or override SCIP's
-ordinary stopping and node-cutoff logic.
-
-\paragraph{Discopt decision and integration.}
-Discopt implements only the certified bound consumer in
-\texttt{python/discopt/\_relax/fractional\_homogenization.py}, called early from
-\texttt{solve\_model} in \texttt{solver.py}, behind the default-off switch
-\texttt{DISCOPT\_FRACTIONAL\_HOMOGENIZATION=1}. With the switch off, neither
-import the module nor inspect the model. Keep the caller's original model and
-objective evaluator. Unsupported callbacks, custom constraints or options that
-prevent source authentication refuse the route. The actual canonical native binary64 tape is authenticated before publication; a selected legacy evaluator or an unsupported tape refuses without enabling another evaluator. Use
-\texttt{solvers/lp\_backend.py} for LP proposals and directed interval residual
-verification; its word ``exact'' for a simplex backend is not this certificate.
-The decorator computes the independent floor before route selection. The
-ordinary solver receives its original options, with spent time removed only on
-an admitted model. At native return the decorator composes the certified floor
-with that result, replacing a missing or explicitly invalid native bound if
-necessary. It may certify the requested gap against the native incumbent.
-Before composition, refuse and log a bound crossing the native incumbent
-according to discopt's existing bound-inversion tolerance. Preserve the native
-result and certificate authority on refusal.
-It does not seed root cuts or enable a general solver feature, and does not
-promise earlier termination within native search. A context-local re-entry
-guard excludes sub-solves from recognition and marker output. Refusal reasons,
-including unsupported solve options, are recorded in solver statistics. Metadata
-updates retain native runtime certificate authority. If the independent bound
-grants a new gap certificate, record the caller's own gap tolerances so the
-original-point repair check rejudges that certificate under the same contract.
-The option gate currently refuses non-default options, including
-\texttt{incumbent\_time\_extension} when public preprocessing supplies it.
-All eight affected models reach the route in the benchmark profile. The
-context-local guard covers nested calls on the current thread; new threads
-do not inherit it. The declared benchmark profile uses one thread.
-
-An unrecognized model receives the exact original call and options.
-Before exact conversion, a structural objective scan refuses unsupported forms.
-For a carrier objective, find its owning row and recognize that row's complete
-ratio and denominator before parsing any other row. Check privacy separately.
-This ordering avoids exact arithmetic on irrelevant constraints. Tests compare
-switch-on and switch-off status, objective, bound, nodes, route and certification
-on unrelated linear, quadratic and integer models. Other regressions cover
-\texttt{None} objectives and missing, nonfinite or explicitly invalid native
-bounds. Diagnostic activity lines follow the existing benchmark marker option;
-ordinary CLI JSON output remains clean. Original models and objective evaluators
-remain authoritative.
-
-\paragraph{Deferred exact search.}
-The affine reformulation can be exact mathematically while a partial search
-contributes only a heuristic incumbent on the measured target. A checked point
-near $2.633899589771636$ is an incumbent, not a global proof. A future search
-would need a demonstrated improvement beyond the root certificate, complete
-live-node handling, Farkas or other verified closures, and original-point checks.
-The small prototype tree of four to nine LPs does not establish those properties.
-
-For the \texttt{csched} class, binaries enter affine side rows and the normalized
-reward is concave. Retaining their exact binary products therefore gives an exact
-mixed-integer convex formulation, after tightening the free objective carrier
-at optimum. Nonlinear reward equalities need only be hypographs when reward
-variables occur solely in the monotone objective. This could address integer
-search on \texttt{csched2} and \texttt{csched2a}; exactness does not fail there.
-Its implementation needs certified exponential-perspective handling or a
-complete outer-approximation search and original-point checks. That capability
-is deferred; these models receive the separate bound in this feature. Arbitrary
-unsupported nonlinear side rows can genuinely prevent a convex exact rewrite.
-Distinct-denominator coupling, nonlinear-denominator normalization and new
-curvature certificates remain deferred as well.
-
-\paragraph{Local implementation evidence.}
-The earlier \texttt{milinfract} completion depended on a checked heuristic point
-and the root ceiling $2.634069195913$, rather than an improved branch cover.
-That completion is not a claim for the bound-only feature. The corrected
-bound-only consumers are exercised on all eight affected public imports,
-including \texttt{primary}'s sum representation and safe missing-dual paths.
-A certified bound may close discopt's gap against its own incumbent on
-\texttt{csched1}; neither feature creates a new incumbent. Local checks establish
-activation and valid certificates, not comparative speed.
-
-In the local 60-second check, discopt returns \texttt{feasible}
-without the switch and \texttt{optimal} with it on \texttt{csched1}. Both arms
-have the same native objective, about $-30639.257845$. The independently
-certified floor is at least $-30641.09753$, meeting the requested relative gap
-$10^{-4}$. Bound composition closes this gap; no feature-generated incumbent
-contributes to that completion.
-
-\paragraph{Regression contract.}
-Exercise both accepted one-sided carrier directions and refusal of each opposite
-direction, nonpositive carrier objective coefficients, finite carrier observations,
-quotient versus product-equality debts, whole-term rejection of extra nonlinear
-children, and both division encodings. Compare actual \texttt{.nl} imports in
-both solvers on the proposed set. Include numerator and outside-objective offsets,
-denominator zero/sign changes, accepted-row-dependent positivity, small scale
-bounds and bounded-integer expansions with negative endpoints. Check the binary
-projection theorem and the accepted integer neighborhoods in the root box.
-
-Test solving-stage SCIP publication for maximization with a nonzero offset and
-minimization with an offset, and assert no presolve publication. Exercise source
-bound violations hidden by scaling, equality/one-sided carrier implications, three-outcome refusal, signed tangent-coordinate
-debt, wrong-sign multipliers, stationarity residuals, and interruption during a
-root proof. A numerical LP status cannot replace the dual certificate. Test
-shared time/count coordinates, accumulating both tangent coefficients in one
-column. Test propagation versus optional LP positivity
-separately. Run off-state identity, activity markers and the protocol's solver
-checks before any comparative run. The production-consumer regressions exercise
-these contracts; an algebra-only carrier script does not test integration. A
-new transformed SCIP problem clears cached certificates even when the switch
-is off, preventing publication from a previous problem.
+The method returns a proved bound on the objective (a floor in minimization, a ceiling
+in maximization) that covers the points accepted by the covered checks named above, or
+nothing. It never
+returns a feasible point, an optimum or an infeasibility proof. The bound is computed
+once, on the continuous relaxation: affine rows and bounds that the recognition
+supports are kept in scaled form, integrality is relaxed, unsupported side rows are
+omitted, and production terms are replaced by tangents. The auxiliary LP has the
+supported rows and columns of the continuous relaxation, one normalization row, one
+scale column, and for each production term one reward column with its tangent rows.

@@ -1,276 +1,75 @@
-\section{What the method does and why it should help}
-
-Several points must occupy different candidate regions, and the objective sums
-weighted coordinate distances between every pair of points. Relaxing each
-point's region choice separately allows all points to coincide. Even an exact
-convex hull for each individual choice can therefore have objective zero.
-Exclusivity contains information that these individual hulls lose.
-
-The proposed feature first bounds the distance between every two regions. It
-searches occupied region sets, then strengthens promising sets by a joint convex
-certificate. A joint certificate pays for each point's movement once, whereas
-separately minimized pair distances let that point move differently for every
-partner. SCIP uses only the cheap pair-floor stage for dual-bound progress. A tolerance-paid
-root bound cannot prune or finish its zero-gap solves, so no conic leaf work,
-completion or speed gain is planned there. Discopt may refine its floor with
-joint certificates within the remaining budget. Both implementations publish
-progress only and leave completion to the ordinary solver.
-This is one new topic: pair floors, joint floors and convex leaf certification
-are stages of one method, with one switch in each solver.
-
-The initial implementation should target proved dual progress in both solvers.
-Feature completions are outside this implementation. An exact-model leaf certificate can
-exclude points accepted within feasibility tolerance. The design below enlarges
-regions and weakens objective floors before publication. It does not infer an
-exact finish from a percentage of a reference objective.
-
-\section{Structure and affected set}
+\subsection{Model class}
 
 Let $n\ge2$ objects have positions $x_i\in\mathbb R^d$, assignment binaries
 $y_{ia}$, and candidate regions indexed by $a\in\mathcal K$. The source rows imply
-\[
+\begin{equation}\label{exclusive-region-points:eq:assign}
  \sum_a y_{ia}=1,\qquad \sum_i y_{ia}\le1,\qquad
- y_{ia}=1\Longrightarrow x_i\in C_a.
-\]
+ y_{ia}=1\Longrightarrow x_i\in C_a,
+\end{equation}
+so each object occupies one region and each region holds at most one object.
 The objective, normalized for minimization, is
-\[
+\begin{equation}\label{exclusive-region-points:eq:objective}
  f=b+\sum_{i<j}\sum_k w_k t_{ijk},\qquad
  t_{ijk}\ge x_{ik}-x_{jk},\quad t_{ijk}\ge x_{jk}-x_{ik},
  \qquad w_k>0.
-\]
-Every carrier belongs to exactly one pair and coordinate. Every pair has the
-same coordinate weights. Bounds on additional objective terms can be included
-in $b$, but the first implementation refuses such terms. It also refuses
-maximization, pair-dependent weights, shared or missing carriers, nonunit
-capacities, unsupported domains and expressions, and nonfinite certificate data.
+\end{equation}
+Every carrier $t_{ijk}$ belongs to exactly one pair and coordinate, and every pair has the
+same coordinate weights. Write $\phi(u)=\sum_k w_k|u_k|$, so that
+$f\ge b+\sum_{i<j}\phi(x_i-x_j)$. The weight vector $w$ defines the dual box
+$\{s:|s_k|\le w_k\}$, and $\phi(u)=\max\{s^{\mathsf T}u:|s_k|\le w_k\}$.
 
-The first recognizer supports Euclidean balls, finite position boxes, and
-complete grids written in either of the following forms. Coefficients are read
-from expressions, without using names, dimensions or recorded objective values.
-\begin{enumerate}
-\item Big-$M$: $\|x_i-c_a\|_2^2+M_{ia}y_{ia}\le r_a^2+M_{ia}$,
-$M_{ia}\ge0$. Expanded diagonal quadratics are completed exactly and enclosed
-outward; unequal quadratic coefficients refuse this first version.
-\item Hull copies: $x_i=\sum_a v_{ia}$, finite two-sided links
-$L_{iak}y_{ia}\le v_{iak}\le U_{iak}y_{ia}$, and
-\[
- t(y)(\|v_{ia}/t(y)-c_a\|_2^2-r_a^2)+E_{ia}y_{ia}\le E_{ia},
- \qquad t(y)=\alpha+\beta y.
-\]
-Require $\alpha>0$ and a positive denominator over the full tolerated binary
-interval. Read the actual stored $\alpha,\beta,E$; do not substitute
-$t(1)=1$ or $E=\alpha(\|c\|^2-r^2)$ merely because these were intended.
-A copy bound may provide a link side, with its own bound allowance.
-The discopt adapter requires one representation per object. Every hull
-aggregation must contain exactly one recognized private copy for each region,
-with its selector links proved; an extra summand is never presumed off.
-It proves the complete normalized row has the exact identity
-\[
- F=\lambda\bigl[t(y)(\|v/t(y)-c\|_2^2-r^2)+E(y-1)\bigr],
- \qquad \lambda>0.
-\]
-To check this, replace the discovered perspective product by an independent
-formal variable and expand the whole row. Only an affine combination of that
-variable and its selector is admitted. The product coefficient must be strictly
-positive and is multiplied by the inner completed-square coefficient to obtain
-$\lambda$; the selector and constant terms must be opposite. Divide every source
-row allowance by this full $\lambda$ before using the displayed geometric
-formulas. Symbolic derivative scales multiply by the same $\lambda$, and floating
-value and derivative error still come from the original complete expression.
-Negation, nonlinear enclosing contexts and unproved residual terms refuse.
-The inner proof assigns a distinct formal coordinate to each $v_k/t(y)$,
-separate from every source column. A bare variable in that body refuses,
-including a copy appearing both inside and outside its ratio. Only after proving
-the completed-square identity are the formal coordinates mapped back to their
-private copies. Thus a term such as $v_k-v_k/t(y)$ cannot disappear by conflation.
-\end{enumerate}
-For lower bounds, object-specific implied regions may be replaced by a common
-outer region $C_a$ containing their union. A box used for that region must likewise
-contain every object's implied position box (or be omitted). Additional source rows may be ignored
-for a bound. This implementation constructs no candidates, so it needs no
-interchangeability or canonical-labeling assumption.
-No probing-derived exclusion is used.
+Each region $C_a$ is a Euclidean ball $\{x:\|x-c_a\|_2\le r_a\}$, possibly intersected
+with a coordinate box $B_a=[\ell_a,u_a]$. When the regions implied for different objects
+differ, the method uses one common outer region $C_a$ that contains all of them; a box used
+for that region likewise contains every object's implied position box, or is omitted.
+Additional source rows, such as the ordering rows of the test models, are ignored: dropping
+rows only enlarges the relaxation, so every bound below stays valid. In MINLPLib the class
+is the \texttt{p\_ball} family: $p$ points placed in $p$ of $b$ unit balls in $d$
+dimensions, each instance in a big-$M$ form (suffix \texttt{\_m}) and in a hull form with a
+perspective row for every disjunct (suffix \texttt{\_h}).
 
-The mathematical affected set $A$ consists of structural matches with at least
-one positive pair certificate; resource exhaustion is recorded separately from
-absence of structure. The independent census of all 1609 full-set OSiL files
-found 26 assignment-and-epigraph matches. All are the 13 big-$M$/hull pairs of
-\texttt{p\_ball}; auditing their other rows confirms the supported ball, copy,
-box and chain structure. Forty-five files exceed the conservative 20000-variable
-or row capture budget and are recorded as resource refusals. The other 1538
-files fail this conservative syntactic screen. It requires literal unit
-coefficients and every binary to belong to the grid; scaled rows and a qualifying
-subgrid among other binaries are outside this census. These rejections do not
-prove absence from the broader mathematical class. Every full-set entry has a recorded screen outcome, with no missing file or
-unexplained parse failure. The submitted affected lists each contain these 26
-original-structure candidates. Native presolved recognition and resource
-refusals are recorded separately from this structural declaration.
+\subsection{Why the ordinary relaxation is weak}
 
-\section{Current headroom}
+Take two objects on a line and two unit balls centered at $0$ and $10$. Every feasible
+assignment puts the objects at distance at least $8$. With $y_{11}=y_{12}=y_{21}=y_{22}=1/2$,
+each object's choice is relaxed to the average of a point in each ball, and both objects can
+sit at $5$, so the relaxation has objective zero. The same averaging works in general.
 
-The current frozen references and the measured main arms leave substantial
-headroom on the same structural set. The table counts bounds of magnitude below
-$10^{-9}$ as zero. None of SCIP's unfinished rows has a gap below
-$10^{-4}$, so its unfinished count is not an artifact of a stricter gap setting.
+\begin{proposition}\label{exclusive-region-points:prop:zero}
+Let $|\mathcal K|\ge n$ and let every $C_a$ be nonempty. Consider a relaxation that
+consists of the assignment and capacity rows of \eqref{exclusive-region-points:eq:assign},
+the epigraph rows of \eqref{exclusive-region-points:eq:objective}, for each object $i$ a
+convex set $P_i$, in $(x_i,y_i)$ and auxiliary variables private to object $i$, whose
+projection onto $(x_i,y_i)$ contains the convex hull of
+$\{(x,e_a):a\in\mathcal K,\ x\in C_a\}$, and any further rows that hold at every point with
+$x_1=\dots=x_n$ and $y_1=\dots=y_n$, such as the ordering rows of the test models. This
+relaxation contains a point with all $t_{ijk}=0$ and objective $b$.
+\end{proposition}
 
-% Generated from headroom-summary.json by the phase-1 evidence script.
-\begingroup\small\setlength{\tabcolsep}{4pt}
-\begin{center}
-\begin{tabular}{llrrrr}
-Solver/state & Limit & Unfinished & Zero bound & No incumbent & Finished seconds\\
-\hline
-SCIP baseline & 60 s & 16 & 15 & 1 & 199.81\\
-SCIP baseline & 600 s & 9 & 7 & 0 & 1602.04\\
-SCIP main & 60 s & 16 & 15 & 1 & 205.13\\
-Discopt baseline & 60 s & 24 & 22 & 7 & 64.78\\
-Discopt baseline & 600 s & 20 & 19 & 3 & 479.59\\
-Discopt main & 60 s & 24 & 22 & 7 & 66.08\\
-\end{tabular}
-\end{center}
-\endgroup
+\begin{proof}
+Choose $n$ distinct regions $a_1,\dots,a_n$ and points $p_j\in C_{a_j}$, and put every
+object's assignment at the uniform average, $y_{ia_j}=1/n$. Each row sums to one, each
+chosen column sums to one and the others to zero, so the assignment and capacity rows hold.
+For each object, the average of the pairs $(p_j,e_{a_j})$ lies in the hull of its own
+choice, so every object can take the same position $\frac1n\sum_jp_j$. Then every distance
+carrier can be zero.
+\end{proof}
 
-At 60 seconds the completion ceiling is 16 SCIP and 24 discopt instances.
-These are opportunities, not predicted completions. At 600 seconds the ceiling
-is nine and twenty. Main provides no completion improvement on these targets.
-The deliverable cheap-stage projection is material dual progress on 16 of 16
-unfinished SCIP instances and 20 of 24 unfinished discopt instances. These are
-conditional on native recognition, audited allowances and the bounded floor cost;
-they do not count completions.
-The ten finished SCIP instances consume about 200 seconds in total; discopt
-finishes only two at 60 seconds. Any extra work must be tested on these finished
-instances, particularly the SCIP model that currently takes about 55 seconds.
-
-The reported 95--100 percent floors are not a current tolerance-safe measurement.
-The geometric optimum, certificate convergence, tolerance allowances and time
-to reach that certificate are separate questions. The convex diagnostic below
-addresses geometry and leaf proposals; it does not certify native runtime gains.
-
-\subsection{Independent geometric and tolerance screen}
-
-An independent convex diagnostic enumerated the sets below a fixed work
-threshold just above each reference value and proposed leaf multipliers using
-Clarabel. This backend is a research tool, not an implementation dependency.
-The threshold controls enumeration only; omitted subtrees retain their pair
-floor. Proposed multipliers were re-evaluated with exact dyadic arithmetic on
-the nominal unit radii and nominal boxes, rather than completed stored radii, and
-128-bit dyadic square-root enclosures. The subset search uses integer lower
-costs, so its coverage tests do not depend on floating addition.
-The resulting joint bounds on the nominal unit-ball/box relaxation agree
-with reference values to within $10^{-7}$ in these diagnostics. This establishes
-geometric headroom, not a native feasibility or runtime result.
-
-For a conservative tolerance screen, let $\Delta$ bound every radius increase
-and let $e$ bound the Euclidean distance from an expanded box to its original
-box. Every center in these data lies inside its original box. A point in an
-expanded ball/box can first be pulled radially to the original ball, moving at
-most $\Delta$, then clamped to the original box, moving at most $e$. Clamping
-cannot increase distance to its center. Each point belongs to $n-1$ pairs,
-so transferring a nominal global floor to the expanded relaxation loses at most
-$n(n-1)\|w\|_2(\Delta+e)+E_f$. This uniform estimate is deliberately looser
-than evaluating the enlarged support functions at each leaf.
-
-% Generated from probe.json and tolerance-screen.json by write_probe_table.py.
-\begin{center}
-\begin{tabular}{lrrrrr}
-Data set & Pair floor & Nominal joint & Leaves & SCIP (\%) & Discopt (\%)\\
-\hline
-\texttt{10b\_5p\_2d} & 14.6689 & 18.7186 & 2 & 99.97 & 99.32\\
-\texttt{10b\_5p\_3d} & 36.3220 & 44.0042 & 2 & 99.98 & 99.57\\
-\texttt{10b\_5p\_4d} & 60.0852 & 71.3719 & 8 & 99.99 & 99.64\\
-\texttt{10b\_7p\_3d} & 87.6539 & 109.8032 & 40 & 99.99 & 99.64\\
-\texttt{15b\_5p\_2d} & 4.2474 & 6.5999 & 6 & 99.89 & 97.46\\
-\texttt{20b\_5p\_2d} & 1.0304 & 2.4372 & 1 & 99.62 & 91.51\\
-\texttt{20b\_5p\_3d} & 11.8365 & 19.7365 & 16 & 99.93 & 98.42\\
-\texttt{30b\_10p\_2d} & 21.6198 & 41.9340 & 194 & 99.85 & 96.91\\
-\texttt{30b\_5p\_2d} & 0.0520 & 0.2916 & 2 & 95.33 & 1.41\\
-\texttt{30b\_5p\_3d} & 3.2783 & 8.2183 & 3 & 99.75 & 94.77\\
-\texttt{30b\_7p\_2d} & 5.2485 & 13.9338 & 45 & 99.79 & 95.67\\
-\texttt{40b\_5p\_3d} & 5.1561 & 9.7772 & 18 & 99.72 & 94.36\\
-\texttt{40b\_5p\_4d} & 21.6901 & 30.1327 & 23 & 99.88 & 97.56\\
-\end{tabular}
-\end{center}
-
-The percentage columns are the worse of the big-$M$ and hull forms, after
-the uniform transfer loss. The stored-data completion error is below the
-screen's $10^{-7}$ cushion; implementation reads and encloses every stored radius,
-box, weight and perspective constant. The joint columns show full-work geometric
-headroom, not the SCIP implementation or an in-budget guarantee. They use the source acceptance formulas in the numerical contract,
-sector-bounded hull derivatives, expanded boxes and an arithmetic cushion.
-They are static projected floors; native-reader acceptance and publication
-checks remain required. The conservative screen supports material progress on
-23 of 24 unfinished discopt instances at 60 seconds if all the relevant joint
-certificates are reached within budget. The SCIP joint column is diagnostic only. The remaining discopt hull case
-has a projected floor of only about 0.0041 and does not meet the material-progress
-threshold. Thus a uniform 95--100 percent claim is unwarranted.
-
-Twelve diagnostic cases use at most about 3.4 seconds of leaf-proposal work;
-the ten-point case uses about 17--24 seconds for 194 leaves across the
-two diagnostics. These local backend
-times exclude part of capture and pair-search work and support no solver
-speed claim. They exceed the proposed budget on the largest case. Raw numerical
-candidate objectives can even lie below independently evaluated dual values
-by about $2\times10^{-8}$ because candidates are slightly infeasible. Such
-candidate values are not primal certificates. Better certificates can raise
-floors, but these diagnostics do not establish discopt's relative-gap finish.
-SCIP will not run the joint or conic stages. The exact-bound exception in the
-protocol would require a proved optimum with an exactly feasible, natively
-checked witness; that exception is not planned here.
-
-\paragraph{Cheap-stage deliverable.}
-% Generated from cheap-screen.json.
-\begin{center}
-\begin{tabular}{lrr}
-Data set & SCIP pair (\%) & Discopt pair (\%)\\
-\hline
-\texttt{10b\_5p\_2d} & 78.34 & 77.69\\
-\texttt{10b\_5p\_3d} & 82.53 & 82.11\\
-\texttt{10b\_5p\_4d} & 84.17 & 83.83\\
-\texttt{10b\_7p\_3d} & 79.81 & 79.47\\
-\texttt{15b\_5p\_2d} & 64.25 & 61.82\\
-\texttt{20b\_5p\_2d} & 41.90 & 33.78\\
-\texttt{20b\_5p\_3d} & 59.90 & 58.39\\
-\texttt{30b\_10p\_2d} & 51.41 & 48.47\\
-\texttt{30b\_5p\_2d} & 13.18 & 0.00\\
-\texttt{30b\_5p\_3d} & 39.64 & 34.66\\
-\texttt{30b\_7p\_2d} & 37.46 & 33.33\\
-\texttt{40b\_5p\_3d} & 52.46 & 47.10\\
-\texttt{40b\_5p\_4d} & 71.86 & 69.54\\
-\end{tabular}
-\end{center}
-These worst-of-form pair projections give 16/16 and 20/24 material improvements
-on unfinished SCIP and discopt respectively, using the current baseline rows.
-The four discopt exceptions are \texttt{15b\_5p\_2d\_m},
-\texttt{20b\_5p\_2d\_m}, and both forms of \texttt{30b\_5p\_2d}.
-The first two already have better ordinary bounds. Full joint work can add
-three potential material improvements, giving 23/24 rather than 24/24 under
-the chosen acceptance union. In-budget refinement is measured in phase 2;
-the 194-leaf joint row above exceeds budget. Its bankable pair projection
-is about 21.6 before allowances, or 52\% of the nominal value.
-
-\section{Mathematics}
-
-Write $\phi(u)=\sum_k w_k|u_k|$. All certificates below use outer sets and
-outward arithmetic. A solver status or a numerical minimizer is never itself a
-lower-bound certificate.
-
-\paragraph{Native componentwise check.}
-The implemented discopt allowance evaluates each stored component separately,
-instead of charging the uniform geometric transfer loss in the preceding
-screen. It retains the same raw/snapped acceptance union and all binary terms.
-Against the recorded current 60-second baseline, its banked cheap bounds project
-material progress on 22 of 24 unfinished cases; the two exceptions are
-\texttt{15b\_5p\_2d\_m} and \texttt{20b\_5p\_2d\_m}. The budgeted joint
-refinement projects progress on all 24. In particular, the hull
-\texttt{30b\_5p\_2d\_h} has cheap/joint bounds about 0.0322/0.0537.
-A complete local 60-second on/off comparison publishes stronger bounds on all
-24 unfinished cases and preserves the two existing finishes. No publication
-contradiction occurs. The comparison's maximum feature marker is reported once
-in the local implementation checks below.
-These are local correctness/activation checks, not a server decision or a
-completion claim. The conservative 20/24 cheap-stage and 23/24 full-work screen
-remains a separate calculation with looser uniform losses.
+With valid big-$M$ constants, the big-$M$ relaxation of each choice contains its hull, and
+so does the exact perspective form. The stored hull rows of the test models have small
+positive residuals at the unselected copies (Appendix~\ref{app:exclusive-region-points}),
+so the proposition applies to their exact perspective form; in the base arms of both
+solvers the measured root bound is zero on these models as well. The proposition covers
+both forms and every formulation that strengthens one object's choice at a time:
+exclusivity across objects is the information that these relaxations lose, and only rows
+that couple the choices of different objects raise the root relaxation bound.
+Representation changes can still improve the nonlinear work at the nodes.
 
 \subsection{Pair and joint certificates}
+
+A lower bound on the distance between two regions follows from linear functions in the
+dual box. Let $H_a$ be any upper bound on the support function of $C_a$,
+$H_a(s)\ge\sup_{x\in C_a}s^{\mathsf T}x$.
 
 \begin{proposition}\label{exclusive-region-points:dual}
 For any compact sets $C_a,C_b$, support upper bounds $H_a(s)\ge
@@ -293,581 +92,217 @@ linear term. Its minimum is at least $-H_a(-g_a)$. The pair case is the same
 argument, and distances are nonnegative.
 \end{proof}
 
+We call $\delta_{ab}$ a \emph{pair floor} and $J_S$ a \emph{joint floor}. The pair floor is
+a certified lower estimate of a feasible value of the support-function dual of the distance
+between two convex sets~\cite[Section~8.2.3]{boyd2004convex}, for the weighted $L_1$ norm, whose dual unit ball
+is the box $|s_k|\le w_k$. The joint floor bounds a problem in which each region of $S$ has
+one position for all its pairs, whereas separately minimized pair distances let a region's
+position differ for every partner.
+
 For balls, $H_a(s)=c_a^Ts+r_a\|s\|_2$. The exact weighted pair minimum has
 \[
  s_k=\operatorname{sign}(c_{ak}-c_{bk})
        \min\{w_k,|c_{ak}-c_{bk}|/\tau\},
- \quad \sum_k\min\{|c_{ak}-c_{bk}|,\tau w_k\}^2=(r_a+r_b)^2
+ \quad \sum_k\min\{|c_{ak}-c_{bk}|,\tau w_k\}^2=(r_a+r_b)^2.
 \]
 For $r_a+r_b=0$, take $s_k=w_k\operatorname{sign}(c_{ak}-c_{bk})$
 directly. For positive radius sum, use this equation exactly when
 $\|c_a-c_b\|_2>r_a+r_b$; otherwise take $s=0$ and pair floor zero. To derive this, clip the displacement
 towards the center difference to its coordinate intervals and maximize the saved
 weighted distance over a Euclidean ball. A Lagrange multiplier gives displacement
-$\min\{|c_{ak}-c_{bk}|,\tau w_k\}$ in each coordinate. The initial gate requires
-all coordinate weights to be positive. The formula proposes $s$ only: clip it inward and evaluate
-the support certificate, rather than trusting a computed root for $\tau$.
+$\min\{|c_{ak}-c_{bk}|,\tau w_k\}$ in each coordinate. All coordinate weights are
+positive. The formula proposes $s$ only: clip it inward and evaluate
+the support certificate; the computed root for $\tau$ is not itself a certificate.
 
-Let $F(S)=\sum_{a<b\in S}\delta_{ab}$. Use $s_{ab}=0$ when a proposed pair certificate is negative. Starting $s$ from these pair certificates gives
+Let $F(S)=\sum_{a<b\in S}\delta_{ab}$. Use $s_{ab}=0$ when a proposed pair certificate is
+negative. Starting $s$ from these pair certificates gives
 $J_S(s)\ge F(S)$ for exact support functions (or suitable sublinear
 majorants), by subadditivity. Arbitrary pointwise support upper bounds need not
-have this dominance property, although both bounds remain valid;
-use $\max\{F(S),J_S(s)\}$ in code. Projected ascent proposes better multipliers.
-Every iterate is independently valid. With exact support functions and nonempty compact convex $C_a$, maximizing $J$
-equals the convex leaf optimum: $\phi$ is the maximum of $s^Tu$ over a compact box,
-and minimax exchanges the minimum and maximum of this bilinear function over
-compact convex sets. Tightness is useful but unnecessary for validity.
+have this dominance property, although both bounds remain valid, so the method uses
+$\max\{F(S),J_S(s)\}$. Projected ascent proposes better multipliers.
+Every iterate is independently valid. With exact support functions and nonempty compact
+convex $C_a$, the maximum of $J_S$ over the multipliers equals the convex optimum of the
+subset $S$: $\phi$ is the maximum of $s^Tu$ over a compact box, and Sion's minimax
+theorem~\cite[Theorem~3.4]{sion1958general} exchanges the minimum and maximum of this
+bilinear function over compact convex sets. A bounded number of proposed multipliers gives a
+lower bound that can stay below this optimum. Tightness is useful but
+unnecessary for validity.
 
 A position box $B_a$ can strengthen the certificate without a new support oracle.
 For arbitrary $\mu_a$, and $C_a=R_a\cap B_a$ with $R_a$ a ball, use
-\[
+\begin{equation}\label{exclusive-region-points:eq:box}
  D_S(s,\mu)=\sum_a\left[c_a^T(g_a-\mu_a)
        -r_a\|g_a-\mu_a\|_2
        +\sum_k\min\{\mu_{ak}\ell_{ak},\mu_{ak}u_{ak}\}\right].
-\]
+\end{equation}
 Indeed $g_a^Tx=(g_a-\mu_a)^Tx+\mu_a^Tx$ is at least the sum of its minima
 on the ball and box separately. No multiplier sign or stationarity condition is
-needed. A convex solver may propose $s,\mu$ and candidate positions; only the
+needed. A convex solver or a first-order method may propose $s,\mu$; only the
 formula, evaluated with directed enclosures, certifies its lower bound.
-De-selected big-$M$ rows may be dropped for bounds because this enlarges leaves;
-they are always retained in the original candidate check.
+The big-$M$ rows of unselected regions may be dropped for bounds because this enlarges
+the relaxation of each subset.
 
-\subsection{Occupied sets and complete search}
+\subsection{The floor over occupied sets}
 
-Every feasible integral assignment is injective. Its occupied image $S$ has
-size $n$, and its objective is at least $b+F(S)$ and $b+D_S(s,\mu)$.
-Thus minimizing these floors over all $n$-subsets gives a global lower bound.
+\begin{theorem}\label{exclusive-region-points:thm:floor}
+Let $\delta_{ab}$ be pair floors and, for every $n$-subset $S\subseteq\mathcal K$, let
+$L_S\ge F(S)$ be a valid lower bound on $\min_{x_a\in C_a}\sum_{a<b\in S}\phi(x_a-x_b)$,
+for example $\max\{F(S),J_S(s),D_S(s,\mu)\}$. Every feasible point
+of \eqref{exclusive-region-points:eq:assign}--\eqref{exclusive-region-points:eq:objective}
+satisfies
+\[
+ f\ \ge\ b+\min_{|S|=n}L_S\ \ge\ b+\min_{|S|=n}F(S).
+\]
+\end{theorem}
+
+\begin{proof}
+The epigraph rows and $w_k>0$ give $f\ge b+\sum_{i<j}\phi(x_i-x_j)$. Every feasible
+integral assignment is injective, so its occupied image $S$ has size $n$, and object $i$
+lies in the region $a(i)$ it occupies. Since $\phi$ is symmetric,
+$\sum_{i<j}\phi(x_i-x_j)$ is the sum of $\phi$ over the pairs of occupied regions,
+evaluated at points of those regions, which is at least $L_S$; the minimum exists because
+the regions are compact.
+\end{proof}
+
 This inequality needs no symmetry assumption: ignoring sorting rows or other
-constraints only enlarges the relaxation. Interchangeability is needed only to
-claim that one solved leaf replaces every labeling or to construct a labeling
-by sorting the objects. No such reduction is used in the initial version.
+constraints only enlarges the relaxation. Interchangeability of the objects would be
+needed only to replace every labeling by one solved subset or to construct a labeling
+by sorting the objects; the method does neither.
 
-Enumerate subsets in increasing index order, without duplicate images. A node
-contains selected set $T$ and eligible remainder $R$, and needs $m=n-|T|$
-more regions. For each $a\in R$, define
+The minimum over $n$-subsets is computed by a best-first branch and bound over subsets.
+A node contains a selected set $T$ and an eligible remainder $R$, ordered by region index,
+and needs $m=n-|T|$ more regions. For each $a\in R$, define
 \[
  A_a=\sum_{b\in T}\delta_{ab},\qquad
  q_a=A_a+\tfrac12\operatorname{sumSmallest}_{m-1}
-                    \{\delta_{ab}:b\in R\setminus\{a\}\}.
+                    \{\delta_{ab}:b\in R\setminus\{a\}\},
 \]
-If $m=0$, evaluate the complete leaf. If $|R|<m$, the subtree is empty. Otherwise
+where $\operatorname{sumSmallest}_m$ is the sum of the $m$ smallest elements.
+
+\begin{lemma}\label{exclusive-region-points:lem:completion}
+If $m=0$, the node is the leaf $T$. If $|R|<m$, the subtree is empty. Otherwise
 \[
  K(T,R)=F(T)+\operatorname{sumSmallest}_m\{q_a:a\in R\}
 \]
-is a completion lower bound. For any completion $W\subseteq R$, each chosen
+is at most $F(T\cup W)$ for every completion $W\subseteq R$ with $|W|=m$.
+\end{lemma}
+
+\begin{proof}
+For any completion $W$, each chosen
 region's internal partners cost at least its $m-1$ smallest eligible distances.
 Summing $A_a$ counts selected-to-free edges once and the half-sums count each
 free-to-free edge once. Minimizing over $m$ choices proves the bound.
+\end{proof}
 
-Maintain a disjoint cover of all subsets: evaluated leaves, the open frontier,
-the entry currently being processed, and pruned subtrees. A leaf's record is its
-best certified floor; a subtree's record is its completion floor. The minimum
-record over this cover, plus $b$, is always a valid global bound. Expansion
-replaces one entry by its children; stopping midway must retain the old entry
-until all children are installed. A pruned subtree retains its floor in the
-cover, or in the running minimum of discarded floors. Empty collections have minimum $+\infty$ mathematically. The publication
-gate requires at least $n$ nonempty candidate regions and a nonempty finite
-cover; otherwise it refuses rather than claim infeasibility. No infinite floor
-is published. Never publish only the smallest open key while ignoring
-evaluated leaves or the entry in progress.
+The search takes the pair floors rounded down to integer multiples of $2^{-40}$, so that
+all keys are exact integer multiples of $2^{-41}$, and an optional leaf certificate $L_S$.
+The record of a leaf is $\max\{F(T),L_T\}$, or $F(T)$ without a certificate, rounded down
+to a multiple of $2^{-41}$.
+\begin{enumerate}
+\item Put the root $(\emptyset,\mathcal K)$ in the open set with key $K(\emptyset,\mathcal K)$,
+and set $\beta^*=+\infty$.
+\item While the open set is nonempty and the work limits allow: if its smallest key is at
+least $\beta^*$, stop. Otherwise remove the entry with the smallest key. If it is a leaf
+$T$, set $\beta^*$ to the smaller of $\beta^*$ and the record of $T$. Otherwise, if its children
+would exceed the frontier limit, stop with the entry still in progress; else add the
+children $(T\cup\{r_i\},\{r_{i+1},\dots\})$ for each eligible $r_i$ that leaves at least
+$m-1$ eligible regions after it, each with its key $K$.
+\item Return the minimum of $\beta^*$, the smallest open key and the key of the entry in
+progress.
+\end{enumerate}
+The open entries, the evaluated leaves and the entry in progress cover all $n$-subsets, and
+each carries a valid lower bound on the records below it. While children are being
+installed, the entry in progress keeps its key, so the cover may overlap but never has a
+hole, and an interrupted insertion still leaves a valid bound. The returned value is a lower
+bound on the minimum leaf record whenever the search stops, and equals that minimum when
+the search stops because the smallest key reaches $\beta^*$ or the open set is empty. The method requires at
+least $n$ nonempty candidate regions and a nonempty finite cover; otherwise it refuses
+rather than claim infeasibility, and it never publishes an infinite floor or only the
+smallest open key while ignoring evaluated leaves or the entry in progress.
 
-A candidate objective may order work or set a threshold, even before feasibility
-is known, provided pruned coverage remains recorded. It cannot justify deleting
-regions, assignment edges, or a surviving leaf. This eliminates the subtle
-incumbent-replacement and restart-cache defects in the earlier fixing proposals.
-The initial feature has no local fixing, survivor cache, strong dual reduction,
-restart, or tolerance-adjusted optimality claim.
+Neither implementation prunes with an incumbent. A candidate objective may order work or
+set a threshold, even before feasibility is known, provided pruned subtrees keep their
+floors in the cover. It cannot justify deleting regions, assignment edges, or a surviving
+leaf.
 
-\subsection{A zero relaxation is compatible with a positive floor}
+\subsection{Strength of the floors on the test models}
 
-Choose $n$ admissible regions and put every object's assignment at their uniform
-average. At most one object per region holds because each column sums to one.
-The average of the corresponding feasible position/assignment pairs is in every
-individual disjunction's convex hull. Every object then has the same position,
-and every distance carrier can be zero. Any strengthening of one object's hull
-alone still contains this point. This explains the overlap with on/off hull
-forms: representation changes can improve nonlinear work, but coupling choices
-through exclusivity supplies different information. The averaging argument
-requires the sampled points to satisfy the individual boxes and disjunctions;
-it is not a statement about arbitrary big-$M$ constants.
+Table~\ref{exclusive-region-points:tab:floors} compares, for each size of the family, the
+pair floor $\min_SF(S)$ with the joint floor obtained by evaluating the subsets with
+convex leaf certificates, on the nominal unit balls and boxes, without tolerance
+allowances or time budgets. In this diagnostic the subsets whose completion bound lay below a
+fixed threshold just above each reference value were enumerated, leaf multipliers were proposed by a conic
+solver, and the proposed multipliers were re-evaluated with exact dyadic arithmetic and
+128-bit dyadic square-root enclosures on the nominal radii and boxes. The threshold
+controls enumeration only; omitted subtrees retain their pair floor. The joint floors agree
+with the best known objective values in MINLPLib to within $10^{-7}$, so on the nominal
+models the joint floor closes the gap. The pair floor alone reaches 18\% to 84\% of the
+joint value.
 
-\section{Numerical contract}
+\begin{table}[ht]
+\centering
+\caption{Pair and joint floors on the nominal \texttt{p\_ball} models: the minimum over
+occupied sets of the summed pair floors, the joint floor from convex leaf certificates,
+and the number of leaves the joint search evaluated. The joint floor equals the best known
+objective value to within $10^{-7}$.}
+\label{exclusive-region-points:tab:floors}
+\begin{tabular}{lrrr}
+\toprule
+Size & Pair floor & Joint floor & Leaves\\
+\midrule
+\texttt{10b\_5p\_2d} & 14.6689 & 18.7186 & 2\\
+\texttt{10b\_5p\_3d} & 36.3220 & 44.0042 & 2\\
+\texttt{10b\_5p\_4d} & 60.0852 & 71.3719 & 8\\
+\texttt{10b\_7p\_3d} & 87.6539 & 109.8032 & 40\\
+\texttt{15b\_5p\_2d} & 4.2474 & 6.5999 & 6\\
+\texttt{20b\_5p\_2d} & 1.0304 & 2.4372 & 1\\
+\texttt{20b\_5p\_3d} & 11.8365 & 19.7365 & 16\\
+\texttt{30b\_10p\_2d} & 21.6198 & 41.9340 & 194\\
+\texttt{30b\_5p\_2d} & 0.0520 & 0.2916 & 2\\
+\texttt{30b\_5p\_3d} & 3.2783 & 8.2183 & 3\\
+\texttt{30b\_7p\_2d} & 5.2485 & 13.9338 & 45\\
+\texttt{40b\_5p\_3d} & 5.1561 & 9.7772 & 18\\
+\texttt{40b\_5p\_4d} & 21.6901 & 30.1327 & 23\\
+\bottomrule
+\end{tabular}
+\end{table}
 
-\subsection{The relaxation must contain tolerance-accepted source points}
+\subsection{What the method returns}
 
-Fix a source-row allowance $\nu_r$ and bound allowance $e_j$ that dominate the
-solver's original feasibility checks, including floating evaluation error. Let
-$\eta<1/2$ dominate accepted binary distance from its rounded value. SCIP
-requires a non-implied BINARY or INTEGER storage type with bounds in $[0,1]$;
-continuous implied-integer columns are not grid binaries because their
-integrality is not part of the native acceptance check. Discopt uses the
-publicly declared binary/integer types, with bounds exactly $[0,1]$. Require
-\[
- |\mathcal K|\eta+\nu_{\rm onehot}<1,\qquad
- n\eta+\nu_{\rm capacity}<1.
-\]
-The first inequality makes every rounded row sum exactly one; the second makes
-every rounded column sum at most one. This follows by bounding the difference
-between a sum and its rounded integer sum. Use each row's normalized allowance.
-If either inequality cannot be certified, refuse.
+The method returns only a dual bound $\beta=b+\min(\text{cover records})-E_f-E_o$, rounded
+down, where $E_f$ pays the tolerance of the distance rows and $E_o$ bounds the error of the
+solver's own evaluation of the objective over the accepted box. The method changes no row
+and fixes no variable; it adds only the bound. A refusal proves nothing about the model. The
+bound is \emph{paid} in the sense of Section~\ref{sec:numerical-safety-publication}: it
+holds for every point that the solver accepts within its tolerances, not only for exactly
+feasible points. For this the certificates are evaluated
+on an enlarged model, with regions and boxes enlarged and the floor lowered by allowances
+that dominate the solver's acceptance checks:
+\begin{itemize}
+\item the rounding conditions $|\mathcal K|\eta+\nu_{\rm onehot}<1$ and
+$n\eta+\nu_{\rm capacity}<1$, where $\eta<1/2$ bounds the distance of an accepted binary from
+its rounded value and $\nu$ are the row allowances, make the rounded binaries satisfy the
+assignment and capacity rows of \eqref{exclusive-region-points:eq:assign} exactly;
+\item a selected big-$M$ row bounds the position to the enlarged radius
+$\bar r_{ia}=\sqrt{\max\{0,r_a^2+M_{ia}\eta+\nu_{ia}\}}$; a selected hull copy, the leaks of
+the copies for unselected regions and the aggregation residual give the enlarged radius of
+Appendix~\ref{app:exclusive-region-points};
+\item each epigraph row may be violated by its allowance $\sigma_{ijk}$, and
+$E_f=\sum_{i<j,k}w_k\sigma_{ijk}$.
+\end{itemize}
+Certificates use exact rational arithmetic for identities, outward rounding for support
+functions and integer bracketing for square roots. The full contract, with the allowance
+formulas for each solver's acceptance checks, the bound on $E_o$, SCIP's additional cutoff
+margin and the refusal rules, is in Appendix~\ref{app:exclusive-region-points}.
 
-For a big-$M$ row selected after rounding, a valid radius is
-\[
- \bar r_{ia}=\sqrt{\max\{0,r_a^2+M_{ia}\eta+\nu_{ia}\}}.
-\]
-Use the largest enclosing radius over objects, including center-completion error.
-Do not use an NLP solution's small residual in place of a uniform allowance.
-For every epigraph pair, $t_{ijk}\ge|x_{ik}-x_{jk}|-\sigma_{ijk}$ with
-$\sigma$ the larger normalized allowance of its two rows. Subtract
-$E_f=\sum_{i<j,k}w_k\sigma_{ijk}$ from every published objective floor.
+\subsection{Complexity}
 
-For hull rows let $t_-\le t(y)\le t_+$ on $|y-1|\le\eta$, with $t_->0$.
-The selected copy lies in an outer ball with center $c_a$ and radius
-\[
- R_{ia}=t_+\sqrt{\max\{0,r_a^2+(|E_{ia}|\eta+\nu_{ia})/t_-\}}
-        +\max\{|t_--1|,|t_+-1|\}\|c_a\|_2.
-\]
-For a de-selected copy, its two links imply
-$|v_{ibk}|\le q_{ibk}:=\max\{|L_{ibk}|,|U_{ibk}|\}\eta+
-\nu_{ibk}^{\rm link}$, where the link allowance includes any bound-supplied
-side. Aggregation then gives the enclosing radius
-\[
- \bar r_{ia}=R_{ia}+
- \left\|\left(\nu_{ik}^{\rm agg}+\sum_{b\ne a}q_{ibk}\right)_k\right\|_2.
-\]
-The proof is the selected-copy inequality followed by the triangle inequality
-for the other copies and aggregation residual. This construction does not assume
-that off-state perspective residuals vanish. A center enclosure contributes its
-worst Euclidean displacement; all displayed upper quantities round upward.
-Position boxes used in support certificates also expand by their bound allowances.
-
-SCIP recognizes the structure directly in the checked, active, global presolved
-rows at root publication. Its source coordinates are the current active variables.
-This makes the premise map the identity in that space: it does not carry an
-original-row tolerance through an unproved presolve transformation. A constraint
-that still refers to an inactive or aggregated variable refuses. Rows that
-presolve has already rewritten in active variables may be recognized normally.
-Thus $2x+4y=0\mapsto x+2y=0$ uses the latter row's scale; a removed or
-unrecognized aggregate premise cannot silently supply the old equality.
-Repeated stored linear columns, unsupported expressions, nonfinite sides,
-relative-largest-term linear checking, pricing and reoptimization refuse.
-
-Let $u=2^{-50}$ and $\tau=2^{-128}$, an outward floor larger than binary64
-subnormal roundoff. For a live linear side $b_j$, set
-\[
- \widehat\epsilon=\frac{\epsilon+\tau}{1-u},\qquad
- A(b_j)=\frac{\widehat\epsilon\max(1,|b_j|)+2u|b_j|+\tau}
-                    {1-\widehat\epsilon-u}.
-\]
-Use $A(b_j)$ plus forward row-evaluation error. This also pays for rounding
-in the native residual subtraction and relative division. Bounds use their own
-finite side in the same formula. Nonlinear checks have absolute allowance
-\texttt{numerics/feastol} in their presolved scale, plus evaluation and final
-residual-subtraction error.
-The recognizer also handles a presolved expression $F(q,z)\le b$ whose exact
-selected slice is
-\[
- F(q,1)-b=a\bigl(\|q-c\|_2^2-r^2\bigr),\qquad a>0.
-\]
-An interval derivative bound $D\ge\sup|\partial F/\partial z|$, on the expanded
-finite box with $z\in[1-\eta,1+\eta]$, and a forward evaluation allowance $e$
-give $\|q-c\|_2^2\le r^2+(\epsilon+e+\rho+\eta D)/a$ by the mean value theorem,
-where $\rho=u(\sup|F|+e+|b|)+\tau$ pays for the final residual subtraction.
-The polynomial selected slice and the derivative enclosure are checked
-independently. This supports the expanded presolved hull form without relying on
-its original expression spelling. Exactly matching expressions and boxes after
-variable renaming share a certificate; an exact string identity includes every
-coefficient, operation, bound and variable role. Hash equality alone is unused.
-Hull aggregation and off-copy leakage are then paid as above. If presolve
-removes an epigraph sign using an ordering chain, its missing sign is recovered
-only from the live chain's summed acceptance allowance and the carrier's lower
-bound allowance. Distinct carriers and the complete pair graph remain required.
-
-A paid bound cannot be carried into a newly scaled acceptance set on restart.
-After a positive certificate passes the incumbent check and improves the root,
-the feature saves \texttt{presolving/maxrestarts}, sets it to zero for this
-admitted solve, and restores it at solve teardown. A conflicting fixed parameter
-refuses before publication. A caller-forced restart after publication fails
-explicitly before another presolve uses the bound. Refusals and the disabled
-path do not change this setting. This is a restriction of the admitted route,
-not a restart strategy or a node-local bound feature.
-For discopt, the bound covers the union of points that can supply internal
-incumbents/cutoffs under the absolute source-row gate and
-\texttt{validation.feasibility.verify\_point}. The latter uses row sides and
-Jacobian-term scaling: enclose $|J_{rj}(x)x_j|$ over the expanded box intersected with each near-integral binary sector and
-its link consequences, and take a conservative maximum allowance. First bound
-link violations (their gradients are constant), then copy coordinates, then
-perspective derivatives. A single unconditioned box containing arbitrary off
-copies makes denominator derivatives needlessly large and may erase the gain. The uniform majorant is
-$S_r=\max(1,|b_r|,\sup_{x,j}|J_{rj}(x)x_j|)$. Let $a$, $r$, $t$ and
-$\eta$ be the exact dyadic values of the pinned native binary64 constants
-\texttt{1e-6}, \texttt{1e-4}, \texttt{1e-4} and \texttt{1e-5}, respectively.
-With derivative error $e_J$ and forward value error $e_F$, use
-\[
- \nu_r=\max\{t,a(S_r+e_J)\}(1+u)+e_F+\tau,\qquad
- E(b)=\frac{(a+r|b|)(1+u)^2+2u|b|+4\tau}{1-u}.
-\]
-The variable envelope is $[\ell_j-E(\ell_j),u_j+E(u_j)]$. These formulas
-also pay for the native threshold construction and residual comparison.
-Read the reporting tolerance globals and refuse changes from the pinned values;
-custom acceptance options refuse before preparation.
-The verifier checks bounds, snaps binaries, and then checks rows, but not every
-internal admission path does so. For example, the baseline spatial
-\texttt{\_inject\_incumbent} funnel checks the box and accepts its caller's
-near-integral point without a mandatory snap. Internal row-only gates also exist.
-Consequently this implementation keeps the exact native value of $\eta$ and the union allowance;
-it does not infer snapping from the final reporting check. The conservative uniform-loss projection
-on \texttt{30b\_5p\_2d\_h} is about 0.0041 with full joint work and
-is not one of its 23 projected material improvements. The componentwise native
-envelope may be tighter; this does not license dropping binary-tolerance terms. A snapped-only design
-would require a separate admission-path proof and fresh projections, and is not
-assumed here.
-For the hull body $F$, simplify derivatives symbolically before interval evaluation:
-$\partial F/\partial v_k=2(v_k/t-c_k)$ and
-$\partial F/\partial y=\beta(\|c\|_2^2-\|v/t\|_2^2-r^2)+E$.
-These identities bound the Jacobian terms on linked binary sectors without
-inverting a denominator at an arbitrary large off-copy. Source-bound sides use
-their own allowances; do not scale a zero lower bound by a large upper bound.
-Do not infer them from the user-visible gap tolerance. Hull denominator positivity
-must also hold on the expanded box. Failure to bound an expression refuses. The first discopt adapter
-requires nonnegative copies with zero declared lower bounds and complete upper
-links; it refuses more general two-sided copy boxes even when the mathematical
-construction above would apply.
-
-The verifier's Jacobian is itself rounded. For each captured scalar expression,
-propagate a forward value error and a derivative-error channel. The unsigned
-weighted derivative norm $\sum_j|\partial F/\partial x_j|\sup|x_j|$ removes
-cancellation and bounds all derivative paths. Product and quotient rules propagate
-primal-value errors into this norm; a conservative $\gamma_{32N}$ factor pays
-for local derivative arithmetic, reverse accumulation and the final $J_{rj}x_j$
-product, where $N$ bounds captured references and arithmetic work. Add only this
-error channel to the sharper symbolic Jacobian scale, then pay the source-value
-error separately. Exact renamed-expression and box identities may reuse these
-enclosures. Denominator separation, operand-size or arithmetic-count failure
-refuses. The admitted operators are addition, subtraction, multiplication,
-division, negation and integer squares; no finite-difference derivative is used.
-
-Both solvers also pay for objective evaluation. Discopt retains the stored
-objective expression when exact polynomial expansion combines coefficients, and
-bounds its forward error over the accepted box. Thus large cancelled terms
-cannot disappear from the error allowance. SCIP pays a standard
-$\gamma_{2N+8}$ linear-objective summation bound over its current finite boxes
-before objective conversion. All these error bounds use a generous binary64
-roundoff factor $2^{-50}$ and an outward floor at least as large as subnormal roundoff. The admitted platform is x86-64
-with glibc 2.34 or 2.39 and current round-to-nearest mode; both implementations
-check the live floating environment. Square-root certificates use exact integer
-arithmetic and have no libm premise. Other floating/library assumptions refuse.
-
-SCIP's certificate scope is the original-space image of its audited presolved
-acceptance set. Discopt's is the explicit union of internal and reported
-acceptance paths described above. Original and live candidate checks remain
-mandatory. Source capture alone establishes neither envelope. Missing envelope
-proof is a refusal, not permission to publish an exact-only floor.
-
-\subsection{Rounding, candidates and termination}
-
-Read binary64 constants as exact dyadic rationals. Expansion and identity checks
-use bounded exact arithmetic; support evaluation uses outward intervals with
-certified square roots. In SCIP use Boost multiprecision, since the benchmark's
-\texttt{scip::Rational} is a stub. In Python use integers and rational arithmetic
-for identities, and a small audited interval evaluator for certificate operations.
-For a nonnegative rational $a/b$, bracket its square root on a fixed dyadic grid:
-$k=\operatorname{isqrt}(\lfloor a2^{2p}/b\rfloor)$ yields
-$[k2^{-p},(k+1)2^{-p}]$, with $p=128$ and exact integer operations.
-This covers the norm terms without a platform-specific libm accuracy premise.
-A proposed $s$ is clipped to the dual box before evaluation. Unsupported library
-rounding assumptions, overflow, NaN, or an exhausted arithmetic budget refuse.
-No coefficient is silently dropped as small. The eventual implementation must
-run on the benchmark's EL9 platform, as well as locally.
-
-The implementation constructs no candidates and uses no convex backend. Discopt
-proposes joint multipliers with 64 projected supergradient steps per visited
-leaf. Floating arithmetic only selects a proposal; its clipped multipliers,
-support functions and full set cover are re-evaluated exactly/outward. The cheap
-certificate is banked first and survives an interrupted refinement. Neither
-implementation upgrades a native status to optimal or supplies a proof witness.
-
-Publish $\beta=b+\min(\hbox{cover records})-E_f$, rounded down. Refuse publication
-if it exceeds an existing incumbent; never cap it at that incumbent. SCIP
-converts its exact current-variable objective through the live scale and offsets,
-rounds the transformed bound downward, refuses either objective value at its native
-infinity sentinel, and checks the reported retransform
-against the exact original-unit bound before installing it. The bound is paid;
-there is no planned SCIP completion or pruning benefit at zero relative gap.
-SCIP additionally subtracts $2\epsilon_{\rm obj}$ in transformed objective
-units, where $\epsilon_{\rm obj}=\texttt{SCIPepsilon}$. Objective-integral cutoff
-rounding is outside this adapter. For any later accepted incumbent $U$, the paid
-certificate gives $U\ge\beta$, hence the installed bound is strictly below
-$U-\epsilon_{\rm obj}$. Publication also refuses whenever the proposed internal
-bound is at least the current cutoff minus $\epsilon_{\rm obj}$. Immediately
-before installation, fix \texttt{numerics/epsilon} for the lifetime of that
-installed bound, including interrupted and resumed solves. Refuse installation
-if the parameter cannot be fixed. Preserve a caller's existing fixed state;
-unfix at teardown only when this feature fixed it. A parameter change cannot
-bypass the margin while the same incumbent remains in place. The BESTSOLFOUND
-handler also runs before native cutoff updates and rejects an unexpected point
-that would close the gap. Thus the paid floor cannot cut off the root or supply
-an optimality claim without a witness.
-
-Discopt prepares the certificate before ordinary search and publishes only on
-return from the existing original reporting check. It never installs the floor
-in the search tree or an incumbent cutoff. A returned incumbent must satisfy a
-whole branch of the original acceptance union (raw or binary-snapped, never a
-per-row mixture), and its objective is independently repriced. It preserves any
-stronger valid ordinary bound, leaves a missing objective/gap absent, records
-bound validity with source \texttt{exclusive\_region\_certificate}, and never
-changes a time-limited solve to optimal. Native optimal returns are left
-untouched; their status, bound, gap and provenance are preserved.
-
-SCIP checks every later best-solution event against the published bound.
-Discopt checks each return through its solve-owned publication scope, including
-a later return after a prior publication; a new solve has a fresh scope. Since
-publication follows search, no later ordinary incumbent arrives during that
-scope. A lower objective produces an explicit contract-failure diagnostic and
-disables further feature action. An installed native bound cannot be retracted
-by this guard: any natural contradiction fails correctness validation. It is
-never hidden by capping or used to claim a feature finish.
-
-Stored hull rows have positive exact-dyadic off residuals on every test-bed hull
-model. Together with nonnegative copies and exact zero links, these can make the
-literal exact model infeasible. No inner-feasible fallback, infeasibility claim,
-or exact-model fixing is permitted on that basis. The enlarged model above
-serves bounds for original tolerance-accepted points; candidates still pass the
-original checker. This distinction also prevents advertising near-optimal
-exact-model certificates as tolerance-safe SCIP completions.
-
-\section{Implementation}
-
-\textbf{SCIP.} \texttt{prop\_exclusiveregions.cpp} owns a named root-only
-propagator and best-solution event; \texttt{exclusive\_regions.hpp} owns the exact
-certificate operations. The switch is
-\texttt{presolving/exclusiveregions/enabled=TRUE}, with opt-out by setting it
-to false. The established switch stays
-in the presolving namespace because it controls a single presolved-structure
-recognition pass, although SCIP schedules that pass as a root propagator.
-Capture and audit happen in
-current presolved coordinates, immediately before the root LP. Only the cheap
-pair stage runs. Copies/sub-SCIPs, probing and unsupported solve modes skip it.
-Finite nonlinear lower sides are negated exactly; a two-sided band contributes
-its convex ball side. It makes no row replacements, candidates, node caches or nonlinear enforcement
-claims. The single-tree restriction above protects the acceptance contract.
-
-\textbf{Discopt.} \texttt{discopt.solvers.exclusive\_regions} owns capture,
-allowances, subset coverage, optional joint proposals and reporting. Availability
-is selected by \texttt{DISCOPT\_\allowbreak EXCLUSIVE\_\allowbreak REGION\_\allowbreak POINTS=1}
-before import, default on with opt-out by setting it to zero. The existing
-model-ownership wrapper invokes its
-preparation and return helpers; the ordinary solve starts after preparation has
-returned. The existing wrapper's locals, cells and operand-stack size, every
-other entry wrapper, and both underlying solve frames equal the frozen baseline.
-No new wrapper or ordinary solve local is added. Direct lower-level entry,
-nested subproblems, callbacks, custom solvers, warm starts and unsupported
-options refuse. The admitted options are only time/node/thread limits,
-determinism and objective-gap settings, with original incumbent verification
-enabled. Custom acceptance tolerances refuse before certificate work. Native
-original rows remain authoritative. There is no new backend or dependency.
-
-\paragraph{Budgets and refusal.}
-Both implementations are provisionally class C: a full expression pass is needed
-for recognition, and no gate-cost measurement yet justifies class G.
-Use at most one million charged work units, including captured expression references,
-linear columns, nested scans and sort comparisons, and 20000 variables or rows,
-a 4096-bit guard on captured and expanded coefficients, bounded expression/polynomial storage and a 16 MiB
-pair-storage accounting limit. Discopt also caps cumulative polynomial storage
-accounting at 48 MiB. These are accounting limits rather than a strict heap-byte
-claim; local solver processes have a separate 5 GiB address-space limit. These
-are work limits, not definitions of mathematical applicability. Check a monotonic
-deadline between bounded work chunks. SCIP validates the complete binary grid
-before copy discovery. A candidate aggregation equality takes a linear scan of
-its columns; it does not try every possible aggregate column. Every large
-explicit nested loop and subset-sort comparison charges work. SCIP checks its
-deadline at most 64 charged units apart, allowing bounded arithmetic/library
-primitives and scheduler delay rather than claiming hard preemption. Source
-capture, the presolved audit and pair floors use a fixed one-million-work limit,
-independent of the solve-time parameter. A fixed 5-second wall backstop protects
-against exceptional arithmetic or scheduling costs. A loaded review attempt
-reached 1.57 seconds before the previous backstop refused; completed attempts
-took up to 1.13 seconds. The revised backstop is more than three times the
-largest of those observed costs. Deterministic work remains the main limit.
-The 5-second backstop does not by itself meet the protocol's per-instance
-small-cost condition outside $A$: at a 60-second candidate solve time the
-allowance is at most 3 seconds, and earlier finishes have tighter allowances.
-This is a class C feature. The decision uses measured gate costs and the
-protocol's full-ratio/outside-slowdown route when small cost is not established;
-the backstop alone establishes neither cost outcome.
-At most 10000 subset expansions are allowed. No leaf backend is run in SCIP.
-Discopt first proves a written affine binary-only assignment/capacity grid and a
-written continuous affine objective. This cheap screen has a 100000-work limit
-and a 0.25-second backstop; continuous and nonlinear rows are not expanded until
-the grid is proved. The backstop is over four times the 0.062-second loaded
-screen attempt observed in review, so the work cap is the main screen limit.
-Algebraic cancellations outside these written forms are
-outside the first screen. The full admitted route has at most
-$\min(5\,\mathrm{s},0.1T)$ feature work at solve limit $T$,
-with one leaf proposal at a time, at most 4096 frontier entries and 100000 subset expansions.
-Preparation uses at most 80\% of that allocation; original-incumbent
-verification on return uses at most the remaining 20\%. Only actual preparation
-time is deducted from ordinary search. No unused verification reserve is
-deducted; the bounded reporting check contributes its actual elapsed time to
-the feature marker. A refused preparation leaves the supplied budget untouched. A full
-frontier stops before removing coverage. First bank the cheap pair floor. Discopt may improve it with joint ascent or
-convex leaf proposals in the remaining time, while preserving the cover; SCIP
-stops after its cheap floor. Discopt's stages share one budget. Its joint refinement is time-bounded, so
-interruption can change the strengthened bound while preserving its validity
-and the banked cheap floor; SCIP's stage instead uses its fixed work cap.
-The deliverable
-is the cheap-stage bound, not a promise that every full-work joint cell is reached.
-Change these engineering caps only on measured work cost, not per instance.
-
-Gate refusal returns before ordinary solve work and leaves the input model,
-arguments, route budgets, solver parameters, random state, bounds and incumbent
-untouched. Only a completed preparation certificate admits the route. Its ordinary solve
-pays actual preparation once even if final publication later refuses; no partial
-model edit occurs. Only an independently completed certificate may publish. Elapsed wall time
-cannot be refunded. Reuse the caller's original deadline; do not repeatedly
-subtract gate time or shrink the supplied \texttt{time\_limit} on refusal.
-When off, read only the switch. Emit the parser-compatible marker
-\texttt{[feature] name=exclusive-region-points applicable=0 acted=0 seconds=0}
-with measured nonnegative seconds and the actual applicability/action bits.
-Extra counters go on a separate line. Marker seconds exclude the shared
-verifier import and its transitive \texttt{scipy.optimize} import, which ordinary
-search also pays. Capture and post-import feature work remain timed, including
-refusals after capture. The certificate deadline and actual preparation-time
-charge retain their solve-entry origin. Record budget exhaustion distinctly.
-
-\paragraph{Overlap.}
-On/off hull forms shares the 13 hull models, but owns copy representation and
-convex expression handling. This feature owns cross-object geometry and subset
-certificates. The overlap lead's phase memo likewise keeps original checks and
-requires tolerance-accepted projection containment. Run geometry on the original
-source before representation changes; after an unsupported mutation, refuse
-rather than guess a variable map. The certificates do not require that feature.
-Do not add their headroom estimates. After either feature merges, evaluate the
-other's marginal effect against main and measure both switches together.
-
-\section{Required validation and decision boundary}
-
-Unit tests should cover pair certificates in arbitrary dimension and weights,
-zero distances and coincident centers, asymmetric implied regions enclosed by a
-common ball, and clipped invalid multiplier proposals. Compare the subset cover
-bound with exhaustive enumeration on small constructed grids, stopping during
-expansion, leaf processing, pruning and storage exhaustion. Check that every
-published number remains below every enumerated feasible point.
-
-Structural rejection tests cover absent exclusivity, wrong capacity, shared
-carriers, incomplete pair graphs, negative weights, missing hull link sides,
-distinct denominators, repeated linear columns, infinite sides, and unsupported
-expressions. A uniform rescaling of each premise must preserve certification
-after its allowance is divided by the same positive scale.
-
-Tolerance tests must include binaries near both zero and one, an accepted
-big-$M$ point outside the exact selected ball, simultaneous off-copy leaks,
-aggregation slack, epigraph slack, an exact-positive off-state perspective
-residual, and relative/Jacobian scaling. Test a near-tolerance native-accepted
-point against the published floor. Test candidate replacement after an earlier
-candidate passed, failed original checks, no incumbent, invalid ordinary bounds,
-nonfinite objective, interruption, empty candidate regions/cover, objective
-scaling in both spaces, gcd-scaled presolved rows, aggregated rows, growing
-restart slacks and later incumbents below the floor. A lower-bound
-certificate never licenses a fixing, including when its gap is tiny.
-
-Before queueing, run the feature tests and deterministic off-check in both
-solvers; SCIP must match nodes and LP iterations. Discopt must pass its pinned
-baseline-frame and switch-lifecycle tests with the switch off and with it on on
-rejected models. Time the specified NLP-heavy refusal controls against baseline
-and main; rejection must leave ordinary arguments and budgets identical. Run
-full 60-second on/off solves over the affected set, retaining original checks,
-then discopt's required full switch-on suite and the repository checks. Parse
-activity markers with the benchmark parser. Check activation under combined main
-defaults. Queue no server decision run before the phase-2 code panel.
-
-The first implementation should be judged on valid dual progress and its cost.
-Both solvers are evaluated for dual progress only. The optional discopt joint
-stage strengthens the bound within budget; it is not a finisher. Retain the paid
-bound and ordinary status, and do not add a specialized
-Newton solver or an optimum-preserving restriction without new evidence that
-its benefit justifies the additional numerical contract.
-
-\paragraph{Local implementation checks.}
-The affected set conservatively contains all 26 original-structure census
-candidates in each solver. Discopt recognizes all 26. SCIP recognizes 21
-presolved models; five already-finished models lose a required grid or carrier
-premise during presolve and refuse. All 16 unfinished SCIP models activate.
-The native discopt envelope retains all binary-tolerance terms. Its cheap
-floor projects material progress on 22 of the 24 unfinished recorded baseline
-instances; joint refinement projects progress on all 24. This is distinct from
-the earlier uniform-envelope projection of 20 and 23, respectively.
-A final-head local 60-second replay over all 26 discopt instances strengthens the
-bound on all 24 unfinished recorded-baseline models, preserves both finishes,
-and finds no publication contradiction. Feature work is about 2 seconds in
-the local replays. A final-wheel replay
-confirms all 26 certificates and the cheap/joint progress projections. These local
-measurements establish activation and bounded cost, not a server gain decision.
-
-The 49 discopt feature tests pass, including mixed-representation and extra-copy
-refusals, negated perspective products, native-accepted scaled boundary points,
-publication without an incumbent, bare-copy/ratio separation, continuous
-selectors, native optimal-status preservation, actual preparation-time charging,
-and acceptance-limit points in both the reporting and internal row gates,
-objective cancellation, interruption coverage, changed tolerance settings,
-publication contradictions, import lifecycle and pinned baseline entry frames.
-The final switch-on suite covers all 19050 cases selected by the project's normal
-markers, excluding the nine recorded baseline failures. Its only new failure was
-an unregistered grid backstop in the project's enforced wall-budget inventory.
-The test-only correction records that residual gate and updates its explicit
-count; all ten inventory checks pass afterward. Production code is unchanged
-between the complete run and the inventory correction. Both native-extension
-diagnostics also pass from the installed final wheel. No source overlay was used
-for this full run, and no additional failure is waived.
-
-The SCIP native check exercises exact dyadic arithmetic, a tolerance-accepted
-point outside the exact selected ball, gcd-scaled presolved rows, refusal of
-unmapped aggregates and dynamic premises, lower-only ball sides, objective
-weights and offsets, transformed rounding, restart restoration, and a deliberately
-injected later incumbent below the published bound. That injected contradiction
-must produce an explicit solve error. A native 5000-column equality regression,
-with and without a complete binary grid, checks refusal within the cooperative
-work limit plus scheduling slack. The revised native test measures about
-0.00008 seconds without a grid and 0.062 seconds with a grid. The explicit
-implicit-integer CIP regression refuses and leaves the native optimum at zero.
-Tests with an incumbent present or arriving later check the strict paid-bound
-margin and refusal before a cutoff update. An interrupted/resumed regression
-keeps its existing incumbent and performs no LP work: the installed-bound lock
-rejects an epsilon change, and resumption stays interrupted. Both initially
-fixed and initially unfixed parameters retain their previous fixed state after
-teardown; the feature-off control retains its ordinary parameter behavior. Both implementations refuse empty or
-nonfinite covers rather than publish an infeasibility claim.
-
-\paragraph{Refusal-cost refresh.}
-The revised discopt screen is measured on 73 models outside the affected set,
-including the five costly reviewed cases and both fast controls. Gate work totals
-0.265 seconds against 2989.14 recorded baseline seconds, or 0.0089\%.
-The maximum is 0.061 seconds, and every per-instance small-cost limit passes.
-Each of the five reviewed \texttt{pb30}/\texttt{pb35} cases refuses in less than
-0.001 seconds. These are sampled local gate costs, not a full-corpus or server
-comparison. Reader time is excluded from both the gate marker and this measure.
-
-\paragraph{SCIP local comparison and refusal controls.}
-The preceding local 60-second on/off solves over all 26 affected models preserve
-all ten existing SCIP finishes and give material bound progress on all sixteen
-unfinished models. The recorded root refresh activates on 21 models, including
-all sixteen unfinished cases, and preserves their material certificate progress.
-Two full 60-second completion controls also finish. Both 40-ball hulls publish
-identical bounds at solve limits 10, 20, 30 and 60 seconds. The maximum feature
-marker is 0.434 seconds, or 0.072 seconds on already-finished models; the fixed
-5-second backstop also covers the larger loaded-review costs stated above. Thirteen root/margin
-smokes stop ordinary search at an external eight-second deadline after feature
-publication; they establish activation and certificate values, not completed
-native solves. No natural publication contradiction occurs.
-The deterministic SCIP off-check matches status, objective, bound, nodes and
-LP iterations on three controls. Five discopt NLP-heavy refusal controls match
-status, objective, bound, nodes and bound provenance against baseline and under
-main defaults. Both main integrations activate this feature; SCIP also retains
-reflection-rescue activation. These checks do not establish a server timing gain.
-
-\paragraph{Main compatibility.}
-The current main version of reflection-rescue uses a closed event-handler list.
-Merging this feature must also admit \texttt{exclusiveregions} there: its event
-only audits later best solutions against a root bound and cannot act during the
-reflection presolver's source proof. The main integration check includes this
-compatibility entry. It is separate from the baseline feature measurement.
+There are $\binom{|\mathcal K|}2$ pair floors, each computed in $O(d)$ operations plus one
+root of a monotone scalar equation. In the worst case the subset search visits all
+$\binom{|\mathcal K|}n$ leaves; in practice the work limits below bound it. Forming the keys of one node's children costs
+$O(|R|(|T|+|R|\log|R|))$ exact integer operations per child, for the sums over the selected
+set and the partial sorts. SCIP caps the search at 10000
+expansions and Discopt at 100000, both with at most 4096 open entries, and an interrupted
+search still returns its cover bound. A joint certificate for one leaf with $n$ regions
+costs $O(n^2d)$ per evaluation of $J_S$ or $D_S$, and Discopt spends up to 64 projected
+supergradient steps on each leaf it refines.
