@@ -1,599 +1,210 @@
-\section{What the method does and why it should help}
+\subsection{Model and recognized structures}
 
-\textbf{Conditioned-assignment revision.} Both solvers are decided on.
-SCIP uses option A: exact DAG completions only, with every continuing paid
-bound refused. Discopt publishes its certified assignment floors and exact
-DAG completions. The mathematics below supports both consumers.
-
-A binary quadratic objective can pay little in a continuous relaxation even
-when its assignment or path constraints force substantial integer pair costs.
-Conditioning on a selected option exposes costs that other choices must pay.
-The method splits each pair equally between its endpoints, bounds these
-conditional costs, and minimizes the resulting linear objective. For a directed
-acyclic graph (DAG), the same calculation bounds every path prefix and supports
-complete exact search. Discopt publishes scalar bounds and checked complete paths. SCIP uses the
-bounds only inside its exact DAG search and publishes a terminal exact
-completion. Neither solver adds a dense minorant row or searches grid assignments.
-
-This extends \texttt{onehot-transport-floor} and retains its feature identifiers.
-Discopt retains the capacity/span certificate and takes the maximum of
-independently certified bounds. SCIP removes the earlier span publisher,
-whose row acceptance and source-program error allowances were unsafe.
-\href{https://github.com/sergey-gusev94/scip-dev/pull/77}{SCIP PR~77} independently withdraws that earlier default-on publisher from main, leaving its switch off and inert; the fixed conditioned revision required a new decision run. Conditioning does not dominate the span certificate mathematically.
-They share the original binary quadratic model, one-of groups and capacities.
-Discopt consumes the scalar floors; both solvers use conditional bounds inside
-DAG search. One extended capability avoids two overlapping floor
-features on the same door-assignment structure. DAG completion is a second
-consumer of the conditioned bound, with distinct activity counters. The
-mathematics is of Gilmore--Lawler type, not a claim of a new assignment bound.
-For prior quadratic-path bounding and exact search, see Rostami et al.,
-\emph{The quadratic shortest path problem: complexity, approximability, and
-solution methods}, European Journal of Operational Research 268 (2018),
-473--485, \href{https://doi.org/10.1016/j.ejor.2018.01.054}{doi:10.1016/j.ejor.2018.01.054}.
-
-\section{Mathematics}
-\subsection{Source model and structural gate}
-
-The mathematics negates maximization. The first plugins keep their simpler
-minimization-only gate; a future maximization implementation must publish
-$-(\lceil L\rceil-E)$ in original space, not $\lceil L\rceil-E$.
-The complete minimized objective is
+The method applies to the minimization of a binary quadratic function
 \begin{equation}\label{onehot-transport-floor:objective-v2}
- f(x)=c+\sum_v e_vx_v+\sum_{u<v}q_{uv}x_ux_v,\qquad x\in\{0,1\}^{V}.
+ f(x)=c+\sum_v e_vx_v+\sum_{u<v}q_{uv}x_ux_v,\qquad x\in\{0,1\}^{V},
 \end{equation}
-Here $q_{vu}=q_{uv}$ and $q_{vv}=0$ are notation for full product coefficients,
-not Hessian entries. Missing products cost zero. The first version requires
-integral stored coefficients, constants, row coefficients and finite sides.
-Binary and integer variables are supported only when their original bounds
-are exactly $[0,1]$. Fixed or narrower domains refuse this first route.
-Squares, foreign nonlinear terms, nonlinear side rows and other continuous
-variables refuse, except for one objective carrier. A carrier must occur only
-in its private epigraph/equality row for $f$ and as the unit linear objective;
-check its orientation, finite sides, offset, scale and bounds. The original
-rows and objective remain the source of all primal checks.
+subject to linear rows. All data $c$, $e_v$, $q_{uv}$, row coefficients and sides are
+integers, and the costs may have any sign. We write $q_{vu}=q_{uv}$ and $q_{vv}=0$ for the
+coefficient of the product of two variables; these are coefficients of products, not
+entries of a Hessian, and a missing product has coefficient zero. Products of two options
+of the same item (defined below) vanish at every feasible point and are kept in $f$ but
+ignored by the bounds. A maximization would be handled by negating $f$; both solvers
+accept minimization only.
 
-Two mathematical structures are admitted; names and family dimensions are
-irrelevant to recognition.
+Two row structures are recognized. Names and dimensions of the model play no role.
 \begin{enumerate}
-\item \emph{Complete assignment grids.} Disjoint unit equalities
-$\sum_{v\in I_k}x_v=1$ cover the binaries. Every option belongs to exactly one
-positive bin row, with at most one option of each item in that row. Every
-item--bin incidence component $(K,L)$ has exactly one original variable
-$x_{kl}$ for each $(k,l)\in K\times L$, and every option of each item in $K$
-is one of these cells. Bin rows are
+\item \emph{Complete assignment grids.} Disjoint rows $\sum_{v\in I_k}x_v=1$ cover all
+variables; each $I_k$ is the set of \emph{options} of \emph{item} $k$. Every option belongs to
+exactly one \emph{bin} row
 \[
  \sum_{k\in K}r_kx_{kl}\le C_l,\qquad r_k>0,
 \]
-with item weight independent of the bin. Alternatively, a component is a
-complete square unit assignment: $r_k=C_l=1$, all bin rows equalities, and
-$|K|=|L|$. Mixed equality/inequality components refuse. Other affine rows may
-be ignored for the bound but remain in the model. Inequality components must
-pass the exact conditional rank-one test below. Assignment components use an
-exact assignment oracle without a rank restriction.
-\item \emph{Whole-model DAG flows.} Each binary column has exactly one $+1$
-and one $-1$ in flow equalities containing no other columns. Sides are zero
-except for a source of side $+1$ and a sink of side $-1$. A consistent global
-sign reversal is allowed. The directed incidence graph must be acyclic.
-Completion requires that every noncarrier row is a flow row. Cyclic graphs,
-extra path side rows and arbitrary row-sign searches are deferred.
+which contains at most one option of each item, and the weight $r_k$ of an item is the
+same in every bin. The items and bins split into connected components $(K,L)$, and a
+component is \emph{complete}: it has exactly one variable $x_{kl}$ for each
+$(k,l)\in K\times L$, and every option of an item of $K$ is one of these cells. In a
+\emph{unit assignment component}, $r_k=C_l=1$, all bin rows are equalities and $|K|=|L|$;
+otherwise all bin rows of the component are inequalities. Rows that fit neither role are
+left out of the bounds but stay in the model, since dropping rows relaxes the feasible set.
+\item \emph{Paths in a directed acyclic graph.} Every row is an equality with coefficients
+$\pm1$, and every variable has exactly one coefficient $+1$ and one coefficient $-1$; the
+rows are then the flow-balance rows of a directed graph whose arcs are the variables. One
+row has side $1$ (the source $s$), one has side $-1$ (the sink $t$), all others have side
+$0$, and the graph is acyclic. Reversing all signs reverses the graph and is covered by
+the same description.
 \end{enumerate}
-Do not drop a redundant bin: its options must not become options outside the
-remaining bins and then be silently forced elsewhere. Any option outside the
-component bins refuses this route. A deterministic proposal for a one-of cover
-is verified fully; a failed proposal can only refuse.
+The bounds below are computed over these rows only. For a grid, an option outside the bins
+of its component is not allowed, because forcing it into a bin would exclude feasible
+points; such a model is not recognized.
+
+As a small example, let items $a$ and $b$ be assigned to positions 1 and 2, with
+$x_{a1}+x_{a2}=x_{b1}+x_{b2}=1$ and $x_{a1}+x_{b1}=x_{a2}+x_{b2}=1$, and let
+$f=4x_{a1}x_{b2}+4x_{a2}x_{b1}$. Both feasible points cost 4, but the point with all
+variables equal to $\frac12$ satisfies the rows and the McCormick inequalities of every
+product with product value zero, so the ordinary relaxation bound is 0. Fixing $x_{a1}=1$ forces
+$x_{b2}=1$, so the option $a1$ certainly pays 4. The bound of
+Theorem~\ref{onehot-transport-floor:conditioned} charges half of this cost to each option,
+$g_v=2$ for all four options, and the cheapest assignment pays $2+2=4$, the optimum.
 
 \subsection{Conditioned bound}
 
-Let $X$ contain the binary points satisfying the recognized rows. For each $v$,
-let $P_v$ contain $\{x\in X:x_v=1\}$ and certify
+Let $X$ be the set of binary points that satisfy the recognized rows. For each variable $v$,
+let $P_v=\{x\in X:x_v=1\}$, and let $T_v$ be a certified lower bound on the
+\emph{conditional cost} of $v$:
 \[
  T_v\le\min_{y\in P_v}\sum_{w\ne v}q_{vw}y_w,\qquad
  g_v=e_v+\tfrac12T_v.
 \]
-Infeasible conditionings are either proved impossible and omitted from a
-private master, or cause refusal. No infinite coefficient or public fixing is
-produced.
+If $P_v$ is empty, which the computations below can prove, $v$ is left out of the
+minimization below, as no point of $X$ selects it.
+
 \begin{theorem}\label{onehot-transport-floor:conditioned}
-For $x\in X$, $f(x)\ge c+\sum_vg_vx_v$. Thus for any $Q\supseteq X$,
-$L=c+\min_{x\in Q}\sum_vg_vx_v$ is a lower bound on $\min_X f$.
+For every $x\in X$, $f(x)\ge c+\sum_vg_vx_v$. Hence for every set $Q\supseteq X$,
+$L=c+\min_{x\in Q}\sum_vg_vx_v$ is a lower bound on $\min_{x\in X}f(x)$, and on integer data
+so is $\lceil L\rceil$.
 \end{theorem}
 \begin{proof}
-Every pair appears twice in
-$\frac12\sum_vx_v\sum_{w\ne v}q_{vw}x_w$. For selected $v$, $x$ is feasible
-for the conditioning, so the inner sum is at least $T_v$. Unselected $v$
-contributes zero. Summation and minimization over a superset prove the claims.
-Neither nonnegative costs nor integral conditioning relaxations are required.
+Every product appears twice in $\frac12\sum_vx_v\sum_{w\ne v}q_{vw}x_w$, so this sum equals
+the quadratic part of $f(x)$. For a selected $v$, the point $x$ lies in $P_v$, so the inner
+sum is at least $T_v$; an unselected $v$ contributes zero. Summing gives the first claim,
+and minimizing over a superset of $X$ gives the second. The optimum of $f$ is an integer
+when the data are integers. The argument uses neither nonnegative costs nor integral
+conditional relaxations.
 \end{proof}
-For grids, the product of item simplices gives
-$L=c+\sum_k\min_{v\in I_k}g_v$, omitting only options proved impossible.
-Unit assignment components permit the stronger assignment master. If a master
-is empty, refuse rather than publish infinity or declare infeasibility.
-Within-item products vanish at one-of points and may be omitted from the
-oracle, but remain in the original objective error allowance. Integral source
-data permit the exact-point bound $\lceil L\rceil$.
 
-\subsection{Transportation on complete original grids}
+For a grid, $Q$ is the product of the item simplices, so
+$L=c+\sum_k\min_{v\in I_k}g_v$ over the options not proved impossible. For a unit
+assignment component, $Q$ is the assignment polytope of the component, and the minimum is a
+linear assignment problem, which is at least as strong. If no option of some item remains,
+the computation stops without a bound; it never reports infeasibility.
 
-Condition on $v=(i,j)$. Remove item $i$ and reduce bin $j$'s capacity by $r_i$
-in the appropriate component; denote remaining capacities by $b_l$. Minimize
+\subsection{Conditional costs on assignment grids}\label{onehot-transport-floor:sec-grid}
+
+Condition on option $v=(i,j)$. In its own component, remove item $i$ and reduce the capacity
+of bin $j$ by $r_i$; write $b_l$ for the remaining capacities. Each component contributes
+the value of the transportation problem
 \begin{equation}\label{onehot-transport-floor:transport-v2}
- \sum_{k,l}\frac{q_{v,(k,l)}}{r_k}u_{kl},\quad
- \sum_lu_{kl}=r_k,\quad\sum_ku_{kl}\le b_l,\quad u\ge0.
+ \min\ \sum_{k,l}\frac{q_{v,(k,l)}}{r_k}u_{kl}\quad\text{s.t.}\quad
+ \sum_lu_{kl}=r_k,\quad\sum_ku_{kl}\le b_l,\quad u\ge0,
 \end{equation}
-Every binary completion embeds as $u_{kl}=r_kx_{kl}$. Fractional splitting
-therefore gives a lower bound. A selected option with $r_i>C_j$ is privately
-impossible. All original cells, including individually overweight cells,
-remain in the other variables' transports. Their fractional use is a valid
-relaxation. There is no sparse fill-in or invented coefficient.
+over its remaining items (all items in the other components, with their full capacities).
+Every binary completion gives a feasible $u_{kl}=r_kx_{kl}$ with the same cost, so the
+fractional problem is a lower bound. Cells whose item is heavier than the bin's capacity
+stay in the problem; their fractional use is part of the relaxation. If some $b_l<0$ or
+$\sum_kr_k>\sum_lb_l$, no completion exists, and option $v$ is impossible.
 
-For each conditioned $v$ and inequality component require exactly
-$q_{v,(k,l)}=\alpha_k+\beta_kd_l$ on \emph{every original cell of the remaining items}: remove item $i$
-from its component before this test, and retain all items of other components.
-Choose a reference bin, subtract its entry in each row, take one nonzero
-row of differences as $d$, determine each $\beta_k$ from one nonzero
-coordinate, and verify every cell. If all differences vanish, use
-$\beta=d=0$. This is an exact rational test; no approximate rank calculation
-is a premise. The complete grid supplies every reference and pivot cell.
+For capacitated components, the cost of the transportation problem must be of rank one up
+to item offsets: $q_{v,(k,l)}=\alpha_k+\beta_kd_l$ on every cell of every remaining item.
+The test is exact. Take a reference bin, subtract its entry from each row, take a nonzero
+row of differences as $d$, determine each $\beta_k$ from one nonzero coordinate, and check
+every cell in rational arithmetic; if all differences vanish, $\beta=d=0$. Completeness
+of the grid guarantees that every cell the test reads exists. A cost that fails the test
+stops the computation.
 
 \begin{proposition}\label{onehot-transport-floor:nw-v2}
-Suppose $b_l\ge0$ and $\sum_kr_k\le\sum_lb_l$. Add a dummy row of supply
-$\sum_lb_l-\sum_kr_k$ and slope zero. Sort rows by decreasing
-$a_k=\beta_k/r_k$ and bins by increasing $d_l$, then fill them in order.
-The transport value is this rank-one cost plus $\sum_k\alpha_k$.
+Suppose $b_l\ge0$ and $\sum_kr_k\le\sum_lb_l$. Add a dummy item with supply
+$\sum_lb_l-\sum_kr_k$ and slope zero. Sort the items by decreasing $a_k=\beta_k/r_k$ and the
+bins by increasing $d_l$, and fill them greedily in this order (the northwest corner rule).
+The resulting cost plus $\sum_k\alpha_k$ is the optimal value of
+\eqref{onehot-transport-floor:transport-v2}.
 \end{proposition}
-\begin{proof}
-The item equations make the row-offset cost constant. The dummy balances the
-problem at zero cost. For sorted rows and bins,
-$(a_k-a_{k'})(d_l-d_{l'})\le0$. Moving crossing flow to the corresponding
-uncrossed cells preserves supplies and capacities and does not increase cost.
-One can therefore fill the first row and bin to their common minimum and
-induct after exhausting one of them. Completeness makes every exchange valid.
-The nonnegative-capacity and total-supply conditions are necessary and
-sufficient for feasibility on a complete grid. Negative factors are allowed;
-the dummy must occupy its sorted position among them.
-\end{proof}
-An empty remaining component contributes zero, provided its residual
-capacities are nonnegative. A negative residual capacity or insufficient
-total capacity already proves that the conditioned option is impossible:
-omit it from the private master. Refuse only for an empty master, structural
-failure, or failure to certify the calculation. Missing cells, outside options,
-bin-dependent weights and non-rank-one inequality costs refuse. Omitting an
-overweight cell inside another conditioning's greedy transport is forbidden.
+The item equations make the offset part of the cost constant, and with the stated orders
+the cost $a_kd_l$ forms a Monge array, for which the northwest corner rule is
+optimal~\cite[Theorem~3.1]{burkard1996perspectives}. Slopes of either sign are allowed, and the dummy item
+takes its sorted position among them. Appendix~\ref{app:onehot-transport-floor} gives the
+exchange proof.
 
-For unit equality components solve the conditioned assignment problem after
-removing its selected row and column. Use exact Hungarian arithmetic and
-certify dual potentials $p_k+h_l\le C_{kl}$ and equality of primal and
-dual totals. Conditional costs are integers. Master costs are exact rationals
-in general; doubled integers suffice when the whole structure is one unit
-assignment grid. Certify each component master before summing them.
-This handles asymmetric pair data. A returned matching without a checked dual
-is an upper bound, never a certified lower bound.
+For a unit assignment component, the conditional problem is the linear assignment problem
+on the remaining items and bins. It is solved by the Hungarian method in exact rational
+arithmetic, and its value is certified by dual potentials $p_k+h_l\le C_{kl}$ whose sum
+equals the primal value. A matching without checked dual potentials gives only an upper
+bound and is never used. Conditional costs on integer data are then integers or exact
+rationals, and the masters are computed in exact rationals.
 
-\subsection{DAG bounds and exact prefix search}
+\subsection{Paths in a directed acyclic graph}
 
-Binary unit flows on a DAG are single source--sink paths: integral flow
-decomposition gives paths and cycles, acyclicity excludes cycles, and unit
-supply leaves one path. A residual positive circulation would also contradict
-a topological first positive arc. For arc $h$ define shortest paths under the
-signed arc weights $q_{h,\cdot}$:
+Binary unit flows on an acyclic graph are exactly the $s$--$t$ paths: a binary flow
+decomposes into paths and cycles, acyclicity excludes cycles, and the unit supply leaves one
+path. For an arc $h$, write
 \[
  D_h(a)=\operatorname{SP}_{q_h}(a,\operatorname{tail}h),\qquad
- E_h=\operatorname{SP}_{q_h}(\operatorname{head}h,t).
+ E_h=\operatorname{SP}_{q_h}(\operatorname{head}h,t),
 \]
-The before/after pieces through $h$ cannot intersect without a cycle, so
-$T_h=D_h(s)+E_h$ is the exact conditional cost. The root master is
-$c+\operatorname{SP}_g(s,t)$. Unreachable arcs are excluded privately; an
-unreachable sink causes refusal, not a new infeasibility claim.
+for shortest-path lengths under the signed arc weights $w\mapsto q_{hw}$, where a missing
+path gives no value. A path through $h$ consists of a part before $h$ and a part after $h$,
+and the two parts can be chosen independently because a common node would close a cycle.
+Hence $T_h=D_h(s)+E_h$ is the exact conditional cost of $h$, and the root bound of
+Theorem~\ref{onehot-transport-floor:conditioned} is $c+\operatorname{SP}_g(s,t)$. Arcs on no
+$s$--$t$ path have no conditional cost and are left out; if the sink is unreachable, the
+computation stops without a result.
 
-For prefix $\pi$ ending at $a$, set $A_h(\pi)=\sum_{j\in\pi}q_{jh}$ and let
-$f(\pi)$ include $c$ and only unary and pair terms inside the prefix. Define
+For a path search, consider a \emph{prefix} $\pi$, a path from $s$ to a node $a$. Let
+$f(\pi)$ be $c$ plus the linear and product terms among the arcs of $\pi$, let
+$A_h(\pi)=\sum_{j\in\pi}q_{jh}$ be the interaction of arc $h$ with the prefix, and define
 \begin{equation}\label{onehot-transport-floor:prefix-v2}
- G_h^\pi=e_h+A_h(\pi)+\tfrac12(D_h(a)+E_h),\qquad
+ G_h^\pi=e_h+A_h(\pi)+\tfrac12\bigl(D_h(a)+E_h\bigr),\qquad
  B(\pi)=f(\pi)+\operatorname{SP}_{G^\pi}(a,t).
 \end{equation}
 \begin{theorem}\label{onehot-transport-floor:path-v2}
-Every completion $S$ satisfies $f(\pi\cup S)\ge B(\pi)$. Complete prefix
-search, pruning when $\lceil B(\pi)\rceil\ge U$ for incumbent integer value
-$U$, proves the minimum when its frontier is empty.
+Every completion $S$ of $\pi$ to an $s$--$t$ path satisfies $f(\pi\cup S)\ge B(\pi)$.
+A depth-first search over prefixes that discards $\pi$ when $\lceil B(\pi)\rceil\ge U$,
+where $U$ is the integer value of the best complete path found so far, proves that this
+path is optimal when no prefix remains.
 \end{theorem}
 \begin{proof}
-Expand the completion value into $f(\pi)$, completion unary costs, interactions
-with the prefix, and half of every selected completion arc's interactions
-inside $S$. For each $h\in S$, the latter interactions are at least
-$D_h(a)+E_h$. Summing bounds the value by the cost of $S$ under $G^\pi$,
-which is at least its shortest-path minimum. Every feasible path is a leaf of
-finite prefix enumeration; a pruned subtree cannot improve $U$. Integer leaf
-values justify the ceiling. No sign condition is used.
+Split $f(\pi\cup S)$ into $f(\pi)$, the linear terms of $S$, the interactions of $S$ with
+$\pi$, and the products inside $S$. Write the last part as half of the sum, over $h\in S$,
+of the interactions of $h$ with the rest of $S$. The arcs of $S$ before and after $h$ form
+paths from $a$ to the tail of $h$ and from its head to $t$, so these interactions are at least
+$D_h(a)+E_h$. Summing, $f(\pi\cup S)$ is at least the length of $S$ under the weights
+$G^\pi$, and hence at least the shortest $a$--$t$ path length under these weights. Every
+path is a leaf of the finite prefix enumeration, and a discarded prefix has no completion
+better than $U$; integer path values justify the ceiling. No sign condition is used.
 \end{proof}
-Here $U$ is the exact integer source value of a complete path evaluated and
-checked by this search. A native solver incumbent is only a proposal until
-its binary path and source value are checked exactly; its tolerance-accepted
-carrier value never sets $U$.
+The root bound is $B$ of the empty prefix.
 
-Precomputation takes $O(|V|(|V|+|N|))$ time and $O(|V||N|)$ storage.
-Update $A$ in $O(|V|)$ per extension; each bound takes one DAG pass. Order
-children by bounds, and evaluate the bound-minimizing completion as a checked
-incumbent proposal. Unreachable distances are flags, never integer sentinels
-that enter additions.
+Precomputing $D$ and $E$ takes $O(|V|(|V|+|N|))$ time and $O(|V||N|)$ storage for $|N|$
+nodes, since one pass over the acyclic graph in topological order computes all distances
+for one arc. Extending a prefix updates $A$ in $O(|V|)$, and each bound is one such pass.
+The search orders the children of a prefix by their bounds, and evaluates the path that
+attains each bound as a candidate incumbent. Its worst case is exponential, so it runs under
+work and time limits.
 
-For doubled fixed-width arithmetic let $S_e=\sum|e_v|$ and
-$S_q=\sum_{u<v}|q_{uv}|$. Require, in arbitrary-precision arithmetic,
+\subsection{Span bound for line-metric costs}\label{onehot-transport-floor:sec-span}
+
+Discopt computes a second bound on grids whose objective is a sum of label distances. Let
+every item (group) $g$ choose one label $\ell_g$ from a common ordered set, and let
 \[
- H=2|c|+4S_e+8S_q+2<2^{62}.
+ f(x)=\sum_{\{g,h\}\in E}\sum_{a,b}\bigl(m_{gh}+w_{gh}|a-b|\bigr)x_{ga}x_{hb},\qquad w_{gh}>0,
 \]
-Indeed $|2f(\pi)|\le2|c|+2S_e+2S_q$. Any partial DP path adds at most
-$2S_e$ in unary costs, $4S_q$ in doubled prefix interactions (an unordered pair
-can occur twice), and $2S_q$ in summed conditional path costs. Thus even an
-unmasked DP and its partial sums stay below $H-2$ in absolute value.
-Accumulators and preprocessing distances have smaller bounds; the extra two
-units cover the comparison $B_2\ge2U-1$. Python integers are an equally valid
-first implementation. Exact search uses no tolerance.
+with no constant, no linear terms, no products inside an item, and a connected graph $(\text{items},E)$.
+The common label order is not given by the model: it is proposed from the cost matrices and
+then accepted only if every stored cell equals $m_{gh}+w_{gh}|a-b|$ exactly, with a
+consistent orientation of every item. Let $M=\sum_Em_{gh}$. A \emph{capacity family} is a
+set of bin rows, one per label, over the same items with the same positive weights; if its
+total weight is $W$ and its capacities are at most $C>0$, it forces at least
+$p=\lceil W/C\rceil$ distinct labels.
 
-\subsection{Discopt capacity/span certificate}
-
-The original route requires a complete pair-only objective
-\[
- f(x)=\sum_{\{g,h\}\in E}\sum_{a,b}(m_{gh}+w_{gh}|a-b|)x_{ga}x_{hb},\quad w_{gh}>0,
-\]
-with a verified common label order and connected group graph. Recognition may
-propose orders, but must then check every stored cross-block cell exactly
-against $m_{gh}+w_{gh}|a-b|$, check $w_{gh}>0$, and verify the same order
-(up to a propagated reversal) at every occurrence of a group. Missing or
-inconsistent cells refuse. No unary or within-group terms are allowed in this
-route. Let
-$M=\sum_E m_{gh}$. A capacity family with total weight $W$ and capacity at
-most $C>0$ forces $p=\lceil W/C\rceil$ distinct labels. Such a family has one row for
-every common label, the same nonempty group set, and the same positive group
-weights across those rows, each capacity at most $C$. A spanning tree with
-bottleneck $\lambda$ gives $f\ge M+\lambda(p-1)$.
+\begin{proposition}\label{onehot-transport-floor:span}
+If $\lambda$ is the bottleneck weight of a spanning tree of $(\text{items},E)$ with weights
+$w$, every feasible point satisfies $f(x)\ge M+\lambda(p-1)$.
+\end{proposition}
 \begin{proof}
-Selected labels give $f=M+\sum_Ew_{gh}|\ell_g-\ell_h|$. Summing occupied
-capacity rows yields $W\le kC$, where $k$ is the number of distinct
-selected labels. For each integer threshold
-$\min_g\ell_g\le t<\max_g\ell_g$, the cut $\{g:\ell_g>t\}$ is nontrivial
-and the tree crosses it, contributing at least $\lambda$. There are exactly
+With labels $\ell$ selected, $f=M+\sum_Ew_{gh}|\ell_g-\ell_h|$. Summing the occupied
+capacity rows gives $W\le kC$, where $k$ is the number of distinct selected labels, so
+$k\ge p$. For each integer threshold $\min_g\ell_g\le\tau<\max_g\ell_g$, the cut
+$\{g:\ell_g>\tau\}$ is nontrivial, and the tree has an edge across it, which contributes at
+least $\lambda$ to the distance part of $f$ at that threshold. There are
 $\max_g\ell_g-\min_g\ell_g\ge k-1\ge p-1$ thresholds.
 \end{proof}
-Discopt uses a maximum-bottleneck spanning tree and applies the same
-row-rounding and audited source-objective weakening as its conditioned
-certificate. SCIP does not publish this certificate in the revision. Its
-former publisher both bypassed numerical refusals and discarded native
-cancellation error when merging coefficients; it is removed rather than
-retained as a fallback. The earlier measured decision for SCIP PR~37 remains
-a historical result, not evidence for the unsafe publisher's general validity.
-The revision takes the maximum of separately weakened bounds, never their sum.
+Discopt uses a maximum bottleneck spanning tree and takes the larger of this bound and the
+conditioned grid bound; the span bound adds no model to the affected set.
 
-\section{Numerical contract}
+\subsection{What the computations prove}
 
-Stored binary64 coefficients mean exact dyadic values. The integer restriction
-is exact, never rounding a nearby coefficient. Expand repeated source terms
-exactly and check every intermediate. SCIP's benchmark has no usable
-GMP-backed \texttt{scip::Rational}; use Boost.Multiprecision integers/rationals.
-Discopt needs an exact integer source walk or an exactness-certified Rust
-extractor: current rounded merged quadratic triplets are not sufficient.
-Check the full-product convention independently. Budget, bit-length,
-nonfinite arithmetic or source-audit failures refuse atomically.
-
-Let a native-accepted point $\widetilde x$ be within $\delta$ of a binary
-point $x$, including bound tolerance. For every original integral premise row
-$a^Tx\mathrel{\le,=}b$, let $\tau_r$ bound its allowed residual and
-$\eta_r$ its floating evaluation error on $[-\delta,1+\delta]^V$. Require
-\begin{equation}\label{onehot-transport-floor:round-v2}
- \tau_r+\eta_r+\delta\|a\|_1<1.
-\end{equation}
-Then an accepted point rounds to an exactly satisfied premise: an integer
-violation of at least one contradicts this inequality. This also protects
-private omission of an overweight selected option. Norms use the original
-full rows. Duplicate columns, unchecked/local/modifiable rows, infinite
-equalities and unsupported affine expression programs refuse unless certified
-separately. This is a strict, outward-certified comparison.
-
-For SCIP's relative linear check an envelope includes
-$\varepsilon\max(1,|b|)/(1-\varepsilon)$ and, for its zero-side maximum-term
-acceptance branch, $\varepsilon\max(1,\max_v|a_v|(1+\delta))$.
-When \texttt{checkrelmaxabs} is enabled, also include the noise acceptance
-$10^{-15}\max(1,\max_v|a_v|(1+\delta))$ for nonzero sides too. Take the maximum
-of all applicable branches, plus evaluation error. The inspected nonlinear
-carrier check uses absolute residual; verify its actual setting. Discopt's
-inspected primal checker requires absolute residual at most $10^{-4}$ and
-integrality distance at most $10^{-5}$, with an extra distance check that only
-narrows acceptance. Production code must read or verify the actual tolerances.
-
-Let $\eta_f$ bound native objective evaluation error and $\tau_z$ the carrier
-residual allowance (zero for direct objectives). Since
-$|\widetilde x_u\widetilde x_v-x_ux_v|\le2\delta+\delta^2$, define
-\[
- E=\delta\sum_v|e_v|+(2\delta+\delta^2)\sum_{u<v}|q_{uv}|+\eta_f+\tau_z.
-\]
-Every accepted original objective is at least $\lceil L\rceil-E$.
-Compute $E$ upward and publish that difference downward. Ceiling comes before
-weakening. Include within-item products discarded by the exact oracle. There
-is no $\sum|g_v|$ allowance because no minorant row is installed.
-
-For a SCIP carrier expression whose native error is at most
-$\gamma(S+|z|)$, avoid assuming an a-priori finite bound on $z$. Put
-$a=\lceil L\rceil-E_{\rm perturb}-\tau_z$ and solve the error inequality:
-a valid published bound is $a-\gamma(S+|a|)/(1-\gamma)$. The source walk
-requires one unit carrier occurrence: its native path uses only unit sum
-coefficients and products by literal $\pm1$. A collected coefficient of $-1$
-after cancellation does not suffice. SCIP checks this condition
-before publication. Direct-objective discopt has no carrier
-term; it uses one full ulp per operation to cover every IEEE rounding direction.
-The spare operations in the error budget also dominate the total possible
-underflow error for these bounded integer sum/product programs.
-
-Evaluation error comes from the actual operation graph, not merely its
-collected polynomial. A conservative screen for these sum/product programs is
-$\gamma_K S$, with $u=2^{-53}$, $\gamma_K=Ku/(1-Ku)$, $K$ bounding native
-rounding operations and $S$ the expanded absolute monomial magnitude on the
-box. Require finite normal arithmetic or an outward error that also covers
-underflow. Headroom below uses $K=8m+16$ for $m$ written monomials; this is not
-a substitute for production graph auditing. At exact binary leaves, direct
-integer monomial programs evaluate exactly if every absolute intermediate sum
-is below $2^{53}$; verify this before using a completion's exact integer value
-as the native objective.
-
-SCIP publication follows Section~\ref{sec:numerical-safety} and uses
-option A, exact completions only. The paid scalar derived above covers the
-original rows and objective. That proof does not cover every point accepted
-by the transformed model during continuing search or after a restart.
-SCIP therefore refuses every continuing paid bound, including grid floors
-and partial DAG certificates. A recognized grid refuses before objective
-capture or grid-floor computation. There is no paid fallback.
-
-A completed DAG certificate may use the exact-optimum exception with its
-exactly feasible attaining path. The native coordinates are read back to
-verify that they equal the binary64 image of the rational witness, and
-both the original and transformed feasibility checks must pass. The
-original and transformed objectives must have unit scale and zero offset;
-otherwise publication refuses. This makes the exact carrier value the
-minimum in the transformed minimization units required by the shared guard.
-
-Before submission, the shared guard compares every stored solution with
-the certificate through both exact and solver-reported objective values,
-in original and transformed units. The checked witness is submitted, and
-the actual best stored solution must have exactly the same values on every
-original and active variable. Immediately before publication, the guard
-rechecks all stored objectives, the witness objective, any objective limit
-and SCIP's cutoff test. The stored original coordinates are read back
-again. An incumbent below $m-\min\{\epsilon_{\mathrm{obj}},10^{-9}\}$,
-a changed witness, unsupported transport or interruption refuses the
-operation. There is no scale-dependent ulp allowance. A valid stored point
-can remain as an ordinary feasible solution if exact publication refuses.
-A successful publication ends the solve on the checked witness; its unpaid
-bound never prunes a continuing search.
-
-Discopt independently verifies the point, source objective and every
-original row, then returns matching objective and bound under the same
-contract. Its interrupted search can retain the independently certified
-root bound less the allowance and a separately checked incumbent. SCIP
-publishes nothing from an interrupted search. An accepted near-feasible
-point cannot replace the exact attainer. Later detected crossings are
-reported as contract failures; a positive
-\texttt{below\_bound\_incumbents} counter is a wrong result in the harness.
-
-A tested row has three outcomes: exact satisfaction may accept; certified
-violation beyond native tolerance may exclude; the intermediate region refuses.
-No epsilon comparison makes an uncertain exact-data mismatch a premise.
-All work stays private until admission. Refusal preserves variables, rows,
-arguments, time limits and route reserves. Charge admitted time once, report
-gate time even on refusal, and clear solve-local certificates on every exit.
-
-\section{Census and measured headroom}
-
-The scan starts from all 1609 entries in \texttt{sets/full.txt}. Metadata finds
-83 all-binary models with affine rows and quadratic objectives. Actual OSiL
-supports, sides and domains were checked, including an uncapped rows-only pass
-on the large rejected models. Of these, 23 have no rows, 38 only uncoupled item
-rows, four have options outside the bins, and one has no one-of cover. Seventeen
-pass the first grid/DAG structure. A further 15 all-integer affine-row quadratic
-models were checked for binary domains: four have them, and their actual rows
-all fail this item/flow gate. Another 102 binary-plus-one-continuous-variable
-linear-objective models were screened as possible carrier encodings: 72 have
-no noncarrier rows, 29 have no disjoint item cover or DAG incidence, and one
-does not minimize a unit carrier. None enlarges the set. Other continuous
-variables refuse, including the continuous-definition assignment encoding.
-
-The proposed affected set is the union of 11 grids, six whole-model DAG flows,
-and, in discopt, the retained span route; the latter adds no instance here. Both solver
-lists have 17 entries. This is a structural census before resource refusal,
-not a guarantee of timed activation. The eight \texttt{pb} models, both
-\texttt{crossdock} models and \texttt{qap} have complete original grids with
-exactly one item and bin per option. All conditional rank-one tests on inequality
-components pass exactly. Four bin models have 15, 56, 131 and 11 overweight
-options, respectively, omitted only as selected options in private masters.
-The assignment grid is $15\times15$. Six \texttt{qspp} models have 180--420
-arcs, 100--225 flow nodes, acyclic incidence, integral objectives and no side rows.
-
-An independent original-NL monomial reader reproduces every OSiL coefficient
-exactly on all 17 matches, including repeated products. As a negative control,
-\texttt{cardqp\_iqp} has 771 pair sums not exactly representable as one
-binary64 coefficient and the same 771 exact-NL/OSiL discrepancies. Its current
-SCIP bound already nearly reaches or exceeds the simple cardinality floor.
-The decimal cardinality route and single-label coupling route for
-\texttt{color\_lab6b\_4x20} are deferred: they expand the extractor/oracle
-contract and are unnecessary for the completion opportunity. The four color
-models explicitly refuse the complete-grid gate. Their semi-assignment
-extensions belong with the companion topic.
-
-% BEGIN PHASE1_GENERATED_SCREEN
-\begin{center}\small
-\begin{tabular}{lrrrrr}
-\toprule
-Model & Exact floor & SCIP base & SCIP main & Discopt base & Discopt main \\
-\midrule
-crossdock\_15x7 & 13,477.3 & 3,514.6 & 13,087.8 & 13,019.9 & 13,019.9 \\
-crossdock\_15x8 & 14,171.1 & 1,059.8 & 13,638.2 & 13,504.0 & 13,504.0 \\
-pb302035 & 1,128,690.4 & 435,357.3 & 435,357.3 & -- & -- \\
-pb302055 & 1,539,602.8 & 451,584.4 & 451,584.4 & -- & -- \\
-pb302075 & 2,039,713.7 & 458,026.9 & 458,026.9 & -- & -- \\
-pb302095 & 2,874,102.5 & 1,842,919.2 & 1,823,343.9 & -- & -- \\
-pb351535 & 1,514,017.8 & 737,678.9 & 737,678.9 & -- & -- \\
-pb351555 & 2,137,086.9 & 983,124.9 & 895,917.7 & -- & -- \\
-pb351575 & 3,296,039.0 & 1,032,703.0 & 1,032,703.0 & -- & -- \\
-pb351595 & 3,744,583.6 & 1,137,660.2 & 1,137,660.2 & -- & -- \\
-qap & 327,501.0 & 588.8 & 1,932.0 & -0.0 & -- \\
-\bottomrule
-\end{tabular}
-\end{center}
-All solver columns are recorded 60-second dual bounds. The first column is
-the exact-point prototype value displayed to one decimal, before weakening.
-A dash means no reported bound. The scalar allowance ranges from 1.64 to 3558.16 in SCIP
-and from 16.37 to 35576.96 in discopt on these grids.
-\begin{center}\small
-\begin{tabular}{lrrrrr}
-\toprule
-DAG instance & Root master & Optimum & Prefix nodes & Arc relaxations & Local seconds \\
-\midrule
-qspp\_0\_10\_0\_1\_10\_1 & 434.0 & 621 & 426 & 69,884 & 0.08 \\
-qspp\_0\_11\_0\_1\_10\_1 & 530.5 & 813 & 1,060 & 206,188 & 0.22 \\
-qspp\_0\_12\_0\_1\_10\_1 & 623.0 & 959 & 1,132 & 307,329 & 0.29 \\
-qspp\_0\_13\_0\_1\_10\_1 & 729.5 & 1159 & 5,355 & 1,377,016 & 1.01 \\
-qspp\_0\_14\_0\_1\_10\_1 & 841.0 & 1363 & 13,584 & 3,765,082 & 2.65 \\
-qspp\_0\_15\_0\_1\_10\_1 & 965.0 & 1551 & 24,263 & 7,884,117 & 5.88 \\
-\bottomrule
-\end{tabular}
-\end{center}
-The path prototype counts its bound-DP arc relaxations; preprocessing is
-additional. Child ordering and proposal evaluation change node counts, so
-these are measurements of this prototype, not prescribed solver trajectories.
-% END PHASE1_GENERATED_SCREEN
-
-All 17 are unfinished at 60 seconds in both baseline arms and both named main
-comparisons. None is an unfinished SCIP proof with gap below $10^{-4}$.
-The current SCIP 600-second baseline finishes only the two smallest DAGs,
-in 101.16 and 385.52 seconds in its base arm (104.98 and 349.07 in the other
-arm). Discopt finishes none at either limit. No 600-second comparison of the
-named main versions is available; older main data are not substituted.
-
-Using \texttt{material\_change}, a hypothetical candidate that keeps the
-incumbent and raises the bound to the maximum of its recorded value and the
-weakened floor improves all 11 grids against both 60-second baselines and both
-named 60-second mains. At 600 seconds discopt has 11 such cases. SCIP has 11
-against the base reference arm and 10 against the other identical-baseline arm:
-\texttt{pb351535} straddles the 10-percent remaining-gap threshold. Count 10
-robust cases. These are potential bound gains, not a measured recommendation;
-there are no candidate integrals, overheads or outside-set losses yet.
-
-The independent exact path prototype proves all six optima, checking every
-original row and objective. It takes 0.08--5.89 seconds per model locally with
-one process/thread, including OSiL input. This supports six possible new
-60-second completions per solver, not six measured clear gains. All completion
-evidence comes from one synthetic DAG family. No grid completion is predicted.
-
-\section{Solver integration}
-
-\paragraph{SCIP.}
-The \texttt{onehotfloor} presolver uses a C++ exact certificate module and
-publishes only terminal exact DAG completions. The master parameter
-\texttt{presolving/\allowbreak onehotfloor/\allowbreak enabled} defaults
-to true; set it false to opt out. It reads the original rows before
-presolve transformations, retaining grid recognition for the structural
-census. Every non-DAG model refuses immediately after recognition.
-A DAG search's conditional bounds are private to that search. Its complete
-proof and witness must pass the shared publication guard described above
-before the presolver ends the solve. The earlier span publisher and every
-continuing scalar-bound route are absent. A marker reports applicability,
-actual completion activity and elapsed time, with separate reason and
-search-work diagnostics. Numerical refusal has no fallback.
-
-\paragraph{Discopt.}
-The conditional certificate module lives under \texttt{python/discopt/\_relax/}
-and is enabled by default after the decision. Set
-\texttt{DISCOPT\_ONEHOT\_TRANSPORT\_FLOOR=0} before import to opt out.
-Use the existing entry step pattern in \texttt{Model.solve} and supported direct
-\texttt{solve\_model} entry, before binary-alias copying, relaxations,
-recursive classification and heuristic work. Reuse existing locals and helpers
-that return before ordinary solving. Do not wrap a solve function or add
-locals/cells/stack capacity to its ordinary frame. Reuse the existing ownership
-finalization helper to retain a solve-local scalar on every exit, including a
-pre-root time limit. A direct entry without a verified finalizer refuses the
-partial-bound route rather than silently losing the bound.
-
-The finalizer takes the better valid bound in the correct objective sense,
-keeps the incumbent, recomputes gap and runs ordinary certificate-withholding
-checks. Any strictly lower finite incumbent withdraws the scalar and emits
-the wrong-result audit; one binary64 ulp is not an exception. Handle absent/nonfinite/invalid native bounds, contradictions, early
-errors and repeated solves without leaking a certificate across models. A
-bound alone never upgrades an error to optimal. Complete DAG search can return
-before ordinary solving. Partial search falls back with its scalar; its private path incumbent is
-not injected into the ordinary solve. Enable no general cut-pool or other solver behavior as a side effect.
-
-\paragraph{Class and budgets.}
-Class C: extraction or exact search can cost seconds even without a completion;
-a counted budget alone does not establish class G outside-set cost. Cheap
-domain/affine-row screens precede quadratic extraction. Resource ceilings:
-eight million visits per source walk, twenty million exact oracle
-operations, 512-bit rational intermediates, and $10^8$ DAG arc relaxations
-including precomputation. Check allocations against remaining work before
-allocating dense arrays. These are resource ceilings, not instance-selection
-rules. Check interruption and deadlines between bounded chunks. Conditional
-preparation gets at most $\min(10\text{ seconds},T/5)$; admitted path search gets
-at most $T/2$, including preprocessing. Keep at least half the requested time
-for ordinary solving after a path budget exit. These wall-clock safety caps can cost activations on a slow or shared server; the counted limits remain the primary deterministic work bounds. Marker times and activity must be checked in the decision run. Larger DAGs may spend that
-reserve without benefit; measure that risk rather than infer safety from this
-family. Local experiments use \texttt{slot.sh} and \texttt{solver.sh}, one
-thread, and a limit below 15 minutes.
-
-\paragraph{Required tests.}
-\begin{enumerate}
-\item Exhaustive small signed-grid comparisons with binary enumeration and an
-independent transport LP: unequal capacities, zero pivot, negative slopes,
-dummy between positive and negative rows, fractional use of overweight cells,
-empty remaining components, asymmetric assignment and perturbed duals.
-The loose-bin/outside-option counterexample must refuse or give a valid bound,
-never a false fixing. Missing cells, overlapping bins and mixed senses refuse.
-\item Compare small DAGs with exhaustive paths, including signed costs, dead
-and parallel arcs, one path, unreachable sink, reversed source/sink, cycles and
-foreign side rows. Check every prefix bound. Test overflow boundary $H$,
-unreachable flags, budget exits and doubled ceiling pruning. Independently
-check published attainers.
-\item Test full product conventions, repeated/inexact coefficient sums,
-squares, infinite sides, duplicate columns and invalid carriers. Compare
-source evaluation and collected polynomials on binary and near-binary points;
-check Boost rational arithmetic exactly.
-\item For Discopt, test a native-accepted near-tolerance point against the
-weakened scalar and verify scalar persistence through every time-limit exit.
-For SCIP, test refusal of grid and partial bounds; stored-witness identity
-with distinct and within-epsilon duplicate supplied points; lower incumbents,
-including one ulp below a shifted optimum by more than the absolute objective
-epsilon; stricter objective limits, interruption and unsupported transport.
-For both solvers, test nondefault tolerances, source evaluation error and
-original/current checks after aggregation and product reformulation.
-\item Full 60-second local on/off solves over all 17, comparing objectives,
-statuses and final bounds; parser-compatible activation markers. First discopt
-witnesses: largest DAG for early completion, large bin model for an early
-bound surviving a pre-root time-limit exit. Recheck every completion in source.
-\item Off-check and main activation checks. Outside A, SCIP must preserve
-status, objective, bound, nodes and LP iterations in node-limited checks.
-Discopt refusal preserves every argument/reserve and baseline's active
-frame-chain fingerprint at both entries and worker. Time main/off/on on the
-brief's NLP-heavy witnesses. Run discopt's full required switch-on suite with
-only the saved baseline failures allowed.
-\end{enumerate}
-
-\paragraph{Recommendation and overlap.}
-Both solvers use conditional certificates inside exact DAG search; Discopt
-also publishes assignment floors. SCIP refuses continuing assignment bounds.
-One-hot RLT can already strengthen door/assignment bounds on main, so progress
-is measured against main rather than added across separate feature runs.
-The original DAG proof checks live representatives after earlier aliasing or
-fixings and refuses unsupported mappings. The cardinality-core and semi-assignment routes receive no completion
-credit here. Split optimization, general min-cost flow, sparse grids, node-local
-assignment floors, a bin-capacity transport master over $g$, path side-row
-search and continuous-definition substitution
-are deferred until data justify their contracts. No currently available Phase 1
-memo establishes a direct overlap with this first structural set.
-
-A bin-capacity master is a valid stronger relaxation than the product of
-item simplices, but requires an additional certified transport optimization.
-It is deferred; the current evidence already justifies the simpler master.
-
-\paragraph{Queue identity and merge check.}
-Both decision runs must use \texttt{--feature onehotfloor}; the discopt metadata
-explicitly declares that marker. On merge into SCIP main, add
-\texttt{onehotfloorcheck} unconditionally to reflection-rescue's observation-only
-event-handler list. It only checks and reports incumbents; it changes no domain.
-The baseline branch has no reflection-rescue source to patch. Before merging,
-run \texttt{tools/check\_activation.py} on the integrated main and check
-reflection-rescue with this switch both off and on.
+A completed path search proves the exact optimum and gives an exactly feasible path that
+attains it. An interrupted search proves only the root bound, and the best path found is a
+feasible point. On a grid, the computation gives a lower bound and no feasible point. Each
+proof holds for exact points of the recognized rows; Section~\ref{sec:onehot-transport-floor-implementation}
+states how each solver publishes it.
