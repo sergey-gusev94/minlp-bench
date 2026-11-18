@@ -197,7 +197,7 @@ scope, structure, outcome per solver, chapter) and the count of topics by mechan
 
 - Each topic has its own `references.bib`. The generator merges the topics' files and
   `references-common.bib` into `generated/references.bib`. Identical duplicate keys are merged; conflicting
-  duplicates fail the build. Cite with `\cite`; the style is numeric (`natbib` with `unsrtnat`), and the
+  duplicates fail the build. Cite with `\cite`; the style is numeric (`natbib` with `unsrturl`, which prints `url` and `doi` and needs no author-year labels), and the
   bibliography comes before the appendices.
 - Keys: `firstauthorYEARfirstword`, lowercase ASCII (e.g. `dechter1999bucket`). Reuse a key already used by
   another topic when it is the same work, with an identical entry.

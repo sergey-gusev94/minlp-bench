@@ -799,7 +799,7 @@ def generate(report_dir, sets_dir):
     references = bibliography(report_dir, list(metas))
     (out / "references.bib").write_text(references)
     (out / "bibliography.tex").write_text(
-        "\\bibliographystyle{unsrtnat}\n\\bibliography{generated/references}\n" if references else "")
+        "\\bibliographystyle{unsrturl}\n\\bibliography{generated/references}\n" if references else "")
     (out / "noise.tex").write_text(noise_table(report_dir))
     index = []
     for (name, run_id), (run, _) in sorted(runs.items(), key=lambda item: item[0][1]):
