@@ -71,7 +71,8 @@ class ChapterTest(ReportCase):
         positions = [chapter.find(text) for text in order]
         self.assertNotIn(-1, positions, dict(zip(order, positions)))
         self.assertEqual(positions, sorted(positions))
-        for text in ("Implementation only", "SCIP: narrower form in the baseline. SCIP's product detection",
+        for text in ("Known method, already in another general solver",
+                     "SCIP: Weaker form in the baseline solver. SCIP's product detection",
                      "Reformulation", "Part of model", "SCIP: presolve", "Decision & SCIP: on",
                      r"\texttt{presolving/\allowbreak{}binaryproducts/\allowbreak{}enabled=\allowbreak{}TRUE}", r"scip-dev \#1"):
             self.assertIn(text, chapter)
@@ -121,6 +122,19 @@ class ChapterTest(ReportCase):
                      "precedent names 'discopt'", "stage for scip 'later'", "written_against for scip", "unknown field 'extra'"):
             self.assertIn(text, problems)
         self.assertEqual(tables.classification_problems(json.loads((FIXTURE / "meta.json").read_text())), [])
+        two = {"scip": {}, "discopt": {}}
+        for contribution, precedent, problem in (
+                ("combination", {"scip": "specialist", "discopt": "none-found"}, "differ between solvers"),
+                ("combination", {"scip": "narrower-here", "discopt": "none-found"}, None),
+                ("implementation", {"scip": "narrower-here", "discopt": "specialist"}, "implementation needs"),
+                ("implementation", {"scip": "narrower-here", "discopt": "other-solver"}, None),
+                ("integration", {"scip": "narrower-here", "discopt": "other-solver"}, "integration contradicts"),
+                ("combination", {"scip": "other-solver", "discopt": "narrower-here"}, "combination contradicts")):
+            found = tables.classification_problems({"solvers": two, "classification": {
+                "contribution": contribution, "precedent": precedent, "precedent_note": "x"}})
+            self.assertEqual(found, [found[0]] if problem else [], precedent)
+            if problem:
+                self.assertIn(problem, found[0])
         self.topic("bad", "Bad", classification={"scope": "everything"})
         with self.assertRaisesRegex(SystemExit, "scope 'everything'"):
             self.generate()
@@ -163,14 +177,20 @@ class ChapterTest(ReportCase):
                 self.generate()
 
     def test_the_summary_tables_classify_and_count_the_topics(self):
+        two = ("scip", "discopt")
+        self.topic("same", "Same", two, {"precedent": {"scip": "specialist", "discopt": "specialist"}, "precedent_note": "x"})
+        self.topic("mixed", "Mixed", two, {"precedent": {"scip": "narrower-here", "discopt": "none-found"}, "precedent_note": "x"})
         summary = (self.generate() / "summary-topics.tex").read_text()
-        self.assertIn("new-layout-topic & Implementation only & SCIP: narrower form in the baseline & Reformulation & "
-                      r"Part of model & products of a binary and a bounded variable & on & -- & \ref{ch:new-layout-topic}",
+        self.assertIn(r"\textbf{\textit{Reformulation}}} \\*" + "\nnew-layout-topic & Known method, already in another general "
+                      r"solver & Weaker form in the baseline solver & Part of model & on & -- & \ref{ch:new-layout-topic}",
                       summary)
-        self.assertIn("legacy & ? & ? & ? & ? & ? & no decision & -- &", summary)
+        self.assertIn("same & ? & Only problem-specific research code & ?", summary)
+        self.assertIn("mixed & ? & SCIP: Weaker form in the baseline solver; Discopt: Nobody we found & ?", summary)
+        self.assertIn("legacy & ? & ? & ? & no decision & -- &", summary)
+        self.assertIn(r"\textit{Nobody we found}: our search", summary)
         self.assertIn("Reformulation & 1 & 0 & 0 & 0 & 1", summary)
-        self.assertIn("? & 0 & 0 & 0 & 1 & 1", summary)
-        self.assertIn("All topics & 1 & 0 & 0 & 1 & 2", summary)
+        self.assertIn("Other topics & 0 & 0 & 0 & 3 & 3", summary)
+        self.assertIn("All topics & 1 & 0 & 0 & 3 & 4", summary)
 
 
 class BibliographyTest(ReportCase):
