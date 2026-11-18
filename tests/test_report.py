@@ -1,0 +1,358 @@
+"""The report's chapter structure: the ledger join, the new topic layout, the chapter list, the
+bibliography and the prose checks. tests/data/new-layout-topic is a topic in the new layout."""
+import csv
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools import check_repo, tables
+from tools.metrics import latest_decisions
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURE = ROOT / "tests/data/new-layout-topic"
+LEDGER = "date,solver,kind,name,pr,commit,baseline,runs,recommended,outcome,chapter,note\n"
+
+
+def run_row(name):
+    return {"instance": name, "ref_primal": 100.0, "base_class": "solved", "cand_class": "solved", "base_time": 10.0,
+            "cand_time": 5.0, "base_nodes": 1, "cand_nodes": 1, "base_objective": 10.0, "cand_objective": 10.0,
+            "base_bound": 10.0, "cand_bound": 10.0}
+
+
+class ReportCase(unittest.TestCase):
+    """A report with the fixture topic, measured in SCIP as feature binary-products, and a legacy topic."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.report, self.lists = Path(d.name, "report"), Path(d.name, "lists")
+        self.lists.mkdir()
+        shutil.copytree(FIXTURE, self.report / "topics/new-layout-topic")
+        self.topic("legacy", "A legacy topic")
+        self.ledger(f"d,scip,feature,binary-products,,{'a' * 40},{'b' * 40},6,on,on,topics/new-layout-topic,")
+        path = self.report / "data/scip-binary-products/6"
+        path.mkdir(parents=True)
+        arms = {"base": {"sha": "b" * 40, "opts": {}}, "cand": {"sha": "a" * 40, "opts": {}}}
+        (path / "run.json").write_text(json.dumps({"time_limit": 60, "set": "full", "arms": arms}))
+        with open(path / "instances.csv", "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=sorted(run_row("a")))
+            w.writeheader()
+            w.writerows([run_row("a"), run_row("b")])
+
+    def topic(self, topic, title, solvers=("scip",), classification=None):
+        path = self.report / "topics" / topic
+        path.mkdir(parents=True)
+        meta = {"title": title, "solvers": {s: {"feature": topic, "class": "G", "gate": "g"} for s in solvers}}
+        if classification:
+            meta["classification"] = classification
+        (path / "meta.json").write_text(json.dumps(meta))
+        return path
+
+    def ledger(self, *rows):
+        (self.report / "decisions.csv").write_text(LEDGER + "\n".join(rows) + "\n")
+
+    def generate(self):
+        tables.generate(self.report, self.lists)
+        return self.report / "generated"
+
+
+class ChapterTest(ReportCase):
+    def test_a_new_layout_chapter_has_the_box_and_the_sections_in_order(self):
+        chapter = (self.generate() / "topic-new-layout-topic.tex").read_text()
+        order = [r"\fbox", r"\section{Contribution}", r"\input{topics/new-layout-topic/contribution}",
+                 r"\section{Prior work}", r"\section{Method}", r"\section{Implementation}",
+                 r"\input{topics/new-layout-topic/implementation}", r"\ref{app:new-layout-topic}", "Protocol class",
+                 r"\section{Results}", r"\input{generated/new-layout-topic-scip-results}", r"\section{Decision}",
+                 r"\input{topics/new-layout-topic/decision}", r"\section{History}"]
+        positions = [chapter.find(text) for text in order]
+        self.assertNotIn(-1, positions, dict(zip(order, positions)))
+        self.assertEqual(positions, sorted(positions))
+        for text in ("Implementation only", "SCIP: narrower form in the baseline. SCIP's product detection",
+                     "Reformulation", "Part of model", "SCIP: presolve", "Decision & SCIP: on",
+                     r"\texttt{presolving/\allowbreak{}binaryproducts/\allowbreak{}enabled=\allowbreak{}TRUE}", r"scip-dev \#1"):
+            self.assertIn(text, chapter)
+        self.assertNotIn("Every product term", chapter)  # the gate is in the appendix
+
+    def test_a_legacy_topic_keeps_the_old_chapter(self):
+        chapter = (self.generate() / "topic-legacy.tex").read_text()
+        self.assertEqual(chapter.splitlines(), [
+            r"\chapter{A legacy topic}", r"\label{ch:legacy}", r"\input{topics/legacy/method}", r"\section{Results}",
+            r"\subsection{SCIP}", r"\input{generated/legacy-scip-meta}", r"\subsubsection*{Results}",
+            r"\input{generated/legacy-scip-results}", r"\subsubsection*{Affected instances}",
+            r"\input{generated/legacy-scip-affected}", r"\input{topics/legacy/decision}", r"\section{History}",
+            r"\subsection*{SCIP}", r"\input{generated/legacy-scip-history}"])
+
+    def test_a_new_layout_topic_needs_its_section_files_and_a_solver(self):
+        (self.report / "topics/new-layout-topic/priorwork.tex").unlink()
+        with self.assertRaisesRegex(SystemExit, "needs priorwork.tex"):
+            self.generate()
+
+    def test_the_appendix_holds_the_details_and_the_gate_of_new_layout_topics_only(self):
+        details = (self.generate() / "details.tex").read_text()
+        self.assertIn(r"\chapter{Implementation details}", details)
+        self.assertIn(r"\label{app:new-layout-topic}", details)
+        self.assertIn(r"\input{topics/new-layout-topic/details}", details)
+        self.assertIn("Every product term", details)
+        self.assertIn("One pass over the product terms.", details)
+        self.assertNotIn("legacy", details)
+        shutil.rmtree(self.report / "topics/new-layout-topic")
+        self.ledger()
+        self.assertEqual((self.generate() / "details.tex").read_text(), "")
+
+    def test_missing_classification_fields_show_question_marks(self):
+        meta = json.loads((self.report / "topics/new-layout-topic/meta.json").read_text())
+        del meta["classification"]["mechanism"], meta["classification"]["precedent"]
+        (self.report / "topics/new-layout-topic/meta.json").write_text(json.dumps(meta))
+        chapter = (self.generate() / "topic-new-layout-topic.tex").read_text()
+        self.assertIn("Mechanism & ?", chapter)
+        self.assertIn("Precedent & ?; SCIP's product", chapter)
+
+    def test_invalid_classification_values_are_reported(self):
+        meta = {"solvers": {"scip": {}}, "classification": {
+            "contribution": "new", "contribution_secondary": ["bogus"], "mechanism": "cuts",
+            "mechanism_secondary": "cuts", "elementary": "no", "precedent": {"discopt": "none-found"},
+            "stage": {"scip": "later"}, "written_against": {"scip": "\u00b2"}, "extra": 1}}
+        problems = "\n".join(tables.classification_problems(meta))
+        for text in ("contribution 'new'", "precedent needs a precedent_note", "contribution_secondary", "mechanism_secondary repeats", "elementary",
+                     "precedent names 'discopt'", "stage for scip 'later'", "written_against for scip", "unknown field 'extra'"):
+            self.assertIn(text, problems)
+        self.assertEqual(tables.classification_problems(json.loads((FIXTURE / "meta.json").read_text())), [])
+        self.topic("bad", "Bad", classification={"scope": "everything"})
+        with self.assertRaisesRegex(SystemExit, "scope 'everything'"):
+            self.generate()
+
+    def test_a_ledger_row_reaches_the_topic_its_chapter_column_names(self):
+        generated = self.generate()
+        self.assertNotIn("No decision yet", (generated / "new-layout-topic-scip-results.tex").read_text())
+        self.assertIn("new-layout-topic & G & not-merged & on * & -- & -- & 0 & 0 & -- & 6", (generated / "summary-scip.tex").read_text())
+        self.assertFalse((generated / "binary-products-scip-results.tex").exists())
+
+    def test_two_current_features_in_one_topic_and_solver_stop_the_build(self):
+        self.ledger(f"d,scip,feature,binary-products,,{'a' * 40},{'b' * 40},6,on,on,topics/new-layout-topic,",
+                    f"d,scip,feature,other,,{'a' * 40},{'b' * 40},7,on,on,topics/new-layout-topic.tex,")
+        with self.assertRaisesRegex(SystemExit, "both have a current decision in new-layout-topic"):
+            self.generate()
+
+    def test_parts_follow_the_mechanism_then_outcome_and_title_and_legacy_topics_come_last(self):
+        reformulation = {"mechanism": "reformulation"}
+        self.topic("b-off", "B", classification=reformulation)
+        self.topic("a-off", "A", classification=reformulation)
+        self.topic("cut", "Cut", classification={"mechanism": "cuts"})
+        self.topic("c-one", "C one", solvers=("scip", "discopt"), classification=reformulation)
+        self.topic("z-alone", "Z alone", classification=reformulation)
+        self.topic("unlisted", "Unlisted")
+        (self.report / "topics/legacy-order.txt").write_text("# comment\nlegacy\n")
+        self.ledger(f"d,scip,feature,binary-products,,{'a' * 40},{'b' * 40},6,on,on,topics/new-layout-topic,",
+                    f"d,scip,feature,b-off,,{'a' * 40},{'b' * 40},6,off,off,topics/b-off,",
+                    f"d,scip,feature,a-off,,{'a' * 40},{'b' * 40},6,off,off,topics/a-off,",
+                    f"d,scip,feature,c-one,,{'a' * 40},{'b' * 40},6,on,on,topics/c-one,",
+                    f"d,discopt,feature,c-one,,{'a' * 40},{'b' * 40},6,off,off,topics/c-one,",
+                    f"d,scip,feature,z-alone,,{'a' * 40},{'b' * 40},6,on,on,topics/z-alone,")
+        listing = (self.generate() / "topics.tex").read_text()
+        order = re.findall(r"\\part\{([^}]*)\}|topic-([a-z-]+)\}", listing)
+        self.assertEqual([part or topic for part, topic in order],
+                         ["Reformulation", "new-layout-topic", "z-alone", "c-one", "a-off", "b-off", "Cutting planes", "cut",
+                          "Other topics", "legacy", "unlisted"])
+        for text in ("gone\n", "legacy\nlegacy\n"):
+            (self.report / "topics/legacy-order.txt").write_text(text)
+            with self.assertRaisesRegex(SystemExit, text.split()[0]):
+                self.generate()
+
+    def test_the_summary_tables_classify_and_count_the_topics(self):
+        summary = (self.generate() / "summary-topics.tex").read_text()
+        self.assertIn("new-layout-topic & Implementation only & SCIP: narrower form in the baseline & Reformulation & "
+                      r"Part of model & products of a binary and a bounded variable & on & -- & \ref{ch:new-layout-topic}",
+                      summary)
+        self.assertIn("legacy & ? & ? & ? & ? & ? & no decision & -- &", summary)
+        self.assertIn("Reformulation & 1 & 0 & 0 & 0 & 1", summary)
+        self.assertIn("? & 0 & 0 & 0 & 1 & 1", summary)
+        self.assertIn("All topics & 1 & 0 & 0 & 1 & 2", summary)
+
+
+class BibliographyTest(ReportCase):
+    def references(self):
+        return self.report / "topics/new-layout-topic/references.bib"
+
+    def second_topic(self, entry, cites=r"\cite{glover1975improved}"):
+        path = self.topic("second", "Second")
+        (path / "method.tex").write_text(f"Text {cites}.\n")
+        (path / "references.bib").write_text(entry)
+
+    def glover(self, doi="10.1287/mnsc.22.4.455"):
+        text = self.references().read_text()
+        entry = text[text.index("@article{glover"):text.index("@article{mccormick")]
+        return entry.replace("10.1287/mnsc.22.4.455", doi)
+
+    def test_topic_files_merge_and_identical_duplicates_appear_once(self):
+        self.second_topic(self.glover().replace("  ", "    ").replace(" = {", "={").replace("{1975}", '"1975"'))
+        merged = (self.generate() / "references.bib").read_text()
+        self.assertEqual(merged.count("@article{glover1975improved,"), 1)
+        self.assertIn("@article{mccormick1976computability,", merged)
+        self.assertIn(r"\bibliography{generated/references}", (self.report / "generated/bibliography.tex").read_text())
+
+    def test_an_arxiv_only_entry_gets_its_url(self):
+        self.second_topic("@misc{smith2001book, title = {T}, eprint = {2101.00001},\n}\n", r"\cite{smith2001book}")
+        self.assertIn("eprint = {2101.00001}, url = {https://arxiv.org/abs/2101.00001}}",
+                      (self.generate() / "references.bib").read_text())
+
+    def test_without_references_there_is_no_bibliography(self):
+        shutil.rmtree(self.report / "topics/new-layout-topic")
+        self.ledger()
+        self.assertEqual((self.generate() / "bibliography.tex").read_text(), "")
+
+    def test_a_conflicting_duplicate_stops_the_build(self):
+        self.second_topic(self.glover("10.1287/other"))
+        with self.assertRaisesRegex(SystemExit, "glover1975improved differs"):
+            self.generate()
+
+    def test_an_entry_without_an_identifier_stops_the_build(self):
+        self.second_topic("@book{smith2001book, title = {T}, author = {Smith, A.}, year = {2001}}\n",
+                          r"\citet{smith2001book}")
+        with self.assertRaisesRegex(SystemExit, "smith2001book has no doi or url"):
+            self.generate()
+
+    def test_an_empty_identifier_stops_the_build(self):
+        self.second_topic(self.glover("").replace("Management Science", "Notes, doi = x"))
+        with self.assertRaisesRegex(SystemExit, "glover1975improved has no doi"):
+            self.generate()
+
+    def test_a_quoted_value_with_braces_keeps_the_fields_after_it(self):
+        self.second_topic('@misc{smith2001book, title = "An {\\"O}ptimizer, {A}", url = {https://a.org}}\n',
+                          r"\cite{smith2001book}")
+        self.assertIn("smith2001book", (self.generate() / "references.bib").read_text())
+
+    def test_a_bare_value_differs_from_a_braced_one(self):
+        self.second_topic(self.glover().replace("year = {1975}", "year = 1975 ").replace("pages = {455--460}", "pages = 455"))
+        with self.assertRaisesRegex(SystemExit, "glover1975improved differs"):
+            self.generate()
+
+    def test_string_macros_and_parentheses_stop_the_build(self):
+        for text in ('@string{ms = "Management Science"}\n', "@misc(smith2001book, url = {https://a.org})\n",
+                     '@misc{smith2001book, url = "https://" # "a.org"}\n'):
+            with self.subTest(text=text):
+                shutil.rmtree(self.report / "topics/second", ignore_errors=True)
+                self.second_topic(text, r"\cite{smith2001book}")
+                with self.assertRaisesRegex(SystemExit, "with braces, and without @string|joins a value with #"):
+                    self.generate()
+
+    def test_an_uncited_entry_stops_the_build(self):
+        self.references().write_text(self.references().read_text() + "\n@misc{scip2025manual, url = {https://scipopt.org}}\n")
+        with self.assertRaisesRegex(SystemExit, "scip2025manual is not cited by the topic"):
+            self.generate()
+
+    def test_a_citation_without_an_entry_stops_the_build(self):
+        path = self.report / "topics/new-layout-topic/method.tex"
+        path.write_text(path.read_text() + "See~\\Citet[Thm.~2]{glover1975improved, missing2020key}.\n% \\cite{commented2020out}\n")
+        with self.assertRaises(SystemExit) as stop:
+            self.generate()
+        self.assertIn("missing2020key", str(stop.exception))
+        self.assertNotIn("commented2020out", str(stop.exception))
+
+    def test_a_key_must_follow_the_naming_rule(self):
+        self.second_topic("@misc{SCIP-manual, url = {https://scipopt.org}}\n", r"\cite{SCIP-manual}")
+        with self.assertRaisesRegex(SystemExit, "SCIP-manual is not firstauthorYEARfirstword"):
+            self.generate()
+
+
+class ProseCheckTest(unittest.TestCase):
+    def repo(self, topic_files):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        for name, text in topic_files.items():
+            path = Path(d.name, "report/topics", name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        subprocess.run(["git", "-C", d.name, "init", "-q"], check=True)
+        subprocess.run(["git", "-C", d.name, "add", "-f", "."], check=True)
+        return d.name
+
+    def test_the_fixture_passes(self):
+        files = {f"new/{path.name}": path.read_text() for path in FIXTURE.iterdir()}
+        self.assertEqual(check_repo.problems(self.repo(files)), [])
+
+    def test_each_pattern_is_found_in_a_new_layout_topic_only(self):
+        cases = {"run at 1a2b3c4d5e": "commit-like", r"see PR \#12": "pull request", "github.com/x/y/pull/3": "pull request",
+                 r"in \texttt{tools/tables.py}": "file path", "Phase 2 measures": "phase number",
+                 "fast---and exact": "em dash", "fast\u2014and exact": "em dash",
+                 "This is a new topic.": "about the project", "The first version used": "about the project",
+                 "It does not\nclaim more.": "about the project", r"see PR~\#12": "pull request",
+                r"\section {Decision}": "section heading", r"\section[D]{Decision}": "section heading", r"\section{Decision}": "section heading"}
+        for text, message in cases.items():
+            with self.subTest(text=text):
+                found = check_repo.problems(self.repo({"new/contribution.tex": "x\n", "new/method.tex": f"{text}\n",
+                                                       "old/method.tex": f"{text}\n"}))
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("report/topics/new/method.tex:1:", found[0])
+                self.assertIn(message, found[0])
+
+    def test_files_in_subfolders_of_a_new_layout_topic_are_checked(self):
+        found = check_repo.problems(self.repo({"new/contribution.tex": "x\n", "new/sections/proof.tex": "\\section{Proof}\n"}))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("report/topics/new/sections/proof.tex:1:", found[0])
+
+    def test_the_classification_text_is_checked(self):
+        meta = json.loads((FIXTURE / "meta.json").read_text())
+        meta["classification"]["precedent_note"] = "On 30% of instances; added in PR #4."
+        found = check_repo.problems(self.repo({"new/contribution.tex": "x\n", "new/meta.json": json.dumps(meta),
+                                               "old/meta.json": json.dumps(meta)}))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("report/topics/new/meta.json, precedent_note", found[0])
+
+    def test_plain_numbers_comments_and_dashes_in_ranges_pass(self):
+        text = ("In 1609 instances, 10--20 s, and 1234567 nodes, on 2026-11-17. % Phase 2, 1a2b3c4d5e\n"
+                "A line break\\\\% Phase 2\n50\\% of \\url{https://scipopt.org/doc/a.html}\n"
+                "\\includegraphics*[width=5cm]{figures/a.pdf} \\url{https://a.org/x%20y.html} \\subsection{S}\n")
+        self.assertEqual(check_repo.problems(self.repo({"new/contribution.tex": text})), [])
+
+
+class CurrentReportTest(unittest.TestCase):
+    """The report in this repository."""
+
+    def setUp(self):
+        self.report = ROOT / "report"
+        self.metas = {p.parent.name: json.loads(p.read_text()) for p in self.report.glob("topics/*/meta.json")}
+        self.current = tables.current_rows(self.report, (self.report / "decisions.csv").read_text(), self.metas)
+
+    def test_every_topic_with_meta_json_has_a_chapter(self):
+        outcomes = {key: row["outcome"] for key, row in self.current.items()}
+        legacy = tables.read_order(self.report / "topics/legacy-order.txt")
+        listed = [t for _, topics in tables.chapter_order(self.metas, outcomes, legacy) for t in topics]
+        self.assertEqual(sorted(listed), sorted(self.metas))
+
+    def test_every_current_decision_reaches_its_chapter(self):
+        ledger = (self.report / "decisions.csv").read_text()
+        for row in latest_decisions(ledger, tables.CURRENT_OUTCOMES):
+            topic, solver = tables.topic_of(row, self.report), row["solver"]
+            if row["outcome"] == "not-merged" and topic not in self.metas:
+                continue  # older not-merged rows have no chapter
+            with self.subTest(topic=topic, solver=solver):
+                self.assertEqual(self.current[topic, solver], row)
+                self.assertIn(topic, self.metas)
+                if row["chapter"]:
+                    self.assertEqual(f"topics/{topic}", row["chapter"].removesuffix(".tex").rstrip("/"))
+                self.assertIn(solver, self.metas[topic]["solvers"])
+                heads = re.findall(r"\\decisionfor\{([^}]*)\}\{[^}]*\}\{([^}]*)\}",
+                                   (self.report / "topics" / topic / "decision.tex").read_text())
+                self.assertTrue(any(name == tables.SOLVER_NAMES[solver] and decision.startswith(row["outcome"])
+                                    for name, decision in heads), heads)
+
+    def test_every_classification_is_valid(self):
+        for topic, meta in self.metas.items():
+            with self.subTest(topic=topic):
+                self.assertEqual(tables.classification_problems(meta), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class SwitchCellTest(unittest.TestCase):
+    def test_settings_wrap_and_escape_underscores_once(self):
+        cell = tables.switch_cell("DISCOPT_FOO=1 presolving/x/enabled=TRUE")
+        self.assertEqual(cell, r"\texttt{DISCOPT\_\allowbreak{}FOO=\allowbreak{}1}\newline "
+                               r"\texttt{presolving/\allowbreak{}x/\allowbreak{}enabled=\allowbreak{}TRUE}")
+        self.assertIsNone(tables.switch_cell(""))

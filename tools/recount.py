@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools.metrics import family_text, latest_decisions, load_noise  # noqa: E402
-from tools.tables import FEATURE_TO_TOPIC, affected_of, current_runs, declared_class, judge, load_runs, run_list, settle  # noqa: E402
+from tools.tables import affected_of, current_runs, declared_class, judge, load_runs, run_list, settle, topic_of  # noqa: E402
 
 COLUMNS = ("solver", "feature", "run", "class", "ledger_outcome", "recommended", "next_action", "close_call",
            "fairness", "fairness_instances", "fairness_median", "fairness_p10", "fairness_p90", "affected_size",
@@ -81,7 +81,7 @@ def recount(report_dir, sets_dir):
             print(f"no run data for {row['solver']} {row['name']}: {row['runs']}", file=sys.stderr)
             continue
         affected = affected_of(row, sets_dir, [run for _, run, _ in found.values()])
-        topic = FEATURE_TO_TOPIC.get((row["solver"], row["name"]), row["name"])
+        topic = topic_of(row, report_dir)
         feature_class = declared_class(report_dir, topic, row["solver"], affected)
         noise = load_noise(report_dir / "noise" / f"{row['solver']}.json")
         output.append(recount_row(row, found, affected, feature_class, noise))

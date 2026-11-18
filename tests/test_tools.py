@@ -319,7 +319,7 @@ class DispatchTest(unittest.TestCase):
     def test_a_600_s_self_comparison_waits_until_nothing_else_is_pending(self):
         self.fill("self600", "feature", "self60")
         entries = self.entries()
-        entries[0].update(candidate="baseline", time_limit="600")
+        entries[0].update(candidate="baseline", time_limit="600", cand_opts="")
         entries[2].update(candidate="baseline")
         dispatch.write_queue(self.queue, entries)
         order = []
@@ -328,6 +328,14 @@ class DispatchTest(unittest.TestCase):
             order.append(next(e["name"] for e in self.entries() if e["status"] == "submitted"))
             self.runs[run_id].update(status="completed", conclusion="success")
         self.assertEqual(order, ["feature", "self60", "self600"])
+
+    def test_a_600_s_same_commit_switch_comparison_is_an_ordinary_run(self):
+        self.fill("switch600", "feature")
+        entries = self.entries()
+        entries[0].update(candidate="baseline", time_limit="600", base_opts="a=0")
+        dispatch.write_queue(self.queue, entries)
+        self.tick()
+        self.assertEqual(next(e["name"] for e in self.entries() if e["status"] == "submitted"), "switch600")
 
     def test_submission_passes_set_fields_to_main_and_skips_empty_ones(self):
         self.fill("a")
@@ -647,9 +655,11 @@ class TablesTest(unittest.TestCase):
             with open(report / "decisions.csv", "w", newline="") as f:
                 w = csv.writer(f)
                 w.writerow(fields)
-                w.writerow(["d", "scip", "feature", "boolean-lowreach", "", "1" * 40, base, "5", "off", "", ""])
-                w.writerow(["d", "scip", "feature", "boolean-lowreach", "", sha, base, "6 7", "on", "", ""])
+                w.writerow(["d", "scip", "feature", "boolean-lowreach", "", "1" * 40, base, "5", "off", "topics/boolean-exact.tex", ""])
+                w.writerow(["d", "scip", "feature", "boolean-lowreach", "", sha, base, "6 7", "on", "topics/boolean-exact", ""])
                 w.writerow(["d", "scip", "feature", "no-data", "", sha, base, "8", "off", "", ""])
+            (report / "topics/boolean-exact").mkdir(parents=True)
+            (report / "topics/boolean-exact/meta.json").write_text(json.dumps({"solvers": {"scip": {"class": "G"}}}))
             for run_id, limit in (("6", 60), ("7", 600)):
                 path = report / "data/scip-boolean-lowreach" / run_id
                 path.mkdir(parents=True)
@@ -916,7 +926,7 @@ class TableDecisionTest(unittest.TestCase):
         self.write_run("6", 60, [row("a", 60.0, 20.0, "limit", "solved"), row("b")])
         tables.generate(self.report, self.lists)
         summary = (self.report / "generated/summary-scip.tex").read_text()
-        self.assertIn("Recommended & Final", summary)
+        self.assertIn(r"\shortstack{Recom-\\mended} & Final", summary)
         self.assertIn("on & off * &", summary)
         self.ledger(self.row("6", "on"))
         tables.generate(self.report, self.lists)
