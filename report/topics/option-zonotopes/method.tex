@@ -1,126 +1,108 @@
-\section{What the method does and why it should help}
+\subsection{Model class and an example}
 
-A multiple-choice linear relation selects one of several conversion ratios,
-capacities or operating modes. Separate big-$M$ rows describe its integer points
-but may permit flow without input when the selectors are fractional. This method
-adds support inequalities for the convex hull of the local alternatives. It
-keeps the original rows, variables and objective. In two or three effective
-continuous dimensions, the complete projected hull has a finite description
-that can be constructed without introducing disaggregated columns.
-Disaggregated relaxation-only copies are an alternative and an independent
-hull oracle. Projection avoids extra columns, copy bounds and reconstruction;
-it also avoids defining copy slacks at slightly negative accepted selectors.
-For the low-dimensional target blocks its complete row set is small. General
-higher-dimensional disaggregation is outside this feature's scope.
-
-This is a new topic. No decided feature reconstructs these affine disjunctions.
-It is separate from on/off hull forms: that topic normalizes written perspective
-expressions or compacts an already disaggregated hull; this one strengthens
-flat affine big-$M$ alternatives. Family prefixes overlap, but the expected
-formulations and affected sets differ. Neither a common selector simplex nor
-related curvature arithmetic makes the actions the same feature.
-
-The projected disjunctive hull is classical. The contribution being proposed is
-its bounded recognition in native solver rows, a small projected description,
-and a certificate that accounts for accepted premise violations. There is no
-claim of a new general disjunctive-hull theorem or of a measured speedup.
-
-\section{Local disjunction and its hull}
-
-Let $y\in\{0,1\}^K$ satisfy $\sum_k y_k=1$. An at-most-one row is
-also allowed by introducing a symbolic null option
-$y_0=1-\sum_{k=1}^K y_k$; no new solver column is needed.
-Collect affine rows whose integer variables belong to this group and whose
-continuous variables form a block $x$. Include continuous-only affine rows
-supported entirely on that block, and declared variable bounds. A component
-is a connected component of these row supports. No row linking outside
-variables is used as a premise. Such rows remain in the original model.
-
-Write the collected inequalities, including both sides of finite equalities,
-as
+A \emph{selector group} is a set of explicit binary columns $y_1,\dots,y_K$ with an
+equality $\sum_ky_k=1$ or an at-most-one row $\sum_ky_k\leq1$, each written with equal
+positive coefficients. For an at-most-one row we add the symbolic \emph{null option}
+$y_0=1-\sum_{k\geq1}y_k$; it needs no new column. Below, $K$ counts every option,
+including the null option. The \emph{collected rows} of a group are the affine rows whose
+integer columns all belong to the group and that contain at least one continuous column,
+the affine rows over these continuous columns only, and the declared bounds of these
+columns. The continuous columns split into \emph{components}, the connected components of
+the supports of the collected rows; each component has a block $x\in\mathbb R^n$ of
+continuous columns. Rows that link the block to other variables are not used and stay in
+the model unchanged. We write the collected inequalities of one component, with both sides
+of each finite equality, as
 \begin{equation}\label{oz:premises}
- Ax+Cy\le b,\qquad P_k=\{x:Ax\le b-Ce_k\}.
+ Ax+Cy\le b,\qquad P_k=\{x:Ax\le b-Ce_k\},
 \end{equation}
-Bounds are included as rows of $A$ with zero selector coefficients. Infinite
-sides contribute no inequality; SCIP's infinity predicate, rather than an
-IEEE infinity test, determines which native sides are finite. The first implementation refuses a component
-if any exact $P_k$ is empty or unbounded. It does not fix empty options.
-Consequently an option empty exactly but nonempty within tolerance is refused,
-not assigned an arbitrary support coefficient.
+where bounds are rows of $A$ with zero selector coefficients and $P_k$ is the set of
+operating points of option $k$. The method requires every $P_k$ to be a nonempty polytope;
+otherwise it does not use the component, and it never fixes a selector of an empty option.
+An option that is empty exactly but nonempty within the solver's tolerances is therefore
+refused. Until the last subsection, all statements are
+exact statements about the stored coefficients.
 
-All statements in this section concern exact real arithmetic on the stored
-coefficients. The numerical publication contract is separate.
+\paragraph{Example.} A unit has two operating modes and an off state. In mode~1 the output
+is $z=0.8x$ for an input $0\leq x\leq50$; in mode~2 it is $z=0.85x$ for $0\leq x\leq175$;
+when off, $x=z=0$. A big-$M$ model writes each conversion as two inequalities
+$\pm(z-0.8x)\leq M(1-y_1)$ and $\pm(z-0.85x)\leq M(1-y_2)$, with
+$x\leq50y_1+175y_2$ and $y_1+y_2\leq1$. At $y=(\tfrac12,\tfrac12)$ its linear relaxation
+admits $x=0$ and $z>0$ up to the declared bound of $z$: output without input. The options
+are the segments $P_1=[0,(50,40)]$ and $P_2=[0,(175,148.75)]$ and the point $P_0=\{0\}$,
+and by Theorem~\ref{oz:hull} below the convex hull of the three alternatives consists of
+the selector simplex and the points $(x,z)\in y_1P_1+y_2P_2$, a parallelogram (a zonotope,
+the sum of two segments). Its facets give the rows
+\begin{equation}\label{oz:example}
+ 0.8x\leq z\leq0.85x,\qquad z-0.8x\leq8.75\,y_2,\qquad 0.85x-z\leq2.5\,y_1,
+\end{equation}
+which, with the selector simplex, describe the hull; the input bound
+$x\leq50y_1+175y_2$ follows from them. Rows that
+bound one continuous variable by the selectors, such as $z\leq40y_1+148.75y_2$, cannot
+exclude the point $x=0$, $z=10$ at $y=(\tfrac12,\tfrac12)$; the first row
+of~\eqref{oz:example} excludes it.
+
+\subsection{The hull of the local alternatives}
 
 \begin{theorem}\label{oz:hull}
-For nonempty compact polytopes $P_1,\ldots,P_K$, the convex hull of
+For nonempty polytopes $P_1,\ldots,P_K$, the convex hull of
 $\bigcup_k\{e_k\}\times P_k$ is
 \[
- C=\{(y,x): y\ge0,\ \mathbf1^Ty=1,\ x\in\sum_k y_kP_k\}.
+ C=\{(y,x): y\ge0,\ \mathbf1^{\mathsf T}y=1,\ x\in\textstyle\sum_k y_kP_k\}.
 \]
-For every normal $n$ and upper bounds $h_k\ge\max_{p\in P_k}n^Tp$,
+For every normal $n$ and numbers $h_k\ge\max_{p\in P_k}n^{\mathsf T}p$, the inequality
 \begin{equation}\label{oz:support}
- n^Tx\le\sum_k h_ky_k
+ n^{\mathsf T}x\le\sum_k h_ky_k
 \end{equation}
-is valid. All exact support inequalities together describe $C$.
+is valid for $C$, and the inequalities~\eqref{oz:support} with $h_k$ equal to the
+support values $h_{P_k}(n)=\max_{p\in P_k}n^{\mathsf T}p$, over all $n$, describe $C$.
 \end{theorem}
-\begin{proof}
-A point in the displayed set has $x=\sum_k y_kp_k$ with $p_k\in P_k$,
-so $(y,x)=\sum_k y_k(e_k,p_k)$ is a convex combination of generators.
-Conversely, combining generators with the same selector and using convexity
-of each $P_k$ gives this representation. Compactness makes the hull closed.
-Support functions add under Minkowski addition and nonnegative scaling, so
-the slice at $y$ has support $\sum_k y_k h_{P_k}(n)$. A compact convex set
-is the intersection of its support half-spaces: a point outside it has a
-strict separating hyperplane. Upper bounds on supports only weaken the rows.
-\end{proof}
 
-Disconnected components factor for a fixed $y$: the choices of component
-points inside each option are independent. Their local hulls therefore need
-no common continuous copies. Different selector groups may have overlapping
-blocks; intersecting their local hulls is valid but need not give the hull of
-the combined disjunction. Even for disjoint blocks, additional plant balances,
-budgets, nonlinear rows and investment constraints can leave a gap. This
-method makes no whole-plant hull claim.
+This is the description of the union of polytopes by its Cayley embedding, projected to the
+original variables (Section~\ref{sec:option-zonotopes-priorwork}); a proof is in
+Appendix~\ref{app:option-zonotopes}. For a fixed $y$, the slice of $C$ is the weighted
+Minkowski sum $\sum_ky_kP_k$, and its support function is $\sum_ky_kh_{P_k}$.
+Different components of one group are independent for fixed $y$, so their hulls need no
+common variables. The hulls of different groups whose blocks overlap are intersected; this
+is valid but need not give the hull of the combined disjunction, and other rows of the
+model, such as plant balances and investment constraints, can leave a gap. The method
+strengthens each local disjunction only.
 
-\subsection{A finite projected description}
+\subsection{A finite description in two or three free coordinates}
 
-First eliminate only continuous-only affine equalities, exactly, to propose
-coordinates $x=x_0+Nt$ with free coordinates $t\in\mathbb R^d$.
-The gate requires $2\le d\le3$. This restriction excludes scalar menus,
-which are a simpler aggregated-bound capability. It does not assert that
-the options or their sum have dimension $d$.
-Let $Q_k=\{t:x_0+Nt\in P_k\}$, choose $p_k\in Q_k$, and put
+The method first eliminates the continuous-only affine equalities of the component exactly.
+This gives coordinates $x=x_0+Nt$ with free coordinates $t\in\mathbb R^d$, and the gate
+requires $d\in\{2,3\}$. One-dimensional menus ($d=1$) are left to the one-variable rows
+of~\eqref{oz:onevar} below. Let $Q_k=\{t:x_0+Nt\in P_k\}$, choose $p_k\in Q_k$, and put
 \[
- L=\sum_k\operatorname{lin}(Q_k-Q_k),\qquad r=\dim L.
+ L=\sum_k\operatorname{lin}(Q_k-Q_k),\qquad r=\dim L .
 \]
-Use exact coordinates on $L$. Let $D$ contain all nonzero differences of two
-vertices of the same $Q_k$, expressed on $L$, with parallel lines identified
-without regard to sign. A complete finite set consists of affine-hull
-rows $w^Tt=\sum_k y_kw^Tp_k$, for a basis of $L^\perp$, and support rows
-with the following candidate normals within $L$:
+Let $D$ contain all nonzero differences of two vertices of the same $Q_k$, with parallel
+vectors identified regardless of sign. The \emph{affine-hull rows} are
+$w^{\mathsf T}t=\sum_ky_kw^{\mathsf T}p_k$ for a basis $w$ of $L^\perp$. The candidate
+normals within $L$ are
 \[
 \begin{aligned}
- r=0 &: \ \varnothing, & r=1 &: \ \{1,-1\},\\
+ r=0 &: \ \varnothing, & r=1 &: \ \text{the two unit normals of } L,\\
  r=2 &: \ \{\pm\operatorname{rot}(u):u\in D\},\\
- r=3 &: \ \{\pm(u\times v):u,v\in D,\ u\not\parallel v\}.
+ r=3 &: \ \{\pm(u\times v):u,v\in D,\ u\not\parallel v\},
 \end{aligned}
 \]
-Map an $L$ normal back by solving the corresponding transpose identity,
-then lift a $t$ normal to the original variables by using only the free
-coordinates. This fixes the choice of lift; eliminated equalities are not
-silently imposed on tolerance-accepted points.
+where $\operatorname{rot}(u)$ is $u$ rotated by a right angle within $L$. A normal in $t$
+is lifted to the original variables through the free coordinates only, so the eliminated
+equalities are not imposed on points that satisfy them only within tolerance.
 
 \begin{proposition}\label{oz:finite}
-Together with the kept original equalities defining $x=x_0+Nt$, the
-affine-hull rows and candidate support rows describe $C$ in original space
-for every $y$ in the selector simplex. A candidate within $L$ is a facet normal of
-$\sum_k y_kQ_k$ for positive $y$ precisely when
+Together with the kept original equalities that define $x=x_0+Nt$, the affine-hull rows
+and the support rows~\eqref{oz:support} for the candidate normals describe $C$ for every
+$y$ in the selector simplex. A candidate $n$ within $L$ is a facet normal of
+$\sum_ky_kQ_k$ for positive $y$ if and only if
 \[
  \dim\sum_k\operatorname{lin}(F_k(n)-F_k(n))=r-1,
- \quad F_k(n)=\arg\max_{q\in Q_k}n^Tq.
+ \qquad F_k(n)=\arg\max_{q\in Q_k}n^{\mathsf T}q .
 \]
-This filter is independent of positive selector weights.
+This condition does not depend on the positive weights $y$.
 \end{proposition}
+
 \begin{proof}
 For positive $y$, the sum has affine hull $\sum_k y_kp_k+L$.
 Its exposed face in direction $n$ is $\sum_k y_kF_k(n)$: each summand
@@ -137,842 +119,144 @@ with positive selectors. Each positive point of this segment belongs to
 $C$ by the interior argument. Closedness of $C$ gives its boundary endpoint.
 \end{proof}
 
-This proof avoids enumerating sums of vertices, whose count can be exponential
-in the number of options. Exact rank tests cover points, parallel and
-antiparallel segments, planar sets embedded in three dimensions and collapsed
-boundary slices. Affine-hull equalities are published as two inequalities.
-The facet filter removes redundant directions, not invalid directions.
+The candidate set has at most $\binom{|D|}{2}$ elements and avoids enumerating sums of
+vertices, whose number can grow exponentially with the number of options. The exact rank
+tests also cover options that are points, parallel and antiparallel segments, planar sets
+in three dimensions and slices that collapse at boundary $y$. Each affine-hull equality is
+published as two inequalities. The facet filter removes redundant directions; every
+candidate row is valid. When all options are segments, $P_k=[p_k,p_k+\lambda_ku_k]$, the
+sum is a zonotope and in the plane the two perpendicular normals of each direction
+suffice; Appendix~\ref{app:option-zonotopes} gives this case and a closed form for options
+that share a capacity, which the implementations treat through the general construction.
 
-\subsection{Segments and shared capacity}
+\subsection{Admission: a gain over one-variable hulls}
 
-For options $P_k=[p_k,p_k+\lambda_ku_k]$, re-anchor and orient each
-segment to give one direction $u_c$ per line. Put
-$p(y)=\sum_k y_kp_k$ and
-$\Lambda_c(y)=\sum_{k\text{ on }c}y_k\lambda_k$. Then
-\[
- \sum_k y_kP_k=p(y)+\sum_c[0,\Lambda_c(y)]u_c.
-\]
-The support in direction $n$ is
-$n^Tp(y)+\sum_c\Lambda_c(y)\max(0,n^Tu_c)$.
-In the plane the two perpendicular normals for each line suffice.
-For a one-dimensional span, use its two endpoint rows and the orthogonal
-equalities; treating antiparallel lines as independent planar directions
-would lose the endpoint bounds.
-
-A useful additional shape has a common spare-capacity stream. Here
-$\psi$ is a linear functional on the $\xi$-space, $\lambda_k\ge0$,
-and $\psi(u_k)=1$ for every option. Check these identities and linearity
-exactly; otherwise refuse this closed form and use the generic polytope path:
-\[
- P_k=\{(w,\xi):w\ge0,\ \xi=\sigma u_k,\ \sigma\ge0,
-                  \gamma^Tw+\sigma\le\lambda_k\},
- \quad\gamma>0,\quad\psi(u_k)=1.
-\]
-Its weighted sum is exactly
-\begin{equation}\label{oz:shared}
- w\ge0,\qquad\gamma^Tw+\psi(\xi)\le\sum_k\lambda_ky_k,
- \qquad\xi\in\sum_k[0,\lambda_ky_k]u_k.
+The method adds rows only for components where the multidimensional hull is stronger than
+everything that one continuous variable at a time can give. For each original block variable
+$x_i$, let $l_i^k$ and $u_i^k$ be its exact minimum and maximum over $P_k$. Mixing the
+option intervals gives the one-variable hull rows
+\begin{equation}\label{oz:onevar}
+ \sum_k l_i^k y_k\le x_i\le\sum_k u_i^k y_k ,
 \end{equation}
-Indeed necessity follows by summing option points. Conversely write
-$\xi=\sum_k s_ku_k$, $0\le s_k\le\lambda_ky_k$, and set
-$r_k=\lambda_ky_k-s_k$. Distribute $w$ proportionally to $r_k$ if
-$\sum_k r_k>0$. Each share uses at most $r_k$ of capacity, by the middle
-inequality. If the sum is zero then $w=0$. A zero selector has zero share.
-Dividing nonzero shares by $y_k$ reconstructs the option points.
-Extra bounds may truncate these triangles; the generic construction then
-uses the actual polytope rather than assuming this closed form still applies.
+with the null option included. They imply the hull of the projection onto $(y_k,x_i)$ for
+each single $k$,
+$L_i^{\neg k}+(l_i^k-L_i^{\neg k})y_k\le x_i\le U_i^{\neg k}+(u_i^k-U_i^{\neg k})y_k$ with
+$L_i^{\neg k}=\min_{j\ne k}l_i^j$ and $U_i^{\neg k}=\max_{j\ne k}u_i^j$. The
+\emph{comparison polyhedron} $R$ is the intersection of~\eqref{oz:onevar} for all $i$ with
+the collected rows~\eqref{oz:premises} and the selector simplex. The test does not assume
+that either solver derives these rows itself.
 
-\section{Admission and numerical publication}
+For a candidate normal $n$ let
+$g_n(y)=\max\{n^{\mathsf T}x:(y,x)\in R\}-\sum_k y_kh_{P_k}(n)$. A positive value means
+that the support row~\eqref{oz:support} cuts off points of $R$ at the selector value $y$.
 
-A vertex list alone does not prove compactness. Before accepting its supports,
-verify exact nonnegative duals for both signs of every coordinate. Their
-identities exclude every nonzero recession direction. SCIP does this in the
-free nominal coordinates; the common option matrix makes one option's
-certificate sufficient. Discopt's signed original-coordinate box duals also
-establish compactness before any row is published.
+\begin{lemma}\label{oz:barycentre}
+The function $g_n$ is nonnegative and concave on the simplex, and at its barycentre
+$b_\Delta$ it satisfies $g_n(b_\Delta)\ge g_n(y)/K$ for every $y$. Hence the support row
+cuts off points of $R$ at some $y$ if and only if it cuts off points at $b_\Delta$.
+\end{lemma}
 
-\subsection{A useful row must add more than a single-variable implication}
+\begin{proof}
+The first term of $g_n$ is concave in $y$, because $R$ is convex, and the second is
+linear. It is nonnegative because $C\subseteq R$. Extend the segment from $y$ through
+$b_\Delta$ to the boundary of the simplex; the weight on $y$ in the resulting convex
+combination is $1/(K\max_k y_k)\ge1/K$, and concavity with $g_n\geq0$ at the boundary
+point gives the claim.
+\end{proof}
 
-For each original block variable $x_i$, compute exact option extrema
-$l_i^k,u_i^k$. For each option $k$, the hull of the projection onto
-$(y_k,x_i)$ is
-\[
- L_i^{\neg k}+(l_i^k-L_i^{\neg k})y_k\le x_i
- \le U_i^{\neg k}+(u_i^k-U_i^{\neg k})y_k,
-\]
-where $L_i^{\neg k}=\min_{j\ne k}l_i^j$ and
-$U_i^{\neg k}=\max_{j\ne k}u_i^j$. This follows by taking the hull of the
-interval at $y_k=1$ and the union of the other intervals at $y_k=0$.
-Also include the full one-continuous-variable multiple-choice projection
-\[
- \sum_k l_i^k y_k\le x_i\le\sum_k u_i^k y_k
-\]
-for every $i$, with the null alternative included. These follow by mixing
-option intervals and imply the pairwise projection rows above. Thus a product
-of scalar menus alone cannot supply a strict multidimensional relation.
-Use their intersection with the collected original rows and bounds as the
-comparison polyhedron $R$. This tests improvement over every projected hull
-on one continuous variable and all selectors, without assuming either solver
-already derives those rows.
+A component is \emph{admitted} if some facet or affine-hull normal $n$ has
+\begin{equation}\label{oz:admission}
+ g_n(b_\Delta)>\max\{10^{-6},\,0.05\,W_n\},\qquad
+ W_n=\max_{k,\,p\in P_k}n^{\mathsf T}p-\min_{k,\,p\in P_k}n^{\mathsf T}p ,
+\end{equation}
+a gap of more than 5\% of the width of all options in direction $n$. The ratio does not
+depend on the scale of $n$, and directions of zero width, such as affine-hull rows, meet
+the test by the absolute part alone. For an admitted component the method publishes all
+facet and affine-hull rows that it can certify, including rows that $R$ already implies,
+and requires that at least one finally stored row still satisfies~\eqref{oz:admission}
+after the numerical weakening below. In the example with a large $M$, the row
+$z\leq0.85x$ has width $W_n=2.5$ and gap $62.9$ at the barycentre $y=(\tfrac13,\tfrac13)$:
+$R$ admits $x=0$ with $z$ at its one-variable bound $(40+148.75)/3$.
 
-For a candidate normal define
-$g_n(y)=\max\{n^Tx:(y,x)\in R\}-\sum_k y_kh_{P_k}(n)$.
-It is nonnegative and concave, since the first term is concave and the
-second linear. At the barycentre $b_\Delta$, concavity gives
-$g_n(b_\Delta)\ge g_n(y)/K$: extend the segment from $y$ through
-$b_\Delta$ to the boundary; the weight on $y$ is
-$1/(K\max_k y_k)\ge1/K$. Therefore testing at the barycentre detects any
-strict support inequality. Exact validity is independent of this test.
+\subsection{Numerical certificate}
 
-Admission requires a facet or affine-hull row whose barycentre gap exceeds
-$0.05W_n$, where
-$W_n=\max_{k,p\in P_k}n^Tp-\min_{k,p\in P_k}n^Tp$, and exceeds the
-certified numerical allowance after row scaling. The ratio is invariant
-under scaling a normal. Zero-width equality directions use only the allowance
-test. Once a component is admitted, attempt its complete certified facet and
-affine-hull row set, including rows implied by the comparison system. Native
-safety refusals can omit rows; they never authorize an uncertified row. The
-comparison rows are not assumed to exist in the solver. This avoids claiming
-an exact projected hull after silently subtracting missing implication rows.
-Rounding and tolerance weakening still give an outer approximation, not an
-exact numerical hull.
+The published rows must contain every point that the solver accepts, not only the exactly
+feasible points (Section~\ref{sec:numerical-safety}). The certificate therefore replaces
+each $P_k$ by a polytope enlarged by the allowances of the solver's checks, bounds the
+supports of the enlarged options with exact multipliers, and pays for selectors that are
+integral only within tolerance and for the rounding of the stored row.
 
-\subsection{Premise acceptance and a finite enclosing box}
+\paragraph{Selectors.} Every accepted selector lies within the integrality allowance
+$\varepsilon_I$ of its rounded value. If the group row has allowance $\tau_G$ and the group
+has $m$ explicit selectors, the method requires $m\varepsilon_I+\tau_G<1$. Then the rounded
+selectors select exactly one option, and rounding all explicit selectors to zero selects
+the null option of an at-most-one row; the symbolic null selector may move by
+$m\varepsilon_I$.
 
-Each solver supplies a source-checked acceptance profile for the native
-premises at publication. Acceptance means the admitted verifier routes on the
-model actually solved; in SCIP this is the presolved model. Every stored
-selector is within $\varepsilon_I$ of its rounded value. If $m$ is the number
-of explicit selectors, require $m\varepsilon_I+\tau_G<1$. This proves a
-unique selected alternative; rounding all explicit selectors to zero selects
-the null alternative for an at-most-one row. The symbolic null coordinate
-may move by $m\varepsilon_I$, not $\varepsilon_I$. Its column in the native
-premise matrix is zero, and the null publication formula below uses only
-explicit-selector differences. In the barycentre theorem $K$ counts every
-alternative, including the null option.
-
-After rounding selectors only for the analysis, each collected half-space
-must have a proved global allowance of the form
+\paragraph{Enlarged options.} At the rounded selectors, every collected half-space $r$ must
+have a proved allowance of the form
 \begin{equation}\label{oz:profile}
  A_rx\le b_r^k+\alpha_r+\beta_r\|x\|_\infty,
- \qquad b^k=b-Ce_k,\quad\alpha_r,\beta_r\ge0.
+ \qquad b^k=b-Ce_k,\quad\alpha_r,\beta_r\ge0 .
 \end{equation}
-The constant includes selector perturbations
-$\varepsilon_I\sum_j|C_{rj}|$, native side tolerance and evaluation error.
-The slope includes affine evaluation error and any activity-dependent
-acceptance allowance. Both use the actual stored row/expression, not just
-its simplified coefficients. Unsupported evaluators refuse.
+The constant $\alpha_r$ covers the selector displacement $\varepsilon_I\sum_j|C_{rj}|$, the
+side tolerance of the check and the evaluation error of constant and selector terms; the
+slope $\beta_r$ covers the evaluation error of the continuous terms and any part of the
+tolerance that grows with the activity. Both are computed for the stored expression of the
+row, before algebraic simplification. If a finite box $\|x\|_\infty\leq R$ contains every
+accepted point, the accepted points that round to option $k$ lie in
+$P_k^\delta=\{x:Ax\le b^k+\delta\}$ with $\delta_r=\alpha_r+\beta_rR$.
 
-\paragraph{SCIP: current acceptance and clipping refusal.}
-For a relative-check finite side $v$, the untruncated activity allowance is
-$\varepsilon_F\max(1,|v|)/(1-\varepsilon_F)$. A checked finite column bound
-has the same per-side width. An absolute-check linear row instead pays
-$\varepsilon_F+\varepsilon_N$, where $\varepsilon_N$ is
-\texttt{numerics/epsilon} (normally $10^{-9}$): rejection uses
-\texttt{SCIPisGT(violation,feastol)}. Use the larger allowance whenever both
-check modes are possible. Refuse \texttt{checkrelmaxabs=TRUE} until its
-term-relative acceptance is supported.
+The box comes either from finite checked bounds of the columns, as in SCIP, or from the
+rows themselves. Target flows often have no finite declared upper bound, and the following
+proposition gives a box without assuming one.
 
-These formulas do not cover clipping. Let $S=\texttt{SCIPinfinity}$.
-\texttt{consdataGetActivity} treats sentinel-valued variables as infinite
-contributions and clamps the accumulated activity to $[-S,S]$. The initial
-SCIP adapter therefore requires an independent box $B_0$ from the finite
-\emph{current checked global column bounds}, widened by their native bound
-acceptance widths. Every admitted incumbent route either checks these bounds or constructs
-values within them to the LP feasibility tolerance. Rounding, shifting,
-intshifting, trivial, locks, oneopt, feaspump and LP-diving heuristics use
-bound-preserving construction or LP column values; the latter satisfy the
-absolute LP tolerance, at most feastol. Refuse a nondefault
-\texttt{numerics/lpfeastolfactor} above one or an unsupported incumbent
-injection route. Every endpoint of $B_0$ must be strictly inside $(-S,S)$.
-For every premise, partition row and final published row require
-\[
- \sum_j |a_j|\max(|(B_0)_j^-|,|(B_0)_j^+|)+E_a(B_0)<S,
-\]
-where the outward error bound covers all products and partial sums. Check
-constants and selector entries too. This excludes variable sentinels, overflow
-and activity clipping on every accepted point covered by those independent
-bounds, before any use of Proposition~\ref{oz:box}. A private inferred bound,
-the proposed radius $R$, or an original-space bound no longer checked after
-presolve cannot supply $B_0$. Bounds already installed and independently
-checked in the current model may be used even if ordinary presolve derived
-them from these same rows: their bound check is a separate acceptance premise. Missing finite current
-bounds or a failed strict test refuses the component. The target flow bounds
-are expected from ordinary presolve; native activation must establish this,
-not assume it. This conservative gate avoids deriving an allowance from
-an already clipped activity.
-
-For example, with $a=10^{12}$, $S=10^{20}$ and
-$v=\operatorname{fl}(S(1-5\cdot10^{-7}))$, native rows $ax\le v$ can
-accept $x=10^{19}$ after clipping, although $ax=10^{31}$. With two selectors
-and conversion alternatives $z=x$ and $z=2x$, the nominal options are bounded
-segments and pass the depth test. The adapter refuses their unbounded declared
-column box. Even a box allowing $ax$ near $S$ fails the strict activity test.
-An unchanged native verifier must accept the counterexample point in the
-regression before the new adapter's refusal is asserted.
-
-SCIP may accept an integral LP solution without rechecking LP rows. This is
-harmless for rows already present in that LP, which the LP solution itself
-satisfies to the LP tolerance. It does not justify an unchecked point in a
-proof of a checked-row allowance. Before inserting a newly certified row,
-contain any already accepted incumbent using an explicit outward allowance,
-or refuse the row; never use its exclusion to close a gap.
-
-\paragraph{Discopt: union of acceptance routes.}
-At the baseline and current main, the admitted routes include the following:
-\begin{itemize}
-\item \texttt{solver.\_check\_constraint\_feasibility}: absolute row tolerance
-$10^{-4}$, named \texttt{\_SOURCE\_ROW\_TOL} on main. Its distance cap
-only tightens this. \texttt{\_point\_within\_variable\_box} uses $10^{-6}$.
-\item In-search \texttt{\_is\_integer\_feasible\_solution}, route
-\texttt{integrality\_tol} and \texttt{\_ROUTE\_BOX\_INT\_TOL}: $10^{-5}$.
-\item \texttt{\_matrix\_solution\_feasible}: row allowance
-$10^{-6}+10^{-9}\sum_j|a_jx_j|$, its distance cap and representability floor;
-bounds use the corresponding unit-coefficient test. Production bound rows
-include the $10^{-9}|x|$ slope and the $4u|x|$ representability floor in
-$\beta$ before certifying the box, not after substituting a radius.
-Here \texttt{\_FEAS\_SUM\_FLOOR} is twice binary64 epsilon, which is $4u$
-for unit roundoff $u=2^{-53}$. Interpret tolerance constants by their stored
-dyadic values or round them outward.
-\item \texttt{\_relax/primal\_heuristics.\_check\_constraint\_feasibility}:
-$10^{-6}+10^{-9}$ times its term scale, subject to its distance cap;
-its integer-feasibility test uses $10^{-5}$.
-\item \texttt{validation.feasibility}: integrality $10^{-5}$, bounds
-$10^{-6}+10^{-4}|v|$, and the scale-keyed row test with coefficient $10^{-6}$,
-including its evaluation-error and cancellation floor.
-\item The independent source checker \texttt{warm\_start.check\_feasibility}
-uses absolute $10^{-4}$ for rows and bounds by default. Initial-solution
-validation uses $10^{-6}$ bounds and $10^{-5}$ integrality; source validation
-never authorizes an otherwise nonintegral incumbent.
-\end{itemize}
-Take the loosest allowance of each kind, not just the final verifier's:
-$\varepsilon_I=10^{-5}$ and a finite bound width at least
-$\max(10^{-4},10^{-6}+10^{-4}|v|)$ for the listed union.
-For rows retain the $10^{-4}$ absolute floor \emph{and} the containing scale,
-matrix and evaluation terms described below. The matrix relative term is not
-uniformly below $10^{-4}$ on arbitrary data. After the box is certified, use
-the outward maximum of the route bounds on that box, or its conservative
-majorant. Read explicit call-site overrides; a larger unsupported tolerance
-refuses rather than silently reusing defaults. Snap-based improvements apply
-only if every relevant route actually snaps the selectors.
-
-For a native dot product, the usual operation-count error bound gives a
-constant from selector/constant terms and a slope proportional to
-$\sum_i|A_{ri}|$. An affine expression tree requires its own operation and
-magnitude majorant, including cancellation and subnormal absolute error.
-For clarity, an affine subtree with exact value $a^Tx+c$ has magnitude
-majorant $M(T)=|c|+\|a\|_1T$ and an error majorant $E(T)$.
-For addition use
-$E_{f+g}=E_f+E_g+u(M_f+M_g+E_f+E_g)+\eta$;
-for multiplication by a stored constant $v$ use
-$E_{vf}=|v|E_f+u|v|(M_f+E_f)+\eta$.
-Leaves have zero error and negation is exact. Here $u=2^{-53}$ and
-$\eta$ is an outward absolute subnormal-error bound per operation.
-These recurrences remain affine in $T$ and are valid under finite
-round-to-nearest evaluation; an unsupported arithmetic mode refuses.
-A stored native dot product can use the tighter counted $\gamma_m$ bound.
-For discopt, separately enclose its affine Jacobian coefficients by the
-same literal-evaluation rules. If the continuous-column Jacobian magnitude
-sum is at most $J_x$, and selector/constant scale is at most $J_0$, then
-its scale tolerance is at most $10^{-6}(\mathrm{anchor}+J_0+J_xT)$.
-Include this in $\alpha,\beta$ along with the body-evaluation error.
-A supported absolute-tolerance route, such as an external point checker,
-contributes its own constant allowance to the maximum across routes.
-Only finite stored coefficients and supported constant multiplications,
-additions and subtractions are admitted. Non-finite evaluation cannot be
-accepted; no accuracy premise about transcendental functions is used.
-Repeated columns are refused in SCIP native linear rows. Source affine
-expressions may be collected only with their evaluation majorant.
-
-Finite declared upper bounds are often absent on the target flows. The
-following certificate avoids assuming the very box it needs to prove.
-For every $k,i$ and sign $s\in\{-1,1\}$, find exact rational multipliers
-$\lambda^{kis}\ge0$ such that $A^T\lambda^{kis}=s e_i$. Put
-\[
- B=\max\bigl(0,\max_{k,i,s}(\lambda^{kis})^T(b^k+\alpha)\bigr),
- \qquad q=\max_{k,i,s}(\lambda^{kis})^T\beta.
-\]
 \begin{proposition}\label{oz:box}
-If the native profile is established independently and $q<1$, every
-accepted point covered by that profile satisfies
-$\|x\|_\infty\le R=B/(1-q)$.
+For every option $k$, coordinate $i$ and sign $s\in\{-1,1\}$, let
+$\lambda^{kis}\geq0$ be exact multipliers with $A^{\mathsf T}\lambda^{kis}=s e_i$, and put
+\[
+ B=\max\bigl(0,\max_{k,i,s}(\lambda^{kis})^{\mathsf T}(b^k+\alpha)\bigr),
+ \qquad q=\max_{k,i,s}(\lambda^{kis})^{\mathsf T}\beta .
+\]
+If $q<1$, every point that satisfies~\eqref{oz:profile} for the option to which its
+selectors round satisfies $\|x\|_\infty\le R=B/(1-q)$.
 \end{proposition}
+
 \begin{proof}
-Multiply \eqref{oz:profile} by each nonnegative multiplier vector and use
-the exact transpose identity. Each signed coordinate is at most
-$B+q\|x\|_\infty$. Maximizing over coordinates and signs proves the claim.
+Multiply~\eqref{oz:profile} by each nonnegative multiplier vector and use the exact identity
+$A^{\mathsf T}\lambda^{kis}=se_i$. Each signed coordinate is at most $B+q\|x\|_\infty$.
+Maximizing over coordinates and signs gives $\|x\|_\infty\leq B+q\|x\|_\infty$.
 \end{proof}
-The same multipliers certify boundedness of each exact option. A floating LP
-may propose a basic dual support, but an exact rational solve and sign test
-must verify it. Failure, excessive bit length or $q\ge1$ refuses the component.
-The certified box is private to coefficient construction. It is not a new
-model bound and receives no second arbitrary tolerance widening.
 
-\subsection{Stored row certificate}
+The same multipliers prove that each exact option is bounded. A floating-point LP may
+propose them, but only an exact rational check of the identity and of the signs accepts
+them, and $q\geq1$ refuses the component. The box is used only to construct coefficients;
+it is not added to the model.
 
-Set $\delta_r=\alpha_r+\beta_rR$ outward, so accepted points rounding to
-option $k$ belong to
-$P_k^\delta=\{x:Ax\le b^k+\delta\}$.
-Choose the actual binary64 normal $n$ first. For each option, any exact
-$\mu^k\ge0$ with $A^T\mu^k=n$ certifies
-\[
- h_{P_k^\delta}(n)\le(\mu^k)^T(b^k+\delta).
-\]
-Proposal LPs over the enlarged polytope improve tightness, but only the exact
-dual identity authorizes a coefficient. The exact option support dual is a
-safe fallback. Round each coefficient $h_k$ upward to binary64, then compute
+\paragraph{Stored rows.} The method first chooses the binary64 normal $n$ that will be
+stored. For each option, any exact $\mu^k\ge0$ with $A^{\mathsf T}\mu^k=n$ proves
+$h_{P_k^\delta}(n)\le(\mu^k)^{\mathsf T}(b^k+\delta)$. Each such bound is rounded upward to
+a binary64 number $h_k$, and the published row is
 \begin{equation}\label{oz:accepted}
- n^Tx\le\sum_k h_ky_k+\Delta,\qquad
- \Delta=\varepsilon_I\sum_k|h_k|.
+ n^{\mathsf T}x\le\sum_k h_ky_k+\Delta,\qquad
+ \Delta=\varepsilon_I\sum_k|h_k| .
 \end{equation}
-This follows from $n^Tx\le h_k$ at the rounded option and
-$|h^T(y-e_k)|\le\varepsilon_I\sum_j|h_j|$.
-It covers small negative selector values too. For an exactly-one group one
-may reduce the allowance by choosing a stored scalar $c$ and using
-\[
- \Delta_c=\varepsilon_I\sum_k|h_k-c|+|c|\tau_G,
-\]
-since $h^T(y-e_k)=(h-c\mathbf1)^T(y-e_k)+c(\mathbf1^Ty-1)$.
-Take an outward minimum with the original bound; a median or midrange of
-$h$ is only a proposal. Apply this to the finally stored coefficients, include
-arithmetic error, and keep the explicit-difference rule for a null option.
-For a null option publish
-$h_0+\sum_{j\ge1}d_jy_j$ with $d_j$ the finally stored differences.
-Allow both $\varepsilon_I\sum_j|d_j|$ and
-$(1+\varepsilon_I)\sum_j|d_j-(h_j-h_0)|$ for rounding these differences.
-The constant $h_0$ is stored upward.
+It holds at every accepted point that rounds to option $k$, because $n^{\mathsf T}x\le h_k$
+there and $|h^{\mathsf T}(y-e_k)|\le\varepsilon_I\sum_j|h_j|$; this covers slightly negative
+selectors too. For a null option the row is $n^{\mathsf T}x\leq h_0+\sum_{j\ge1}d_jy_j+\Delta$
+with the stored differences $d_j\approx h_j-h_0$, $h_0$ rounded upward, and
+$\Delta=\varepsilon_I\sum_j|d_j|+(1+\varepsilon_I)\sum_j|d_j-(h_j-h_0)|$. Finally the
+method scales the row by a power of two so that its largest coefficient is near one, adds
+a certified bound on the evaluation error of the stored row over the box
+$\|x\|_\infty\leq R$, $|y_j|\leq1+\varepsilon_I$, and rounds the side upward. It never
+rounds a support value downward and never drops a coefficient; rows whose support values
+are zero, such as the conversion rows $0.8x\leq z\leq0.85x$ of the example, are published
+like the others. A row with fewer than two
+nonzero entries or with a ratio above $10^9$ between its largest and smallest nonzero
+coefficients is not published. Floating-point LPs only propose multipliers and directions;
+an LP that reports infeasibility excludes no point.
 
-Finally add a certified evaluation allowance for the generated expression on
-$\|x\|_\infty\le R$, $|y_j|\le1+\varepsilon_I$, and round the side outward.
-Scale by an exact power of two so the largest whole-row coefficient is near
-one, recomputing the certificate for the final stored normal and coefficients.
-Refuse overflow, an uncertifiable rounding step or coefficient dynamism above
-$10^9$ among nonzero entries. Never discard the zero-support conversion rows,
-and never round a positive support coefficient downward. If weakening destroys
-the admission gap, refuse. No point is excluded merely because a floating LP
-reports infeasibility. Three-outcome premise checks accept exact satisfaction,
-exclude only certified beyond-tolerance violations, and otherwise refuse.
-
-\subsection{SCIP's presolved acceptance envelope}
-
-Before presolve, capture only the nominal local geometry and direction
-proposals. Do not publish rows with original-row tolerances at that stage.
-During search SCIP checks presolved constraints; the final original-space
-check can merely print a warning. For example $2x+4y=0$ may become
-$x+2y=0$, permitting roughly twice the residual on the original row.
-Aggregation also changes which variables and evaluation errors matter.
-
-At publication, read current checked global nonmodifiable native affine
-rows from \texttt{linear}, \texttt{varbound} and \texttt{setppc}, and current
-checked bounds. Keep the native handler type, including the setppc subtype,
-in every premise record. Refuse set-covering premises: their checker can stop
-at a partial sum of one and skip negative near-zero selectors. Packing and
-partitioning stop at the stored binary64 value of $1+2\,\texttt{feastol}$.
-Admit their full rows only when SCIP itself rejects that threshold against
-one; then a natively accepted check necessarily consumed every term.
-This also refuses tolerances so small that the threshold rounds to one.
-Varbound and the admitted setppc subtypes use the relative-side comparison
-without linear's activity clamp; use their actual stored representations.
-Partitions upgraded to set-partitioning and capacities upgraded to varbound
-remain supported. Covering rows may propose exact nominal geometry, but
-authorize no native certificate premise. At publication, require their actual checked native representations;
-unsupported mappings or acceptance settings refuse. Map the captured flow forms to active coordinates, $x=t+Tz$, and
-require each selector to have a certified fixed, unit or complemented binary
-mapping. Each nonfixed current selector must have explicit \texttt{BINARY} or
-\texttt{INTEGER} type and global bounds contained in $[0,1]$;
-\texttt{SCIPvarIsBinary} alone is insufficient because it also accepts
-continuous implied-integer variables whose integrality SCIP does not check.
-Otherwise refuse. Discopt likewise admits only explicit binary/integer
-native types with binary bounds. Use a bounded incident-row closure in active
-coordinates, with at most 64 columns in total, including the selectors and
-bounded nuisance columns. Index the current rows once by active column;
-visit only incident rows per component. Three ordered closure passes preserve
-the full scan's row order: newly touched later rows enter the current pass,
-and earlier rows wait for the next pass. Write the current inequalities as
-\[
- Dz+Ey\le f.
-\]
-Other integer columns in this closure can be relaxed as bounded nuisance
-columns. Establish the unclipped independent box $B_0$ above for every column
-used. The native acceptance adapter supplies allowances for these
-\emph{current} rows. Production uses the already certified finite box $B_0$
-directly: evaluate every literal error majorant on that box and enlarge each
-current row outward. This is a containing bounded system without a second
-small-gain step. It does not recover or guess a lost source-row allowance.
-
-For a source direction $n$, map to active coordinates and select the actual
-stored active normal $\widehat n$ first. Let $Q_k$ contain the widened current
-rows, $B_0$, and the inequalities
-$|y_j(z)-[e_k]_j|\le\varepsilon_I$ for each explicit fixed, unit or
-complemented selector form. For a null option all explicit coordinates of
-$e_k$ are zero. Every accepted point rounding to option $k$ belongs to $Q_k$.
-The numeric LP proposes nonnegative multipliers $\mu$ for its inequalities
-$Az\le b$. Interpret the proposed multipliers dyadically and set
-$r=\widehat n-A^T\mu$. The exact bound
-\[
- h_k=\mu^Tb+\sum_j\max(r_j\ell_j,r_ju_j),\qquad
- B_0=[\ell,u],
-\]
-is a support certificate for $Q_k$: the residual is repaired by nonnegative
-multiples of the independent upper or lower bound rows. Verify this identity
-in exact rational arithmetic. Even an unsuccessful LP proposal can supply no
-more than this independently checked bound; it never supplies a proof by
-its solver status. Round the support upward and pay the selector and final
-storage/evaluation allowances as above. Thus even a rounded aggregation map cannot
-silently authorize a row for a different stored normal. At least one finally
-stored row must retain the admission gap after all of these weakenings,
-mapped outward to the original free coordinates. The original
-low-dimensional geometry proposes directions; the current native rows alone
-authorize the numerical cut. Missing maps, unknown upgraded handlers, deleted
-premises without a replacement certificate, or closure exhaustion refuse.
-The native regressions keep an original $2x+4z=0$ check and its current
-$x+2z=0$ representation, showing original rejection and current acceptance.
-They also force native multiaggregation $x=z+v$, checking that source
-$x+z$ maps to current $2z+v$. The absolute-check predicate and envelope are
-tested at feastol plus half numerics/epsilon. These tests check the current-row certificate;
-multiplying original tolerances by a guessed scale is not an alternative.
-
-Refuse a finally stored derived cut with fewer than two nonzero entries.
-SCIP converts a single-nonzero nonmodifiable cut to a root-global bound,
-which survives restart and cannot satisfy the disposal contract.
-No derived row from this feature may serve as a premise for its next
-certificate. Publish as root-local LP cuts for the current transformed solve,
-without adding checked constraints or changing the source objective. Discard
-these cuts before a restart's presolve and recertify against the new current
-rows and mappings. Stable native certificates may be reused only after exact
-snapshot/settings checks. Charge all restarts to the same lifetime work and
-output budgets. No stale certificate or cut can enter the next presolve run.
-SCIP normally promotes a local root row to global on entry to its separation
-store. The adapter restores the row's local flag immediately after admission
-and before the LP consumes it. The capture handler is registered with \texttt{needscons=TRUE} and owns no
-constraints. Its initialization callbacks still run, while the closed rowless
-inventories in partition-patterns, reflection-rescue, finite-fibers,
-integer-quadratic and binary-aliases do not refuse it. No allowlist patch is
-needed and no production event handler is registered. The separator uses the
-internal \texttt{SCIProwChgLocal}: the public interface has no local-flag
-setter after sepastore's unconditional root promotion. The public
-\texttt{SCIPmarkRowNotRemovableLocal} changes removability only.
-The restart test checks the actual LP flags,
-absence of earlier row identifiers, fresh certification and zero pool additions.
-Retaining source rows means this feature does not delete them; it does not
-make SCIP's original-space warning an authoritative incumbent check. SCIP can
-later delete a premise as globally redundant after further bound tightening;
-that row then stops being checked, and near-bound accepted values can violate
-its old tolerance. The certificate uses the checked presolved rows at
-publication time. A deleted row is never reused as a premise for a fresh
-certificate, including after a restart.
-
-Partial bounds and cuts pay all allowances. There is no optimum-and-exact-witness
-certificate here, so this feature cannot publish an unpaid exact objective
-bound or close a zero-gap SCIP tree from a tolerance-paid bound. Plan its
-benefit as dual progress and allowance-safe in-tree pruning. Exact-form local
-solves below motivate implementation, but do not promise certified completions.
-
-\section{Implementation}
-
-\paragraph{Common gate and limits.}
-The implementation admits explicit equal-coefficient selector equalities or
-at-most-one rows over at least two explicit binary selectors, components with
-at most eight raw continuous
-variables, at most 32 options including a null alternative, and effective
-dimension two or three. All these are work limits, not model identifiers.
-Scan at most 262144 stored row/expression references and cap capture at
-262144 columns and 32768 rows. Charge incidence-list construction and lookup;
-do not start exact option geometry when no selector row survives capture.
-Use incidence indexes rather than scanning every row for every
-group. Missing rows can weaken a proposal, but a partially captured premise
-must never be presented as a complete row.
-Refuse a premise with a literal variable that cancels out of its collected
-coefficients: it has no component box even though it can affect floating
-evaluation. Discopt also refuses a multiplier whose apparent constant value
-comes from cancellation of variable terms. Ordinary constant coefficients
-and noncancelling affine evaluation retain their literal majorants.
-
-The production lifetime limits are 7200000 charged arithmetic/term visits in SCIP
-and four million in discopt. Other limits are
-4096-bit intermediate integers, 50000 vertex-basis candidates per option,
-128 distinct direction lines per component, 256 final normals per component,
-and 4096 output inequalities per model. Charge allocations and pair generation
-before doing them; do not construct an unbounded candidate list and check its
-size afterwards. Support LPs use at most 4096 proposals per model and 500
-simplex iterations each, single threaded. Proposal failure cannot authorize
-any result. SCIP uses counted work and iteration limits only, with no
-wall-clock proposal slice; its solve deadline is a refuse-only safety stop
-that discards the unfinished current batch. Check the native stop flag at
-most every 256 charged units, explicitly between row copies, before each LP,
-and after each LP returns. A support LP inherits only the caller's remaining
-solve time, alongside its counted iteration limit. Reserve sparse matrix scans and
-load/storage work before allocation. Store and load only nonzero entries;
-exact residual repair visits those entries too. Retain one option LP at a time and free
-it before constructing the next. A shared cap of 1048576 scalar storage slots
-counts sparse rational entries and conservative numeric/native copies across
-all live proposal LPs; the bit cap bounds each rational. Every construction
-and support scan still consumes the same lifetime work budget.
-SCIP's cap preserves the old cap's purchasing power after the work units changed.
-The same native four-period probe, \texttt{rsyn0840m04m}, runs with default
-presolve and one LP thread, without a solve or heuristic search: capture,
-one current-row snapshot, then all 32 component certificates. A measurement-only
-100-million-unit ceiling permits both probes to finish. At the panel head it
-costs 2411125 units (1444152 for capture); under the new accounting it costs
-4297968 units (1995296 for capture). Both return 176 rows from 768 support
-proposals. The earlier 3.02-million figure could not be reproduced; the
-historical implementation measures 2.411125 million on this paired probe.
-The prescribed purchasing-power rule gives
-$4000000\cdot4297968/2411125=7130228.42\ldots$ units. Rounding upward to
-the next 100000 units fixes the production cap at 7200000, a work-unit ratio
-of $4297968/2411125\simeq1.78256$. The rule and cap were frozen before
-restarting the affected-set checks; their outcomes do not size the cap.
-Discopt's accounting did not change and its cap remains four million.
-Both solvers also respect the caller's remaining deadline. Neither uses an extra
-proposal wall-clock slice. The full native census below measures gate cost.
-
-All work is staged privately. Publish only after at least one component and
-its complete retained row set pass the contract. A refusal leaves the model,
-callbacks, warm starts, time limit, extension allowance and route budgets
-unchanged; diagnostics may record the cost. On admission, charge preparation
-once against the solve budget. Stop construction at the deadline, and never
-claim infeasibility, an optimum, an incumbent or a cutoff from incomplete work.
-Both solver features initially declare class C: native exact detection and
-certification have not been shown to meet the cheap-gate limits. A bounded
-operation count alone does not establish class G or negligible outside cost.
-
-\paragraph{SCIP.}
-Use \texttt{sepa\_optionzonotopes.cpp} with a capture handler and switch
-\texttt{constraints/\allowbreak optionzonotopes/\allowbreak enabled=TRUE}, default false, and explicit
-activity marker \texttt{name=option-zonotopes}. A no-constraints handler captures
-nominal native NL-read structure at the first \texttt{CONSINITPRE}, before
-presolve joins components. A root-only separator, outside probing and diving, certifies the current-row
-envelope after presolve and publishes the staged root-local LP cuts. Keep
-all native feasibility checks and the objective. No source-row deletion,
-permanent unchecked presolve row, or wrapper around solving is added.
-Use Boost.Multiprecision rationals rather than the disabled SCIP GMP stub.
-
-Each solve/restart gets a new native-envelope snapshot; separators offer a
-cut only once for that snapshot. Root-local cuts must disappear before the
-next presolve, with no global cut-pool reuse. Skip sub-SCIPs and reoptimization
-initially. Refusal, deadline exhaustion and failed mapping leave the ordinary
-search unchanged. Plugin insertion preserves existing priorities and tie
-ordering on refusal. Its capture handler has no feasibility constraints; its
-copy callback certifies a valid ordinary subproblem copy without installing
-the helper there. Omitting this callback would mark every sub-SCIP copy
-invalid even with the switch off and could suppress ordinary presolve work. Native activation after presolve and a forced-restart
-no-stale-cut test are release gates, including the independent finite-bound
-clipping gate. The extra 64-column certificate closure is a work allowance,
-not a broader nominal geometric gate.
-
-\paragraph{Discopt.}
-Implement \texttt{python/discopt/\allowbreak \_relax/\allowbreak option\_zonotopes.py}, enabled by
-\texttt{DISCOPT\_OPTION\_\allowbreak ZONOTOPES=1}, default zero. Place its completed
-preparation/solve helper beside the existing \texttt{\_partition\_enter}
-pre-route call in \texttt{solver.py}, using the existing entry-arguments and
-result slots. For the baseline feature branch, insert at the same pre-route
-point using baseline's existing \texttt{\_ipx\_entry\_args}; the partition
-feature is not a dependency. The eventual main integration shares that stage. Do not wrap \texttt{Model.solve} or \texttt{solve\_model}, add
-hot-frame locals, or retain a helper frame while an ordinary refused solve
-runs. Check the pinned \texttt{test\_option\_zonotopes.py} fingerprint against
-baseline, including stack size, cells and active chain depth. This requirement
-also applies when the switch is on but the gate refuses.
-
-A weak refusal set remembers failed preparation for each live model object,
-preventing repeated gates in the lift race. It retains no model and caches no
-successful certificate; editing a refused object may conservatively keep the
-refusal. An empty or unrecognized option drops only its own component; work
-and bit-limit refusals still abort preparation.
-
-On admission add the certified affine rows to a private same-variable model
-clone using the transformation API; clear stale source-NL/evaluator records
-through that API. Retain the source model and objective for final validation.
-Solve the clone with the ordinary entry and unchanged algorithm options;
-a scoped recursion guard prevents re-entry into this feature. Refuse user
-callbacks, decomposition objects, unsupported warm starts and unknown custom
-evaluators initially. No new solver-wide behavior, root cut-pool reuse or
-heuristic option is enabled. Model ownership and source validation use the
-existing lifecycle; verify them rather than adding another permanent wrapper.
-All original variable indices are retained, so no approximate inverse lift is
-needed. Bound-invalid results and absent objectives stay absent or invalid;
-the helper must not invent bound provenance or infer a closed gap.
-
-\paragraph{Tests required before a decision run.}
-Check support certificates on generic planar and three-dimensional options,
-points, collinear and antiparallel segments, lower-dimensional embeddings,
-shared capacity, null options, negative coefficients and truncated shapes.
-For the shared-capacity contract use the exact counterexample
-$u_1=(1,0)$, $u_2=(0,1)$, $\lambda_1=\lambda_2=\gamma=1$,
-$y=(1/2,1/2)$, $w=1/2$, $\xi=(1/2,1/2)$ and
-$\psi(\xi)=\|\xi\|_\infty$. Its proposed nonlinear capacity test passes,
-but both unscaled option flows are one and force $w=0$. The nonlinear
-functional must be refused; linear $\psi(\xi)=\xi_1+\xi_2$ rejects the point.
-Compare with the independently disaggregated hull on small rational examples
-at simplex vertices, boundary faces and interior weights. Perturb each
-certificate identity to ensure the independent checker rejects it.
-Test a hull violation surviving both-fixings projection rows, and an example
-where only the zero-fixing implication removes it. Compare the complete
-facet/affine-hull rows with the support oracle; a zero right side must survive.
-
-Test relative bounds of large magnitude, near-integral selectors on both sides
-of zero, accepted premise residuals amplified by big coefficients, affine
-cancellation, repeated SCIP columns, exactly empty but tolerance-nonempty
-options, missing finite declared bounds, $q$ just below and at one, overflow,
-bit/work/deadline exhaustion, and post-rounding null-option allowances.
-Also test the native clipping counterexample above, a gcd-divided equality,
-an aggregated row and an absolute-check residual between feastol and
-feastol plus numerics/epsilon. Exercise every listed discopt in-search and
-source-check route with its real constants. Near-tolerance points must pass
-the actual native verifier at publication before
-checking that every derived row contains them. Unsupported acceptance modes
-must refuse and preserve arguments and budgets bit for bit.
-
-On whole models verify all eight groups of \texttt{rsyn0805m}, all 32 operating
-groups of a four-period model, recertification with no duplicate or stale cuts after a SCIP restart, and
-refusal on their already disaggregated hull and scalar-menu controls. Check
-switch-off and refused switch-on identity in timing-independent settings,
-including SCIP nodes and LP iterations. Time the prescribed discopt frame
-controls \texttt{prob09}, \texttt{st\_e04}, \texttt{ex9\_1\_1},
-\texttt{ex9\_2\_2} and \texttt{pooling\_haverly1pq} against baseline and main.
-Then run full 60-second discopt on/off solves on the final structural affected
-set, paired SCIP root and tree checks with counted limits, the discopt
-switch-on suite with its saved baseline failures, the SCIP feature tests,
-and benchmark-marker parser tests. The local SCIP profile disables heuristics
-in both arms, caps root separation at ten rounds and each LP at 10000
-iterations, caps strong branching at 1000 iterations with zero proportional
-allowance and 1000 initialization iterations, and allows one total node for the root check or 500 for the tree
-check. These are local work controls, not extra candidate options. An external
-wall-clock safety guard marks a run incomplete; it is not a measurement slice. The affected files record the nominal native structural gate; current-row
-certification may still refuse after presolve. Record those refusals and
-actual activation separately, rather than selecting A by a favorable solve.
-
-\section{Headroom and exploratory evidence}
-
-The current SCIP epoch-3 self-comparisons are runs 43628331157 at 60 seconds
-and 43724676130 at 600 seconds. The current main comparison is 43718006010.
-Discopt's baseline references are 41471373458 and 41858377399, with current
-main comparison 43710022191. These references supersede the older SCIP
-numbers in the idea notes. No method timing claim uses results from different
-limits or stored arms as a paired experiment.
-
-On the idea's proposed 32-model pool, SCIP solves 23 at 60 seconds and 27
-at 600 seconds; current main also solves 23 at 60 seconds. The three unfinished
-retrofit cases are \texttt{rsyn0815m04m}, \texttt{rsyn0830m04m} and
-\texttt{rsyn0840m04m}. Baseline solves them at 600 seconds in 128.48,
-77.32 and 180.21 seconds. None of the nine 60-second limits has relative gap
-below $10^{-4}$. The 21 finished retrofit cases use 1.32--39.61 seconds in
-the 60-second reference. Current main finishes \texttt{rsyn0820m04m} in
-38.49 seconds; an older-main timeout is not the current completion count.
-The native local evidence below supports substantial root dual progress
-and tree reduction, including on the former timeout cases. Certified
-completions are not promised: the derived rows pay their allowances, and this
-feature supplies no exact optimum witness.
-
-Discopt solves four of this pool at 60 seconds, on both baseline and main,
-and eight at 600 seconds. Of the 24 retrofit models, 21 remain unfinished at
-60 seconds and 17 at 600 seconds. The other unfinished pool members add no
-established benefit. Both solver implementations have equal priority: discopt has greater
-completion headroom, and SCIP has strong native root and tree evidence. Its reported
-bound can change with the solve phase even at equal node counts; compare
-progress only at the same limit, and do not infer monotone search improvement
-from separate 60- and 600-second runs.
-
-An independent floating structural census inspects all 1609 OSiL files and
-recovers 32 positive models: the 24 \texttt{rsyn*m} retrofit models,
-\texttt{cecil\_13}, \texttt{hda}, \texttt{multiplants\_mtg1a},
-\texttt{multiplants\_mtg1c}, \texttt{product2},
-\texttt{sepasequ\_complex}, \texttt{super3t} and \texttt{synthes3}.
-Seventeen models hit the whole-model reference cap; three further models,
-\texttt{gabriel09}, \texttt{gams04} and \texttt{mpbp\_48}, hit a
-20-second census inspection cap. Component enumeration caps also apply.
-A recheck with the full one-variable multiple-choice hull in admission
-retains all 32 candidates. Thus 32 is the independently recovered pool and expected affected
-count, not a proof of exhaustive absence elsewhere or a certified native
-activation count. The final affected files must come from a census of the native \texttt{.nl}-read
-rows, followed by current-row acceptance certification and native work-limit
-validation. OSiL positives do not finalize A.
-The parser verifies explicit selector groups, actual off-option
-rows, capacity aliases and component dimensions. In \texttt{rsyn0805m} it
-finds three planar segment components, two two-outlet components, and three
-shared-capacity components. For its first group the actual named columns
-are \texttt{x3}, \texttt{x38}, \texttt{x40} with selectors
-\texttt{b88}--\texttt{b91}. The alias is $\texttt{x3}=0.2\,\texttt{x38}$;
-conversion ratios are 0.80 and 0.85. The capacities on the inlet are 50 and
-175 in real-decimal notation: unused option rows still cap the nominal
-upgraded option. Production coefficients must use the stored dyadics, not
-these rounded decimal summaries. The \texttt{syn*m} scalar on/off capacity
-blocks do not supply strict two- or three-dimensional relations under this
-gate; the family resemblance alone does not put them in the affected set.
-
-A continuous-relaxation diagnostic on five actual plants keeps all affine
-rows, bounds and objectives and outer-approximates every convex negative-log
-row by tangents until its maximum residual is below $10^{-7}$.
-Adding projected option support rows changes the maximization upper bounds
-as follows, rounded for display: \texttt{rsyn0805m}, 2111.025 to 1677.606;
-\texttt{rsyn0815m04m}, 11244.983 to 9311.796;
-\texttt{rsyn0820m04m}, 11772.651 to 9870.785;
-\texttt{rsyn0830m04m}, 12450.940 to 8155.280; and
-\texttt{rsyn0840m04m}, 15595.785 to 11300.124.
-These are floating LP diagnostics of the continuous model, using a superset
-of facet directions and exact-form rather than tolerance-weakened supports.
-They are neither independently certified objective bounds nor native SCIP
-root results. These numbers alone cannot predict SCIP's incremental improvement; the
-native root evidence below addresses that question directly. They do establish a
-nontrivial relaxation change on the actual rows, without subtracting gaps
-from different plant models or assuming the effect of perspective twins.
-
-The main local SCIP evidence is now native root dual bounds and node counts.
-Panel experiments with the installed SCIP-linked Python bindings, using
-floating proposed hull rows with a small relative slack, report root upper
-bounds of 1502.05 to 1296.98 on \texttt{rsyn0805m} (reference 1296.12),
-5161.38 to 2554.77 on \texttt{rsyn0830m04m} (reference 2529.07), and
-5199.64 to 2596.60 on \texttt{rsyn0840m04m} (reference 2564.50).
-The latter two resulting relative gaps to the reference are about 1.0\%
-and 1.3\%. Their full local checks report 4317 to 45 nodes on
-\texttt{rsyn0830m04m} and 4412 to one node on \texttt{rsyn0815m04m}.
-These binding-based checks use a different SCIP build from the benchmark.
-
-Independent panel checks with the benchmark SCIP baseline and exact-form
-floating rows give \texttt{rsyn0815m04m} root bounds 4854.90 to 3448.61
-(reference 3410.855), with 9400 to 13 nodes;
-\texttt{rsyn0830m03m} gives 3381.95 to 1544.82 (reference 1543.06), with
-974 to 13 nodes. On \texttt{rsyn0840m04m}, the proposed-row solve closes
-during restarts and uses 10 nodes instead of 4377; no comparable single root
-bound is asserted for that arm. Four to seven restarts occur with the rows.
-The two experiments use different settings and row envelopes, so their counts
-must not be combined as one paired benchmark. Neither validates the revised
-presolved-envelope publication path. They establish a much stronger SCIP
-case than a hypothetical uniform speedup. Both implementations have equal
-priority. Local elapsed times and objective differences near $10^{-7}$
-relative are not evidence of a gain; compare proved bounds, nodes and time
-to a fixed valid bound in the decision run.
-
-A revised exact-rational coefficient probe on all eight \texttt{rsyn0805m}
-components uses the explicit discopt route union above: $10^{-4}$ absolute
-row floor, $10^{-5}$ integrality, scale/cancellation majorants, and the
-independent source checker's bound floor. It verifies 232 signed-coordinate
-identities and 64 support identities for two sampled normals per component.
-The largest small-gain coefficient is below $1.72\cdot10^{-5}$;
-the first two radii are below 175.005 and 300.009. Maximum sampled support
-weakening is below 0.00734, and the largest uncentered selector allowance
-is below 0.00600, well below the multi-unit admission gaps. This conservative
-union is broader than the panel's $10^{-4}$-row-only probe (about 0.004
-weakening); neither number includes an unproved native transformation.
-Floating LP support proposals sometimes need a different exact basis;
-all returned identities and signs are checked exactly. These probes do not replace the native census and complete support-row checks
-below.
-
-\subsection{Native implementation checks}
-
-The refreshed native NL census recovers the same 32 structural positives for
-both solvers and supplies the affected files. It attempts all 1609 models.
-Discopt preparation is measured on every model. SCIP capture is measured on
-1599; five reader limitations, four reader/resource failures and one
-pre-capture safety stop leave ten unknown costs. A separate capture-only retry
-of \texttt{telecomsp\_nor\_sun}, with 16 GiB and one CPU, reads and transforms
-31926 variables and 21270 constraints and completes with zero components;
-At the earlier four-million-unit cap, 1625446 units remain. This resolves that model's structural
-coverage gap, while the other failures remain distinct from absence proofs.
-See the affected-set notes for the probe and remaining limits.
-
-Outside the structural set, standalone discopt preparation costs 161.736 seconds
-in total, with median 0.006065, 95th percentile 0.538400 and maximum 6.350541
-seconds. Refreshing the eight earlier capture-budget stops at the new cap leaves A
-unchanged. Combining those measurements with the prior full native census,
-SCIP nominal capture costs 18.599 seconds on 1567 known outside cases,
-with median 0.000341, 95th percentile 0.045526 and maximum 1.568539 seconds.
-The counted root profile spends 13.038 seconds in capture and certification
-on A. Both remain class C. These are local cost diagnostics, not universal
-bounds or timing-gain claims. The SCIP census uses the same nominal capture
-code as the final indexed implementation apart from the calibrated cap; only
-the eight budget stops need a nominal-gate refresh. The final root checks
-additionally measure current-row certification.
-
-The common counted SCIP profile above completes all 32 candidate root checks.
-The feature submits rows on 31; \texttt{sepasequ\_complex} refuses its finite
-current-bound certificate. All 24 retrofit root upper bounds improve against
-the fixed baseline root profile. For example, \texttt{rsyn0805m} changes from
-1531.233 to 1318.859, \texttt{rsyn0815m04m} from 5023.530 to 3917.191,
-\texttt{rsyn0830m04m} from 5449.337 to 2545.859, and
-\texttt{rsyn0840m04m} from 5472.380 to 2650.125.
-None of the 32 counted roots reaches the new work cap. Under the local
-benchmark settings at seed zero, nine of A's 32 models eventually reach the
-lifetime work cap; each has at least two certification snapshots. Completed
-components remain, and unfinished components publish nothing. The cap is
-not changed in response to these outcomes.
-
-The refreshed 60-second comparisons use seeds zero, one and two on each of
-\texttt{rsyn0815m04m}, \texttt{rsyn0830m04m} and \texttt{rsyn0840m04m}.
-All nine on-arm solves finish optimally; all nine off-arm solves reach the limit.
-Nodes provide the main local search evidence:
-\begin{center}
-\begin{tabular}{lrr}
-\toprule
-Model & Off: nodes at limit & On: nodes to optimum \\
-\midrule
-\texttt{rsyn0815m04m} & 632--1462 & 2--215 \\
-\texttt{rsyn0830m04m} & 507--1279 & 141--235 \\
-\texttt{rsyn0840m04m} & 202--461 & 241--465 \\
-\bottomrule
-\end{tabular}
-\end{center}
-The \texttt{super3t} counted root publishes 43 rows and leaves its bound at $-1$.
-Under the local benchmark defaults, SCIP activates on 30 of 32:
-\texttt{sepasequ\_complex} refuses the finite box, and \texttt{super3t}'s
-clique heuristic consumes the time limit before separation. This is separate
-from the structural gate.
-
-All 64 discopt local 60-second affected solves return without an error.
-The feature acts on all 32 models. An empty option in one component now drops
-only that component; independent components survive, including those on
-\texttt{cecil\_13}. Discopt reports four versus sixteen optimal statuses,
-with no lost optimal status. On \texttt{rsyn0805m}, nodes change from 390
-to seven; \texttt{rsyn0815m04m} changes from an unfinished 1389-node search
-to an optimal status at 32 nodes. All 79 refreshed SCIP root/seed records and the 64 discopt records
-pass the benchmark reference-value classifier without a wrong or error class.
-These observations support review and a decision run, not a performance decision.
-
-The committed SCIP regressions cover both counterexamples, explicit selector
-types, the covering-row boundary point at actual LP events, current gcd-scaled
-rows, multiaggregation, deadline and cumulative LP budgets, independent
-boundary-support LPs for every normal and alternative including the null one,
-and corrupted dual proposals. They also cover valid copies and forced restart
-recertification with local flags, fresh row identifiers and zero pool additions.
-The indicator fixture $x\leq3+4a$ exercises the upper selector slab in both
-explicit and null alternatives. Exact rational vertex tests check supports,
-stored coefficients and literal-row evaluation intervals separately, with no
-interior margin; a later reserve cannot mask an earlier missing reserve.
-Six additional SCIP removals fail: the upper slab alone, support rounding,
-final evaluation reserve, outward side rounding, null-difference payment and
-combined-coefficient rounding. A shared current flow/selector column exercises
-the last payment without depending on an aggregation representative.
-Discopt's 45 focused regressions include corresponding exact envelope checks
-at ordinary and large magnitudes, plus dual corruption, component-local
-refusal, weak refusal-cache cleanup, admitted re-entry, budget accounting,
-import availability and frame layout. Nine additional removals fail: its four
-final-rounding payments, relative row floor, fixed row magnitude, flow row
-magnitude, bound magnitude and box-radius factor. These supplement the earlier
-integrality, row-floor and re-entry regressions; they are targeted checks,
-not an exhaustive mutation claim.
-
-The discopt off-check matches baseline twice on six controls, and its active
-ordinary frame chain matches on all five prescribed NLP controls;
-\texttt{solve\_model} has 995 locals, 58 cells and stack size 22.
-SCIP matches status, objective, bound, nodes and every LP category's calls and
-iterations on four off-check controls; three refused switch-on controls match too.
-A main-based SCIP build passes activation for partition-patterns on
-\texttt{sonet17v4}, reflection-rescue, finite-fibers, integer-quadratic and
-binary-aliases with this feature both off and on, without an allowlist patch.
-
-The full discopt switch-on suite has 18926 passes, six saved baseline failures
-and no new failure. All 19 slow adversarial tests pass. Both runs use four
-workers through the shared slot dispatcher. The final production files are
-byte-identical to that suite build; subsequent changes strengthen tests only.
-
-\paragraph{Scope limits.}
-Both solvers implement the two- and three-dimensional general path with equal
-priority. It uses the same support
-certificate as segments and captures shared-capacity truncations without
-fragile case recognition. Defer one-dimensional menus, higher-dimensional
-projection, recomputation at child nodes, empty-option fixing and monotone
-investment-selector cuts. The last requires a separate structural certificate
-across periods; it is not part of a local option hull. Do not merge this topic
-with on/off hull forms or add their twin-based gain estimates together.
-Certificate cost, native activation and adverse branching changes remain
-empirical questions for the declared local checks and decision runs.
-No decision run or performance decision is supplied by the local evidence.
+These rows are derived rows in the sense of Section~\ref{sec:numerical-safety-publication}:
+they pay all allowances and exclude no accepted point. The feature publishes no objective
+bound, optimum or infeasibility proof of its own, so its effect is a tighter relaxation
+during the search.

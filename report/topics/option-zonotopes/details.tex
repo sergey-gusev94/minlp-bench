@@ -1,0 +1,288 @@
+\subsection{Proof of Theorem~\ref{oz:hull}}
+
+\begin{proof}
+A point in the displayed set has $x=\sum_k y_kp_k$ with $p_k\in P_k$,
+so $(y,x)=\sum_k y_k(e_k,p_k)$ is a convex combination of generators.
+Conversely, combining generators with the same selector and using convexity
+of each $P_k$ gives this representation. Compactness makes the hull closed.
+Support functions add under Minkowski addition and nonnegative scaling, so
+the slice at $y$ has support $\sum_k y_k h_{P_k}(n)$. A compact convex set
+is the intersection of its support half-spaces: a point outside it has a
+strict separating hyperplane. Upper bounds on supports only weaken the rows.
+\end{proof}
+
+\subsection{Segments and shared capacity}
+
+For options $P_k=[p_k,p_k+\lambda_ku_k]$, re-anchor and orient each
+segment to give one direction $u_c$ per line. Put
+$p(y)=\sum_k y_kp_k$ and
+$\Lambda_c(y)=\sum_{k\text{ on }c}y_k\lambda_k$. Then
+\[
+ \sum_k y_kP_k=p(y)+\sum_c[0,\Lambda_c(y)]u_c.
+\]
+The support in direction $n$ is
+$n^{\mathsf T}p(y)+\sum_c\Lambda_c(y)\max(0,n^{\mathsf T}u_c)$.
+In the plane the two perpendicular normals for each line suffice.
+For a one-dimensional span, use its two endpoint rows and the orthogonal
+equalities; treating antiparallel lines as independent planar directions
+would lose the endpoint bounds.
+
+A second shape has a common spare-capacity stream. Here
+$\psi$ is a linear functional on the $\xi$-space, $\lambda_k\ge0$,
+and $\psi(u_k)=1$ for every option:
+\[
+ P_k=\{(w,\xi):w\ge0,\ \xi=\sigma u_k,\ \sigma\ge0,
+                  \gamma^{\mathsf T}w+\sigma\le\lambda_k\},
+ \quad\gamma>0,\quad\psi(u_k)=1.
+\]
+Its weighted sum is exactly
+\begin{equation}\label{oz:shared}
+ w\ge0,\qquad\gamma^{\mathsf T}w+\psi(\xi)\le\sum_k\lambda_ky_k,
+ \qquad\xi\in\sum_k[0,\lambda_ky_k]u_k.
+\end{equation}
+Indeed necessity follows by summing option points. Conversely write
+$\xi=\sum_k s_ku_k$, $0\le s_k\le\lambda_ky_k$, and set
+$r_k=\lambda_ky_k-s_k$. Distribute $w$ proportionally to $r_k$ if
+$\sum_k r_k>0$. Each share uses at most $r_k$ of capacity, by the middle
+inequality. If the sum is zero then $w=0$. A zero selector has zero share.
+Dividing nonzero shares by $y_k$ reconstructs the option points.
+Linearity of $\psi$ is needed: with $u_1=(1,0)$, $u_2=(0,1)$,
+$\lambda_1=\lambda_2=\gamma=1$ and the nonlinear $\psi(\xi)=\|\xi\|_\infty$, the point
+$y=(\tfrac12,\tfrac12)$, $w=\tfrac12$, $\xi=(\tfrac12,\tfrac12)$ satisfies the capacity
+inequality, although both unscaled option flows equal one and force $w=0$; the linear
+$\psi(\xi)=\xi_1+\xi_2$ rejects it. Extra bounds can truncate these triangles. Neither
+implementation recognizes these two shapes: both build the rows of
+Proposition~\ref{oz:finite} from the actual option polytopes, which covers both shapes and
+their truncations.
+
+\subsection{Numerical contract in SCIP}
+
+\paragraph{Where the certificate runs.} Before presolve the feature reads the checked,
+global, nonmodifiable linear, varbound and set-packing, set-partitioning and set-covering
+rows and the global bounds, and finds the components and candidate normals of the nominal
+geometry. It publishes nothing at that stage, because during the search SCIP checks the
+presolved rows and its final check of the original model only prints a warning
+(Section~\ref{sec:numerical-safety-guard}, model space). Presolve changes the tolerance
+that a row receives: $2x+4y=0$ may become $x+2y=0$, which accepts about twice the residual
+on the original row, and aggregation changes which variables and evaluation errors matter.
+The certificate therefore uses only the current presolved rows at publication. A side
+counts as finite if SCIP does not treat it as infinite. The options are proved bounded by
+exact nonnegative multipliers for both signs of every free coordinate; because the options
+share one matrix, the multipliers of one option suffice.
+
+At the first root separation round of each run, outside probing and diving, the separator
+reads the current checked,
+global, nonmodifiable, active rows of the linear, varbound, set-packing and
+set-partitioning handlers, and the current global bounds. Each original block column and
+selector is mapped to active columns through SCIP's fixed, aggregated, multi-aggregated
+and negated representations, with the map computed exactly; a missing map refuses. Every
+nonfixed selector must have type binary or integer and global bounds in $[0,1]$; a
+continuous column that SCIP marks as implied integer refuses, because SCIP does not check
+its integrality. The certificate system consists of the current rows whose columns lie in
+a closure of the block and selector columns: three ordered passes over the incident rows
+add a row's single further column when the row has at most eight entries, up to 64
+columns in total. Further integer columns in the closure are relaxed as bounded nuisance
+columns.
+
+\paragraph{Acceptance of the current rows.} For a finite side $v$ of a linear or varbound
+row, SCIP's relative check gives the allowance $\varepsilon_F\max(1,|v|)/(1-\varepsilon_F)$
+of Lemma~\ref{numerical-safety:lem-relative}, where $\varepsilon_F$ is
+\texttt{numerics/feastol}; a row that SCIP checks with an absolute comparison accepts a
+violation up to $\varepsilon_F+\varepsilon_N$, where $\varepsilon_N$ is
+\texttt{numerics/epsilon}. The certificate uses the larger of the two for every row. A
+checked finite bound has the relative allowance of its own value. Set-covering rows are
+not premises, because their check stops at the first partial sum of at least one and can
+skip negative near-zero selectors. The checks of packing and partitioning rows stop at the
+stored binary64 value of $1+2\varepsilon_F$; their full rows are premises only if SCIP
+itself rejects that threshold against one, so that an accepted check has read every term.
+This also refuses tolerances so small that the threshold rounds to one. A premise in which
+a column cancels is not used, because the column still affects the floating-point
+evaluation but has no place in the component's box. The feature refuses
+when \texttt{constraints/linear/checkrelmaxabs} is on, when
+\texttt{numerics/lpfeastolfactor} exceeds one, and under reoptimization or exact solving.
+
+\paragraph{Independent box and clipping.} SCIP's linear activity treats columns at the
+infinity value $S$ as infinite and clamps the accumulated activity to $[-S,S]$, so the
+allowance above does not hold for an activity near $S$. For example, with $a=10^{12}$,
+$S=10^{20}$ and $v=\operatorname{fl}(S(1-5\cdot10^{-7}))$, a row $ax\le v$ can accept
+$x=10^{19}$ after clipping, although $ax=10^{31}$. With two selectors and conversion
+alternatives $z=x$ and $z=2x$ the nominal options are bounded segments and pass the
+admission test, but the declared box of the columns is unbounded. The certificate
+therefore requires a box $B_0$ from the finite current global bounds of every column it
+uses, widened by their bound allowances, with every endpoint strictly inside $(-S,S)$, and
+for every premise and every published row
+\[
+ \sum_j |a_j|\max(|(B_0)_j^-|,|(B_0)_j^+|)+E_a(B_0)<S,
+\]
+where $E_a(B_0)$ bounds the evaluation error over $B_0$. Bounds that presolve derived from
+the same rows may be used, because SCIP checks them as bounds. A missing finite bound or a
+failed test refuses the component. The box also covers every incumbent, because each route
+by which SCIP accepts a solution either checks the bounds or builds values within them up to
+the LP feasibility tolerance, which is at most \texttt{numerics/feastol} when
+\texttt{numerics/lpfeastolfactor} is at most one. Each premise is enlarged by its acceptance allowance
+and by its evaluation error over $B_0$, so the current system contains every accepted
+point; the small-gain box of Proposition~\ref{oz:box} is not needed in SCIP.
+
+\paragraph{Supports.} For a direction $n$ of the nominal geometry the separator maps $n$
+to the active columns, fixes the stored binary64 normal $\widehat n$ first, and records the
+exact error of this mapping over $B_0$. For option $k$ the system $Q_k$ contains the
+widened current rows, $B_0$ and the slabs $|y_j(z)-[e_k]_j|\le\varepsilon_I$ for each
+explicit selector, with all explicit coordinates zero for a null option; every accepted
+point that rounds to option $k$ lies in $Q_k$. A floating-point LP proposes nonnegative
+multipliers $\mu$ for the rows $Az\le b$ of $Q_k$. With the proposed multipliers read as
+dyadic rationals and $r=\widehat n-A^{\mathsf T}\mu$, the exact value
+\[
+ h_k=\mu^{\mathsf T}b+\sum_j\max(r_j\ell_j,r_ju_j),\qquad B_0=[\ell,u],
+\]
+bounds the support of $Q_k$, because the residual is paid by the bounds of $B_0$. An LP
+that fails or stops early therefore only weakens $h_k$. The group allowance $\tau_G$ in
+$m\varepsilon_I+\tau_G<1$ is computed in the same way from the support of the group row
+over the envelope. The row~\eqref{oz:accepted} then pays the selector, mapping, rounding
+and evaluation allowances. Before publishing a row, the separator evaluates it exactly at
+the current incumbent and skips the row if the incumbent violates it, because SCIP can
+accept an integral LP solution without checking rows that are not in the LP.
+
+\paragraph{Lifetime of the rows.} Rows are added at the root of each run as LP rows with
+local scope, outside the cut pool, and they are not checked constraints; the source rows
+and the objective are unchanged. SCIP turns a single-entry root row into a global bound
+that survives a restart, so rows with fewer than two entries are skipped. SCIP also
+promotes root rows to global scope when they enter its separation store; the separator
+restores the local scope before the LP uses the row. Before the next run's presolve the
+rows disappear, and the separator certifies again against the new current rows and maps,
+under the same lifetime work limit. A row of this feature is never a premise of a later
+certificate, and a current row that SCIP has deleted as redundant is not reused. Sub-SCIPs
+solve their ordinary copy without the feature.
+
+\subsection{Numerical contract in Discopt}
+
+\paragraph{Rows and acceptance routes.} Discopt reads every scalar affine row of the model,
+including rows built in matrix form, as a literal expression with exact coefficients. It
+admits sums, differences, negation and multiplication by a literal constant, and refuses
+division, a computed scalar multiplier, a constant that results from cancelling variable
+terms, and every nonlinear operation; a row in which a column cancels is not a premise.
+Because only additions, subtractions and multiplications by constants occur, no premise
+about library functions is needed. The allowance of a
+row covers every route that can accept a point while the rows are in use: the
+original-model verifier, with relative row tolerance $10^{-6}$ scaled by the side and the
+terms; the absolute in-tree row check with $10^{-4}$; the matrix check of linear rows with
+$10^{-6}+10^{-9}\sum_j|a_jx_j|$ and its representability floor; the independent point checker with absolute $10^{-4}$ for
+rows and bounds; and the bound tolerance
+$10^{-6}+10^{-4}|v|$ and integrality tolerance $10^{-5}$
+(Section~\ref{sec:numerical-safety-points}). For a row with side $v$ and $\omega$
+counted operations, the constant and slope of~\eqref{oz:profile} are
+\[
+ \alpha_r=\max\{10^{-4},10^{-6}\max(1,|v|)\}+\varepsilon_I\sum_j|C_{rj}|
+ +(10^{-6}+\gamma)F_r+\eta_r+\omega'2^{-1074},\qquad
+ \beta_r=(10^{-6}+\gamma)M_r,
+\]
+with $\varepsilon_I=10^{-5}$, $\omega'=4\omega+8$, $\gamma=\omega'u/(1-\omega'u)$ and
+$u=2^{-53}$. Here $M_r$ is the sum of the literal coefficient magnitudes of the block
+columns, before cancellation, $F_r$ is the literal magnitude of the constant and selector
+terms with selectors at most $1+\varepsilon_I$, and $\eta_r$ is an absolute underflow error
+propagated through the expression with $2^{-1074}$ for each operation. The count
+$4\omega+8$ covers any order in which the evaluator sums the terms. A declared bound $v$
+has $\alpha=\max\{10^{-4},10^{-6}+10^{-4}|v|\}$ and $\beta=10^{-9}+2^{-51}$, which includes
+the representability floor of the matrix check. Tolerance constants are read as their
+stored dyadic values. Discopt computes the vertices of each option and its support
+multipliers exactly, by enumerating bases of the active rows, and uses no floating-point
+LP; the box radius of Proposition~\ref{oz:box} then turns~\eqref{oz:profile} into the
+enlargement $\delta$.
+
+\paragraph{Ranges of rows.} The error bound above assumes finite evaluation. A row whose
+columns all have finite declared bounds is admitted only if its literal magnitude over the
+declared box, widened by the bound allowances, is at most $2^{1000}$, and every literal
+scalar product keeps its partial products within $[2^{-900},2^{900}]$ in any evaluation
+order. A row with columns that have no finite declared bound is admitted only in the
+following form: at most two such columns, each appearing once as a literal term whose
+coefficient is not the result of cancellation, at most one of them with a coefficient of
+magnitude above one, every such coefficient at most $2^{50}$ in magnitude, and the other
+terms and the side bounded by $2^{900}$ in total over the declared box. In such a row only
+one product can overflow. If it overflows to $-\infty$ in an upper row, its exact magnitude
+exceeds the largest binary64 number by at least $2^{970}$, half a unit in the last place,
+while the other unbounded term is at most the largest binary64 number and the rest is below
+$2^{900}$, so the exact row is satisfied; an overflow to $+\infty$ is rejected by the check;
+lower sides follow by a change of sign. The coefficient limit $2^{50}$ keeps the
+representability floor of the matrix check finite at every finite coordinate. While the
+feature is available, the in-tree row check also rejects non-finite activities before its
+fallback to gradient-based errors. This check runs on every model in a process where the
+switch is on at import, including models without an option component.
+
+\paragraph{Environment and evaluator.} Preparation refuses unless the platform is x86-64
+Linux with binary64 arithmetic, round-to-nearest mode and gradual underflow, checked at run
+time, and unless the model is evaluated by Discopt's tape evaluator, which Discopt builds
+for the model before accepting the rows. It also refuses when the model has callbacks,
+lazy constraints, warm starts or initial points, decomposition data, options for its
+subsolvers, or a solver other than the default, and when the model contains expression
+types that it cannot inspect.
+
+\paragraph{Solving the clone.} Discopt adds the certified rows to a private copy of the
+model with the same variables, keeps the source rows and the objective, and solves the copy
+with its ordinary solve and the remaining time; preparation that uses the whole time limit
+refuses. A guard prevents the feature from running again inside this solve. A returned point
+is checked by the original-model verifier on the source model, including its objective value
+to a relative $10^{-7}$; if the check fails, Discopt solves the source model in the ordinary
+way with the time that remains. A refused model is remembered, so repeated calls on the same
+model object do not repeat the preparation. An empty or unrecognized option drops only its
+own component, while exhausted work or bit limits end the preparation. The feature
+publishes no status or bound of its own: a missing or invalid result of the inner solve
+stays missing or invalid.
+
+\subsection{Work limits}
+
+Both implementations count arithmetic operations and term visits against a lifetime work
+limit: 7.2 million units in SCIP and four million in Discopt. Restarts in SCIP share the
+same limit. Other limits are 4096-bit numerators and denominators of exact rationals, 50000
+candidate vertex bases per option, 128 distinct direction lines and 256 final normals per
+component, and 4096 output rows per model. Capture reads at most 262144 row and expression
+references, 262144 columns and 32768 rows. Limits are charged before the work is done, and
+an exhausted limit refuses the operation that met it; components completed before stay
+published.
+
+In SCIP, support proposals use at most 4096 single-threaded LPs per model with at most 500
+simplex iterations each, one LP at a time, and a shared limit of 1048576 stored scalars for
+their sparse exact and floating-point copies. The separator checks SCIP's stop flag at
+least every 256 work units and around each LP, and an LP receives only the remaining solve
+time. If the solve is stopped during certification, the unfinished batch is discarded. SCIP
+counts more units for the same work than an earlier version of its accounting; on the
+four-period model \texttt{rsyn0840m04m}, the capture and the certification of all 32
+components take 4297968 units against 2411125 under the earlier accounting. The limit is the
+earlier four million scaled by this ratio and rounded up to a multiple of 100000, and it was
+fixed before the affected-set checks were run.
+
+\subsection{Recognition census and root bounds}
+
+A census of the native models of all 1609 MINLPLib instances, read as each solver reads
+them, finds option components on the same 32 models in both solvers: the 24 retrofit
+synthesis models \texttt{rsyn*m}, \texttt{cecil\_13}, \texttt{hda},
+\texttt{multiplants\_mtg1a}, \texttt{multiplants\_mtg1c}, \texttt{product2},
+\texttt{sepasequ\_complex}, \texttt{super3t} and \texttt{synthes3}. The SCIP census
+measures 1599 models. On ten its cost is unknown: five models use constructs that the
+reader does not support, four fail in the reader or exceed resources, and one stops before
+capture. A separate capture of \texttt{telecomsp\_nor\_sun} with 16~GiB of memory and one
+CPU reads 31926 variables and 21270 constraints and finds no component. A failed census
+entry is not a proof that a model has no component. Discopt's preparation completes on all
+1609 models and publishes rows on exactly these 32. An independent floating-point census of
+the OSiL files recovers the same 32 models; 17 models reached its limit on references and
+three, \texttt{gabriel09}, \texttt{gams04} and \texttt{mpbp\_48}, its 20~s time limit.
+
+The family \texttt{rsyn0805m} has eight groups: three components of planar segments, two
+with two outlets and three with a shared capacity. The scalar on/off capacities of the
+\texttt{syn*m} models give no relation in two or three free coordinates beyond the
+one-variable rows, so these models are not in the affected set.
+
+On five plants, a continuous-relaxation diagnostic outside the solvers keeps all affine
+rows, bounds and objectives, replaces every convex negative-logarithm row by tangents until
+its largest residual is below $10^{-7}$, and adds the exact support rows of a superset of
+the facet directions. The maximization upper bounds fall as follows, rounded for display:
+\texttt{rsyn0805m} from 2111.025 to 1677.606, \texttt{rsyn0815m04m} from 11244.983 to
+9311.796, \texttt{rsyn0820m04m} from 11772.651 to 9870.785, \texttt{rsyn0830m04m} from
+12450.940 to 8155.280, and \texttt{rsyn0840m04m} from 15595.785 to 11300.124. These are
+floating-point LP values without tolerance weakening, not certified bounds.
+
+A Discopt probe of the eight components of \texttt{rsyn0805m} with exact rationals and the
+acceptance allowances above verifies 232 signed-coordinate identities and 64 support
+identities for two sampled normals per component. The largest slope $q$ of
+Proposition~\ref{oz:box} is below $1.72\cdot10^{-5}$, the first two box radii are below
+175.005 and 300.009, the largest weakening of a sampled support is below 0.00734, and the
+largest selector allowance $\Delta$ is below 0.00600, all far below the admission gaps of
+several units.
