@@ -48,8 +48,10 @@ and unchanged.
 
 Each nonunit aggregate starts with its first and last cell. A private sparse LP
 proposes further cells, through SCIP's LP interface or Discopt's HiGHS interface.
-At an LP solution the strongest missing chord of aggregate $k$ is the cell that
-contains $d_ky_k$, clipped to $[0,U_k-1]$. Positive violations are sorted and at
+At an LP solution the separator takes, for each aggregate $k$, the cell that
+contains $d_ky_k$, clipped to $[0,U_k-1]$, whose chord is the strongest of the
+full family at that point; it proposes the chord if it is violated and not yet
+retained, and otherwise proposes nothing for $k$. Positive violations are sorted and at
 most one cell per aggregate is added per round. The LP status never authorizes a
 row; the exact factor, the cell index and the export guard do.
 
@@ -57,8 +59,8 @@ Both adapters cap private construction at 50000 simplex iterations, with the
 deterministic work and round ceilings above and the 120~s backstop. SCIP allows
 at most 24 private LP solves and then uses the rest of a shared quota of 32 rounds
 for nonempty batches of chords at LP solutions of the search, at the root and at
-later nodes. On the measured \texttt{pedigree\_sim400} run, all such chords were
-added at the root. Empty scans consume work and time but not a round. The same
+later nodes. In a local run of \texttt{pedigree\_sim400}, all such chords were added at
+the root. Empty scans consume work and time but not a round. The same
 6000-row and nonzero counters cover the initial rows and all later cuts. A cut
 that ages out of the LP is not generated again. A full row counter stops
 separation; mandatory rows that cannot fit cause refusal. The complete chord sets
@@ -73,7 +75,7 @@ exit-presolve callback, after all presolve rounds. This avoids certifying
 arbitrary later rounds of matrix reduction. At admission the stage inspects which
 plugins have cleanup callbacks. Presolvers without such a callback need no entry;
 the admitted nonempty presolver callbacks are the empty gate-extraction callback,
-the marker of another campaign feature and this stage. Propagator cleanup runs
+a presolver callback that only prints a message, and this stage. Propagator cleanup runs
 after presolver cleanup and before constraint-handler cleanup. The audited
 nonempty propagator callbacks are admitted: probing releases its variable cache,
 generalized variable bounds rewrites only its private store, and symmetry adds
@@ -109,20 +111,13 @@ copying plugins, sets its subproblem depth explicitly. No global setting changes
 on refusal or outside the gate. SCIP owns objective scaling, offsets and
 transformed LP bounds.
 
-The domain screen refuses objective constants that the NL reader represents as a
-nonzero fixed column. Discopt supports scalar objective offsets but refuses
-objective contributions from fixed coordinates. Both exact export paths refuse
-diagonal scales whose chord coefficients would need rounding, such as the stored
-binary64 value of the decimal scale $0.01$; normalized export for such scales is
-not implemented.
-
 \subsection{SCIP: native acceptance allowance}
 
 At insertion the adapter certifies the actual active, checked presolved
 constraints, their current sides and coefficients, variable substitutions and
-SCIP's LP and constraint-handler acceptance rules. For each accepted original
-point $x$, with $r$ its rounded selections and fixed ancestors restored to zero,
-it proves \eqref{pedigree-deep:envelope}. An original-space postsolve warning is
+SCIP's LP and constraint-handler acceptance rules. For each point $x$
+that these checks accept, expressed in source coordinates, with $r$ its rounded
+selections and fixed ancestors restored to zero, it proves \eqref{pedigree-deep:envelope}. An original-space postsolve warning is
 not this certificate. Configured tolerances are read; exact substitution and
 export discrepancies and forward floating evaluation error are paid. Excursions
 of fixed-zero coordinates belong in $\Gamma_q$, not in the selectable aggregate
@@ -150,8 +145,11 @@ during presolve; the LP relaxation tolerance can only tighten that value on the
 admitted path. Checked primal LP feasibility is required, and the
 relative-max-activity linear checker refuses.
 
-The adapter also accounts for AND-resultant and Glover definitions that remain
-after presolve. An AND resultant can be a weakly integral continuous variable, so
+SCIP's presolve can replace a product of binaries by an AND resultant, a variable
+$r$ with $r\le x_i$ for each operand and $r\ge\sum_ix_i-(k-1)$ for $k$ operands,
+and a product $w=xs$ of a binary $x$ and a bounded linear form $s$ by its Glover
+linearization, a variable $w$ with four linear inequalities. The adapter accounts
+for such definitions that remain after presolve. An AND resultant can be a weakly integral continuous variable, so
 it is not snapped as a binary. Its three link inequalities and box give the
 product allowance $4e$ for $e<0.01$, including evaluation error. For a Glover
 product $w=xs$ with $s=\sum_ja_jy_j\in[0,U]$, let $\tau_0$ pay $w-Ux\le0$,
@@ -207,7 +205,7 @@ Discopt's original verifier checks variable bounds and the integer window first,
 then rounds integer variables, checks bounds again, and only then checks the rows
 at the rounded copy and evaluates the objective. On the admitted path the
 selections used by the row checks are therefore exact integers, $e_i=0$ for
-$i\in S$, while fixed continuous zeros keep their bound radius $e=10^{-6}$. The
+$i\in S$, while fixed continuous zeros keep their bound radius $e_i=\beta=10^{-6}$. The
 stage requires this order on every acceptance path it relies on; the stored point
 can keep unrounded selections, which the published bound pays through
 \eqref{pedigree-deep:paid}.
@@ -216,13 +214,15 @@ Let $a$ be the configured row tolerance, $e_i$ these radii after rounding, $b_i$
 bounds on the absolute accepted coordinates and $G_j\ge2\sum_i|(A_s)_{ij}|b_i$.
 A containing charge is
 \[
- \Gamma_q= a\max(1,|\theta|,\max_jG_jb_j)+\beta_q+
+ \Gamma_q= a\max(1,|\theta|,|\theta_s|,\max_jG_jb_j)+\beta_q+
  2\sum_i e_i\sum_{j\in S}|(A_s)_{ij}|+
  \sum_{ij}|(A_s)_{ij}|e_ie_j,
 \]
-with certified Jacobian and expression evaluation errors included in $G$ and
-$\beta_q$, and an absolute $2^{-1022}$ per operation, scaled by the constants
-applied after it, for underflow. Expanding $q_s(x)-q_s(r)$ proves the last two
+where $\theta_s$ is the stored side of the row, which differs from $\theta$ when
+the row body has a constant term, and the verifier scales its tolerance by the
+stored side. Certified Jacobian and expression evaluation errors are included in
+$G$ and $\beta_q$, and $\beta_q$ also includes an absolute $2^{-1022}$ per
+operation, scaled by the constants applied after it, for underflow. Expanding $q_s(x)-q_s(r)$ proves the last two
 terms. Distance and cancellation caps of the verifier can only tighten this
 envelope and are not used to reduce it. Each copied affine row must either have
 its sides widened by the certified acceptance, evaluator, underflow and
@@ -247,10 +247,10 @@ fails the exact quadratic check, the cells that are missing at it are added with
 the same row and nonzero ceilings and a fresh cold HiGHS instance starts; the paid
 side is unchanged, and only the last successful solve supplies the returned
 result. An admitted attempt is charged once and the remaining budget passes to
-the ordinary solve on fallback. The returned point is the unmodified final best
-point of the backend, checked again after return; a cached point is never paired
-with a different final point. A callback that sees a checked incumbent may stop the
-backend once the gap between the checked value and $\min\{\widehat L,z-E-g\}$
+the ordinary solve on fallback. The returned point is $r$, built from the
+unmodified final incumbent of the backend and checked again after return; a cached
+point is never paired with a different final point. A callback that sees a checked incumbent may stop the
+backend once the gap between the checked value and $\min\{\widehat L,z-E_m-g\}$
 meets the caller's tolerance; it only stops and never rejects or repairs a
 backend incumbent. Because \eqref{pedigree-deep:paid} is subtracted afterwards,
 such a stop can return a feasible point whose published gap misses the tolerance.
@@ -268,7 +268,7 @@ after its domain checks, so it adds no setup cost on domain refusals.
 Exact dual checking is used offline to measure the strength of the relaxation,
 not to publish bounds. For $\ell\le Ax\le u$, $L\le x\le U$ and objective
 $c^{\mathsf T}x+c_0$, any rational signed multipliers give
-\begin{equation}\label{pedigree-lifting:boxdual}
+\begin{equation}\label{pedigree-deep:boxdual}
  B(\pi)=c_0+\sum_{\pi_i>0}\pi_i\ell_i+
        \sum_{\pi_i<0}\pi_i u_i+
        \sum_j\min\{(c-A^{\mathsf T}\pi)_jL_j,
@@ -311,7 +311,7 @@ Both scans were run on one machine and are not server timings.
 
 On the two targets, recognition checks 1439 and 10541 candidate pairs, with
 maximum candidate lists of 9 and 12 and 600000 and 15200000 certificate table
-operations. The residuals of \eqref{pedigree-lifting:deepcert} are zero, the
+operations. The residuals of \eqref{pedigree-deep:deepcert} are zero, the
 pedigree depth is five and the aggregate denominators are at most 32. The exact
 negative perturbation sums $\epsilon_-$, printed rounded up, are
 0.000701220000008 and 0.007046150000162. The full-range $\Delta$ at selectable
