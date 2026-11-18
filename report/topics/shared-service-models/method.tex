@@ -1,907 +1,190 @@
-\section{Purpose and scope}
+\subsection{Model class}
 
-The method supplies a station-pattern certificate for assignment models with
-rational shared-service capacity. It is a new topic: its relaxation keeps
-customer assignments integral inside a station, whereas
-\texttt{shared-service-perspective} convexifies only the exclusive capacity
-modes. The assignment-row Lagrangian dual and the station-pattern master are
-two descriptions of the same relaxation, so they belong in one engine and one
-measurement. A separate general separable-dual engine is unnecessary here.
-
-There is also a small revision worth making to the existing SCIP feature:
-restrict its default action to conditional capacity rows. That revision can
-recover the demonstrated perspective gains without applying the cuts to plain
-models. It is an extension of \texttt{shared-service-perspective}, declared as
-\texttt{shared-service-conditional} with its own affected set and measurement; it is not evidence for the new station engine. Discopt's
-existing feature should keep its current gate. SCIP enables the station certificate by default after the decision below;
-the separate conditional perspective revision remains off. The bound-only Discopt implementation is not merged because its search
-regressions outweigh the isolated bound improvement, as the decision below
-records. The existing perspective separator remains enabled in Discopt.
-
-The intended capability is exact elimination of continuous station recourse,
-followed by certified pricing and a bounded search for a complete assignment.
-The original rows and objective remain authoritative. A checked exact optimum
-and an exactly feasible, natively checked witness permit an exact objective
-bound under the protocol's exception. Partial bounds still pay their
-tolerance allowance. Neither route requires native binary fixing.
-
-\section{Recognized model}
-
-There are items $i$, stations $j$, assignment binaries $z_{ij}$, mode binaries
-$y_{jm}$, nonnegative continuous utilizations $t_{jm}$, and a continuous station service
-$s_j\in[\ell_j,u_j]$, where $0\le\ell_j<\infty$ and $u_j$ may be infinite.
-The rows are
+There are items $i=1,\dots,n$, stations $j$, assignment binaries $z_{ij}$, and at each station
+capacity modes $m$ with selector binaries $y_{jm}$ and nonnegative continuous utilizations
+$t_{jm}$. Each station has one continuous service variable $s_j\in[\ell_j,u_j]$ with
+$0\le\ell_j<\infty$ and $u_j\le\infty$. The rows are
 \begin{align}
  \sum_j z_{ij}&=1,\label{ssm:assign}\\
  D_j(z):=\sum_i d_{ij}z_{ij}&\le\sum_m K_{jm}t_{jm},\label{ssm:load}\\
  0\le t_{jm}&\le M_{jm}y_{jm},\qquad \sum_m y_{jm}\le1,
                   \label{ssm:logic}
 \end{align}
-where $d_{ij},K_{jm},M_{jm}>0$. A load equality is also admitted.
-Every mode has one retained capacity row from the rational class of
-\texttt{shared-service-perspective}, with $c_{jm},\alpha_{jm}>0$:
-\begin{align*}
- t&\le\alpha s/(c+s), & st+ct-\alpha s&\le0,\\
- st+ct-\alpha sy&\le0, & st+cty-\alpha sy&\le0.
-\end{align*}
-At $y=1$ they all say $(\alpha-t)s\ge ct$. At $y=0,t=0$
-they impose no additional service requirement on $s\ge0$.
-Positive row scaling and reversed orientation are recognized exactly.
-Ranged capacity and switch rows are refused. Finite utilization upper bounds
-are retained. Equality packing and more general linear-fractional laws are
-deferred; neither adds a test-bed target.
-
+with $d_{ij},K_{jm},M_{jm}>0$; the load row may also be an equality, and a utilization may have
+a finite upper bound. Every mode has one capacity row that links its utilization to the
+station's service, with $c_{jm},\alpha_{jm}>0$, in one of the forms
+\begin{equation}\label{ssm:capacity}
+ t\le\frac{\alpha s}{c+s},\qquad st+ct-\alpha s\le0,\qquad
+ st+ct-\alpha sy\le0,\qquad st+cty-\alpha sy\le0,
+\end{equation}
+where $s=s_j$, $t=t_{jm}$ and $y=y_{jm}$. At $y=1$ all four forms say $(\alpha-t)s\ge ct$ for
+$s\ge0$. At $y=0$ and $t=0$ they impose no condition on $s\ge0$. The law $t\le\alpha s/(c+s)$ is
+the utilization of an M/M/1 queue with $s$ customers in the system, scaled by $\alpha$ and $c$.
 The objective is
 \[
- c_0+\sum_j\left(F_js_j+\sum_m b_{jm}y_{jm}
-                         +\sum_i a_{ij}z_{ij}\right),\qquad F_j>0.
+ c_0+\sum_j\Bigl(F_js_j+\sum_m b_{jm}y_{jm}+\sum_i a_{ij}z_{ij}\Bigr),\qquad F_j>0,
 \]
-The signs of $a,b,c_0$ are unrestricted. Utilizations have zero objective
-coefficient. Every row and variable must have exactly this ownership: station
-variables occur only in their station's rows, and assignments additionally
-occur in their own item equality. Every row must be classified. After station construction, each item row must
-contain exactly its own assignment columns, one per station, and no mode
-selector or other column. Counting classified rows and columns is insufficient. Extra
-couplings, nonlinear objectives, fixed binaries, unrecognized variable maps,
-mutable coefficients and unsupported acceptance routes refuse. The first
-adapter admits binary-valued integer columns with bounds exactly $[0,1]$.
-This includes the nonlinear mode indicators that the NL reader initially
-stores as general integers and presolve upgrades to binaries. Service and
-utilization columns must themselves be continuous; general-integer recourse
-is outside this model class.
+with $a$, $b$ and $c_0$ of either sign and zero cost on the utilizations. The class requires
+that the model contain nothing else: every row is one of the rows above, every variable has
+exactly one of the roles above, the station variables occur only in their station's rows, and
+each item row contains exactly one assignment binary per station. The \texttt{sssd} models of
+MINLPLib have this form; their plain versions write the capacity law in the first form of
+\eqref{ssm:capacity}, and their perspective versions in the last form.
 
-These restrictions define a sufficient structural class, not an instance
-recognizer. There is no limit on item counts or particular numerical values
-in the mathematical gate. Fixed operation and storage limits bound detection
-and search. Alternative encodings, redundant extra rows and hidden affine
-substitutions may be refused.
+\subsection{Exact station costs}
 
-\section{Exact station values and the master}
+Fix a station $j$, a subset $S$ of items assigned to it, and a mode $m$, and write
+$D=\sum_{i\in S}d_{ij}$. A \emph{station pattern} $p=(m,S)$ is such a pair, or the closed pattern
+$(0,\varnothing)$ in which no mode is selected. Its exact cost is the least objective
+contribution of the station over all values of its continuous variables.
 
-For a subset $S$ of items, write $D=D_j(S)=\sum_{i\in S}d_{ij}$.
-In mode $m$ the least feasible utilization is $t=D/K_{jm}$. The capacity law
-then gives
+\begin{lemma}\label{ssm:lem-value}
+Let
 \[
- s_{jm}(D)=\max\left\{\ell_j,
-             \frac{c_{jm}D}{K_{jm}\alpha_{jm}-D}\right\}.
+ \sigma_{jm}(D)=\max\Bigl\{\ell_j,\ \frac{c_{jm}D}{K_{jm}\alpha_{jm}-D}\Bigr\}.
 \]
-The pattern is feasible exactly when $D<K_{jm}\alpha_{jm}$,
-$D/K_{jm}\le M_{jm}$, every finite utilization bound holds, and
-$s_{jm}(D)\le u_j$. Its cost is
+The pattern $(m,S)$ is feasible exactly when $D<K_{jm}\alpha_{jm}$, $D/K_{jm}$ is at most $M_{jm}$
+and at most the upper bound of $t_{jm}$, and $\sigma_{jm}(D)\le u_j$. Its exact cost is
 \begin{equation}\label{ssm:value}
- V_j(m,S)=b_{jm}+\sum_{i\in S}a_{ij}+F_js_{jm}(D).
+ V_j(m,S)=b_{jm}+\sum_{i\in S}a_{ij}+F_j\sigma_{jm}(D),
 \end{equation}
-The closed pattern has $S=\varnothing$, all modes off and cost $F_j\ell_j$.
-Empty open patterns are retained, including when opening costs are negative.
+attained at $t_{jm}=D/K_{jm}$, $s_j=\sigma_{jm}(D)$ and zero utilization in the other modes. The
+closed pattern is feasible only with $S=\varnothing$, and costs $F_j\ell_j$. On $[0,K\alpha)$ the
+function $F_j\sigma_{jm}$ is convex and nondecreasing.
+\end{lemma}
 
 \begin{proof}
-Inactive utilizations are zero by their off links. The load row requires the
-active utilization to be at least $D/K$; an equality forces that value.
-The rational capacity function is increasing, so increasing utilization
-cannot reduce the least service. Positive $F$ therefore makes the displayed
-service cheapest. Conversely these utilization and service values satisfy
-every owned row and bound under the stated domain tests. If all modes are
-off, positive demands force an empty subset. Row ownership proves that these
-local completions have no unaccounted constraint. Finally
-$[cD/(K\alpha-D)]'=cK\alpha/(K\alpha-D)^2>0$ and its second
-derivative is positive; the maximum with $\ell$ is convex and nondecreasing.
+Inactive utilizations are zero by their off links \eqref{ssm:logic}. The load row requires the
+active utilization to be at least $D/K$, and a load equality forces that value. For $t<\alpha$
+the capacity row at $y=1$ is $s\ge ct/(\alpha-t)$, and for $t\ge\alpha>0$ it has no solution with
+$s\ge0$. The right side increases with $t$, so increasing the utilization cannot reduce the least
+service, and $F_j>0$ makes the least service the cheapest. Conversely, these utilization and
+service values satisfy every row and bound of the station under the stated domain conditions,
+and the inactive capacity rows hold at $t=0$, $y=0$. If all modes are off, positive demands force
+an empty subset. Because the model contains no other rows or variables, these local completions
+leave no other constraint unaccounted. Finally $[cD/(K\alpha-D)]'=cK\alpha/(K\alpha-D)^2>0$ and the
+second derivative is positive, so the maximum with $\ell$ is convex and nondecreasing.
 \end{proof}
 
-For identical service laws and service bounds, a mode with larger $K$,
-no larger opening cost, and an active load domain containing the other's
-has no greater exact cost for the same item subset. This follows because
-$D/K$ decreases with $K$ and the inverse service law is nondecreasing.
-Keep a fixed representative of exact ties. The earlier reduced-mode LP
-and integer prototypes rely on this exact dominance; it is not merely a
-proposal shortcut. The new separation screen below retains all modes,
-because dominance of the tolerance-relaxed costs needs a separate proof.
-
-Let $P_j$ be the finite set of feasible station patterns, including the closed
-pattern. Choosing one pattern per station and covering every item once is
-exactly the original integer problem after minimizing continuous recourse.
-Its linear relaxation is
-\begin{align*}
- \min\quad&c_0+\sum_{j,p\in P_j}V_j(p)\lambda_{jp},\\
- &\sum_{j,p:i\in p}\lambda_{jp}=1,\quad
-   \sum_{p\in P_j}\lambda_{jp}=1,\quad\lambda\ge0.
-\end{align*}
-The equality with the integer problem follows in both directions by taking
-each station's assigned subset and selected mode, and by completing a
-pattern selection with \eqref{ssm:value}.
-Every station pattern also satisfies the existing exclusive-mode hull and
-its load row. Their convex combinations do too. Thus the station master
-retains those exact-model consequences and can strengthen them by keeping
-item assignments integral inside each station.
-
-For any item prices $\pi_i\in\mathbb R$, define
-\[
- r_j(p)=V_j(p)-\sum_{i\in p}\pi_i,\quad
- \mu_j\le\min_{p\in P_j}r_j(p),\quad
- L=c_0+\sum_i\pi_i+\sum_j\mu_j.
-\]
-Every feasible selection costs at least $L$: sum the station inequalities
-and use exact cover. Maximizing this Lagrangian with exact prices gives the
-dual of the finite master LP, hence the same relaxation. This is the reason
-not to implement a second assignment-row-dual feature.
-
-\subsection{Pricing with a simple certified lower bound}
-
-For one mode write $G(D)=F_js_{jm}(D)$ and $q_i=a_{ij}-\pi_i$.
-A search node fixes items $I$ in, fixes some out, and leaves $R$ free.
-For any certified support $G(D)\ge A+gD$ on its domain,
-\begin{equation}\label{ssm:price}
- B=b_{jm}+\sum_{i\in I}q_i+A+gD_j(I)
-                         +\sum_{i\in R}\min(0,q_i+gd_{ij})
+Empty open patterns, with a mode selected and $S=\varnothing$, are kept as patterns; they cost
+$b_{jm}+F_j\ell_j$ and can be the cheapest choice when $b_{jm}<0$. Let $P_j$ be the finite set of
+feasible patterns of station $j$. By the lemma, the model is equivalent to the problem of choosing
+one pattern per station so that every item lies in exactly one chosen pattern: an optimal point
+gives each station's subset and mode, and a choice of patterns is completed by the values in the
+lemma. Its linear relaxation is the master problem
+\begin{equation}\label{ssm:master}
+ \min\ c_0+\sum_{j}\sum_{p\in P_j}V_j(p)\lambda_{jp}\quad\text{s.t.}\quad
+   \sum_{j}\sum_{p\in P_j:\,i\in p}\lambda_{jp}=1\ \ (i=1,\dots,n),\qquad
+   \sum_{p\in P_j}\lambda_{jp}=1\ \ (\text{all } j),\qquad\lambda\ge0 .
 \end{equation}
-is a lower bound on every completion. Indeed, substitute the support and
-minimize each remaining binary term independently, dropping the capacity
-restriction. A tangent to the rational branch at a rational load, or the
-constant $F_j\ell_j$, supplies an exact rational support. A floating
-fractional-knapsack fill may propose the tangent location; its order, square
-root, objective and stopping status have no certification role. An invalid
-location falls back to the constant support. This avoids certification of a
-computed nonlinear minimum or of a floating ratio order.
+Each pattern, completed as in the lemma, lies in the convex hull of the exclusive modes of its
+station and satisfies its load row, and so do convex combinations of patterns. The master is
+therefore at least as strong as the relaxation that combines that hull with the load rows and the
+assignment rows, and it also keeps the assignments integral inside each station.
 
-Search visits both inclusion branches unless a proved lower bound or domain
-exclusion permits pruning. In minimum-pricing mode, an interrupted search
-returns the minimum of the best complete pattern value and every open
-frontier bound, with all modes and the closed state covered. In threshold
-listing mode, no minimum-pricing item filter is used: an item with a positive
-price may still belong to a qualifying pattern. A budget-exhausted list is
-incomplete and cannot justify a finish.
+\subsection{Lagrangian bound and pricing}
 
-If $U$ is a checked incumbent upper bound, put
-\[
- \theta_j=U-c_0-\sum_i\pi_i-\sum_{k\ne j}\mu_k.
-\]
-Any selection cheaper than $U$ has $r_j(p)<\theta_j$ at every station.
-Otherwise its cost is at least $U$ by the same sum argument. Thus complete
-threshold lists contain every improving selection. An exact-cover search
-chooses one listed pattern per station, branches on an uncovered item and
-keeps station identity and the possibility of empty patterns. A relaxation
-that independently minimizes each unused station gives a valid completion
-bound. Ties and uncertain comparisons are retained.
+For any item prices $\pi\in\mathbb R^n$, the reduced cost of a pattern is
+$r_j(p)=V_j(p)-\sum_{i\in p}\pi_i$. If $\mu_j\le\min_{p\in P_j}r_j(p)$ for every station, then
+\begin{equation}\label{ssm:lagrange}
+ L=c_0+\sum_i\pi_i+\sum_j\mu_j
+\end{equation}
+is a lower bound on the optimum, because the cost of a feasible choice equals
+$c_0+\sum_i\pi_i+\sum_jr_j(p_j)$ when every item is covered exactly once. This is the Lagrangian
+relaxation of the assignment rows \eqref{ssm:assign}, and its best value over $\pi$ equals the
+optimum of \eqref{ssm:master}. The bound needs exact minima $\mu_j$, or certified lower bounds on
+them, but any prices: floating-point prices from an approximate master solve give a valid bound
+once they are read as exact rationals.
 
-\section{Exact completion and paid partial bounds}
+The pricing problem of station $j$ and mode $m$ minimizes $V_j(m,S)-\sum_{i\in S}\pi_i$ over item
+subsets, a binary knapsack-type problem with a convex nondecreasing cost of the total load.
+Write $q_i=a_{ij}-\pi_i$ and $G(D)=F_j\sigma_{jm}(D)$. A branch-and-bound node fixes a set $I$ of
+items in, fixes others out, and leaves a set $R$ free. For any support $G(D)\ge A+gD$ valid on
+$[0,K\alpha)$, every completion of the node has reduced cost at least
+\begin{equation}\label{ssm:price}
+ B=b_{jm}+\sum_{i\in I}q_i+A+gD_j(I)+\sum_{i\in R}\min(0,q_i+gd_{ij}),
+\end{equation}
+because substituting the support makes the cost linear in the free binaries, which are then
+minimized one by one without the capacity limit. A tangent of the branch $F_jcD/(K\alpha-D)$ at
+a rational load is such a support, and so is the constant $F_j\ell_j$, since $G$ is at least
+each of them. The search prunes a node when some support gives $B$ at least the pruning
+threshold, or when the load already reaches $K\alpha$; leaves are priced exactly with
+\eqref{ssm:value}. A search that is not interrupted returns the exact minimum.
 
-\subsection{The exact-optimum-bound route}
+\subsection{Threshold lists and the cover search}
 
-Let $x^*$ satisfy every stored original row and bound exactly, with the
-prescribed integer coordinates, and let $m=f(x^*)$. Check a complete proof
-that every exactly feasible original point costs at least $m$. The exact
-recourse theorem reduces that proof to the finite integer master; exact
-rational pricing, complete threshold lists and a checked cover-search
-frontier can provide it. A floating master status, a tiny LP gap or an
-exact witness alone is insufficient. Equal-cost configurations are retained.
+Let $U$ be the objective of a known feasible choice. Every choice that costs less than $U$ uses,
+at each station $j$, a pattern with
+\begin{equation}\label{ssm:threshold}
+ r_j(p)<\theta_j:=U-c_0-\sum_i\pi_i-\sum_{k\ne j}\mu_k ,
+\end{equation}
+since otherwise its cost is at least $c_0+\sum_i\pi_i+\theta_j+\sum_{k\ne j}\mu_k=U$. The same
+pricing search, with $\theta_j$ as its pruning threshold and without the minimum, lists all
+patterns of station $j$ below the threshold. When the gap $U-L$ is small, the lists are short.
+This finish, which enumerates all columns whose reduced cost lies below the gap and then solves
+the remaining problem over the enumerated columns, is the route-enumeration method of
+Baldacci, Christofides and Mingozzi~\cite{baldacci2008exact}.
 
-The protocol then permits publishing the exact objective bound $m$ without
-paying a feasibility-tolerance allowance. The witness must also pass the
-native original-model check and the current objective-unit mapping check.
-Keep its rational coordinates and exact residual checks: passing a native
-check on a rounded submission does not establish exact feasibility.
-If its native representation cannot be checked, refuse. Refuse the unpaid
-route if the solver already holds an incumbent below $m$ minus its actual
-objective tolerance. A previously accepted tolerance-cheaper incumbent
-cannot be displaced by declaring its rounded configuration optimal.
-In SCIP this guard uses the same $\min\{\texttt{numerics/epsilon},10^{-9}\}$
-as the witness condition, in mapped objective units. Neither feasibility
-tolerance nor a one-ulp allowance is used; above about $10^7$, an ulp
-can exceed the cap.
+The remaining problem is an exact cover: choose one listed pattern per station, together with
+the patterns of the known choice $U$, so that every item is covered once. Two reductions and a
+bound keep the search small.
+\begin{enumerate}
+\item If every listed pattern of station $j$ contains item $i$, every improving choice assigns $i$
+to $j$, so patterns of other stations that contain $i$ are removed. This is repeated until no
+list changes.
+\item The search branches on the uncovered item with the fewest compatible patterns.
+\item A partial choice with reduced-cost excess $e=\sum_k(r_k(p_k)-\mu_k)$ over its stations
+has every completion of cost at least $L+e$, since every other station costs at least its
+$\mu$. The branch is pruned when $L+e\ge U$. When all items are covered, every unused station
+takes its cheapest empty pattern from its list.
+\end{enumerate}
+Every improvement lowers $U$, and when the search ends the best choice found is optimal.
 
-Map $m$ to the native objective space with an outward lower enclosure
-$m^-$. In those same units keep an exact or outward upper enclosure $v^+$
-of the rational witness objective, its rounded-coordinate objective and
-SCIP's stored objective. Explicitly verify
-\[
- v^+-m^-\le\min\{\texttt{numerics/epsilon},10^{-9}\}.
-\]
-The feature never enlarges epsilon. Equal binary64 objective values alone
-do not establish this inequality: at $m=2^{30}+1/3$, outward transport
-loses about $7.95\,10^{-8}$ even though the nearest objective equals the
-lower bound. A configured epsilon above $10^{-9}$ does not remove the cap;
-an epsilon below it tightens the requirement.
+\begin{theorem}\label{ssm:thm-certificate}
+Suppose that, for exact rational prices $\pi$, the pricing searches return the exact minima
+$\mu_j$, the threshold searches return complete lists for a feasible choice of cost $U$, and the
+cover search ends without interruption. Then the best choice found has the optimal objective $m$
+of the model, and the point built from it by Lemma~\ref{ssm:lem-value} is an exactly feasible point
+with objective $m$.
+\end{theorem}
 
-In the same root callback, run the incumbent guard, submit and natively
-check the rounded representation of the exactly feasible rational witness,
-and require \texttt{SCIPtrySolFree} to confirm that it stored that submission.
-Transfer the original-space solution and locate a point in the native
-solution store whose original coordinates are exactly the submitted
-binary64 values. SCIP may canonicalize its allocation or representation;
-the original coordinates must still match exactly. Recheck that stored
-point against the original model. Read its actual native objective with
-\texttt{SCIPgetSolTransObj}; include that value in $v^+$ after insertion.
-A duplicate or rejected submission refuses this route. Repeat the incumbent
-guard after storage. Immediately before publication require
-\texttt{SCIPgetBestSol(scip) == storedwitness}; an exactly tied or slightly
-cheaper different configuration also refuses. Then check both native comparisons on stored values:
-\texttt{SCIPisGE(mminus, storedvalue)} and
-\texttt{SCIPisGE(mminus, SCIPgetCutoffbound(scip))}. Publish the unpaid
-bound only after both precision and native closure checks succeed. The
-callback must immediately close the tree; it must never leave this bound
-published while search continues. Otherwise refuse this route and retain
-only an independently tolerance-paid bound. The result is optimal within
-the verified absolute precision. The initial SCIP adapter has no paid
-presolved-row fallback, so a refusal publishes no bound.
+\begin{proof}
+By \eqref{ssm:threshold}, every choice cheaper than the initial $U$ consists of listed patterns,
+and the patterns of the initial choice are included for ties. The first reduction removes only
+patterns that no improving choice uses. The cover search prunes only branches whose completions
+cost at least the current $U$. Hence no choice cheaper than the final value exists, and the
+reduction of the model to pattern choices in Lemma~\ref{ssm:lem-value} transfers the statement to
+the model.
+\end{proof}
 
-Schedule the positive-priority root relaxation before the root LP and its
-LP-based primal heuristics. SCIP's BEFORENODE heuristics have already run,
-so the guard can still refuse. Log every guard refusal separately: native
-SCIP incumbents lie about $0.05$--$0.12$ below the exact optimum on several
-models. The rational validator also checks exact integrality of every
-noncontinuous source column and every finite original source bound, using
-\texttt{SCIPvarGetLbOriginal}/\texttt{UbOriginal} and SCIP's live infinity threshold.
-Presolve-tightened bounds do not replace the captured model bounds. Count a retained native witness as an action
-even if a later closure check refuses, and report exact finishes separately.
-Release the captured source plan before ordinary search resumes and include
-that cleanup in feature time. No variable bounds, source rows or objective
-offsets change.
+The theorem is a statement about the stored model, with its binary64 coefficients read as exact
+rationals. The point it gives is a witness in the sense of Section~\ref{sec:numerical-safety-publication}:
+exactly feasible, and with the exact optimal objective. The procedure returns either this proved
+optimum or nothing; it never returns a partial bound.
 
-\subsection{Paid publication}
+On the \texttt{sssd} models the master bound is close to the optimum, which keeps the lists short.
+On \texttt{sssd15-08}, whose optimum is about $562617.88$, a numerical solve of the master gives
+about $562554.39$, a relative gap of $1.13\times10^{-4}$.
 
-The preceding equations describe the exact stored-data model. They are not
-by themselves a certificate for points accepted within native tolerances.
-In particular, exact capacity exclusion at $D=K\alpha$ and exact station
-costs can both exclude source-accepted points. Partial publication must price
-a tolerance relaxation at \emph{every} station, including stations that are
-not at their recourse minima. Costs without allowances may be used for
-proposals and for the complete exact proof above, never for an unpaid
-partial bound.
+\subsection{A paid bound}
 
-First obtain a finite complete assignment proposal, complete it in the
-original variables, and check it with the solver's original and current
-row, bound, integrality and objective checks. The verifier, not a pattern
-cost or the MINLPLib reference, supplies the incumbent. Let $U$ be an outward
-upper enclosure of that stored objective. If no checked incumbent is
-available, the first implementation publishes nothing. Proposal search may
-expand a target from its computed lower estimate by doubling its positive
-slack; it never reads a reference optimum.
-
-Every accepted point below $U$ has finite service enclosures because all
-$F_j>0$, binary costs have bounded contributions, and utilizations have no
-objective coefficient. Derive those enclosures from the actual objective
-evaluation and bound allowances, including its forward error; solve the
-resulting linear inequality outward. A nonpositive resulting coefficient,
-overflow, unknown evaluation order or unsupported objective map refuses.
-This cutoff envelope must be proved, not inferred from the candidate's
-service values.
-
-Let $\bar z,\bar y$ denote rounded binaries. Derive certified bounds
-$|z-\bar z|\le\delta_z$, $|y-\bar y|\le\delta_y$ from every active
-acceptance route. Item rows must certify $\sum_j\bar z_{ij}=1$;
-packing rows must certify at most one rounded active mode. For example, a
-unit-coefficient item equality qualifies if its absolute accepted-row
-allowance $\tau_i$ satisfies $\tau_i+\sum_j\delta_{z,ij}<1$.
-Require every binary rounding margin to be strictly below $1/2$.
-Small scaled rows whose absolute floor does not certify this implication
-refuse. Do not assume that every discopt incumbent route snaps binaries.
-
-Project $s,t$ to $S=\max(s,0)$ and $T=\max(t,0)$.
-Source evaluation and projection errors, computed on the cutoff envelope,
-must give the following outward bounds for a rounded active mode:
-\[
- (S+c)T-\alpha S\le E_{jm},\qquad
- D_j(\bar z)\le K_{jm}T+\rho_{jm}.
-\]
-Here $E\ge0$ is a nonnegative outward bound: replace an enclosure upper end
-by its maximum with zero. It includes the source row's own scaling and tolerance, floating
-evaluation, and perturbing its indicator to one. The nonnegative $\rho$
-includes load-row acceptance, assignment rounding, and capacity supplied
-by \emph{all} inactive modes under their accepted off links. They need
-not be exactly zero. Because $S+c\ge c>0$,
-\[
- D_j(\bar z)\le \frac{K\alpha S}{c+S}+R_{jm},\qquad
- R_{jm}:=\rho_{jm}+KE_{jm}/c.
-\]
-For $D^-=(D_j(\bar z)-R_{jm})_+$ this proves, when $D^->0$,
-\[
- s=S\ge\frac{cD^-}{K\alpha-D^-}.
-\]
-The strict domain $D^-<K\alpha$ must be certified before division.
-An uncertain enclosure at the pole is refined or retained as unresolved,
-never evaluated across the pole or excluded by an exact test alone.
-When $D^-=0$, use the accepted service floor $s\ge\ell_j-\delta_{s,j}$,
-which may be negative.
-The tolerance-relaxed domain also keeps the service ceiling and enlarged
-link/utilization limits. Exclude a pattern only when those enlarged
-conditions prove impossibility; uncertain boundary patterns stay. A
-closed station uses its own load allowance $R_{j0}$ and retains every
-subset with $D_j(\bar z)\le R_{j0}$, rather than assuming closure implies
-an empty subset. For the test inputs, whether this reduces to the empty
-subset is a certificate to check.
-
-Use the actual service lower-bound margin $\delta_{s,j}$, objective
-rounding, and binary objective perturbations to obtain
+A bound that is published while the search continues must hold for every point that the solver
+accepts within its tolerances (Section~\ref{sec:numerical-safety-publication}), and the exact
+costs \eqref{ssm:value} do not: an accepted point can violate the capacity row slightly, so its
+service can lie below $\sigma_{jm}(D)$. The paid version, used only in Discopt, prices a
+relaxation of the patterns instead. Rounding the binaries of an accepted point gives a pattern at
+each station, and the allowances of the item, packing, load, link and capacity rows bound how far
+the continuous values can fall below those of the exact pattern. With a load allowance
+$R_{jm}\ge0$, a service-bound allowance $\delta_{s,j}$ and an allowance $\omega_j$ for the
+objective terms of rounded binaries, each accepted point below a checked cutoff $U$ has, at every
+station, cost at least
 \begin{equation}\label{ssm:relaxed}
  V^-_j(m,S)=b_{jm}+\sum_{i\in S}a_{ij}+F_jv^-_{jm}(D)-\omega_j,
 \end{equation}
-where
-\[
- v^-_{jm}(D)=
- \begin{cases}
- \max\{\ell_j-\delta_{s,j},cD^-/(K\alpha-D^-)\},&D^->0,\\
- \ell_j-\delta_{s,j},&D^-=0.
- \end{cases}
-\]
-No service-bound margin is subtracted from the positive load branch:
-its positivity proves $s=S$. The zero-load band is kept separately.
-For continuous pricing over a load interval crossing that band, use a convex
-minorant (the former uniformly weakened branch is one), or prove each
-support also below the band floor. The displayed piecewise function need
-not be convex when its floor is negative. In the observed models every
-nonempty subset has $D>R_{jm}$; empty patterns are handled explicitly.
-For a closed pattern the lower cost is
-\[
- V^-_j(0,S)=\sum_{i\in S}a_{ij}
-             +F_j(\ell_j-\delta_{s,j})-\omega_{j0},
- \qquad D_j(S)\le R_{j0}.
-\]
-The finite $\omega_j$ covers the station's binary objective perturbation;
-a separate allowance covers the complete objective accumulation. These
-allowances are calculated from stored programs and native settings, not
-fixed decimal guesses. The positive-load rational branch remains convex
-and nondecreasing. Use only supports certified on the entire node domain
-in \eqref{ssm:price}. Keep every mode in the certification pass: dominance for
-exact recourse does not automatically imply dominance under these errors.
-
-For a stored rational row use its tighter direct consequence
-$T\le\alpha S/(c+S)+e_{jm}$, where $e_{jm}\ge0$ encloses its
-\emph{own} accepted-row residual and evaluation error. Then
-$R_{jm}=\rho_{jm}+K_{jm}e_{jm}$; clearing the denominator and dividing
-by $c$ would unnecessarily amplify the allowance over the service box.
-For the fully conditional unit row, a useful direct allowance is
-\[
- e_{jm}=\delta_y+
-       \frac{\tau_{jm}+e^{\rm eval}_{jm}}{1-\delta_y-\delta_s},
- \qquad 1-\delta_y-\delta_s>0.
-\]
-For $s\ge0$, the derivative of $sy/(s+y)$ in $y$ is at most one,
-and its denominator is at least $1-\delta_y$. For $s<0$, its
-numerator is negative and the residual term is bounded by the displayed
-denominator. These cases prove the allowance without a factor proportional
-to the service ceiling. General positive parameters use
-$\alpha\delta_y$ and $c(1-\delta_y)-\delta_s$ in the same argument.
-
-Sum \eqref{ssm:relaxed} for the rounded patterns of any source-accepted
-point below $U$. It bounds that point's objective from below. Therefore
-pricing these relaxed patterns gives a valid accepted-point bound below
-$U$; publishing its minimum with $U$ gives a global lower bound. All
-station prices, threshold tests and cover lower bounds use this same
-relaxation and its objective allowance. Mixing exact prices with a relaxed
-capacity-band test is invalid.
-Concretely, replace $c_0$ in the pricing and threshold formulas by
-$c_0^-:=c_0-\omega_0$, where $\omega_0$ encloses the complete objective
-accumulation error not already paid in the $\omega_j$.
-
-\paragraph{Shared-coordinate fallback and fixing contract.}
-Let $\mathcal C$ contain the incumbent configuration and every configuration
-in the complete relaxed threshold cover search. Every accepted point below
-$U$ rounds into $\mathcal C$. Therefore any binary coordinate shared by
-all of $\mathcal C$ is shared by every improving rounded point.
-A complete station list also proves zero coordinates absent from every
-listed station pattern, without requiring a complete cover search.
-Use this information inside the certificate search when several
-configurations remain; the unique-configuration observation is a special case.
-The restriction belongs only to the search below its certified target.
-Common bits from paid lists at $U$ cannot restrict an exact-optimum proof
-at a larger target $m$ without redoing the lists for that target.
-
-This does \emph{not} justify native substitution. With a $2^{20}y$
-objective term, moving $y$ from one to $1-2^{-21}$ saves $1/2$ while
-leaving its rounded configuration unchanged. Fixing $y=1$ and transferring
-its coefficient to an objective offset loses that saving, even if the
-fixed-bound predicate accepts the old coordinate.
-The initial design applies no native binary fixings, including shared
-coordinates. A future action needs a certificate for the complete
-transformation: every relevant tolerance-accepted point has a retained
-accepted image with no objective increase, including all row substitutions,
-variable elimination and objective offsets; every later bound maps back
-safely. Checking tightened bound intervals alone is insufficient.
-
-No service lower bound is raised from an exact recourse formula, and neither
-solver reports exact optimality merely because a paid bound is close to $U$.
-Discopt may return a result only under its actual requested gap criterion
-and with a checked primal and an accepted-point-safe dual bound. Explicit
-zero tolerances remain zero.
-
-SCIP uses Boost exact rationals for identities and outward arithmetic;
-its benchmark build cannot rely on the stub rational type. Discopt uses
-exact dyadics for identities and directed intervals for evaluation.
-Every arithmetic operation, stored coefficient conversion and accumulated
-side must be enclosed. Repeated columns, cancellation through an unknown
-evaluation program, unknown row acceptance semantics and unresolved
-original/current maps refuse. Original checks remain in force throughout.
-Every rational source denominator must stay strictly positive on its
-tolerance-expanded evaluation box; otherwise numerical qualification refuses.
-
-\paragraph{SCIP's presolved-row envelope.}
-Paid certificates read the actual presolved constraints at publication time.
-The final original-space warning is not an incumbent-rejection guarantee.
-If the retained premise is $\lambda r(x)\le\lambda b$, $\lambda>0$,
-map its native residual and evaluation allowance back by $1/\lambda$.
-For example, checking $x+2y=0$ with tolerance $\epsilon$ permits
-residual $2\epsilon$ on the source $2x+4y=0$. Retain an exact affine map
-and bound its evaluation error for aggregated variables; if that map or
-the current premise cannot be certified, refuse paid publication.
-The initial separator accepts only direct active-column maps and complete
-current rows under exact positive proportionality. It qualifies their actual
-stored programs, including every packing column. It snapshots the full ordered
-program and every column status, type and bound. Before each insertion or
-cached-row replay, including after a restart, it refuses a changed program,
-aggregation, widened bound or increased epsilon. Bound tightening preserves
-the certified outer envelope. Revalidation shares the original work and clock
-budget. An unavailable aggregation map refuses; checking only selected mode
-columns is insufficient. The exact-optimum
-route instead proves the original mathematical model and still requires
-the native witness and objective checks above.
-
-\section{A safe default revision and the cone alternative}
-
-SCIP's existing separator discards indicator dependence when it substitutes
-$y=1$ during recognition. Retain the source form before that substitution.
-The proposed default gate requires every retained normalized source
-polynomial to be exactly one of
-\[
- q(st+ct-\alpha sy),\qquad q(st+cty-\alpha sy),
- \qquad q,c,\alpha>0,
-\]
-with no other monomials and with the \emph{same} $y$ as its off link
-and packing row. In particular, the $-\alpha sy$ monomial is required.
-The existing substitution recognizer also matches $st+cty-\alpha s$;
-that row is refused by this gate, as are $st+ct-\alpha s$ and the
-unconditional rational row. Refuse before numerical qualification and
-seeding. Keep the existing tolerance and active-column certificates.
-The proposed additional parameter is
-\texttt{separating/sharedservice/conditionalonly=TRUE}; explicitly setting
-it false retains access to the broad method. The present enabled switch
-stays off until the revision passes its decision run. Discopt keeps its
-existing broad gate because it has measured gains on plain models too.
-
-The mechanism is missing recognition of indicator-conditioned service.
-SCIP already relaxes the plain convex rational row well: all plain models
-finish at 600 seconds. Its product handlers treat the conditional rows as
-nonconvex, leaving much weaker initial bounds; only one perspective model
-finishes without the feature. For example, the plain and perspective root
-bounds on \texttt{sssd15-08} are about 550247 and 311211.
-The proposed restriction targets this representation gap. It does not
-claim that every written bilinear capacity row should be admitted: neither
-unconditional cleared form has a test-bed target in this census.
-
-The restriction gives up plain-model gains. The \texttt{sssd15-08} baseline
-reference is 85.7 seconds and its enabled time is 13.9 seconds; the latter
-run's contemporaneous paired base is 75.6 seconds. Other plain speedups
-include \texttt{sssd20-08}, about 63.7 to 57.3 seconds in the paired run.
-At 60 seconds the broad feature also completes plain \texttt{sssd15-08}
-and \texttt{sssd20-08} in 13.49 and 55.5 seconds, and loses the plain
-\texttt{sssd18-08} completion: $+3/-1$ overall. The restricted gate is
-expected to give $+1/0$, keeping the new \texttt{sssd25-04persp}
-completion. \texttt{sssd08-04persp} already finishes and speeds up. The other three
-perspective gains at 600 seconds take about 79--115 seconds enabled, so
-a 60-second revision screen cannot demonstrate those completions.
-
-The enabled root bound also drops on plain \texttt{sssd18-08}, from
-831807.5 to 830723.7, and on \texttt{sssd18-06}, from 397651.8 to
-397552.4. Valid cuts alone cannot lower the optimum of a fixed LP;
-the different finite cut loops point to a scheduling/selection interaction
-with the high-priority root separator. This is a lead for a later controlled
-root-loop investigation that might retain plain gains. It is not evidence
-that the cuts are invalid, or a reason to tune the gate by observed times.
-The proposed gate still needs outside-set identity and cost checks,
-affected solves and a separate revision decision on main.
-
-For the fully conditional row, define
-\[
- a=\alpha y-t,\quad b=s+cy,\quad d=c\alpha.
-\]
-Then the row is $ab\ge dy^2$. On its nonnegative domain and off link it is
-equivalent to the convex cone
-\[
- \left\|(2dy,\ da-b)\right\|_2\le da+b.
-\]
-Indeed, squaring gives $4d^2y^2\le4dab$, and the right side selects
-$a,b\ge0$. Conversely the original row forces $a\ge0$ whenever $b>0$;
-at $b=0$, $s=y=0$ and the off link forces $t=0$.
-This equivalence is for exact points. At the tolerance apex, an accepted
-off link can allow $t>0$ when $s=y=0$; the unweakened cone would remove
-that point. Its separation therefore needs the paid source contract too.
-All coefficients in this representation are rational functions of stored
-data. It needs no spectral residual or rounded eigenvector.
-
-Equivalently $t\le h(s,y)=\alpha sy/(s+cy)$ away from the apex.
-Its tangent at $(s_0,y_0)\ne(0,0)$ is
-\[
- t\le \frac{\alpha c y_0^2}{(s_0+cy_0)^2}s
-           +\frac{\alpha s_0^2}{(s_0+cy_0)^2}y.
-\]
-These are the individual supports already implied by the complete
-shared-service hull. They add enforcement coverage, not a stronger limiting
-station-hull bound. Root-only aggregate cuts need not enforce every
-individual row later in the tree.
-
-Do not implement the general eigenvalue nappe patch in the first version.
-A small quadratic residual is insufficient for accepted-point validity on
-an unbounded box, and a source-row sign certificate has its own tolerance.
-If cone enforcement is pursued later, use this exact rational capacity
-identity and outward-weakened supporting rows, retaining source enforcement
-and checking every submitted cut with the existing source-acceptance
-certificate. An estimator that may decline must not claim exclusive
-enforcement ownership. Direct admission of a rounded cone in
-\texttt{nlhdlr\_soc.c} requires an additional proof of accepted-point
-containment and of the fallback behaviour. The proposed station engine
-does not require that patch. General \texttt{ndcc} recognition is outside
-this assignment and is not included in its affected set or gain estimate.
-
-\section{Implementation plan and work limits}
-
-\paragraph{SCIP.}
-Implement a root certificate plugin named \texttt{sharedservicemodels}.
-The following parameter enables it; the initial default is off:
-\begin{quote}
-\path{presolving/sharedservicemodels/enabled=TRUE}.
-\end{quote}
-Capture source structure before destructive presolve.
-Use the existing partition-pattern presolver's ownership scheme, with a
-private station oracle for continuous recourse. A root relaxation
-callback owns bound publication and the original/current objective map.
-Its primary completion action is the exact-optimum-bound route with a
-checked exact proof, rational witness, native rounding checks, transported
-precision certificate and incumbent guard. Store the witness and publish
-only after native closure is verified in that same callback. The native insertion path checks this original-space witness against the
-original model. Its actual stored original coordinates and objective in
-current native units are checked after storage. The initial
-adapter refuses without a bound when this route fails; a future paid
-fallback would need the live presolved-row envelope. No binary is fixed or substituted by this feature.
-Refuse unsupported witness/objective maps and unsupported paid premise maps.
-Restarts must reuse a certified result or
-rederive it without reopening the budget. Skip nested solver copies.
-
-\paragraph{Discopt.}
-Implement bound progress only in discopt. The separation screen below uses its
-actual nonzero integrality margin; a complete proof that every incumbent
-and cutoff route snaps and rechecks binaries has not been established.
-No completion forecast may assume it. Compare the paid bound with main's
-already strengthened bound, not the old baseline's gap. The revised screen exceeds its 0.5\% relative-bound-improvement cutoff on
-three unfinished perspective models against the saved Phase 1 main reference.
-The fresh main-based experiment below is the incremental check.
-Keep the existing broad perspective separator enabled. Place the oracle in a private
-\texttt{\_relax/shared\_service\_models.py} module, selected by
-\texttt{DISCOPT\_SHARED\_SERVICE\_MODELS=1} on the experimental branch,
-which keeps the switch off by default and is not merged.
-Add a station step to main's existing \texttt{\_solve\_features} dispatcher,
-in both of its ownership bodies, before the broad perspective and
-conditioned-assignment steps. This lets station recognition inspect the source
-rows before another preparation adds rows. Conditioned assignment admits only
-binary models and never acts on the shared-service models with continuous
-recourse. Each retained step deducts its own time once; a refusal preserves
-the caller's budget. Preserve
-main's default-on features, source restoration and pinned frame allocation,
-including conditioned-assignment preparation, completion and exception cleanup
-in both ownership bodies.
-Preparation helpers return before ordinary recursive work. Reuse the source recognizer and original verifier contracts, not a
-new wrapper around \texttt{Model.solve} or \texttt{solve\_model}.
-The helper returns before the ordinary solve starts. Switch-off and
-gate-refusal paths preserve baseline's complete active-frame fingerprint,
-all arguments and all route budgets. A refused attempt returns no model
-change, bound or incumbent; charge time once only when retaining an action.
-Use the existing source snapshot/restoration on every exception or return.
-Append one certified linear objective-floor row to the working constraints
-through the existing solve owner, using the recognized linear objective.
-Pay separately for coefficient conversion, row evaluation and exact
-power-of-two scaling of this new row; retain the original objective and
-its verification. Every ordinary route then receives the same floor.
-Do not synthesize an optimal result or substitute any integer coordinates.
-If a route bypasses these constraints or its original checks, refuse it.
-
-\paragraph{Search start and budgets.}
-Discopt uses capacity-first discovery followed by sparse item/load
-incidence and complete ownership checking. SCIP reads bounded stored rows,
-then matches capacities, off links, assignments and ownership. Cap it at 100000 expression visits and
-200000 coefficient/join operations, matching the existing capacity parser;
-bound each source-row and objective qualification pass by 20000 visits. Exhaustion discards the private
-plan. Cache only within one solve. Search has at most 128 pricing sweeps,
-two million total pricing/threshold/cover nodes and 100000 retained patterns,
-with a 256 MiB private-storage cap. Recursive native search refuses beyond
-1024 items to bound stack depth; exact parsers and support arithmetic also
-have fixed bit limits. These are resource refusals, not mathematical
-eligibility tests. Discopt limits proposal work to about
-three quarters of the node budget, leaving the rest for certification.
-SCIP checks that proposal threshold between sweeps; a sweep can exhaust
-the overall node cap and refuse before certification. Stop proposals when
-the column pool stops growing, or at the sweep, node or clock limit. Seed the proposal master with a feasible greedy
-cover or an exactly qualified existing cover. Without one, refuse rather
-than start with large artificial-column prices. Use heuristic pricing for
-proposal sweeps and exact pricing/frontier checks only on certifying
-sweeps; unproved prices never justify publication or exclusion.
-The budget is sensitive to this start: independent review probes of
-\texttt{sssd20-08} needed about 0.43 million nodes from a greedy cover
-but 5.0 million from big-M duals, beyond the two-million cap. These are
-proposal-kernel measurements, not a bound on certification cost. Keep the
-cap and refuse incomplete proofs. A separate setup cap of two million units charges scans, pattern copies and sparse LP construction before allocation or backend work. Source parsing and numerical qualification retain their smaller fixed limits. Support construction, coefficient terms, integer-string conversions and
-recursive numerical evaluation check the budget inside their loops. Proposal
-simplex iterations consume the remaining setup allowance; both backends receive
-that deterministic iteration cap as well as a clock limit. Native pricing setup
-is included in its deadline. Use the same cooperative deadline of 2 seconds in
-both solvers, capped by the caller's remaining time. Optional backend availability
-is snapshotted without importing SciPy or the native backend; actual imports
-occur inside timed preparation. The activity marker starts after the feature
-module imports shared validation code, which the ordinary solve also needs. These imports remain
-inside the timed solve and count against the owner's two-second deadline;
-they are not reported again as feature work.
-Measure the complete feature time, including discovery, proof, native
-publication and cleanup; a native call or cleanup can overrun the deadline.
-Check the SCIP deadline immediately before storing the native witness.
-Once it is stored, finish the incumbent and closure checks in that same
-callback without a further deadline refusal. An expired precommit attempt
-publishes no bound. Each deadline is bounded by remaining caller time. These are
-effort caps, not eligibility by dimension or data. An interrupted price
-retains its paid frontier certificate; an interrupted list never permits
-an exact-optimum claim.
-If these budgets fail to give useful certified movement in local prototypes,
-defer the implementation rather than enlarge them to fit particular models.
-
-The named SCIP plugin and the discopt marker
-\texttt{name=shared-service-models} report admission, retained action and
-total feature seconds. Extra counts of modes, pricing nodes, exhausted
-budgets and exact finishes go on separate lines. The marker line ends
-immediately after \texttt{seconds=<float>}.
-
-\paragraph{Native objective cutoff enclosure.}
-The first discopt adapter also checks the objective's stored affine program,
-not only its collected polynomial coefficients. Only sums, differences,
-negations and multiplication by scalar literals are admitted. Let $A_v$ be
-its uncancelled absolute coefficient magnitudes. Its constant magnitude
-$A_0$ includes a unit allowance at arithmetic nodes, propagated through
-outer scalar multiplications; this covers amplified underflow as well as
-stored constants. With a conservative operation count $n$, $u=2^{-52}$ and
-$\gamma=nu/(1-nu)$, the floating error is bounded by
-$\gamma(A_0+\sum_v A_v|x_v|)+n\,2^{-1074}$.
-
-Put $T=\sum_jF_j\max(s_j,0)$,
-$N=\sum_jF_j(\delta_{s,j}-\ell_j)_+$ and
-$B^-=\sum_{v\text{ binary}}(\min(0,c_v)-\delta|c_v|)$.
-Define
-\[
- \eta=\max_j\gamma A_{s_j}/F_j,\qquad
- C=\gamma\left(A_0+\sum_{v\text{ binary}}A_v(1+\delta)
-           +\sum_jA_{s_j}(\delta_{s,j}-\ell_j)_+\right)
-       +n\,2^{-1074}.
-\]
-Require $\eta<1$. Since the exact objective is at least
-$c_0+T-N+B^-$, its native value is at least
-$c_0+(1-\eta)T-N+B^--C$. Thus every point whose native objective
-is at most $U$ satisfies
-\[
- T\le\frac{U-c_0+N-B^-+C}{1-\eta}.
-\]
-This also contains the exact-objective sublevel at $U$; the checked
-proposal makes its unweakened numerator nonnegative. It supplies the
-finite service box for all subsequent row and objective allowances.
-A positive collected service coefficient whose floating program cannot
-certify this enclosure refuses. Uncancelled utilization contributions in
-that program also refuse, even if polynomial collection cancels them. The retained floor also pays its final
-subtraction and stored-side conversion, not only its dot product.
-
-\paragraph{Initial paid pricing adapter.}
-Discopt prices the convex minorant
-\[
- \widehat v(D)=\max\{\ell-\delta_s,
-       c(D-R)_+/(K\alpha-(D-R)_+)-\delta_s\}
-\]
-on $D<K\alpha+R$. It is below the stronger piecewise service bound above,
-including its zero band, so its tangents are valid on the whole pricing
-node. The subtraction on its positive branch is a deliberate weakening
-for this convex pricing implementation. Closed stations qualify only when
-their complete relaxed load band is below every positive item demand.
-Ignoring finite active-load/service ceilings further weakens the relaxation.
-A native arbitrary-integer search checks exact leaf costs and support
-comparisons. On interruption it returns the minimum of all checked leaves
-and every open frontier bound. Floating master prices and heuristic
-patterns have no certification role. The original source objective is
-scaled by an exact power of two for the retained floor; coefficient
-conversion, source-objective error and row evaluation are paid outward.
-
-\section{Separation evidence and decision checks}
-
-The independent census and current-run measurements are retained in the
-Phase~1 memo. They identify 26 source-structural station models and 13
-conditional-only models for the proposed SCIP gate revision. A source
-census does not prove that every native presolve mapping or numerical
-certificate will qualify. The affected set must be regenerated with the
-actual adapter before a decision run.
-
-At 60 seconds current main leaves 14 station models unfinished in SCIP
-and 18 in discopt, rather than the older notes' counts. At 600 seconds the
-current SCIP baseline leaves 12 perspective models unfinished; all plain
-models finish. Discopt's baseline leaves 19 unfinished at 600 seconds.
-None of these baseline timeouts has a reconstructed relative endpoint gap
-below $10^{-4}$. There is no current 600-second main comparison on this set,
-so baseline headroom must not be presented as measured main headroom.
-The all-model 60-second time ceilings on main are about 1033 and 1201
-seconds respectively; these include all time spent on fast models and are
-upper ceilings, not predicted savings.
-
-An independent numerical master on two small cases closes the station LP
-gap. On \texttt{sssd15-06}, a greedy incumbent followed by dual pricing and
-a retained-pattern master also closes the numerical gap; on
-\texttt{sssd15-08}, its LP bound is about 562554.39 and its retained-master
-value about 562617.88, a relative difference of $1.13\,10^{-4}$.
-Those probes use actual stored binary64 data and no reference objective to
-set their target. They support bounded retained enumeration, not a claim
-that the tolerance-relaxed native finish already succeeds. A full unfiltered
-master prototype reached its local cap on larger probes, reinforcing the
-need for pricing and retention budgets.
-
-\subsection{All thirteen station datasets}
-
-The numerical re-check retains all three modes and computes the exact-cost
-winner and runner-up, then the best relaxed configuration and the cheapest
-relaxed competitor to the exact winner, for each solver and written form.
-The saved winners and runners-up satisfy all stored source rows and bounds
-under exact rational evaluation. Rounded representations of the thirteen
-winners pass native original-model checks in both SCIP forms, 26 checks.
-These witness checks do not turn numerical master statuses into exact
-global optimum certificates.
-
-The SCIP audit uses the assigned main with ordinary presolve, reading
-stored coefficients and expressions in hexadecimal before and after it.
-All 26 models retain equivalent premise rows; the load scales are one.
-Linear premises upgrade to varbound/setppc handlers. The actual setting is
-\path{constraints/linear/checkrelmaxabs=FALSE}; zero-sided load/link
-allowances therefore use the native absolute residual envelope plus
-evaluation error, not an arbitrary sum-of-terms scale. The audit supports
-these snapshots only. Live paid publication must rederive the envelope
-and refuse an unavailable aggregation or row map.
-
-The discopt screen uses the actual nonzero integrality margin $10^{-5}$,
-bound margins $10^{-6}+10^{-4}|b|$, and an outward maximum of
-the ordinary absolute row allowance $10^{-4}$ and the final verifier
-allowance $10^{-6}\max(1,|\mathrm{rhs}|,\max_i|J_ix_i|)$. Dropping its stricter
-distance cap gives an outer envelope. No all-route snapping claim is made.
-Service ceilings follow from the candidate cost plus one and the worst
-binary/service-bound objective contributions; they are not the candidate's
-service coordinates. For the unit-law data, direct rational/conditional
-utilization allowances above give $R$, and binary objective loss is
-$\delta\sum(|a|+|b|)$ per station. The numerical screen pads forward error
-by $64u(n+10)(1+\overline s+\sum d+\sum K)$, $u=2^{-52}$, on the
-small stored expression trees, and pays $10^{-6}$ for total objective
-accumulation. Production publication still requires directed evaluation
-of its live programs rather than these numerical-screen calculations.
-
-\input{topics/shared-service-models/separation}
-
-The paid competitor margin is negative on \texttt{sssd15-06},
-\texttt{sssd18-08}, \texttt{sssd22-08} and \texttt{sssd25-08} in both
-SCIP forms. The other nine are separated by this envelope. This changes
-neither the no-fixing contract nor the exact-optimum-bound route: a complete
-exact proof can close without tolerance separation between configurations.
-In discopt no profile separates after including the ordinary absolute row
-allowance. The 26 paid LP relative gaps range from $9.29\,10^{-4}$ to
-$1.33\,10^{-3}$, all above $10^{-4}$. A completion forecast based on snapping
-or these paid bounds is unsupported.
-
-The revised numerical screen forecasts bound progress over the saved Phase 1
-main reference on \path{sssd20-08persp}, \path{sssd22-08persp} and
-\path{sssd25-08persp}. These exceed the 0.5\% screen cutoff; smaller
-improvements are not targets. They are potential improvements, not measured
-candidate results. Main-based off/on measurements keep the broad perspective
-feature enabled in both arms. Earlier baseline comparisons credit much of the
-parent's benefit and are historical evidence only.
-
-The earlier main-based 60-second local comparison completes 13 models with the station step
-off and 10 with it on. It gains no completion and loses three, including one
-clear loss. Two unfinished perspective models show material bound progress:
-\path{sssd12-05persp} and \path{sssd20-08persp}. The other two screen targets
-refuse at the two-second budget. These local timings support no server
-decision, but they do not support enabling the discopt step by default.
-No configuration is fixed, and no paid bound is used as an exact-optimum claim.
-The warm-start numerical pricing pass uses at most 656880 nodes among the
-thirteen datasets. That is not a bound on exact-arithmetic certification
-or on the complete producer's search cost.
-
-\subsection{Required checks}
-
-Required mathematical tests compare pricing and threshold lists with brute
-force on small generated blocks, with unequal $c,\alpha,K,M,F$, negative
-opening/assignment costs, positive service floors, finite ceilings, empty
-patterns and tied configurations. Test open asymptotes, uncertain capacity
-bands, load equality and upper rows, every inactive mode's leakage, rounded
-assignments, and the closed-station case. Include \texttt{sssd15-06}, where
-several tolerance-relaxed configurations survive despite the very small
-exact second-best gap. Add both large-binary-cost counterexamples: a unique
-rounded winner and passing fixed-bound predicates must not permit native
-substitution. Test shared-coordinate intersections against exhaustive lists,
-using them only inside the search without a transformation certificate.
-Compare every
-published partial price after forced interruption with exhaustive pricing.
-
-Native tests must verify a source-accepted near-tolerance point before and
-after each action, including nonintegral accepted binary coordinates and
-rescaled rows. Test a gcd-divided premise and an aggregated premise against
-the current presolved-row envelope, refusing when its map is missing.
-For the exact route, test a rejected or nonexact witness, an incomplete
-master proof, a tolerance-cheaper pre-existing incumbent, objective-map
-rounding and restart publication. Include an incumbent strictly between
-$m-\mathrm{feastol}$ and $m-\epsilon$, a one-ulp saving above $10^7$,
-and large objective offsets with both exact and coarse transport. Recheck selector types after transformation and before replay; a new
-transformed problem must clear saved rows. Test a second problem with
-different capacity data in the same solver. Require integer service or utilization
-columns to refuse; their tolerance-near-integral recourse is not an exact
-rational witness. Test objective cancellation and mapping, duplicate columns,
-unsupported constraints, mutation after a saved solve method, nesting,
-exceptions and restarts. Test that rejected attempts leave model, arguments
-and budgets unchanged. Discopt's pinned baseline frame-layout test and
-baseline/off/on timing controls on the five specified NLP-heavy models are
-mandatory. SCIP publication fault tests must fail when the rounded native check, either
-native objective enclosure, stored-coordinate lookup/recheck, post-storage
-guard, best-witness identity or either closure comparison is removed. Test
-corrupted certificate rows, original bounds and objectives. Include the
-aggregated packing cancellation and multi-station absolute-tolerance cases.
-SCIP off and rejected-on controls must reproduce nodes and LP
-iterations in a timing-independent solve.
-
-For the gate revision, compare the retained perspective rows with the broad
-feature and show zero submissions on every plain model, especially the
-previous repeated slowdown. Run both switches over all 26 models at the
-ordinary 60-second limit, checking objectives, statuses and final proved
-bounds; a changed completion is not evidence if its bound is weaker through
-a tolerance change. Follow the protocol's local suites, full outside-set
-identity/cost checks and queued decision process. No server experiment,
-solver implementation or default change belongs to Phase~1.
-
-\paragraph{Local validation limits.}
-The Phase 2 delta memo indexes the final builds, main-based discopt measurement
-and local checks. SCIP's two-second deadline is cooperative: native work and
-cleanup can overrun slightly, and slower cores can turn near-deadline exact
-closures into refusals. Local timings do not establish a server decision.
-
-The source census covers all 1,609 inputs, matches the 26 station models
-and finds no outside match. Its old timing marker included shared imports;
-those timings are not feature costs. On the current main-based integration,
-90 balanced installed-wheel control solves cover five NLP models with six
-repetitions of main, switch off and switch on. Every status, objective,
-bound, node count, route and gap-certification flag agrees. Switch-on
-refusal markers range from 0.043 to 0.097 milliseconds. The median of the
-five model timing ratios is 1.024 for on/main and 1.027 for on/off; local
-noise remains, but the earlier apparent speedups from importing SciPy before
-the timed solve are gone. These controls do not establish server fairness.
-
-The current integration includes main's default-on conditioned-assignment
-feature. Lifecycle tests check its preparation, completion and cleanup in
-both ownership bodies, including exceptions. The earlier affected-set
-results precede this integration; exact measured commits and current-main
-ancestry are recorded in the run index.
-
-A deadline refusal can therefore add about two seconds before the unchanged
-ordinary solve: a 60-second limit may take about 62 seconds in total, as with
-main's other preparation steps. It cannot create a clear completion gain.
-
-\paragraph{Integrated SCIP publication.}
-The root publisher applies the exact-optimum exception of
-Section~\ref{sec:numerical-safety-publication}. The checked certificate and
-rational source witness precede native checks of its binary64 rounding,
-including its objective. After storage, the publisher finds and rechecks the
-same stored point and requires it to be the best solution immediately before
-closing. Exact rational comparisons enclose objective scale and offsets;
-the common publication guard checks both original and transformed objective
-values, native retransport rounding, every stored incumbent and the absolute
-cap $\min(\mathrm{epsilon},10^{-9})$. Both native closure comparisons must
-pass in the same callback. A failed condition publishes no unpaid bound.
+where $v^-_{jm}(D)$ is the least service of the relaxed capacity row at the reduced load
+$(D-R_{jm})_+$. Pricing these relaxed costs with \eqref{ssm:price}, and subtracting an allowance
+for the evaluation of the objective, gives a paid bound $L^-$, and $\min\{L^-,U\}$ is a dual bound
+for every accepted point. Appendix~\ref{app:shared-service-models} derives the allowances, the
+convex minorant of $v^-$ that is priced, and the finite box of service values below $U$ on which
+they hold. Paid costs cannot prove an optimum, because several rounded configurations can lie
+within the allowances of the best one; they give a bound only.
