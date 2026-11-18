@@ -14,8 +14,8 @@ $\{0,1\}^n$. Replacing $x_i^k$ by $x_i$ for $k\geq1$ is valid there, a maximizat
 is handled by negating $f$, and fixed coordinates are substituted first. Let
 $m=\min_{x\in\{0,1\}^n}f(x)$. If a constrained feasible set lies in the cube, $m$ is a
 lower bound on its minimum, and a cube minimizer that is feasible is a constrained
-minimizer. A cube minimizer that is infeasible proves nothing, because another tied
-minimizer may be feasible; the routes then refuse.
+minimizer. A cube minimizer that is infeasible certifies no attained value, because another
+tied minimizer may be feasible; the routes then refuse, although $m$ remains a lower bound.
 
 In the models of interest the objective is carried by a continuous variable $z$ that
 occurs in one row. In SCIP the model has one row $L\leq p(x)+\alpha z\leq U$ with
@@ -104,9 +104,11 @@ all eliminations is the cube minimum. Keeping a minimizing bit for each table en
 reversing the elimination order rebuilds an assignment that attains the constant, and
 the route evaluates the initial polynomial at this assignment and requires equality.
 The order is deterministic minimum degree; it changes table sizes only, not correctness.
-With frontier widths $w_t$, the work is $O\bigl(\sum_t 2^{w_t}\phi_t\bigr)$ up to scope
-lookups, where $\phi_t$ is the number of factors gathered at step $t$, and the tables
-hold $\sum_t 2^{w_t}$ entries.
+With frontier widths $w_t$, the table evaluations take $O\bigl(\sum_t 2^{w_t}\phi_t\bigr)$
+work, where $\phi_t$ is the number of factors gathered at step $t$, and the tables hold
+$\sum_t 2^{w_t}$ entries. Choosing the order adds work: Discopt rebuilds the adjacency of
+all live factors before each elimination, which is quadratic in the number of factors in the
+worst case and is charged to the same work budget.
 
 \subsection{SCIP's inherited route: parity form and window dynamic program}
 
@@ -191,9 +193,10 @@ the carrier has the full Boolean domain, and there are no side rows. A Boolean d
 be declared as binary or as a general integer variable with exact bounds $[0,1]$. A
 carrier, if present, is free, has unit objective and row coefficients, occurs in
 exactly one row and has no nonlinear occurrence; the finite improving side defines the
-reduced objective by Proposition~\ref{boolean-exact:prop-row}. A ranged row is allowed
-with ordered sides, equality included. Discopt also admits a pure objective without a
-carrier. Fixed variables, aliases, restricted Boolean domains, continuous box variables
+reduced objective by Proposition~\ref{boolean-exact:prop-row}. In SCIP the row may be
+ranged with ordered sides, equality included; in Discopt it is an equality or an inequality
+that binds in the improving direction, and a pure objective without a carrier is also
+admitted. Fixed variables, aliases, restricted Boolean domains, continuous box variables
 and finite carrier bounds lead to refusal.
 
 \paragraph{Graph and thin levels.}
@@ -321,14 +324,18 @@ are used.
 
 \paragraph{Cost.}
 Let $r_i=d_i-|A_i|$ be the number of coordinates that leave the frontier at step $i$.
-Without the flip symmetry, the traceback of one pass has length
+The traceback is budgeted by the bits that sequential elimination of the leaving
+coordinates would record. Without the flip symmetry, this bound for one pass is
 \[
  L_{\rm full}=\sum_i\sum_{j=1}^{r_i}2^{d_i-j}\quad\hbox{bits}
 \]
-and the pass visits $\sum_i2^{d_i}=2L_{\rm full}$ extended assignments. On a connected
+and the pass visits $\sum_i2^{d_i}=2L_{\rm full}$ extended assignments; the identity follows
+by summing $2^{d_i}-2^{|A_i|}$ over all steps, since $2^{d_i}=2\cdot2^{|A_{i-1}|}$ and the first
+and last frontiers are empty. The kernels store the joint choice of the leaving coordinates
+and use at most this many bits. On a connected
 graph every proper prefix has a nonempty frontier, so the flip symmetry gives
 $L_{\rm flip}=(L_{\rm full}-1)/2$ and $2L_{\rm flip}+1$ visits. In both cases a pass with
-trace length $L$ visits at most $2L+1$ extended assignments. On a level order each new
+trace bound $L$ visits at most $2L+1$ extended assignments. On a level order each new
 vertex has at most two placed neighbors, so each step charges at most two couplings and one
 field, and the work of a pass, counting table reads, is at most $4(2L+1)$ units. Only the
 first pass stores its traceback. Two
@@ -355,8 +362,12 @@ point check establishes only that the recovered point attains the computed value
 \subsection{What the routes publish}
 
 A complete run of any route, including all checks, proves that every exactly feasible
-point of the stored model has minimized objective at least $m$, and yields a rational
-witness of value $m$. The witness and $m$ are published as an optimum within
+point of the captured model has minimized objective at least $m$, and yields a rational
+witness of value $m$ that satisfies the captured row exactly. In SCIP, the level route
+captures the original and the live model, requires them to agree and checks both rows
+exactly; Discopt's routes capture the original model. SCIP's inherited route captures the live row,
+which its gate requires to be the only constraint, with no fixed or aggregated variables,
+and relies on SCIP's check of the original model for the witness. The witness and $m$ are published as an optimum within
 objective-comparison precision under the exception of
 Section~\ref{sec:numerical-safety-publication}; the solver-specific checks are listed in
 Section~\ref{sec:boolean-exact-implementation}. An interrupted or refused attempt publishes
