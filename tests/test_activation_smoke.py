@@ -258,3 +258,20 @@ def test_preemption_rejects_a_reached_feature(tmp_path, monkeypatch, applicable,
     assert row['preemptor_acted'] == 1
     assert row['objective_matches']
     assert 'stale pre-emption exception' in row['error']
+
+
+def test_budgeted_witness_runs_at_its_minimum_limit(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_invocation(binary, nl, limit, record, env):
+        seen["limit"] = limit
+        raise RuntimeError("stop after capturing the limit")
+
+    monkeypatch.setattr(smoke, "discopt_invocation", fake_invocation)
+    args = type("A", (), dict(out=tmp_path, binary=tmp_path / "python", nl_dir=tmp_path,
+                              time_limit=10.0, preemptions={}))()
+    try:
+        smoke.solve_discopt(("chordal-shor", "powerflow0057p", "chordal-shor"), args)
+    except RuntimeError:
+        pass
+    assert seen["limit"] == 60
