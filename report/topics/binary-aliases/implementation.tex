@@ -1,0 +1,58 @@
+Both solvers apply the method once, before the search, and both decide every test
+exactly for the stored coefficients: SCIP with outward-rounded interval arithmetic,
+Discopt with exact rationals scaled to integers. A test whose arithmetic is not
+exact, an exhausted work limit or a size limit causes a refusal, which leaves the
+model unchanged (Section~\ref{sec:numerical-safety}). The common rule asks that a
+reduction be valid for every point the solver accepts, and the solvers differ here.
+An endpoint identity removes only binary points that miss their row by at least the
+smallest other coefficient. Discopt refuses unless that distance exceeds a margin
+that covers its acceptance tolerances (Appendix~\ref{app:binary-aliases}). SCIP
+proves the identities for exactly feasible points and checks no such margin. The
+strict relations keep the minimizers of the exact stored objective.
+
+\paragraph{SCIP.}
+A presolver \citep{hojny2025scip} runs in one fast presolving round. It needs
+rounding control and permission to aggregate variables, and it refuses when pricers
+or Benders decomposition are active. It first scans the linear equalities whose
+variables are all binary with bounds $[0,1]$ and that have at least three nonzero
+coefficients, and it stops at the first row that gives relations
+(Proposition~\ref{binary-aliases:endpoint}). These relations are applied only if
+every row is linear or polynomial of degree at most three. If no row qualifies, the
+strict route needs a model with exactly one nonlinear row, which defines a free
+continuous objective variable $w$ through a correctly oriented row $p(x)+aw$; all
+other variables are binary, strong dual reductions are allowed, and the model has no
+cliques, implications, variable bounds, domain holes or unknown constraint handlers
+without constraints. The cube objective of
+Section~\ref{sec:binary-aliases-strict} is then $(-c_w/a)\,p(x)+\sum_ic_ix_i$, where
+$c$ is the objective vector. The presolver applies the relations as fixings and
+aggregations. A bond whose vertex has exactly one stored adjacency entry is
+substituted internally but not published. Limits are 2049 variables, 60\,000
+monomials, expression depth 128 and four million work units; a stopped kernel
+publishes nothing.
+
+\paragraph{Discopt.}
+The method runs at the start of Discopt's solve \citep{kitchin2026discopt}, after the
+options are validated. Only the outermost solve on a thread tries it; solves with
+HiGHS options, an explicit tuning, callbacks, warm starts or a chosen algorithm keep
+the ordinary route. The gate requires a scalar model with at most 2048 variables,
+all with $[0,1]$-valued bounds, and rows and objective of Boolean degree at most two.
+A model with rows uses the endpoint route on all its equalities; a model without rows
+uses the strict route. Preparation is limited to two million operations and
+$\min(3\,\mathrm{s},\,5\%$ of the time limit$)$. The method then solves a private
+copy that keeps all original variables and rows, adds the complete set of relations
+and uses the objective $Q$ of Proposition~\ref{binary-aliases:quotient}.
+
+The result is judged on the original model. It is published as it is only when the
+point satisfies the original rows and the relations, $F$ and $Q$ agree on it exactly,
+Discopt's own feasibility verifier accepts it on the original model, the reported
+objective equals $F$ exactly, and the status is optimal, feasible, time limit or node
+limit. A result that shows the transformed solve misbehaved is rejected and its bound
+is dropped: an objective beyond the solver's tolerance, a row missed beyond the
+margin of Appendix~\ref{app:binary-aliases}, a broken relation, or a bound past a
+verified incumbent. Any other failure, such as an objective that differs from $F$
+only by rounding, is a refusal: the point keeps the original's own objective, the
+bound is kept, and the pair is certified again at the caller's tolerances. Unless
+that certifies, the ordinary solve runs on the remaining budget and its result is
+merged with the kept incumbent and bound, so nothing the transformed solve proved is
+lost. A solve that the method leaves alone runs at the baseline's Python call depth,
+which affects its timing (Appendix~\ref{app:binary-aliases}).
