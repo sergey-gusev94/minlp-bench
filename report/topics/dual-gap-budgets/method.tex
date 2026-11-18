@@ -14,7 +14,7 @@ The affine sides used below are written $s_r(x)=a_r^{\mathsf T}x-d_r\ge0$; a
 ranged row or an equality supplies two sides, and only finite sides are used.
 
 A small example shows the idea. Minimize $f(x)=x_1^2+x_2^2$ over integers
-with $x_1+x_2\ge3$. The continuous optimum is $h=(1.5,1.5)$ with value
+in the box $[-3,3]^2$ with $x_1+x_2\ge3$. The continuous optimum is $h=(1.5,1.5)$ with value
 $4.5$ and multiplier $3$ on the row, and for every real $x$
 \[
  f(x)=4.5+\|x-h\|^2+3\,(x_1+x_2-3).
@@ -45,7 +45,7 @@ For every real $x$,
 \[
  f(x)=\phi+(x-h)^{\mathsf T}Q(x-h)+S(x).
 \]
-Consequently every feasible $x$ with $f(x)<T$ satisfies
+Consequently, for every cutoff $T$, every feasible $x$ with $f(x)<T$ satisfies
 $(x-h)^{\mathsf T}Q(x-h)+S(x)<T-\phi$.
 \end{theorem}
 \begin{proof}
@@ -74,8 +74,8 @@ dyadic vector $t$, with $r=2Qt+p$,
 \]
 These identities hold for every $t$. The method computes $L(t)$ and $r$ exactly
 from the stored data, factors $Q=M^{\mathsf T}DM$ exactly with $M$ unit lower
-triangular and $D_i>0$, and encloses $C=\frac14\sum_iz_i^2/D_i$ with
-$M^{\mathsf T}z=r$ in outward-rounded interval arithmetic. The upper end $C^+$
+triangular and $D_i>0$, and encloses $C=\frac14\sum_i\zeta_i^2/D_i$ with
+$M^{\mathsf T}\zeta=r$ in outward-rounded interval arithmetic. The upper end $C^+$
 gives the certified dual value $\underline\phi=L(t)-C^+\le\phi$, and an
 enclosure of $h$ follows in the same way. Positive exact pivots of the
 factorization prove $Q\succ0$. A floating-point stationary solve proposes $t$,
@@ -89,9 +89,11 @@ The solver accepts a point $y$ that satisfies the rows, bounds and integrality
 within tolerances (Section~\ref{sec:numerical-safety-points}). Let $y$ be
 accepted, $x=\operatorname{round}(y)$ and $|y_j-x_j|\le\tau_j<1/2$, where
 $\tau_j$ is the integrality allowance. The method certifies a finite integer box
-$K$ that contains every such rounded assignment, an allowance $\eta_r\ge0$ for
-each affine side such that $s_r(x)\ge-\eta_r$, and an objective allowance
-$\Delta\ge0$ such that
+$K$ that contains every such rounded assignment and every exactly feasible
+integer point, an allowance $\eta_r\ge0$ for each side of every original row,
+affine or quadratic, such that the exact value of the row at $x$ violates the side
+by at most $\eta_r$ (for an affine side, $s_r(x)\ge-\eta_r$), and an objective
+allowance $\Delta\ge0$ such that
 \begin{equation}\label{dual-gap-budgets:objective-tube}
  f(x)\le \operatorname{obj}(y)+\Delta,
 \end{equation}
@@ -138,8 +140,10 @@ remaining square terms, bound slacks and row slacks are nonnegative. A prefix
 with $F_t>R$ is therefore excluded. For the next coordinate, the cost is a
 convex univariate quadratic, so the admissible values form an interval. The
 search visits them outward from the minimizer of that quadratic, nearest first
-with a fixed tie rule, and stops on each side at the first value outside the
-interval. This is the Fincke--Pohst enumeration in the Schnorr--Euchner
+with a fixed tie rule. The minimizer is known only as an interval enclosure, and
+the order starts at its midpoint, so a side is closed only at a failing value that
+lies beyond the corresponding end of the enclosure; a failing value inside the
+enclosure is skipped. This is the Fincke--Pohst enumeration in the Schnorr--Euchner
 order~\cite{fincke1985improved,schnorr1994lattice}, with the linear bound-slack
 terms added to the prefix cost. Induction over the prefix length proves that the
 search visits every point of $\Omega_T$. Every comparison is decided in
@@ -150,18 +154,22 @@ Appendix~\ref{app:dual-gap-budgets}; neither implementation uses it.
 
 At a leaf the method first excludes the point if a certified lower bound on its
 objective exceeds $T+\Delta$. Otherwise it evaluates every original row and
-bound exactly, with three outcomes (Section~\ref{sec:numerical-safety-tests}):
-the point is exactly feasible; it violates a row by more than the row's
-allowance and is excluded; or it violates a row only within the allowance. In
-the third case the point is kept as \emph{possibly feasible}: its objective
-enters the bound below, but it is not a solution.
+bound exactly. The point is exactly feasible; or it violates a row by more than
+the row's allowance and is excluded; or it violates a row only within the
+allowance. A leaf that is not excluded is a \emph{surviving leaf}. A survivor of
+the third kind is \emph{feasible only within the allowances}: it is neither
+accepted nor excluded, and its objective enters the bound below. This differs from
+the point test of Section~\ref{sec:numerical-safety-tests}, which refuses on the
+third outcome: keeping such a point in the minimum excludes nothing and offers no
+witness, so the bound stays valid, and the search does not refuse when an
+accepted point lies close to a row.
 
 \subsection{What a completed search proves}
 
 \begin{theorem}\label{dual-gap-budgets:publication}
 Suppose a search covering \eqref{dual-gap-budgets:region} finishes without
-refusal. Let $V$ be the smallest exact objective of all possibly feasible surviving
-leaves with objective below $T+\Delta$, including those feasible only within the
+refusal. Let $V$ be the smallest exact objective of all surviving leaves with
+objective below $T+\Delta$, including those feasible only within the
 allowances, or $+\infty$ if there are none. Then
 \[
  L_T=\min(T,V-\Delta)
@@ -191,9 +199,13 @@ The cutoff grows geometrically,
 \[
  T_k=\underline{\bar\phi}+g2^k,\qquad g=\min_iD_i/4,\qquad k=0,1,\dots,63.
 \]
-The step $g$ comes from the curvature, not from instance data. The search stops
-after the first completed round that has a survivor with objective below
-$T_k+\Delta$; after 64 empty rounds it refuses. The solver's incumbent does not
+The step $g$ depends only on the pivots $D_i$, not on the incumbent, the
+tolerances or a hand-set constant. The allowance $\Delta$ is computed for each
+round from its cutoff $T_k$ (Appendix~\ref{app:dual-gap-budgets}). The search
+stops after the first completed round that has a survivor with objective below
+the round's final cutoff plus $\Delta$. A completed round without such a survivor
+proves the bound $L_{T_k}=T_k$ by the theorem with $V=+\infty$; after 64 such
+rounds the search stops without an optimum. The solver's incumbent does not
 cap the cutoff. When a round finds an exactly feasible leaf, the cutoff of that round
 shrinks to an upper bound on the leaf's objective, keeping the round's
 allowances; every prefix pruned under the larger cutoff stays pruned, so the
@@ -204,7 +216,7 @@ comparing its exact value with $\min(T,V)$, not by a floating-point gap.
 
 A completed search can also justify a fixing. Let $U$ be the value of a stored
 incumbent that the solver's checks accept, let the final cutoff be at least $U$,
-and keep every possibly feasible leaf with $f(x)\le U+\Delta$, ties included.
+and keep every surviving leaf with $f(x)\le U+\Delta$, ties included.
 \begin{proposition}\label{dual-gap-budgets:fixing}
 If these leaves all have the same tuple $x^*$, and $x^*$ is exactly feasible for
 the stored model, then every accepted point with objective below $U$ rounds to
@@ -216,7 +228,13 @@ incumbent and keeps an exact optimum.
 By the proof of Theorem~\ref{dual-gap-budgets:publication}, an accepted point
 with objective below $U\le T$ has a rounded assignment among the kept leaves,
 which is $x^*$. The fixed bounds accept every point within $\tau$ of $x^*$, and
-$x^*$ itself is kept.
+$x^*$ itself is kept. The incumbent's own rounded assignment satisfies
+$f\le U+\Delta\le T+\Delta$ and lies in $\Omega_T$, so it is a kept leaf and equals
+$x^*$; the incumbent therefore stays accepted after the fixing. Every exactly feasible integer point with $f(x)\le U+\Delta$
+lies in $\Omega_T$, because $T\ge U$ and its slacks are nonnegative, so it is a
+kept leaf and equals $x^*$. Since $x^*$ is exactly feasible with
+$f(x^*)\le U+\Delta$, every optimal solution of the stored model has objective at
+most $U+\Delta$, so $x^*$ is the unique optimal solution.
 \end{proof}
 Such a fixing is an optimality-based reduction and needs the solver's permission
 for dual reductions (Section~\ref{sec:numerical-safety-publication}). Any
@@ -224,7 +242,10 @@ second tuple in the objective band blocks the fixing but not the bound.
 
 \paragraph{Cost.} The certificate needs one exact factorization of $Q$, which
 takes $O(n^3)$ exact operations on rationals whose size grows with $n$. The
-search has no polynomial bound: the number of visited prefixes grows with the
-volume of $\Omega_T$, which grows with the gap $T-\bar\phi$ and with $n$. Both
+search has no polynomial bound. It visits at most
+$\sum_{t=1}^n\prod_{i\le t}(u_i-\ell_i+1)$ prefixes of the box $K$, and where it
+prunes within that tree depends on the curvature, the coordinate order, the
+multipliers and the gap $T-\bar\phi$; it can visit many prefixes even when
+$\Omega_T$ is empty. Both
 implementations therefore count every exact and floating-point operation and
 every tested value against fixed allowances and refuse when one is exhausted.
