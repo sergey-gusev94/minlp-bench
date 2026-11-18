@@ -49,10 +49,12 @@ def test_self_and_control_runs_are_not_the_measurement():
 
 
 def test_of_runs_of_several_commits_the_rows_commit_decides_else_the_latest():
-    runs = {**collected("1", "old"), **collected("2", "new"), **collected("3", "old", limit=600)}
-    assert list(current_runs(dict(solver="discopt", runs="1 2 3", commit="old"), runs)) == [60.0, 600.0]
-    found = current_runs(dict(solver="discopt", runs="1 3 2", commit="other"), runs)
-    assert list(found) == [60.0] and found[60][0] == "2"
+    runs = {**collected("1", "old"), **collected("3", "old", limit=600), **collected("4", "new")}
+    found = current_runs(dict(solver="discopt", runs="1 4 3", commit="old"), runs)
+    assert {limit: found[limit][0] for limit in found} == {60.0: "1", 600.0: "3"} and found[60][1]["repeats"] == []
+    found = current_runs(dict(solver="discopt", runs="4 1 3", commit="other"), runs)  # listed out of order
+    assert {limit: found[limit][0] for limit in found} == {60.0: "4"}
+    assert current_runs(dict(solver="discopt", runs="1 3 5", commit="other"), runs) == {}  # run 5 is not collected
 
 
 def fairness(original_disturbed, repeat_disturbed):
@@ -68,6 +70,15 @@ def test_a_listed_fairness_repeat_that_passes_is_the_measurement(repeat_disturbe
     settled = settle(found, fairness(False, repeat_disturbed))
     assert settled[60][0] == measured
     assert [run_id for run_id, _, _ in settled[60][1]["repeats"]] == [{"1": "2", "2": "1"}[measured]]
+
+
+def test_of_two_passing_fairness_repeats_the_first_replaces_a_disturbed_original():
+    runs = {**collected("1", "c"), **collected("2", "c"), **collected("3", "c")}
+    found = current_runs(dict(solver="discopt", runs="1 2 3", commit="c"), runs)
+    result = {"fairness": [{"run": 0, "kind": "fairness repeat", "measured": False, "disturbed": True},
+                           {"run": 1, "kind": "measurement", "measured": True, "disturbed": False},
+                           {"run": 2, "kind": "fairness repeat", "measured": False, "disturbed": False}]}
+    assert settle(found, result)[60][0] == "2"
 
 
 @pytest.mark.parametrize("line, fails", [

@@ -107,12 +107,13 @@ def current_runs(row, runs):
     The row's `runs` column decides. A listed run whose two arms are one commit with the same options
     compares the solver with itself (a self or control run) and measures no feature. When the remaining
     runs measured several candidate commits, those of the row's commit decide, else those of the latest
-    listed run, as the column is in chronological order. A default flip or a fix recorded with its own
-    commit thus shows the runs it rests on.
+    run (run IDs grow with time). A default flip or a fix recorded with its own commit thus shows the runs
+    it rests on. Without a run of the row's commit, a listed run missing from the data could be the
+    latest, so there is no result.
     Runs at one limit combine as `split_same_limit` says, and the run.json is that of the largest.
     It also holds `merged`, the runs combined, largest first, and `repeats`, both as (run id, run.json, rows).
     """
-    listed = []
+    listed, missing = [], False
     for run_id in row["runs"].split():
         # Revisions may use a new collection directory while retaining their
         # ledger feature name. Older metadata leaves the solver implicit in
@@ -122,10 +123,11 @@ def current_runs(row, runs):
                    and data[0].get("solver", collection.split("-", 1)[0]) == row["solver"]]
         if len(matches) > 1:
             raise ValueError(f"duplicate collected run: {row['solver']} {run_id}")
+        missing = missing or not matches
         if matches and not self_comparison(matches[0][0]):
             listed.append((run_id, *matches[0]))
-    commits = [run["arms"]["cand"]["sha"] for _, run, _ in listed]
-    commit = next((sha for sha in commits if sha.startswith(row["commit"])), commits[-1] if commits else None)
+    commit = next((run["arms"]["cand"]["sha"] for _, run, _ in listed if run["arms"]["cand"]["sha"].startswith(row["commit"])),
+                  None if missing or not listed else max(listed, key=lambda item: int(item[0]))[1]["arms"]["cand"]["sha"])
     by_limit = {}
     for run_id, run, rows in (item for item in listed if item[1]["arms"]["cand"]["sha"] == commit):
         by_limit.setdefault(float(run["time_limit"]), []).append((run_id, run, rows))
@@ -158,7 +160,8 @@ def settle(found, result):
     listing = run_list(found)
     fair = result["fairness"]
     chosen = {f["run"] for f in fair if f["measured"]}
-    for i in sorted(chosen):
+    originals = len([item for tl in found for item in found[tl][1]["merged"]])  # they come first in `listing`
+    for i in sorted(chosen & set(range(originals))):
         repeat = next((j for j, f in enumerate(fair) if f["kind"] == "fairness repeat" and f["disturbed"] is False
                        and same_measurement(listing[i], listing[j])), None)
         if repeat is not None:
