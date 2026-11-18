@@ -1,39 +1,21 @@
-\section{What the method does and why it should help}
+\subsection{Model class}
 
-A bounded integer quadratic model may have only a few variables but a very large
-box. If the objective is strictly convex, any point better than a known feasible
-point lies inside an ellipsoid around the continuous minimizer, and this ellipsoid
-can contain far fewer integer points than the box. The method factors the quadratic
-exactly, finds a feasible starting point near the continuous minimizer, and
-enumerates the integer points in the ellipsoid, shrinking it whenever a better
-feasible point appears. Finishing this search proves optimality without a
-branch-and-bound tree. The constraints need not be convex, because they are only
-checked at the visited points.
-
-This should help on instances with at most ten integer variables, such as the
-small \texttt{nvs} and \texttt{st\_\allowbreak } models, when the ellipsoid is small relative to the
-box. The method does not produce a partial result: if the search does not finish, the
-ordinary solver continues as if nothing had happened.
-
-\section{Mathematics}
-
-\subsection{Assumptions}
-
-The variables are $x\in\mathbb{Z}^n$ in a finite box. After negating a maximization
+The variables are $x\in\mathbb{Z}^n$ in a finite box, with $n\le10$. After negating a maximization
 objective, the objective to be minimized is
 \[
  q(x)=x^{\mathsf T}Qx+b^{\mathsf T}x+c,\qquad Q=Q^{\mathsf T},
 \]
-where a monomial coefficient $d_{ij}x_ix_j$ with $i\neq j$ is split equally between
-$Q_{ij}$ and $Q_{ji}$. The feasible set is the box intersected with polynomial rows of
-degree at most two. These rows may be nonconvex. All data are read as exact rationals.
+where a monomial coefficient $d_{ij}x_ix_j$ with $i\neq j$ is split equally between $Q_{ij}$ and $Q_{ji}$. The
+feasible set is the box intersected with polynomial rows of degree at most two, which may be nonconvex. All data
+are read as exact rationals: each stored binary64 number is a dyadic rational (Section~\ref{sec:numerical-safety-points}).
+The method requires $Q$ to be positive definite and proves this itself. It needs no convexity of the rows, because
+it evaluates the rows only at integer points.
 
-\subsection{Exact completion of the square}
+\subsection{Completion of the square}
 
-Rational factorization gives $Q=LDL^{\mathsf T}$, with $L$ unit lower triangular and
-$D=\operatorname{diag}(D_i)$. If a pivot satisfies $D_i\leq0$, the method refuses. All pivots being
-positive proves that $Q$ is positive definite. Solve $Qu=-b/2$ and put
-$m=q(u)=c+\tfrac12b^{\mathsf T}u$.
+Rational factorization gives $Q=LDL^{\mathsf T}$, with $L$ unit lower triangular and $D=\operatorname{diag}(D_i)$.
+If a pivot satisfies $D_i\le0$, the method refuses; if all pivots are positive, $Q$ is positive definite. Let $u$
+solve $Qu=-b/2$ and put $m=q(u)=c+\tfrac12b^{\mathsf T}u$, the continuous minimum.
 
 \begin{lemma}\label{integer-quadratic:lem-square}
 For every $x$,
@@ -43,168 +25,124 @@ For every $x$,
 \end{lemma}
 
 \begin{proof}
-Expanding and using $Qu=-b/2$ gives
-$(x-u)^{\mathsf T}Q(x-u)=x^{\mathsf T}Qx+b^{\mathsf T}x+u^{\mathsf T}Qu$ and
+Expanding and using $Qu=-b/2$ gives $(x-u)^{\mathsf T}Q(x-u)=x^{\mathsf T}Qx+b^{\mathsf T}x+u^{\mathsf T}Qu$ and
 $u^{\mathsf T}Qu=-\tfrac12b^{\mathsf T}u$, so $q(x)=m+(x-u)^{\mathsf T}Q(x-u)$. With $y=x-u$,
-$y^{\mathsf T}LDL^{\mathsf T}y=\sum_iD_i(L^{\mathsf T}y)_i^2$, and
-$(L^{\mathsf T}y)_i=y_i+\sum_{j>i}L_{ji}y_j$.
+$y^{\mathsf T}LDL^{\mathsf T}y=\sum_iD_i(L^{\mathsf T}y)_i^2$, and $(L^{\mathsf T}y)_i=y_i+\sum_{j>i}L_{ji}y_j$.
 \end{proof}
 
-\subsection{Search}
-
-\emph{Seed.} Inspect the corners of the integer cell around $u$, clipped to the box, with the row
-test of Section~\ref{integer-quadratic:contract}. The first corner that satisfies every row exactly
-gives the incumbent $x^0$ with value $v=q(x^0)$. A row violated by at most $\varepsilon_{\mathrm{feas}}$
-ends the attempt. If no corner passes, the method refuses; this says nothing about feasibility.
-
-\emph{Enumeration.} Assign coordinates in the order $n,n-1,\dots,1$. Suppose $x_{i+1},\dots,x_n$
-are fixed and let $E$ be the sum of their squared terms in
-Lemma~\ref{integer-quadratic:lem-square}. Put
+This is the quadratic-form decomposition on which the enumeration of Fincke and Pohst
+rests~\citep{fincke1985improved}. If coordinates $x_{i+1},\dots,x_n$ are fixed, the terms with index above $i$ are
+constant, and the term with index $i$ is a one-dimensional parabola in $x_i$ with centre
 \[
  h_i=u_i-\sum_{j>i}L_{ji}(x_j-u_j).
 \]
-Every completion with $x_i=t$ satisfies $q(x)\geq m+E+D_i(t-h_i)^2$, because the
-terms with smaller index are nonnegative. So a strict improvement on $v$ requires
+
+\subsection{Search}
+
+\paragraph{Example.} Minimize $q(x)=(x_1-x_2-0.5)^2+4(x_2-3.2)^2$ over $x\in\{0,\dots,100\}^2$ subject to
+$x_1+x_2\le6$. Here $u=(3.7,3.2)$, $m=0$, $D=(1,4)$ and $L_{21}=-1$. Of the corners of the integer cell around $u$,
+the point $(3,3)$ satisfies the row, so the incumbent value is $q(3,3)=0.41$. The search fixes $x_2$ first. A strict
+improvement needs $4(x_2-3.2)^2<0.41$, which only $x_2=3$ satisfies. Then $h_1=3.5$ and the remaining budget is
+$0.41-0.16=0.25$, so an improvement needs $(x_1-3.5)^2<0.25$, which no integer satisfies. After five evaluated
+values, the search proves that $(3,3)$ is optimal among the 10\,201 points of the box.
+
+\paragraph{Seed.} The method tests the corners of the integer cell around $u$, clipped to the box, with the row test
+of Section~\ref{integer-quadratic:contract}. The first corner that satisfies every row exactly gives the incumbent
+$x^0$ with value $w=q(x^0)$. A row violated by a positive amount within its allowance ends the attempt. If no
+corner passes, the method refuses; this says nothing about feasibility.
+
+\paragraph{Enumeration.} Coordinates are assigned in the order $n,n-1,\dots,1$. Suppose $x_{i+1},\dots,x_n$ are
+fixed and let $E$ be the sum of their terms in Lemma~\ref{integer-quadratic:lem-square}. Every completion with
+$x_i=t$ satisfies $q(x)\ge m+E+D_i(t-h_i)^2$, because the terms with smaller index are nonnegative. So a strict
+improvement on the incumbent value $w$ requires
 \begin{equation}\label{integer-quadratic:eq-prune}
- E+D_i(t-h_i)^2<v-m .
+ E+D_i(t-h_i)^2<w-m .
 \end{equation}
-Values of $t$ are visited outward from $h_i$, within the box. On each side of $h_i$ the squared
-distance is nondecreasing, so the first value that violates \eqref{integer-quadratic:eq-prune}
-ends that side.
+Values of $t$ in the box are visited outward from $h_i$, in the order of Schnorr and Euchner as described by Agrell
+et al.~\citep[Section~III-A]{agrell2002closest}. On each side of $h_i$ the squared distance is nondecreasing, so the first value
+that violates \eqref{integer-quadratic:eq-prune} ends that side. At a complete assignment, the row test is applied
+to every row, and the incumbent is replaced if the point satisfies every row exactly and is strictly better. A row
+violated by a positive amount within its allowance ends the attempt. Each improvement shrinks the ellipsoid
+$\{x:q(x)<w\}$ for the rest of the search.
 
-\emph{Interval form.} The admissible values can also be computed in advance without a
-floating-point square root. Write $h_i=a/b$ with $b>0$, and $(v-m-E)/D_i=r/s>0$. Then
-\eqref{integer-quadratic:eq-prune} gives $(bt-a)^2<b^2r/s$. Since $bt-a$ is an integer,
+\paragraph{Interval form.} The admissible values can also be computed without a floating-point square root. Write
+$h_i=a/b$ with integers $a$ and $b>0$, and $(w-m-E)/D_i=r/s>0$. Then \eqref{integer-quadratic:eq-prune} reads
+$(bt-a)^2<b^2r/s$. Since $bt-a$ is an integer, every admissible $t$ satisfies
 \[
- \Bigl\lceil\frac{a-K}{b}\Bigr\rceil\leq t\leq\Bigl\lfloor\frac{a+K}{b}\Bigr\rfloor,
- \qquad K=\operatorname{isqrt}\bigl(\lfloor b^2r/s\rfloor\bigr).
+ \Bigl\lceil\frac{a-K}{b}\Bigr\rceil\le t\le\Bigl\lfloor\frac{a+K}{b}\Bigr\rfloor,
+ \qquad K=\operatorname{isqrt}\bigl(\lfloor b^2r/s\rfloor\bigr),
 \]
-
-\emph{Leaves.} At a complete assignment, apply the row test to every row and replace the incumbent
-if the point satisfies every row exactly and is strictly better. A row violated by at most
-$\varepsilon_{\mathrm{feas}}$ ends the attempt.
+where $\operatorname{isqrt}$ is the integer square root.
 
 \begin{theorem}\label{integer-quadratic:thm-complete}
-If the search finishes, the retained incumbent is a global minimizer of $q$ over the integer
-points of the box that satisfy all rows, and no integer point of the box that the solver accepts
-has a smaller value.
+If the search finishes, the retained incumbent minimizes $q$ over the integer points of the box that satisfy all
+rows exactly. Moreover, no integer point of the box that the solver accepts has a smaller value.
 \end{theorem}
 
 \begin{proof}
-The incumbent is feasible, since it is only ever set to points that passed the row check, and its
-value never increases. Let $v_{\mathrm{final}}$ be its final value, and suppose an integer point $x'$ of the box that the
-solver accepts, as it accepts every feasible point, has $q(x')<v_{\mathrm{final}}$. We show that the search reaches the leaf $x'$. Suppose it has fixed the
-coordinates of $x'$ above $i$, with energy $E$. By the bound before
-\eqref{integer-quadratic:eq-prune},
+The incumbent satisfies every row exactly, since it is only ever set to points that passed the row test, and its
+value never increases. Let $w_{\mathrm{final}}$ be its final value, and suppose an integer point $x'$ of the box
+that satisfies all rows exactly, or that the solver accepts, has $q(x')<w_{\mathrm{final}}$. We show that the search
+reaches the leaf $x'$. Suppose it has fixed the coordinates of $x'$ above $i$, with partial sum $E$. By the bound
+before \eqref{integer-quadratic:eq-prune},
 \[
- E+D_i(x'_i-h_i)^2\leq q(x')-m<v_{\mathrm{final}}-m\leq v-m
+ E+D_i(x'_i-h_i)^2\le q(x')-m<w_{\mathrm{final}}-m\le w-m
 \]
-for every incumbent value $v$ the search holds. So $x'_i$ satisfies
-\eqref{integer-quadratic:eq-prune} at all times. A side of $h_i$ ends only at a value $\bar t$ that violates
-\eqref{integer-quadratic:eq-prune}, and then every value farther out on that side violates it too. Hence the
-search does not end the side of $x'_i$ before visiting it, and it descends. At the leaf, no row is violated by more than
-$\varepsilon_{\mathrm{feas}}$, and a smaller violation would have ended the attempt. So $x'$ satisfies every row exactly and is strictly better
-than the incumbent, so the incumbent value becomes at most $q(x')<v_{\mathrm{final}}$, a contradiction.
+for every incumbent value $w$ that the search holds. So $x'_i$ satisfies \eqref{integer-quadratic:eq-prune} at all
+times. A side of $h_i$ ends only at a value that violates \eqref{integer-quadratic:eq-prune}, and then every value
+farther out on that side violates it too. Hence the search does not end the side of $x'_i$ before visiting it, and it
+descends. At the leaf, no row is violated by more than its allowance, because $x'$ is exactly feasible or accepted,
+and a positive violation within the allowance would have ended the attempt. So $x'$ satisfies every row exactly and is
+strictly better than the incumbent, and the incumbent value becomes at most $q(x')<w_{\mathrm{final}}$, a
+contradiction.
 \end{proof}
 
-The argument does not visit equal-valued alternatives, since one optimum is enough. An
-unfinished search proves nothing about optimality and gives no bound.
+The search does not visit points of equal value, since one optimum is enough. An unfinished search proves nothing
+about optimality and gives no bound.
 
 \subsection{Objective carrier and live model in SCIP}
 
-SCIP models usually carry the quadratic in a row. Suppose a free continuous $z$ has objective
-coefficient $\gamma\neq0$ (after orienting to minimization), one one-sided row reads
-$p(x)+\alpha z\leq R$ with $\alpha\neq0$ and $\rho=-\gamma/\alpha>0$, and $z$ occurs in no other
-row. The row gives
-$\gamma z\geq\rho(p(x)-R)$, and equality is achievable because $z$ is free, so minimizing
-$\gamma z$ is equivalent to minimizing $\rho(p(x)-R)$ over $x$. Thus $q(x)$ is the sum of this
-expression and any linear cost on $x$. Rows that are equalities, ranged, or not binding in the
-improving direction cause refusal.
+SCIP models usually carry the quadratic objective in a row. Suppose a free continuous variable $z$ has objective
+coefficient $\gamma\neq0$ (after orienting to minimization), one one-sided row reads $p(x)+\alpha z\le R$ with
+$\alpha\neq0$ and $\rho=-\gamma/\alpha>0$, and $z$ occurs in no other row and in no product. The row gives
+$\gamma z\ge\rho(p(x)-R)$, with equality at the tight value $z=(R-p(x))/\alpha$, which is admissible because $z$ is
+free. So minimizing $\gamma z$ is equivalent to minimizing $\rho(p(x)-R)$ over $x$, and $q(x)$ is this expression
+plus any linear cost on $x$. Equalities, ranged rows and rows that do not bind in the improving direction cause
+refusal.
 
-The proof concerns the original model, whereas the action changes the live one.
+The proof concerns the original model, while SCIP continues with its presolved (live) model.
 
 \begin{proposition}\label{integer-quadratic:prop-live}
-Suppose $x^*$ minimizes the original problem and $z^*$ is the tight carrier value, so that $(x^*,z^*)$ is
-optimal for the original problem. Suppose also that the live model has no other variables, its integer variables stay
-integral, the live bounds lie within the original bounds, every side of every original row occurs exactly among the live
-rows, the live objective is a positive multiple of the original one on unfixed variables, and $(x^*,z^*)$ satisfies all
-live rows and bounds. Then
-fixing $x$ to $x^*$ keeps an optimal point of the live problem.
+Suppose $x^*$ minimizes the original problem and $z^*$ is the tight carrier value, so that $(x^*,z^*)$ is optimal for
+the original problem. Suppose also that the live model has no other variables, its integer variables stay integral,
+the live bounds lie within the original bounds, every side of every original row occurs exactly among the live rows,
+the live objective is a positive multiple of the original one on unfixed variables, and $(x^*,z^*)$ satisfies all
+live rows and bounds. Then $(x^*,z^*)$ is optimal for the live problem.
 \end{proposition}
 
 \begin{proof}
-The conditions on bounds and rows make the live feasible set a subset of the original one. So
-$(x^*,z^*)$, optimal for the original set and feasible for the live one, is optimal over the smaller set too.
+The conditions on bounds and rows make the live feasible set a subset of the original one. So $(x^*,z^*)$, optimal
+for the original set and feasible for the live one, is optimal over the smaller set too.
 \end{proof}
-
-This reduction may cut off other optima, so it is a strong dual reduction, and it requires solver
-permission for those. The carrier stays free and the solver determines it after the fixing.
 
 \subsection{Complexity}
 
-The factorization and solve use $O(n^3)$ rational operations. The number of enumerated values
-depends on the number of integer points in the ellipsoid and has no useful polynomial bound in the
-data, which is why the search has fixed budgets. Each leaf costs one evaluation of the objective and of
-each row. Sizes of rationals are bounded by the checks below.
+The factorization and the solve for $u$ use $O(n^3)$ rational operations. The number of enumerated values depends on
+the number of integer points in the ellipsoid and has no useful polynomial bound in the data, which is why the search
+has fixed work limits. Each leaf costs one evaluation of the objective and of each row. The sizes of the rationals are
+bounded by the size limit of Section~\ref{integer-quadratic:contract}.
 
-\subsection{Numerical contract}\label{integer-quadratic:contract}
+\subsection{What is published}\label{integer-quadratic:contract}
 
-All proof arithmetic uses exact rationals, starting from the exact value of each stored binary64 number,
-and each numerator and denominator is limited to 4096 bits. A larger value causes refusal, not rounding,
-and no floating-point square root enters the proof.
+All proof arithmetic uses exact rationals, starting from the exact value of each stored binary64 number, and each
+numerator and denominator is limited to 4096 bits. A larger value causes refusal, and no floating-point square root
+enters the proof. Rows are tested with the three-outcome rule of Section~\ref{sec:numerical-safety-tests}; the
+allowance of each solver is given in the Implementation section and in Appendix~\ref{app:integer-quadratic}.
 
-Exact tests alone are not enough, because the solver accepts points within a tolerance and binary64 cannot
-store most decimal data. As exact values, $0.1\cdot3>0.3$ by about $2.8\times10^{-17}$, so an exact test would
-exclude $x=3$ from $0.1x\le0.3$ although the solver accepts it. Let $\varepsilon_{\mathrm{feas}}$ be the
-solver's feasibility tolerance under its actual comparison, which can be relative to the size of the row. A row
-test, evaluated exactly on the stored values, has three outcomes:
-\begin{enumerate}
-\item satisfied exactly: the point may be accepted;
-\item violated by more than $\varepsilon_{\mathrm{feas}}$: the point may be excluded;
-\item violated by at most $\varepsilon_{\mathrm{feas}}$: the attempt refuses and produces no output.
-\end{enumerate}
-A larger margin only causes more refusals. Apart from this margin, no tolerance enters the proof. If the search
-finishes, the result is optimal for the stored data and for every integer point of the box that the solver accepts,
-with a carrier at its tight value.
-
-Discopt publishes a floating-point objective and a dual bound rounded outward in opposite directions, and
-refuses when the pair is not finite, reaches the bound sentinels, or misses the requested gap tolerances.
-
-SCIP also evaluates the winning point in floating point along the actual expressions of the original and live
-rows, visiting every operand. All values must be finite and all rows and bounds must hold within the feasibility
-tolerance. This is a screen so that the fixed point is also acceptable to the solver's numerical checks. It adds
-no proof authority, and the exact proof does not depend on it.
-
-\section{Implementation}
-
-\paragraph{SCIP.} The presolver is \texttt{integerquadratic} and its switch is
-\texttt{presolving/\allowbreak integerquadratic/\allowbreak enabled}. It needs Boost multiprecision. It runs once, in the first round, in
-a directly installed plugin at sub-SCIP depth zero, and only if strong dual reductions are allowed. The gate requires
-at most ten integer variables with finite bounds within $\pm10^6$ plus one free carrier, at most 24 linear or nonlinear
-original rows, only the standard rowless constraint handlers, and no pricers or Benders decompositions. Budgets are
-200,000 counted operations, 16,384 enumerated values, 78 monomials per polynomial and expression depth 64. Before acting,
-it validates the live model as in Proposition~\ref{integer-quadratic:prop-live} and runs the floating-point screen. The
-action fixes the integer variables only.
-
-SCIP accepts a coordinate within the feasibility tolerance of an integer, and a row within that tolerance relative to the
-row's magnitude, the larger of 1, the row's activity and its side. So the implementation excludes a point only when its
-exact violation exceeds $2\,\varepsilon_{\mathrm{feas}}$ times this magnitude plus a bound on how far the row's activity
-can move when each coordinate shifts by $\varepsilon_{\mathrm{feas}}$. A violation between zero and this margin refuses.
-The margin assumes SCIP's default row checks, so the presolver declines when
-\texttt{constraints/\allowbreak linear/\allowbreak checkrelmaxabs} is set.
-
-One limitation is known. When a row's binary64 evaluation cancels near-equal coefficients around $10^{19}$, SCIP can
-accept a point that the exact row excludes. On such a model the feature returns the exact optimum and SCIP without it
-returns a different point.
-
-\paragraph{Discopt.} The module is \texttt{\_\allowbreak relax/\allowbreak integer\_\allowbreak quadratic.py} and its switch is
-\texttt{DISCOPT\_\allowbreak INTEGER\_\allowbreak QUADRATIC=1}. It runs before reformulation when all solve options have their defaults. The gate
-requires at most ten scalar integer or binary variables with bounds within $\pm10^6$, at most sixteen quadratic rows,
-a directly polynomial objective, and no special constructs. All operands are visited before cancellation. Budgets are 200,000
-counted operations and half a second. After the search, the complete source model is captured again and compared. The action
-returns a complete result with zero nodes and leaves the model unchanged.
-
-The row test of Section~\ref{integer-quadratic:contract} uses Discopt's actual tolerances. The solver accepts
-a row at a point within $10^{-4}$ times the larger of 1, the row's constant side and the size of its gradient term $|Jx|$, and it counts a coordinate as integral within $10^{-5}$. The margin is twice the sum of that tolerance and how far the row can move when each coordinate shifts by $10^{-5}$. A point that holds exactly is accepted, a point that misses by more than the margin is excluded, and any other
-point makes the whole attempt refuse. An integer outside a variable's bound by at most $2(10^{-4}+10^{-5})=2.2\times10^{-4}$ also refuses,
-because the solver could still round the bound onto it.
+A finished search proves the optimum $q(x^*)$ of the stored model, which is condition~1 of the exception for optima
+in Section~\ref{sec:numerical-safety-publication}, and $x^*$, with the tight carrier value in SCIP, is its witness.
+Both solvers publish the result only under that exception: the stored witness must pass the solver's own check of the
+original model, its objective must lie within $\epsilon_{\mathrm{obj}}$ of the optimum, and the solve ends on the
+witness. If any of these checks fails, the method refuses and the ordinary solve continues unchanged.
+Theorem~\ref{integer-quadratic:thm-complete} gives more than the exception needs: no accepted integer point of the
+searched box is better than the published optimum.
