@@ -82,10 +82,12 @@ def test_current_on_witnesses_have_recorded_activation(solver):
         elif solver == 'scip' and name == 'location-allocation':
             # Preserve the decision's unknown-activity caveat. This fixes no
             # historical data: only the fresh native smoke can establish action.
-            assert any(r['cand_status'] == 'optimal' and float(r['cand_nodes']) == 0
-                       and abs(float(r['cand_objective']) - float(r['ref_primal']))
-                       <= smoke.tol(float(r['ref_primal']))
-                       and r['cand_feat_acted'] == '' for r in evidence)
+            # Runs that record activity (the re-decision after the model-space fix) must show it.
+            assert any(float(r['cand_feat_acted'] or 0) == 1
+                       or (r['cand_status'] == 'optimal' and float(r['cand_nodes']) == 0
+                           and abs(float(r['cand_objective']) - float(r['ref_primal']))
+                           <= smoke.tol(float(r['ref_primal']))
+                           and r['cand_feat_acted'] == '') for r in evidence)
         else:
             assert any(float(r['cand_feat_acted'] or 0) == 1 for r in evidence), (name, instance)
 
