@@ -6,9 +6,9 @@ dimension one to three and a section reach of at most 24. Models of natural reac
 most 16 are left to narrow-window methods. A section of reach 24 gives $r=23$, so
 the dynamic program has at most $2^{23}$ states. Before allocating, the solvers
 forecast the array payload of the dynamic program and refuse if it exceeds 160~MiB.
-SCIP publishes the optimum as an optimum within objective-comparison precision
-(Section~\ref{sec:numerical-safety-publication}); Discopt returns it on a separate
-exact route described below. All data are integers, so the dynamic program gives
+Both solvers publish the optimum as an optimum within objective-comparison precision
+(Section~\ref{sec:numerical-safety-publication}): SCIP stores the point and tightens
+the carrier, and Discopt returns a complete result. All data are integers, so the dynamic program gives
 the exact optimum of the stored model and an exact optimal point. What each solver
 then accepts as its result is decided by its own checks, described below. A
 refusal or an exhausted limit leaves the model unchanged and publishes no bound.
@@ -17,26 +17,32 @@ refusal or an exhausted limit leaves the model unchanged and publishes no bound.
 when weak dual reductions are allowed. It requires one free continuous carrier $z$
 with unit objective coefficient and one static nonlinear row
 $L\leq p(x)+\alpha z\leq U$ with $\alpha=\pm1$, whose original and transformed
-forms agree exactly. Any other constraint, plugin or presolve reduction that could
-restrict the binaries causes refusal. The limits are 20,000 terms, three million
+forms agree exactly. Any other constraint or presolve reduction that could restrict
+the binaries causes refusal, and so does an event handler or a constraint handler
+without constraints that is not on a closed list of known plugins. The list admits
+SCIP's standard plugins and those plugins of other campaign features that cannot act
+during this proof; Appendix~\ref{app:reflection-rescue} gives the rule. The limits are 20,000 terms, three million
 work units for reading the source, 150 million for the pivot search, two billion for
 the dynamic program, and eight seconds of wall time for the whole attempt. An
 attempt that runs out of time loses that time and leaves the model unchanged.
 
 The presolver checks the optimal point against the current and the original model,
 captures the source model again to confirm that it has not changed, and submits the
-point as an incumbent. It checks the stored incumbents before the submission and
-again before it tightens the bound of the carrier to the bound of
-Proposition~\ref{reflection-rescue:prop-row}. The attaining carrier value must lie
-within the carrier's current bounds, and the submitted point must still be the best
-stored solution. A stored incumbent below the exact minimum by more than
-$\min\{\varepsilon,10^{-9}\}$, where $\varepsilon$ is SCIP's objective-comparison
-tolerance, prevents publication, and the stored witness's objective must agree with
-the minimum within the same tolerance in both the transformed and the original
-objective units, as the common rule requires. A stop or a failed check after the
-submission skips the tightening of the carrier bound; the submitted point then stays
-an incumbent if SCIP stored it. The binaries
-are not fixed. On the six declared models SCIP then finishes during presolving.
+point as an incumbent. Before the submission, no stored solution may lie below the
+exact minimum by more than $\min\{\varepsilon,10^{-9}\}$, where $\varepsilon$ is
+SCIP's objective-comparison tolerance. After it, SCIP's shared check for proved optima
+runs: the submitted point must be stored and be SCIP's best solution; the objectives of
+the witness and of every stored solution are compared with the minimum in both the
+transformed and the original objective units, both as SCIP reports them and computed
+exactly from the stored values; SCIP's upper bound must equal the objective of the
+witness, so no stricter objective limit applies; and the largest binary64 number at or
+below the minimum must pass SCIP's cutoff test, so that SCIP closes on the witness. Only
+then does the presolver tighten the bound of the carrier to the bound of
+Proposition~\ref{reflection-rescue:prop-row}; the attaining carrier value must lie
+within the carrier's current bounds. A stop or a failed check after the submission skips
+the tightening; the submitted point then stays an incumbent if SCIP stored it. The
+binaries are not fixed. On the six declared models SCIP then finishes during
+presolving.
 
 \paragraph{Discopt.} The method runs before the ordinary solve, and only when the
 options that shape the search have their default values; a time limit and an
@@ -44,11 +50,20 @@ explicit choice of the default branch-and-bound solver are allowed. It accepts b
 variables. The limits are those of SCIP, plus 512-bit parsed coefficients; the
 eight-second window applies by default and ends at the time limit. On success it
 evaluates the objective and the row at the point in exact rational arithmetic,
-captures the source model again, requires that the point and the optimal value be
-exactly representable in binary64, and returns a complete result with zero nodes and
-the bound equal to the objective. This route differs from the common rule in one respect:
-the witness is checked in exact arithmetic against the captured rows and objective,
-and Discopt's original-model verifier is not run on it before the result is
-returned. The bound equals the objective, so the reported gap is exactly zero. No incumbent exists yet at this point of the solve. A refusal or an exhausted
-limit returns to the ordinary solve on the unchanged model; a failed exact check of
-the point or of its objective stops the solve with an error and publishes no result.
+captures the source model again, and requires that the point and the optimal value be
+exactly representable in binary64. It then runs Discopt's shared check for proved
+optima: the point must pass Discopt's original-model verifier with its objective; the
+verifier's objective value must lie within $\min\{\text{absolute gap
+tolerance},10^{-9}\}$ of the exact optimum, compared exactly; the point of the model's
+last solve, if the model has not changed since, must not lie below the optimum by more
+than that tolerance, priced natively as given and with its integer variables rounded;
+and the result must pass Discopt's gap test with the caller's tolerances. The route
+admits no start point, so the point of the last solve is the only possible incumbent.
+It also refuses inside the solve of a recentred copy of the model, whose constants
+differ from the stored model's, and when the objective and row expressions, with shared
+subexpressions counted at every use, exceed $2^{20}$ nodes. The result has zero nodes;
+its objective is the verifier's value, and its bound is the optimum, or that value if
+it is lower, so the reported gap is at most the tolerance above. A refusal or an
+exhausted limit returns to the ordinary solve on the unchanged model; a failed exact
+check of the point or of its objective stops the solve with an error and publishes no
+result.
