@@ -592,8 +592,8 @@ def bib_fields(path, key, body):
 
 def bib_entries(path):
     """{key: (entry text with spaces collapsed, entry type, fields as bib_fields gives them)} of a .bib file.
-    Text outside entries is ignored. An arXiv eprint without a url or doi gets its arXiv URL, because the
-    bibliography style prints url but not eprint."""
+    Text outside entries is ignored. An entry with urldate also gets lastchecked, the field unsrturl prints as
+    the access date; unsrturl prints an arXiv eprint as a link itself."""
     text, entries, pos = Path(path).read_text(), {}, 0
     while match := BIB_ENTRY.search(text, pos):
         kind = match.group(1).lower()
@@ -614,9 +614,8 @@ def bib_entries(path):
             sys.exit(f"{path}: key {key} appears twice")
         fields = bib_fields(path, key, body)
         value = {name: v for name, (_, v) in fields.items()}
-        if value.get("eprint") and value.get("archiveprefix", "arxiv").lower() == "arxiv" and not {"url", "doi"} & set(fields):
-            body = body.rstrip().rstrip(",") + f", url = {{https://arxiv.org/abs/{value['eprint']}}}"
-            fields["url"] = (False, f"https://arxiv.org/abs/{value['eprint']}")
+        if value.get("urldate") and "lastchecked" not in fields:
+            body = body.rstrip().rstrip(",") + f", lastchecked = {{{value['urldate']}}}"
         entries[key] = (" ".join(f"@{kind}{{{key},{body}}}".split()), kind, fields)
     return entries
 
@@ -642,7 +641,7 @@ def bibliography(report_dir, topics):
             merged.setdefault(key, (entry, (kind, fields), path))
             if not BIB_KEY.fullmatch(key):
                 problems.append(f"{path}: key {key} is not firstauthorYEARfirstword in lowercase ASCII")
-            if not any(fields.get(name, (False, ""))[1] for name in ("doi", "url")):
+            if not any(fields.get(name, (False, ""))[1] for name in ("doi", "url", "eprint")):
                 problems.append(f"{path}: {key} has no doi or url, and no arXiv eprint")
             problems += [f"{path}: {key} has an empty {name}" for name in ("doi", "eprint", "url")
                          if name in fields and not fields[name][1]]
