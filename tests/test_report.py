@@ -73,7 +73,7 @@ class ChapterTest(ReportCase):
         self.assertEqual(positions, sorted(positions))
         for text in ("Implementation only", "SCIP: narrower form in the baseline. SCIP's product detection",
                      "Reformulation", "Part of model", "SCIP: presolve", "Decision & SCIP: on",
-                     r"presolving/binaryproducts/enabled=TRUE", r"scip-dev \#1"):
+                     r"\texttt{presolving/\allowbreak{}binaryproducts/\allowbreak{}enabled=\allowbreak{}TRUE}", r"scip-dev \#1"):
             self.assertIn(text, chapter)
         self.assertNotIn("Every product term", chapter)  # the gate is in the appendix
 
