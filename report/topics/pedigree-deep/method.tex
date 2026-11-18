@@ -1,53 +1,57 @@
-\section{Deep-pedigree extension}
+\subsection{Model class and an example}
 
-The deep stage extends pedigree-lifting after the legacy two-generation
-stage refuses. It has independent default-off switches:
-\texttt{presolving/pedigreedeep/enabled} in SCIP and
-\texttt{DISCOPT\_PEDIGREE\_DEEP} in discopt. The existing two-generation
-switch stays enabled in both arms of the incremental comparison. SCIP adds a bounded set of paid lattice
-rows and keeps the original quadratic constraint enforced. Ordinary node LPs,
-branching and native incumbent checks can then complete the solve. Discopt
-solves the relaxed lifted MILP through its existing final-check adapter and
-falls back if the final point fails the original-model check. A relaxed point
-which passes that check is a valid incumbent. A relaxed point which fails it
-is not. No bound-only publication or unpaid-optimum exception is needed.
-Both comparison arms use the final solver PR head. The base enables the legacy
-stage and disables deep; the candidate additionally enables deep. Main is not
-merged into these measured branches before the decision run. This measures
-the increment on the reviewed implementation; integration into main is separate.
-The implementations are \href{https://github.com/sergey-gusev94/scip-dev/pull/84}{SCIP PR~84}
-and \href{https://github.com/sergey-gusev94/discopt-dev/pull/85}{discopt PR~85};
-the revision manifest records the separate deep switches and affected sets.
-Both stages use \texttt{acted=1} only after rows or a checked result are
-published. An admitted discopt attempt that falls back reports
-\texttt{applicable=1, acted=0}, while still charging its elapsed time.
-SCIP's marker seconds cover capture and augmentation; later separator time
-is charged to the shared construction budget but is reported in SCIP's
-separator statistics, not in that earlier marker.
+The feature applies to models with selections $x_i\in\{0,1\}$ for $i\in S$,
+coordinates $x_i=0$ for $i\notin S$, a linear objective, and one upper row
+\[
+ q_s(x)=x^{\mathsf T}A_sx\le\theta .
+\]
+Here $A_s$ is the symmetric matrix of the exact rational values of the stored
+binary64 coefficients, with an off-diagonal polynomial coefficient divided by
+two. Its entries are nonnegative and its diagonal is positive. Other rows are
+discussed in Section~\ref{sec:pedigree-deep-implementation}. In the targets,
+$A_s$ is a rounded multiple of the additive relationship matrix of a pedigree of
+several generations: individuals have two parents or none, and descendants may be
+inbred.
 
-\subsection{Rounded coefficients and the exact certificate}
+A three-person pedigree shows the idea. Let individuals 1 and 2 be unrelated
+founders and individual 3 their child. Their relationship matrix and its
+factorization are
+\[
+ A=\begin{pmatrix}1&0&\tfrac12\\0&1&\tfrac12\\\tfrac12&\tfrac12&1\end{pmatrix},
+ \qquad
+ x^{\mathsf T}Ax=y_1^2+y_2^2+\tfrac12y_3^2,\quad
+ y_1=x_1+\tfrac12x_3,\; y_2=x_2+\tfrac12x_3,\; y_3=x_3 .
+\]
+Each $y_k$ is the contribution of individual $k$ to the selected group, and
+$2y_1=2x_1+x_3$ and $2y_2=2x_2+x_3$ are integers on binary points. A square of an
+integer variable on a bounded range equals its piecewise linear interpolation at
+the integers, so every square can be replaced by finitely many linear chords
+without losing a binary point. The continuous relaxation of the quadratic row, in
+contrast, uses only the convexity of the squares. The rest of this section makes
+this exact for deep pedigrees, for coefficients that are rounded in the stored
+model, and for points that the solvers accept within tolerances.
 
-Let $A_s$ be the symmetric matrix of exact stored binary64 coefficients:
-an off-diagonal polynomial coefficient is divided by two. Let $S$ index
-binary selections; all other captured coordinates are fixed at zero.
-For a proposed positive scale $\lambda$, define
-$\bar A_s=A_s/\lambda$, propose $\bar A_e$ on a bounded dyadic grid, and
-put $A_e=\lambda\bar A_e$. Thus $A_e$, $D$, the perturbation and the
-budget below are all in source-row units. Put $E=A_s-A_e$ and compute
+\subsection{Rounded coefficients}
+
+The stored coefficients are decimal values in binary64, so $A_s$ is not exactly a
+relationship matrix. For a proposed positive scale $\lambda$, define
+$\bar A_s=A_s/\lambda$, propose $\bar A_e$ on a bounded dyadic grid, and put
+$A_e=\lambda\bar A_e$. Thus $A_e$, $D$, the perturbation and the budget below
+are all in source-row units. Put $E=A_s-A_e$ and compute
 \[
  \epsilon_- =\sum_{i,j\in S}\max(0,-E_{ij}),\qquad
  \epsilon_+ =\sum_{i,j\in S}\max(0,E_{ij}).
 \]
 Count both symmetric off-diagonal entries, or each polynomial cross
-coefficient once with its full weight. Use exact rationals, including
-coefficient combination and normalization discrepancies; export upper
-endpoints outward. No cardinality premise is needed.
+coefficient once with its full weight. The sums are exact rationals, including
+the discrepancies of coefficient combination and normalization; exported upper
+endpoints are rounded outward. No cardinality premise is needed.
 
-\begin{proposition}\label{pedigree-lifting:rounded}
+\begin{proposition}\label{pedigree-deep:rounded}
 For every binary selection $r$ with fixed coordinates zero,
 $-\epsilon_-\le r^{\mathsf T}Er\le\epsilon_+$.
 Hence $r^{\mathsf T}A_sr\le\theta+\Gamma_q$ implies
-$r^{\mathsf T}A_er\le\theta+\Gamma_q+\epsilon_-$.
+$r^{\mathsf T}A_er\le\theta+\Gamma_q+\epsilon_-$ for every $\Gamma_q\ge0$.
 Conversely $r^{\mathsf T}A_er\le\theta-\epsilon_+$ implies the exact
 stored upper row $r^{\mathsf T}A_sr\le\theta$.
 \end{proposition}
@@ -56,630 +60,251 @@ Each $r_ir_j$ belongs to $[0,1]$. Bound each signed summand separately
 and sum, then add or subtract $r^{\mathsf T}Er$.
 \end{proof}
 
-Rounding therefore gives a relaxation when its error is paid. It is not
-an exact factorization of $A_s$. Do not apply the legacy parity floor to
-the perturbed budget, or use that budget as an original-row checker.
+Rounding therefore gives a relaxation once its error $\epsilon_-$ is paid; it is
+not an exact factorization of $A_s$. The rounded row with this side is used only
+as a relaxation and never to decide whether a point satisfies the stored row. Both
+adapters use the paid side as written; the parity argument of the two-generation
+stage, which rounds its side down, does not establish such a floor for the lifted
+budget.
 
-Let $P$ be acyclic, with two distinct parents of weight $1/2$ per
-nonfounder and zero rows for founders. In ancestor-first order, set
-$N=I-P$, $T=N^{-1}$, and verify exactly
-\begin{equation}\label{pedigree-lifting:deepcert}
- NA_eN^{\mathsf T}=D,\qquad D\text{ diagonal},\quad D_{kk}>0.
+\subsection{Pedigree factor and integer contributions}
+
+Let $P$ be a rational matrix whose row $i$ has the entry $1/2$ in the columns of
+two distinct parents of $i$, or is zero if $i$ is a founder, and suppose that the
+parent relation is acyclic. In an order with ancestors first, $P$ is strictly
+lower triangular. Set $N=I-P$ and $T=N^{-1}$. The certificate is the exact identity
+\begin{equation}\label{pedigree-deep:deepcert}
+ NA_eN^{\mathsf T}=D,\qquad D\text{ diagonal},\quad D_{kk}>0 .
 \end{equation}
-This proves $A_e=TDT^{\mathsf T}$ independently of the biological labels.
-The recurrence
-$T_{i,:}=e_i^{\mathsf T}+\tfrac12(T_{p,:}+T_{q,:})$ computes $T$ exactly;
-a founder has row $e_i^{\mathsf T}$. For $y=T^{\mathsf T}r$, clear each
-column's denominator, obtaining $z_k=d_ky_k\in\mathbb Z$ and binary-box
-bounds $0\le z_k\le U_k$. The chords are
+It implies $A_e=TDT^{\mathsf T}$ whatever the biological meaning of the
+proposed parents, because only the identity is used. This factorization of the
+relationship matrix is classical~\cite{henderson1976simple,quaas1976computing,meuwissen1992computing},
+with $D_{kk}$ the Mendelian sampling variance of individual $k$; here
+\eqref{pedigree-deep:deepcert} is checked entry by entry, including the zeros,
+in exact arithmetic. The rows of $T$ follow from the recurrence
+$T_{i,:}=e_i^{\mathsf T}+\tfrac12(T_{p,:}+T_{q,:})$ for an individual with
+parents $p,q$, and $T_{i,:}=e_i^{\mathsf T}$ for a founder, so every entry of $T$
+is a nonnegative dyadic rational.
+
+For $y=T^{\mathsf T}x$, the identity gives
+\begin{equation}\label{pedigree-deep:squares}
+ x^{\mathsf T}A_ex=\sum_k D_{kk}\,y_k^2,
+ \qquad y_k=\sum_{i\in S}T_{ik}x_i
+\end{equation}
+on points with fixed coordinates zero. Let $d_k$ be the least common
+denominator of the entries $T_{ik}$, $i\in S$, of column $k$, and put
+$H_k=\sum_{i\in S}T_{ik}$ and $U_k=d_kH_k$. On binary points
+$z_k=d_ky_k$ is an integer in $[0,U_k]$. For $0\le j<U_k$ define the chords
 \[
  h_{kj}(y_k)={D_{kk}\over d_k^2}
-       \bigl((2j+1)d_ky_k-j(j+1)\bigr),
- \qquad 0\le j<U_k.
+       \bigl((2j+1)d_ky_k-j(j+1)\bigr).
 \]
-At integer $z_k$, the square minus this chord is
-$D_{kk}(z_k-j)(z_k-j-1)/d_k^2\ge0$. Any subset of chords is therefore a
-relaxation; full separation is unnecessary for validity. If the selectable
-part of a column is one unit binary, use $D_{kk}r_i$ directly. Discard a
-zero selectable column. A selectable ancestor with selectable descendants
-gets only these one-variable aggregate chords, without the legacy joint
-own-variable facets. This can weaken its bound; neither target has a
-selectable ancestor.
 
-\subsection{Recognition and resource admission}
+\begin{lemma}\label{pedigree-deep:chords}
+Let $U_k\ge1$. Define $h_{kj}$ by the same formula for every integer $j$. At every integer
+$z_k=d_ky_k$ and every integer $j$,
+$D_{kk}y_k^2-h_{kj}(y_k)=D_{kk}(z_k-j)(z_k-j-1)/d_k^2\ge0$, with equality for
+$j\in\{z_k-1,z_k\}$. Hence every subset of the chords underestimates
+$D_{kk}y_k^2$ at integer $z_k$, and for $z_k\in\{0,\dots,U_k\}$ the maximum of
+the full family $j=0,\dots,U_k-1$ equals $D_{kk}y_k^2$, since at least one of
+$z_k-1$ and $z_k$ lies in that range.
+\end{lemma}
+\begin{proof}
+Expand $D_{kk}(z_k^2-(2j+1)z_k+j(j+1))/d_k^2$; the product of two consecutive
+integers $z_k-j$ and $z_k-j-1$ is nonnegative and vanishes at the stated $j$.
+\end{proof}
 
-Capture the full original row before fixed-zero deletion or binary-square
-simplification. Require binary or fixed-zero domains, a linear objective,
-a finite pure quadratic upper row, nonnegative captured coefficients and
-positive explicit diagonals. Discopt's first adapter also requires every
-other function to be affine and admitted by the legacy final checker.
-SCIP keeps every other original constraint. These restrictions use
-structure, not names, dimensions or recorded answers.
+The maximum of all chords is the piecewise linear interpolation of
+$D_{kk}y_k^2$ at the lattice points, which is the standard convex underestimator
+of a convex function of an integer variable~\cite{hochbaum1990convex}. Any subset
+of chords gives a relaxation, so the chords can be separated on demand. Two
+columns need no chords. If the only selectable entry of column $k$ is
+$T_{kk}=1$, then $y_k=x_k$ and $D_{kk}y_k^2=D_{kk}x_k$ on binaries; this
+\emph{unit} column contributes $D_{kk}x_k$ directly. A column with no selectable
+entry has $y_k=0$ and is dropped. A selectable ancestor with selectable
+descendants receives only its one-variable chords, which ignore the joint
+integrality of $x_k$ and $y_k$.
 
-A positive minimum diagonal proposes $\lambda$. Round $\bar A_s$ to
-$2^{-12}\mathbb Z$ and remove common powers of two. This is a proposal,
-not an assumption about decimal-rounding provenance: the exact residual
-pays every discrepancy. The proposer assumes unrelated, non-inbred founders,
-whose normalized diagonal is one. It can refuse an inbred-founder model;
-this limits recognition, not the soundness of the final certificate.
-Inbreeding among descendants remains allowed.
+\subsection{The lifted relaxation}
 
-Recover leaves from the current principal submatrix $R$. In normalized
-units a leaf $i$ with parents $p,q$ satisfies
-\[
- 2(\bar A_e)_{ij}=(\bar A_e)_{pj}+(\bar A_e)_{qj}
- \quad(j\in R\setminus\{i\}),\qquad
- (\bar A_e)_{ii}=1+\tfrac12(\bar A_e)_{pq}.
-\]
-Nonnegativity gives the necessary filter
-$2(\bar A_e)_{ip}\ge(\bar A_e)_{pp}$. Build candidate lists in one
-matrix pass; filter pairs by the diagonal identity and deterministic
-modular row fingerprints, then check remaining identities exactly.
-Fingerprints can reject, never authorize. An isolated remaining row of
-normalized diagonal one is a founder. Delete a leaf, update fingerprints,
-and reconsider its parents; only its direct parents can become new leaves.
-Scan all individuals initially. Refuse if the bounded queue empties early.
-Reverse the deletions to obtain the ancestor-first order. Independently
-check every entry, including zeros, of~\eqref{pedigree-lifting:deepcert}.
-A certificate entry uses at most nine matrix entries, avoiding a dense
-inverse or cubic elimination. Exact recurrence verifies the lattices.
-
-The new stage has separate ceilings: 1000000 captured quadratic terms,
-8000000 expression visits, 2000000 candidate pairs, 128000000 integer/table
-work units, 256-bit exact numbers, aggregate denominator at most $2^{10}$,
-128~MiB of staged storage, 6000 newly generated rows, 8192 total staged
-backend rows and 1000000 stored nonzeros. Count source scans, allocation fills, normalization, fingerprint updates,
-zero certificate entries, recurrence work, row copies and sorts, native
-provenance scans, flow construction and private LP exports. The work counter
-was raised from 64 to 128 million units when those formerly uncharged passes
-were included. The audited larger native certificate uses about 114.6 million
-units. Deterministic work, iterations, rounds and storage are the primary
-limits. A cumulative 120~s construction/separation clock is only a far
-backstop, always clipped to the remaining caller time. The earlier 15~s
-clock could select a different row set under shared load and is removed. Count all owned
-proof/backend arrays. Exact flow capacities are bounded to 256 bits and their
-heap and adjacency storage is charged before allocation. Use compact
-integer matrix and aggregate arrays, stream perturbation sums, and avoid
-a second dense Schur-complement matrix. Check ceilings before allocation
-or emission and deadlines between bounded chunks.
-Discopt also limits the pending scalar-expression stack to 8192 entries,
-checking before a sum pushes its two children. Other outer-walk steps replace
-one entry by one; the product walk holds at most ten transient entries. Reserve
-2~MiB within every staged-storage check (256 bytes per pending entry for
-tuples, coefficient floats and list capacity). This reservation remains
-charged while a yielding walk is suspended, so a deeply nested refused row
-cannot consume the remaining staging allowance before producing a term.
-
-Retain the 6000-row ceiling for newly generated formulation rows, counting
-aggregate definitions, the objective definition where used, the budget and
-all generated chords. In addition, cap the private backend at 8192 total
-rows, including every copied source affine premise. The earlier proposal
-capped the whole oracle at 6000 rows and omitted sparse definitions;
-account for source premises and new rows separately. In SCIP the source premises are only a
-staging charge, not duplicated model constraints. Its added row count stays
-below 6000. Count each generated chord record and its nonzeros once; charge
-duplicate-proposal work to the work ceiling. Do not reset counts by eviction.
-Freeze the initial retained set before model mutation. Later SCIP chords
-consume the same total row and nonzero counters; eviction never refunds them.
-
-The ceilings bound cost rather than selecting instances. A captured
-C++ term uses 24 bytes, so one million terms use 24~MB before bounded
-auxiliary arrays. The Python recognizer streams terms directly into its
-packed matrix. An 8192-row metadata arena at 128 bytes per record uses 1~MiB;
-one million packed nonzeros require about 16~MB. The remaining staged
-allowance covers matrix, exact-work and backend arrays. Refuse before
-exceeding the total allowance, even if each individual count fits.
-Single-thread component probes refused the next item after staging one
-million terms in 0.46~s (15.5~MiB peak RSS increase), and 8192 sparse
-backend rows in 0.06~s (6.85~MiB increase). The 6000-new-row probe refuses
-the next row in 0.03~s (6.18~MiB increase), also without changing the caller. Both left caller data and budgets untouched.
-A production C++ emission probe with 6000 retained rows refuses another
-row in about $1.1\,\mu\mathrm{s}$, leaving the counter unchanged. These
-measure capture/emission refusal, not the whole production recognizer
-or worst-case LP time. The implementation tests failed certificates, exhausted work, dense-row
-refusal and stopping at the emission ceiling; the corpus gate measurements
-include complete production refusals. Class C
-is retained pending those costs. Legacy ceilings are unchanged.
-
-\subsection{Sparse rows and bounded separation}
-
-Introduce continuous aggregates only for nonunit selectable columns.
-Use the sparse reverse recurrence
-\[
- 2y_k-2x_k-\sum_{c:\,k\text{ is a parent of }c}y_c=0.
-\]
-Substitute an original fixed-zero coordinate by exact zero in these new
-rows, a unit aggregate by its binary column, and a zero aggregate by zero.
-A native excursion of an original fixed-zero coordinate is paid separately
-in $\Gamma_q$. The recurrence gives $y=T^{\mathsf T}x_S$, without
-substituting dense columns of $T$ into every chord. Give continuous $w_k$
-a nonnegative variable bound and add $w_k\ge h_{kj}(y_k)$ for retained cells. Unit columns
-contribute their direct $D_{kk}x_i$ to the lifted budget.
-
-Seed each nonunit aggregate with its first and last cell. A private sparse
-LP proposes additional cells using SCIP's LPI backend or discopt's HiGHS
-interface. At an LP solution the strongest missing chord is the cell
-containing $d_ky_k$, clipped to $[0,U_k-1]$. Sort positive violations and
-add at most one cell per aggregate per round. Numerical LP status never
-authorizes a row; the exact factor, cell index and export guard do.
-
-Both adapters cap private construction at 50000 simplex iterations, with
-the deterministic work and round ceilings above. The clock backstop is
-120~s, clipped to the remaining caller time; it is not a normal admission
-threshold. SCIP allows at most 24 private LP solves,
-then uses the remaining part of a shared 32-round quota for nonempty
-batches of root-LP chords that may continue at later tree nodes. On the
-observed sim400 run, all such chords were added at the root.
-Empty scans consume work and elapsed time, but
-not a chord round. The same 6000-row and million-nonzero counters cover the
-initial checked constraints and all later cuts. A cut that ages out is not
-regenerated. Full-range payment below covers every future cell, so neither
-the side nor its allowance changes during search. A full row counter stops
-separation; mandatory rows that cannot fit refuse admission. Never allocate
-the complete 62000-chord formulation.
-
-SCIP captures before native simplification and inserts the paid sparse
-rows in the presolver's exit-presolve callback, after all presolve rounds.
-This avoids certifying arbitrary subsequent rounds of matrix reduction.
-At admission, inspect cleanup-callback presence. Presolvers without such a
-callback need no name entry; the admitted nonempty presolver callbacks are
-the empty gate-extraction callback, the partition-patterns marker and this
-stage. Also inspect propagators, whose cleanup runs after presolver cleanup
-and before constraint-handler cleanup. An empty callback needs no name entry.
-Admit the audited nonempty native callbacks: probing releases its variable
-cache; genvbounds rewrites only its private generalized-bound store; symmetry
-adds symmetry restrictions with bound changes disabled. None relaxes, removes
-or rescales the checked premise rows. Unknown nonempty propagator callbacks
-refuse before augmentation or parameter changes. Bound and charge each of
-the three plugin inventories. Other cleanup callbacks refuse.
-The admitted native handler cleanup
-callbacks only add restrictions, apply supported
-unit aliases/fixed substitutions, or release state; the certificate pays
-their side offsets and floating cleanup. Upgraded linear inequalities are
-already deleted. A pending linear equality is not admitted as the quota
-or a Glover semantic premise, since its old check can disappear at linear
-exit-presolve. Copied affine rows only guide cell proposals.
-
-The original quadratic constraint remains enforced through SCIP's native
-reformulation and incumbent check. No independent floor is published.
-The unpaid-bound witness/incumbent exception is not used.
-Protect $y_k,w_k$ against aggregation and multi-aggregation. The defining
-equality locks $y_k$ in both directions; budget and chords lock $w_k$ in
-both directions, preventing lock-based dual fixing. Extra explicit locks
-are omitted. Later bound deductions preserve the current relaxation, and
-all future chords use the same paid full-range envelope. Auxiliary names
-are checked against the model's symbol tables before insertion.
-
-For an admitted model only, disable automatic presolve restarts and restore
-the previous setting when the transformed model is freed. Refuse a fixed
-incompatible restart/separation setting, stored incumbent, active pricer,
-Benders decomposition or reoptimization before augmentation. A copied
-subproblem receives the ordinary paid model rows; its deep pre-step and
-node pricing do not run. The presolver copy callback pins an inactive-copy
-flag across transformed-problem lifetimes. Repair constructs a fresh
-instance rather than copying plugins, so its problem creation also sets
-the parent depth plus one; this closes the undercover--repair path that
-previously appeared to be a depth-zero solve.
-No global setting changes on refusal or outside
-the gate. SCIP owns objective scaling, offsets and transformed LP bounds.
-
-The SCIP domain screen currently refuses objective constants represented
-by the NL reader as a nonzero fixed \texttt{objconstant} column. Discopt
-supports scalar objective offsets, but refuses objective contributions
-from fixed coordinates. Both exact export paths also refuse diagonal
-scales whose resulting chord coefficients need rounding, such as the
-stored binary64 value of the decimal scale $0.01$. These are reach
-limitations, not a claim that all binary64 diagonal scales are short
-binary fractions; normalized export for such scales is not implemented.
-
-\subsection{Native allowance and the SCIP extension}
-
-At addition, certify the actual active, checked presolved constraints,
-current sides and coefficients, variable substitutions and native LP/handler
-acceptance rules. For each accepted original point $x$, let $r$ round its
-selections and restore fixed ancestors to zero. The adapter must prove
-\[
- r^{\mathsf T}A_sr\le\theta+\Gamma_q,\qquad
- |x_i-r_i|\le e_i\quad(i\in S).
-\]
-An original-space postsolve warning is not this certificate. Read configured
-tolerances; account for exact substitution/export discrepancies and forward
-floating evaluation error. Fixed-zero native excursions belong in
-$\Gamma_q$, not in the selectable aggregate recurrence.
-
-For a presolved linear side $g(z)\le b$ with relative tolerance $f<1$,
-a containing absolute slack is $f\max(1,|b|)/(1-f)$ plus evaluator error.
-If it represents $\sigma(a^{\mathsf T}z-b_0)$, divide by $|\sigma|$
-and pay the finite-box stored-coefficient/side discrepancy. Negative scale
-swaps sides. Include handler and LP acceptance; use a proved box envelope
-or refuse unsupported relative-max-activity checks, aliases or repeated
-columns. Set-covering and logic-or checks can stop at a satisfied prefix;
-for their lower side add one native bound radius for every stored literal
-to cover negative omitted literals. A unit test checks an actually accepted
-point whose full covering sum is below $1-\mathrm{feastol}$. Thus $2x+4y=0$ reduced to $x+2y=0$ pays twice the checked slack
-in source units. Treat affine aggregation by the same mapping.
-
-Active selector representatives must have BINARY or INTEGER type and
-current global bounds inside $[0,1]$. A unit alias to an integer with a
-wider box refuses, even if its original coordinate was binary.
-
-The radius is the configured feasibility tolerance times the maximum of
-one and the LP reset factor, with an outward floating allowance. This is
-available during presolve; the solving-stage LP getter is not used. The
-LP relaxation tolerance can only tighten that reset value on the admitted
-native path. Require checked primal LP feasibility and refuse the
-unsupported relative-max-activity linear checker.
-
-Account for AND-resultant and Glover definitions as well as the remaining
-budget. An AND resultant can be weakly integral continuous, so it is not
-snapped as a binary. Its three link inequalities and box give the safe
-$4e$ product allowance for $e<0.01$, including evaluation error. For $w=x s$, $s=\sum_j a_jy_j\in[0,U]$, let $\tau_0$ pay
-$w-Ux\le0$, $\tau_b$ pay the lower bound excursion, and explicitly use
-\[
- s-w\ge-\tau_l,\qquad s-w+Ux\le U+\tau_u.
-\]
-At rounded $x=0$ and $x=1$, respectively, valid product deviations are
-\[
- \delta_0=\max(Ue_x+\tau_0,\tau_b),\qquad
- \delta_1=\max(\tau_l,Ue_x+\tau_u)+\sum_j|a_j|e_j.
-\]
-Use their maximum if the rounded operand is unknown. Signed factors need
-the corresponding four-sided proof or refusal. Replace auxiliaries by
-these product semantics and exactly verify that the rebuilt budget
-dominates the source binary polynomial up to a paid finite residual.
-Positive affine mass may dominate positive products since
-$r_ir_j\le r_i,r_j$. Allocate negative product demands to their positive
-linear endpoint capacities with an exact integer max flow; pay every
-uncovered demand and negative constant/linear coefficient. Floating
-polynomial accumulation is rounded down before this proof. This avoids
-an order-dependent loss from a greedy allocation. The bounded flow is
-part of admission, not a numerical LP certificate. Lost definitions need
-surviving premises or box payment; otherwise refuse. Glover provenance
-must not depend on another feature being on.
-
-For nonunit $k$, put $H_k=\sum_{i\in S}T_{ik}$,
-$\eta_k=\sum_{i\in S}T_{ik}e_i$ and
-\[
- M_k=\max_{0\le j<U_k}\left|{D_{kk}(2j+1)\over d_k}\right|,
- \qquad
- \Delta=\sum_{k\text{ nonunit}}M_k\eta_k+
-         \sum_{k\text{ unit at }i}D_{kk}e_i.
-\]
-Use the full allowed cell range in $M_k$ before adding any rows. This pays
-for every cell proposed during the bounded rounds, regardless of the final
-subset, without repeatedly changing the budget side.
-For a subset $J$, define $F_J(y)$ as the sum of its nonnegative chord
-maxima and direct unit terms. Maxima of lines of slopes bounded by $M_k$
-are $M_k$-Lipschitz. Consequently
-\[
- F_J(T^{\mathsf T}x_S)\le F_J(T^{\mathsf T}r)+\Delta
- \le r^{\mathsf T}A_er+\Delta.
-\]
-Use outward bounds
-$-\eta_k\le y_k\le H_k+\eta_k$ and
-$0\le w_k\le D_{kk}H_k^2+M_k\eta_k$.
-Choose the exact recurrence aggregates and each $w_k$ equal to its
-nonnegative retained chord maximum. These bounds contain that choice.
-Together with Proposition~\ref{pedigree-lifting:rounded}, this proves a
-feasible extension of every point in the certified native envelope to
-\[
+The aggregates are defined by the sparse reverse recurrence
+\begin{equation}\label{pedigree-deep:recurrence}
+ 2y_k-2x_k-\sum_{c:\,k\text{ is a parent of }c}y_c=0,
+\end{equation}
+which follows from $N^{\mathsf T}y=x$ and gives $y=T^{\mathsf T}x_S$, where $x_S$
+is $x$ with its fixed coordinates set to zero, without
+writing the dense columns of $T$. In these rows a fixed coordinate is replaced
+by zero, a unit aggregate by its binary column, and a zero aggregate by zero.
+Each nonunit aggregate $k$ receives a continuous variable $w_k\ge0$, chords
+$w_k\ge h_{kj}(y_k)$ for $j$ in a retained subset $J_k$, and the budget
+\begin{equation}\label{pedigree-deep:budget}
  \sum_{k\text{ nonunit}}w_k+
  \sum_{k\text{ unit at }i}D_{kk}x_i
- \le\theta+\epsilon_-+\Gamma_q+\Delta.
-\]
-The defining rows can be satisfied exactly by the chosen auxiliaries;
-there is no need to pretend a backend's arbitrary tolerated link values
-are exact. For exact binary feasible points all $e_i$ may be zero. The
-original constraint checks incumbents, while these paid rows strengthen
-node LPs and allow ordinary SCIP tree closure at its zero gap setting.
-
-The admission profile is a lifetime contract, not a transient snapshot.
-Before constructing a private LP or changing the model, SCIP checks whether
-the paid budget is redundant over the staged box. Let $\overline w_k$ be
-the outward-rounded epigraph upper bound above. The current native radius
-contains every unit selector in $[-e,1+e]$, so an upper bound on the budget
-left-hand side is
-\[
- U_{\rm box}=\sum_{k\text{ nonunit}}\overline w_k+
-             (1+e)\sum_{k\text{ unit}}D_{kk}.
-\]
-The implementation sums these stored binary64 bounds and exact rational
-terms exactly, then rounds the sum upward to $\widehat U_{\rm box}$.
-It refuses only if
-$\widehat U_{\rm box}\le\theta+\epsilon_-+\Gamma_q+\Delta$.
-This proves that the budget cannot cut any point in the containing box.
-Otherwise the rows remain eligible, even if the total allowance exceeds
-one or more innovation weights. A redundancy refusal changes no model or
-parameter and leaves automatic restarts enabled.
-Unsupported aliases, unresolved multi-aggregations, lost definitions,
-relative checker modes, and arithmetic/export limits refuse. The final
-insertion boundary admits only the supported cleanup maps described above;
-there are no later ordinary presolve rounds or automatic restarts. A new
-configuration that can relax the premises after insertion needs a new
-containing proof before it is admitted. The stage never calls
-\texttt{SCIPupdateLocalLowerbound} and does not transport a bound across
-restarts or objective spaces.
-
-\subsection{Discopt: snapped acceptance and the final check}
-
-Use the existing returning pedigree pre-step, final checker and fallback,
-without a solve wrapper or added locals in ordinary recursive frames.
-The original verifier first checks variable bounds and the integer window,
-then calls \texttt{snap\_integers}, checks bounds again, and only then
-calls \texttt{check\_constraints} and evaluates the objective. Thus on
-this admitted path the selections used by original-row evaluation are
-exact integers: $e_i=0$ for $i\in S$, rather than the $10^{-5}$ pre-snap
-integer window. Fixed continuous zeros are not snapped and retain their
-configured bound radius, currently $10^{-6}$. Require this ordering on
-every relied-on acceptance path; unsupported paths refuse.
-
-Let $a$ be the configured row tolerance, $e_i$ these post-snap radii,
-$b_i$ bounds on accepted absolute coordinates and
-$G_j\ge2\sum_i|(A_s)_{ij}|b_i$. A containing charge is
-\[
- \Gamma_q= a\max(1,|\theta|,\max_jG_jb_j)+\beta_q+
- 2\sum_i e_i\sum_{j\in S}|(A_s)_{ij}|+
- \sum_{ij}|(A_s)_{ij}|e_ie_j,
-\]
-with certified Jacobian and expression evaluation errors included in
-$G,\beta_q$. Expand $q_s(x)-q_s(r)$ to prove the last two terms.
-Distance and cancellation caps can only tighten this envelope and are not
-used to reduce it. For every copied affine row, either widen its sides by the certified native
-acceptance, evaluator and fixed-coordinate excursion allowances, or prove
-that their sum is strictly less than its integer residual grid. The first
-adapter uses the latter rule: integral coefficients and side, snapped
-selections, no repeated columns or constant terms, and total drift strictly
-below one. Objective terms must also be unique, so cancellation cannot hide
-the evaluation magnitude. This
-keeps cardinality and ordering premises exact at the restored binary point.
-The implementation charges the actual captured operation count and
-outward positive sums. On benchmark NL these charges are approximately
-0.00320 and 0.02139, including fixed ancestors. Do not borrow SCIP's tolerance profile.
-
-Build the sparse relaxed MILP with side $\theta+\epsilon_-+\Gamma_q$.
-No $\Delta$ is needed for its exact-binary feasible-extension argument;
-backend integer and evaluation errors are handled by the existing adapter.
-Require zero objective coefficient on every fixed-zero coordinate. Otherwise
-the adapter would need to subtract the possible objective excursion
-$\sum_{i\notin S}|c_i|e_i$ from its returned lower bound. The first adapter
-refuses that case. The source objective is preserved in normalized minimization units via a
-continuous objective column and exact linear definition. Retain the legacy
-backend guard: supported HiGHS version, fresh instance, one thread,
-presolve and restart disabled, both MIP gap targets zero, guarded feasibility
-and objective cutoff allowances, no imported incumbent or external cutoff.
-Construction/root separation has the 120~s safety backstop; the MILP uses the caller's
-remaining solve budget. At most 31 root LP solves leave a positive share of
-the common 32-round quota for cold MILPs. If a final point fails the exact
-quadratic check and exposes missing integer cells, append those chords
-within the same row/nonzero ceilings and start a fresh cold HiGHS instance.
-The paid side is unchanged. No incumbent, cutoff or bound is carried between
-attempts, and only the last successful attempt supplies the returned
-certificate. A failed full-envelope point, exhausted quota or deadline
-falls back. This refines the same relaxation, without a second restricted
-primal model. Charge an admitted attempt once and pass the
-remaining budget to fallback through the existing accounting path.
-
-The final checker rounds selections, restores fixed zeros, checks every
-stored original row exactly, and recomputes its exact objective $z(r)$.
-It distinguishes the exactly feasible rational point from its stored
-binary64 representation. Require the declared original native checker on
-that stored point as well, through the existing result-validation path.
-A violated, ambiguous or native-rejected point refuses the attempt.
-If the check passes, Proposition~\ref{pedigree-lifting:finalcheck} applies:
-it needs a feasible extension of every original feasible selection, not
-an exact reformulation. With reported objective $\widehat z$, reported
-backend bound $\widehat L$, readback error
-$E\ge|z(r)-\widehat z|$ and the legacy absolute cutoff charge $g$, return
-\[
- [L,z(r)],\qquad L=\min\{\widehat L,z(r)-E-g\}.
-\]
-Apply the existing outward export/objective guard. A failed intermediate
-relaxed incumbent does not invalidate this result if the final best point
-passes: the corrected lower bound already pays its objective readback and
-cutoff uncertainty. If the final point fails, fall back; never transfer it
-as an incumbent. Retaining the backend bound after a failed check may be a
-useful later progress feature, but is outside this revision. If it passes but the corrected interval misses the caller's
-gap, follow the existing unresolved-result/fallback contract. A passing
-interval can complete at discopt's requested gap (default $10^{-4}$), even
-though a paid floor alone cannot close SCIP at zero gap. No unpaid bound or
-external optimum witness is involved. A checked-best-incumbent callback
-may interrupt a cold MILP once its corrected interval meets the caller's
-gap. It only stops: it neither rejects nor repairs backend incumbents.
-The unmodified final best point is checked again after return. A cached
-witness is never paired with a different final point. Parent--subset rows remain excluded.
-
-Off, outside-gate and pre-admission refusal paths preserve the baseline
-frame fingerprint, call depth, model, arguments, route budgets and time-limit
-values. Admission and construction remain staged until all guards pass.
-Availability is snapped at the first package import, so changing an
-environment variable before a later lazy solver import cannot enable a
-startup-off stage. The existing timing frame calls a helper that returns
-before ordinary solving; the baseline's complete frame footprint is pinned.
-The current-main adaptation reuses main's existing pedigree pre-step,
-attempting legacy lifting first and deep lifting only after legacy declines;
-the other default-on stages keep their existing order and the complete
-ordinary solve-frame footprint matches main.
-The deep marker excludes shared binary-multilinear setup on domain refusals
-by importing its state predicate only after the domain checks; with legacy
-enabled, domain-admissible models already load it in the common legacy stage.
-An admitted MILP which later fails the final check uses the existing
-consumed-time accounting described above; it does not refund the attempted
-solve. There is no general cut-pool change, root-bound publication or
-additional fallback solver.
-
-\subsection{Diagnostic bounds and scaling}
-
-Exact dual checking remains useful for offline LP evidence, but is not a
-production publication path. For $\ell\le Ax\le u$, $L\le x\le U$
-and objective $c^{\mathsf T}x+c_0$, any rational signed multipliers give
-\begin{equation}\label{pedigree-lifting:boxdual}
- B(\pi)=c_0+\sum_{\pi_i>0}\pi_i\ell_i+
-       \sum_{\pi_i<0}\pi_i u_i+
-       \sum_j\min\{(c-A^{\mathsf T}\pi)_jL_j,
-                    (c-A^{\mathsf T}\pi)_jU_j\}.
+ \le\theta+\epsilon_-+\Gamma_q+\Delta .
 \end{equation}
-Set unsupported-sign multipliers to zero. Multiplying valid sides and
-minimizing the residual over the finite box proves the bound without
-stationarity or convergence. Re-evaluate exactly against exported rows,
-pay finite-box coefficient/side discrepancies, and round the final lower
-endpoint down. For a positive exported row scale $s$, use
-$\pi_{\rm source}=s\pi_{\rm export}$ with source allowance $\Gamma$,
-or use $\pi_{\rm export}$ with $s\Gamma$. A negative scale swaps sides.
-For example, source $r/2\le2/5$ with allowance $1/10$, exported as
-$r\le4/5$ and multiplier $-1$, costs $1/5$, not $1/10$. This prevents
-mixing source and exported multiplier units. There is no optional bound-only
-feature in the initial implementation.
+For exact binary points of the stored model, $\Gamma_q=\Delta=0$ suffice by
+Proposition~\ref{pedigree-deep:rounded}, \eqref{pedigree-deep:squares} and
+Lemma~\ref{pedigree-deep:chords}. A solver also accepts points that violate the
+quadratic row and the integrality of selections within tolerances
+(Section~\ref{sec:numerical-safety}). Let every such point $x$, with $r$ its
+rounded selections and fixed coordinates set to zero, satisfy
+\begin{equation}\label{pedigree-deep:envelope}
+ r^{\mathsf T}A_sr\le\theta+\Gamma_q,\qquad
+ |x_i-r_i|\le e_i\quad(i\in S),
+\end{equation}
+where $\Gamma_q$ and the radii $e_i$ are certified for the solver's checks
+(Appendix~\ref{app:pedigree-deep}). For nonunit $k$ put
+$\eta_k=\sum_{i\in S}T_{ik}e_i$ and
+\[
+ M_k=\max_{0\le j<U_k}{D_{kk}(2j+1)\over d_k},
+ \qquad
+ \Delta=\sum_{k\text{ nonunit}}M_k\eta_k+
+         \sum_{k\text{ unit at }i}D_{kk}e_i .
+\]
 
-\subsection{Reach and local checks}
+\begin{theorem}\label{pedigree-deep:extension}
+Let $x$ satisfy \eqref{pedigree-deep:envelope}. Put $y=T^{\mathsf T}x_S$ and let $w_k$ be the
+maximum of the set $\{0\}\cup\{h_{kj}(y_k):j\in J_k\}$ for every nonunit $k$. Then
+$(x,y,w)$ satisfies \eqref{pedigree-deep:recurrence} exactly, the chords of
+$J_k$, the bounds
+$-\eta_k\le y_k\le H_k+\eta_k$ and $0\le w_k\le D_{kk}H_k^2+M_k\eta_k$, and
+the budget \eqref{pedigree-deep:budget}, for every choice of retained subsets
+$J_k\subseteq\{0,\dots,U_k-1\}$.
+\end{theorem}
+\begin{proof}
+The recurrence holds by the choice of $y$. Since $T\ge0$,
+$|y_k(x)-y_k(r)|\le\sum_{i\in S}T_{ik}|x_i-r_i|\le\eta_k$, and
+$0\le y_k(r)\le H_k$ gives the bounds on $y_k$. Every chord has slope
+$D_{kk}(2j+1)/d_k\in[0,M_k]$, so $w_k$, a maximum of such lines and zero, is
+$M_k$-Lipschitz in $y_k$. Lemma~\ref{pedigree-deep:chords} at the integer
+$d_ky_k(r)$ gives $w_k(y_k(r))\le D_{kk}y_k(r)^2\le D_{kk}H_k^2$, and the bound
+on $w_k$ follows. For a unit column, $D_{kk}x_i\le D_{kk}r_i+D_{kk}e_i$ and
+$r_i=r_i^2$. Summing, and using \eqref{pedigree-deep:squares} at $r$,
+Proposition~\ref{pedigree-deep:rounded} and \eqref{pedigree-deep:envelope},
+\[
+ \sum_{k\text{ nonunit}}w_k+\sum_{k\text{ unit at }i}D_{kk}x_i
+ \le r^{\mathsf T}A_er+\Delta
+ \le\theta+\Gamma_q+\epsilon_-+\Delta .
+\]
+\end{proof}
 
-A fresh necessary screen of all 1609 OSiL models, without assuming the
-stored rounded matrix is PSD, leaves the ten pedigree models. Eight are
-handled by the unchanged legacy route. The remaining two pass the new
-exact factor certificate: \texttt{pedigree\_sim400} and
-\texttt{pedigree\_sim2000}. Incremental structural A is these two per
-solver, plus any further model admitted by the same full gate. The solver-native capture, allowance, export and lifecycle guards are part
-of admission, including certification against actual SCIP main.
-No additional non-pedigree model passed the corpus screen.
+Because $M_k$ is taken over the full cell range, the side of
+\eqref{pedigree-deep:budget} pays for every chord that may be added later, and it
+does not change during the search. The bounds of the theorem are those given to
+$y_k$ and $w_k$; they contain the chosen extension, so the defining rows hold
+exactly at it and no tolerance of the backend is needed for them.
 
-The final NL capture scan covers all 1609 names. SCIP reads 1604; its
-existing NL reader rejects four tanh models and one vararg model. The ten
-pedigree matrices are the only captures. Over 1594 readable refusals,
-capture takes 0.042~s in total, with median $15.7\,\mu\mathrm{s}$,
-99th percentile $0.180$~ms and maximum $1.10$~ms. This conservative scan
-forces deep capture before native handlers and does not take the legacy
-eight's normal pre-emption. Native certificate/export costs are measured
-on the admitted targets, rather than extrapolated from this capture-only
-scan. The larger source has 913710 terms: 86290 (8.63\%) below the term
-ceiling. These are local cost measurements, not server timing claims.
+\subsection{Recognition}
 
-Discopt's complete returning-prestep scan reads all 1609 NL files without
-an exception and admits the legacy eight plus the same two deep models.
-Across 1599 refusals it takes 22.83~s in total: median $0.272$~ms,
-99th percentile $0.571$~s and maximum $1.571$~s. These costs include the
-unchanged legacy prestep, so they are an upper bound on incremental deep
-gate overhead. The ordinary rejected-on frame chain remains baseline's.
+The certificate is found by peeling leaves. A positive minimum diagonal entry
+proposes $\lambda$; $\bar A_s$ is rounded to the grid $2^{-12}\mathbb Z$. This is only a proposal: the exact residual
+$E$ pays every discrepancy, whatever the rounding that produced the stored data.
+In normalized units a leaf $i$ of the current principal submatrix $R$, with
+parents $p,q$, satisfies
+\begin{equation}\label{pedigree-deep:leaf}
+ 2(\bar A_e)_{ij}=(\bar A_e)_{pj}+(\bar A_e)_{qj}
+ \quad(j\in R\setminus\{i\}),\qquad
+ (\bar A_e)_{ii}=1+\tfrac12(\bar A_e)_{pq} .
+\end{equation}
+Nonnegativity gives the necessary filter $2(\bar A_e)_{ip}\ge(\bar A_e)_{pp}$.
+Candidate parent lists are built in one pass over the matrix. Pairs are filtered
+by the diagonal identity and by deterministic modular fingerprints of the rows,
+and the remaining identities are checked exactly; fingerprints can reject a pair
+but never accept one. An isolated remaining row with normalized diagonal one is a
+founder. A deleted leaf can make only its own parents new leaves, so after an
+initial scan of all individuals only those are reconsidered. Recognition refuses
+if the queue empties before every individual is placed. Reversing the deletions
+gives the ancestor-first order, and \eqref{pedigree-deep:deepcert} is then
+checked independently for every entry. Each entry of $NA_eN^{\mathsf T}$ involves
+at most nine entries of $A_e$, so the check needs $O(n^2)$ exact operations and
+no dense inverse or cubic elimination; the lattices $d_k$ and $U_k$ come from the
+exact recurrence for $T$.
 
-Recognition checks 1439/10541 candidate pairs, with maximum candidate lists
-9/12 and 600000/15200000 certificate table operations. Residuals are zero,
-depth is five and aggregate denominators are at most 32. Independent Python
-recognition takes roughly 0.1/3~s, not the reviewer's cubic search time.
-The exact negative perturbation sums, printed rounded up, are
-0.000701220000008 and 0.007046150000162. Full-range $\Delta$ at selectable
-radii $10^{-6}$ is approximately 0.002693754/0.029991290. Actual SCIP main on benchmark NL gives certified quota charges
-0.004333192/0.045672914, rounded upward. The exact Boolean residual payments
-are below $3\,10^{-14}$. These come from active checked rows and their
-scaled Glover/weak-AND semantics, not the earlier PySCIPOpt snapshot.
+The proposer assumes unrelated, non-inbred founders, whose normalized diagonal is
+one; inbreeding among descendants is allowed. A certificate that is found is
+valid whatever the proposer assumed.
 
-The reviewed frozen subsets had 1528/5706 new SCIP rows. The larger
-set left 294 rows, or 4.9\%, below the 6000-row ceiling. Production NL
-recognition and pricing need not select the same cells: the initial SCIP
-seed-zero sets have 1508/5701 rows, and node pricing shares the remaining quota.
-The larger seed-one set has 5758 rows, leaving 242 (4.03\%) below the ceiling.
-Discopt's production sets include the objective definition and remain
-below 6000 new rows; the 8192-row backend ceiling also counts copied affine
-premises. Every emission checks the ceiling. Optional separation freezes
-its latest valid subset when full; mandatory definitions, endpoint chords
-or budget rows that cannot fit cause refusal before augmentation. The
-complete nonunit sets would need about 9300/62000 chords.
+\subsection{What each solver obtains}
 
-Earlier ideal rational LP dual checks establish bound strength, approximately
-$-2589.517785274$ and $-9821.714396158$ rounded down, but are not completion
-certificates or the paid side used in production. Reviewer CIP experiments
-suggested a sim2000 completion in about 217~s. Those files were generated
-from OSiL. They do not establish a completion on the benchmark NL input.
+In SCIP the rows \eqref{pedigree-deep:recurrence}, the retained chords and the
+budget \eqref{pedigree-deep:budget} with the paid side are added to the model,
+and the original quadratic row stays enforced. By
+Theorem~\ref{pedigree-deep:extension} they cut off no point that SCIP's checks
+of the presolved model in effect at insertion accept, expressed in source
+coordinates, so they only strengthen the node relaxations. The certificate covers
+that model only; a solution that SCIP stores after checking it on the original
+model alone is subject to the rule on model space of
+Section~\ref{sec:numerical-safety-guard}. SCIP's own tree search,
+incumbent checks and bounds then decide the solve; the feature publishes no bound
+or point of its own.
 
-Production NL local checks complete sim400 in SCIP and both new targets
-in discopt. The final discopt confirmations take 12.32/37.92~s, and both
-transported points pass the native check. SCIP sim400's final carrier checks take 4.49/4.94~s on seeds 0/1 with equal native
-primal/dual bounds of $-2588.21$. One earlier SCIP revision completes
-sim2000 in 588.76~s with equal bounds of $-9821.33$. The final alias-box
-guard preserves admission, allowances and row limits, but its confirmation
-hits 600~s with incumbent $-9821.33$ and dual bound $-9821.483238323$.
-The matched 600~s baseline is unfinished, with incumbent $-9785.94$ and
-bound $-9954.45521767427$. Thus sim2000's completion is not consistent
-across these local runs and is not claimed for the final head. The clear
-SCIP completion gain is sim400; server measurement must resolve the larger
-model's variability.
-Discopt returns exactly checked original points, objectives $-2588.21$ and
-$-9820.97$, and corrected bounds about $-2588.210001001$ and
-$-9821.745437299$. The larger model's corrected gap is about
-$7.90\,10^{-5}$, within the requested $10^{-4}$. Local checks do not establish
-server timing claims.
-Activation at a 60~s screen is load-dependent on sim2000: an independent
-run spent about 57~s in native presolve, leaving too little caller time to finish construction and reporting \texttt{acted=0}. Measure its
-benefit at the 600~s profile; a never-acted 60~s screen does not establish
-structural refusal.
-The presolved certificate also depends on the seed. The independent seed-zero
-check pays $\Gamma_q\simeq0.046$ with negligible residual; seed shift 1 pays
-about $4.13$, including a $4.09$ residual. The aggregate-box redundancy
-test keeps both certificates: final NL presolve checks add 5701 rows on
-seed zero and 5758 on seed one. Both report \texttt{acted=1} and retain
-\texttt{presolving/maxrestarts=0} while the augmented model is active.
-These are admission checks, not completion claims. At 60~s,
-seed zero's augmented root LP can remain unfinished and show a worse dual
-bound than the base (about $-35929$ against $-10176$ in the review). Report
-this short-limit loss; sim2000 needs the 600~s step to assess progress.
+Discopt solves the lifted relaxation as a mixed-integer linear program in which
+the selections are the only integer variables, with side
+$\theta+\epsilon_-+\Gamma_q$; since its selections are rounded before the rows are
+checked, $e_i=0$ on $S$ and $\Delta=0$. The backend returns a point and a dual
+bound. Its selections are rounded to $r$, fixed coordinates are set to zero, and
+every original row is checked exactly at $r$.
 
-The carried SCIP legacy changes are only an applied-state query/reset used
-for pre-emption and a local header include; the legacy mathematical rows
-and checks are unchanged. The carrier's legacy default is off and both
-measurement arms explicitly enable it. Discopt adds an optional packed
-quadratic field and conditional checks, exports, pricing and checked-gap
-callbacks for deep plans. Legacy plans leave that field empty. Missing-
-incidence and duplicate-coordinate diagnostics in legacy are enabled only
-with the deep switch; deep's own recognizer always refuses those inputs.
-The legacy cutoff allowance retains its original arithmetic and evaluation
-order. Separate identity checks compare the deep-off implementation with
-main's legacy behavior on two legacy affected models. Repair's depth
-metadata initialization is an additional core fix; its linear repair model
-has no source quadratic for the legacy stage. Its off-path identity is
-checked separately. Main integration, including the solve-dispatch conflicts,
-is documented in \texttt{MERGE-NOTES.md} and is not part of this decision build.
+\begin{proposition}\label{pedigree-deep:return}
+For a point that Discopt's final check accepts, let $r'$ be the copy that the
+check evaluates: selections rounded to $0$ or $1$ and fixed coordinates set to
+zero. Suppose that every such $r'$ satisfies $r'^{\mathsf T}A_sr'\le\theta+\Gamma_q$
+and every copied affine row exactly. Suppose that the objective
+$c^{\mathsf T}x+c_0$, in normalized minimization units, has no terms on fixed
+coordinates and enters the lifted relaxation through
+an exact linear definition. Let $r$ pass the exact check, let $z(r)$ be its exact
+objective value, and let the backend's search prove that every point of the lifted
+relaxation has objective value at least $L$. Then $r$ is a feasible point of the
+stored model, and $L$ is a lower bound on the objective at the rounded selections
+of every accepted point.
+\end{proposition}
+\begin{proof}
+Feasibility of $r$ is the exact check. Let $x$ be accepted. The point $r'$
+satisfies \eqref{pedigree-deep:envelope} with itself as rounding and $e_i=0$, so
+by Theorem~\ref{pedigree-deep:extension} it extends to a point that satisfies the recurrence, the chords,
+the bounds and the budget; it satisfies the copied affine rows by assumption, and
+the objective definition gives it the value $c^{\mathsf T}r'+c_0$, because no
+objective term lies on a fixed coordinate. Hence $c^{\mathsf T}r'+c_0\ge L$.
+\end{proof}
+The two assumptions on accepted points are certified at admission
+(Appendix~\ref{app:pedigree-deep}): $\Gamma_q$ covers Discopt's row check, and
+each copied affine row has integer coefficients and side and a total acceptance
+drift below one, so it holds exactly at the rounded point.
 
-A relaxed MILP point that fails the original check is never returned or
-imported. It may expose missing tight cells: bounded pricing adds their
-chords to the same paid relaxation and starts a fresh cold MILP. There is
-no imported incumbent, cutoff or prior bound. A later final point that
-passes is eligible for the checked gap test. A full-envelope point that
-still fails causes ordinary fallback. No second primal-search model is
-built. A valid paid HiGHS bound from a failed check is a possible later
-progress feature; this revision discards it.
+The backend bound is taken as $L=\min\{\widehat L,\,z(r)-E_m-g\}$, where
+$\widehat L$ is the reported dual bound, $E_m$ bounds the difference between
+$z(r)$ and the reported objective, and $g$ is the cutoff allowance with which the
+backend prunes nodes; nodes pruned against the incumbent are proved only down to
+$z(r)-E_m-g$. All objective values are in normalized minimization units. The
+published bound transports $L$ from the rounded selections to the
+stored point, whose selections may lie up to $\iota$ from $0$ or $1$ and below $0$
+by up to $\beta$; here $\iota=\hat\iota(1+2^{-40})$ and
+$\beta=\hat\beta(1+2^{-40})+2^{-1074}$, where $\hat\iota$ and $\hat\beta$ are the
+exact values of the binary64 integrality and bound tolerances $10^{-5}$ and
+$10^{-6}$. With $\pi$ and $\nu$ the sums of the positive and of the absolute
+negative objective coefficients, $c_0$ the objective constant and
+$\Lambda=L-c_0$, the published bound is
+\begin{equation}\label{pedigree-deep:paid}
+ L_{\rm paid}=L-\iota\min\{\pi,\max(0,\Lambda+\nu)\}-\iota\nu
+ -\beta\pi-\gamma ,
+\end{equation}
+rounded down to binary64, where $\gamma$ bounds the error of evaluating the
+objective in binary64, including underflow. A positive cost $c$ satisfies $cx_i\ge(1-\iota)cr_i-\beta c$
+and a negative cost $cx_i\ge cr_i-\iota|c|$; minimizing the sum of these lower
+bounds subject to the objective at the rounded selections being at least $L$
+gives the first three terms.
 
-The committed exact tests cover scaling, permutation, descendant
-inbreeding, fixed and selectable ancestors, both perturbation signs, sparse
-zeros, failed parent proposals and rejecting fingerprint collisions.
-They enumerate binary selections and near-binary extension corners against
-the exact factor, one-sided perturbation, sparse recurrence and partial
-chord sets. The native test pins a gcd-scaled quota, signed aggregation
-aliases, weak continuous AND resultants, a natively accepted near-tolerance
-point, a covering check that stops early, non-greedy exact residual
-allocation, auxiliary-name collisions and refusal cleanup. A row-rescaling
-propagator regression reproduces an enlarged native acceptance envelope,
-then checks refusal with all parameters and the model unchanged.
-Typed-selector, missing-incidence and unknown-cleanup cases refuse explicitly.
-All 18 SCIP certificate-header refusal removals and all 55 discopt refusal
-removals fail their tests, including the independent exact-factor checks.
-Native Glover tests pin both allowance branches, inverse row-scaling units
-and accepted near-tolerance points. A stored incumbent refuses insertion
-without model or parameter changes. Copied stages remain inactive even
-with depth zero. The budget-redundancy tests pin equality, source scaling
-and outward rounding at a sub-ulp boundary; a redundant budget refuses
-before augmentation. A 24-coordinate dyadic pedigree with its checked
-quota scaled by $2^{-20}$ retains useful rows despite an allowance above
-the smallest innovation. Its LP maximum selection count falls from
-10.9439 to 6.0264 with 181 paid rows. The regression also checks actual
-insertion, restart disabling and restoration.
-
-Discopt tests pin snapping before constraints and objective evaluation,
-fixed-coordinate objective refusal, copied-affine integer margins,
-constant/objective cancellation refusal, exact original final points and
-corrected returned intervals. They distinguish a failed relaxed point from
-a passing final point, price valid missing cells, stop at the row ceiling,
-and test cold-round accounting, import-time availability, untouched refusal
-budgets and the full baseline frame fingerprint. A right-nested sum refuses
-before its pending stack exceeds the reservation, with traced staging
-allocation below 2~MiB and original arguments unchanged. Local integration checks
-cover the legacy eight, both new targets, deterministic baseline/off/on
-controls, the full corpus gate and the required repository and solver checks.
-The full discopt suite runs with both switches enabled. Server measurement
-and a decision remain subject to the code panel.
+Discopt returns the exactly feasible point $r$, built from the backend's final
+incumbent, with value $z(r)$ and bound $L_{\rm paid}$. The result is labelled
+optimal to the requested gap if Discopt's gap test accepts the pair, and feasible
+with a valid bound otherwise; this holds also when the backend stopped at a time
+or node limit. If $r$ violates the quadratic row, the rounded point exposes
+chords that are missing at $r$; they are added and a new, cold solve starts with
+the same side, without carrying a point, cutoff or bound. If no chord is
+missing, if another row fails, if no feasible incumbent or publishable pair
+results, or if the solve quota or deadline prevents a new solve after a failed
+check, the attempt is inconclusive and the ordinary solve runs; the last allowed
+solve, also one stopped at its time limit, can still return a checked pair.
+Discopt's final comparison of feature bounds with the incumbent of the whole
+solve can afterwards withdraw a bound that crosses that incumbent; the point is
+kept, and an optimal result then becomes feasible without a gap certificate.
