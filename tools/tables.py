@@ -58,7 +58,7 @@ MEANINGS = {
     "implementation": "another general MINLP or MIP solver already does it automatically; the topic adds it to SCIP "
                       "or Discopt and measures it.",
     "narrower-here": "the solver's baseline already has the capability in a narrower or weaker form.",
-    "other-solver": "another general MINLP or MIP solver has it; for closed-source solvers, by their public documentation.",
+    "other-solver": "another general MINLP or MIP solver has it; for closed-source solvers this rests on their public documentation.",
     "specialist": "only problem-specific or research code has it.",
     "none-found": "our search, on the date the chapter gives, found no implementation.",
 }
@@ -75,6 +75,7 @@ OUTCOME_GROUPS = ("On in all", "On in one", "Off", "Not merged")
 NEW_LAYOUT_SECTIONS = (("contribution", "Contribution"), ("priorwork", "Prior work"), ("method", "Method"),
                        ("implementation", "Implementation"))
 UNCLASSIFIED = "?"
+OTHER_TOPICS = "Other topics"  # the Part and the count-table row of topics without a mechanism
 
 
 class Raw(str):
@@ -466,7 +467,7 @@ def glance_box(topic, topic_meta, outcomes):
     c = topic_meta.get("classification") or {}
     contribution = classified(topic_meta, "contribution", CONTRIBUTIONS)
     if c.get("elementary"):
-        contribution += ", elementary"
+        contribution += " (elementary)"
     if c.get("contribution_secondary"):
         contribution += "".join("; also " + CONTRIBUTIONS[v].lower() for v in c["contribution_secondary"])
     mechanism = classified(topic_meta, "mechanism", MECHANISMS)
@@ -579,7 +580,7 @@ def chapter_order(metas, outcomes, legacy):
     parts = [(title, topics) for title, topics in parts if topics]
     rest = [t for t in legacy if mechanism[t] is None] + sorted((t for t in metas if mechanism[t] is None and t not in legacy), key=key)
     if rest:
-        parts.append(("Other topics" if parts else "Topics", rest))
+        parts.append((OTHER_TOPICS if parts else "Topics", rest))
     return parts
 
 
@@ -609,7 +610,7 @@ def topic_summary(parts, metas, outcomes):
     text = "\\raggedright\\arraybackslash\\hspace{0pt}"  # \hspace{0pt} lets TeX hyphenate a cell's first word
     spec = (f"@{{}}>{{{text}\\hsize=0.8\\hsize}}X>{{{text}\\hsize=1.05\\hsize}}X>{{{text}\\hsize=1.15\\hsize}}X"
             "lllr@{}")
-    overview = ("{\\footnotesize\\setlength{\\tabcolsep}{3pt}\n"
+    overview = ("{\\footnotesize\\setlength{\\tabcolsep}{4.5pt}\n"
                 f"\\begin{{xltabular}}{{\\textwidth}}{{{spec}}}\n\\toprule\n{' & '.join(columns)} \\\\\n\\midrule\n"
                 "\\endhead\n" + "\n".join(lines) + "\n\\bottomrule\n\\end{xltabular}}\n")
 
@@ -624,7 +625,8 @@ def topic_summary(parts, metas, outcomes):
                                      for heading, items in legend)
               + "}\n")
     order = [*MECHANISMS.values(), UNCLASSIFIED]
-    count_rows = [[name] + counts[name] + [sum(counts[name])] for name in order if name in counts]
+    count_rows = [[OTHER_TOPICS if name == UNCLASSIFIED else name] + counts[name] + [sum(counts[name])]
+                  for name in order if name in counts]
     count_rows.append(["All topics"] + [sum(c[i] for c in counts.values()) for i in range(len(OUTCOME_GROUPS))] + [total])
     return ("\\section{Topics}\n\\label{sec:summary-topics}\n"
             "The first table classifies each topic as Section~\\ref{sec:classification} defines, with one block of rows "
@@ -635,12 +637,11 @@ def topic_summary(parts, metas, outcomes):
             "The columns SCIP and Discopt give the current outcome in each solver, and Ch.\\ the chapter. "
             "The box at the head of each chapter also gives the recognized structure and the stage of the solve. "
             "A question mark marks a field not yet classified, \\emph{no decision} a solver not yet decided, "
-            "and a dash a solver the topic does not declare. "
+            "and a dash a solver the topic does not declare. The chapters follow the same order within each Part.\n\n\\medskip\n" + legend + "\\medskip\n" + overview + "\n\\medskip\n"
             "The second table counts the topics by primary mechanism and outcome. A topic is \\emph{on in all} when "
             "it declares at least one solver and is on in each, and \\emph{on in one} when it is on in one of two. It is "
             "\\emph{off} when it is on in no solver and off in at least one. The remaining topics count as \\emph{not merged}: "
-            "those not merged, those that failed a correctness check and those not yet decided. The chapters follow the same order within "
-            "each Part.\n\n\\medskip\n" + legend + "\\medskip\n" + overview + "\n"
+            "those not merged, those that failed a correctness check and those not yet decided.\n\n\\medskip\n"
             + table(["Mechanism"] + list(OUTCOME_GROUPS) + ["Total"], count_rows, "l" + "r" * (len(OUTCOME_GROUPS) + 1)))
 
 

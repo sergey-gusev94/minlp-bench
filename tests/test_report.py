@@ -176,7 +176,7 @@ class ChapterTest(ReportCase):
         self.assertIn("legacy & ? & ? & ? & no decision & -- &", summary)
         self.assertIn(r"\textit{Nobody we found}: our search", summary)
         self.assertIn("Reformulation & 1 & 0 & 0 & 0 & 1", summary)
-        self.assertIn("? & 0 & 0 & 0 & 3 & 3", summary)
+        self.assertIn("Other topics & 0 & 0 & 0 & 3 & 3", summary)
         self.assertIn("All topics & 1 & 0 & 0 & 3 & 4", summary)
 
 
