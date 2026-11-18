@@ -45,27 +45,48 @@ full gate and its measured cost. Both solvers declare protocol class C, because
 recognition and certification can take seconds.
 
 \paragraph{SCIP.}
-The original rows are captured when the problem is created. A presolver that runs
-once, in the fast presolving stage with priority $10^7$, then tightens the global upper
-bound of the transformed $\lambda_T$ variable. It requires that the map from the original to the
+The original rows are captured when the problem is created. A presolver that runs once, in
+the fast presolving stage with priority $10^7$, then tightens the global upper bound of
+the transformed $\lambda_T$ variable. It requires that the map from the original to the
 transformed objective variable has unit scale and zero offset, and it refuses unknown
-maps. It publishes no local dual bound during presolve. If presolve is interrupted, the
-tightened variable bound remains, but a finite objective bound may not be reported
-before the search starts. A certificate below the current lower bound of $\lambda_T$
-is skipped instead of being used to infer infeasibility. SCIP's LP solver proposes the
-weights, within the counted limits and without a time slice of its own. Sub-SCIPs of heuristics skip recognition. SCIP checks an estimate of 128~MiB
-of memory, scaled by the number of terms, against its memory limit before capture; an
-allocation failure also causes a refusal.
+maps, and it publishes no local dual bound during presolve. Before it tightens the bound,
+it compares the cap $U$ exactly with the value of $\lambda_T$ in every stored solution and
+refuses if any value exceeds $U$ or is not finite. From the start of the branch-and-bound search it
+checks every solution that SCIP stores: a solution submitted in the original space, which SCIP
+does not check against the tightened bound, is compared with $U$ exactly. A solution in
+the transformed space can exceed $U$ by the band that SCIP's relative bound check accepts,
+$\tau_{\rm feas}\max\{1,|U|\}/(1-\tau_{\rm feas})$ for the feasibility tolerance
+$\tau_{\rm feas}$ (Lemma~\ref{numerical-safety:lem-relative}), and it is flagged only
+beyond twice this band. A transformed-space solution between one and two bands above $U$
+is therefore not reported, a departure from the incumbent guard of
+Section~\ref{sec:numerical-safety-guard}. A flagged solution is reported as a contract
+failure, and the solve stops with an error. If presolve is interrupted, the tightened
+variable bound remains, but a finite objective bound may not be reported before the search
+starts. A certificate below the current lower bound of $\lambda_T$ is skipped instead of
+being used to infer infeasibility. SCIP's LP solver proposes the weights, within the
+counted limits and without a time slice of its own. Sub-SCIPs of heuristics skip
+recognition. SCIP checks an estimate of 128~MiB of memory, scaled by the number of terms,
+against its memory limit before capture; an allocation failure also causes a refusal.
 
 \paragraph{Discopt.}
 The method runs at the start of the solve and tightens a copy of the model. It requires
-that the objective evaluates exactly to $-\lambda_T$ in binary64, not only after
-algebraic cancellation (Appendix~\ref{app:nuclear-root-bounds}). User callbacks, warm
-starts and decomposition objects cause a refusal. HiGHS proposes the weights, within a
-one-second time slice that deterministic mode removes; if a proposal fails, an already
-certified candidate is kept. Discopt keeps the proved objective bound $-U$ for the
-whole solve: if the solve stops on a budget or without a certified result, it still
-reports this bound, and only a finite bound marked valid replaces it. No incumbent, gap
-or optimality is inferred from it; without an incumbent, the objective and the gap stay
-unreported. If the copy cannot be allocated, the model is unchanged and only the
-certified bound is kept.
+that the objective evaluates exactly to $-\lambda_T$ in binary64, not only after algebraic
+cancellation (Appendix~\ref{app:nuclear-root-bounds}). User callbacks, warm starts and
+decomposition objects cause a refusal. Before it tightens the copy or publishes the bound,
+it prices the caller's starting point and the solution of the model's previous solve, if
+the model has not changed since, both as given and with integer variables rounded; if one
+of them has objective value below $-U$, or cannot be priced, the attempt refuses. HiGHS
+proposes the weights, within a one-second time slice that deterministic mode removes; if a
+proposal fails, an already certified candidate is kept. Discopt keeps the proved objective
+bound $-U$ for the whole solve: if the solve stops on a budget or without a certified
+result, it still reports this bound, and only a finite bound marked valid replaces it. No
+incumbent, gap or optimality is inferred from this bound; without an incumbent, the
+objective and the gap stay unreported. If the copy cannot be allocated, the model is
+unchanged and only the certified bound is kept. Because the solve can still merge a
+fallback point, or repair or reprice its incumbent, after the feature has published,
+Discopt checks the bound again once the solve has assembled its result. It compares the
+bound $-U$ exactly with the final incumbent's value, priced by the original-model verifier
+or, if the point fails that check, taken from the reported objective. If the incumbent
+lies below the bound, every published or root bound that crosses it is withdrawn; if
+the published bound is withdrawn, an optimal status becomes feasible; and the solver
+statistics name the feature.
