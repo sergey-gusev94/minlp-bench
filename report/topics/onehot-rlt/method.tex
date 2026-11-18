@@ -1,58 +1,48 @@
-\section{What the method does and why it should help}
-
-Separate linearizations of binary products do not enforce the relations between
-products crossing an at-most-one row. This method adds those relations over trusted
-represented products. SCIP uses its ordinary pairwise AND products and leaves
-compact factors intact. It treats a product of two incompatible choices
-as zero even when no product variable was created. This matters in assignment
-models, where row and column choices can prove many products zero.
-
-The method is a targeted implementation of level-one reformulation--linearization
-(RLT), not a new hierarchy. It leaves original constraints and the objective in
-place. It neither constructs an incumbent nor declares optimality. Its purpose is
-to strengthen a weak relaxation without completing a dense matrix of missing
-products. Separation and bounds on added rows limit the extra LP work. A structural
-test excludes one-hot objectives for which even the full RLT relaxation has a
-zero-cost fractional solution.
-
-\section{Mathematics}
+Throughout, $x_i\in\{0,1\}$ are binary variables of a model that may contain other
+variables, rows and an arbitrary objective. A \emph{set row} with support $G$ is a packing
+row $\sum_{k\in G}x_k\le1$ or a partition row $\sum_{k\in G}x_k=1$; its support is
+nonempty and has no repeated variable. A \emph{product column} is an existing variable
+$y_{kj}$ that the model defines as $x_kx_j$ and that the relaxation bounds by the McCormick
+inequalities
+\[
+ 0\le y_{kj}\le x_k,\qquad y_{kj}\le x_j,\qquad y_{kj}\ge x_k+x_j-1 .
+\]
+For a small example, let $a_1+a_2+a_3=1$ assign one of three colors to node $a$, and let
+$b_1$ be the choice of color~1 for a neighbour $b$. If the model has product columns for
+$a_1b_1$ and $a_2b_1$ only, the McCormick inequalities allow $y_{a_1b_1}=y_{a_2b_1}=0.5$
+with $a_1=a_2=b_1=0.5$, so the two products sum to more than $b_1$ although at most one of
+them can be one. Multiplying the partition row by $b_1$ gives
+$y_{a_1b_1}+y_{a_2b_1}+a_3b_1=b_1$, which excludes this point once the missing product
+$a_3b_1$ is projected out.
 
 \subsection{Rows, products and incompatibilities}
 
-Let $x_i\in\{0,1\}$. A recognized global set row has support $G$ and says
-$\sum_{k\in G}x_k\le1$ (packing) or $\sum_{k\in G}x_k=1$ (partition).
-The support is nonempty and has no repeated variable. For $j\notin G$, partition
-$G$ into three disjoint sets:
+Fix a set row with support $G$ and an outside variable $x_j$, $j\notin G$. Partition $G$
+into three disjoint sets:
 \begin{itemize}
-\item $Z$: choices incompatible with $x_j=1$, proved by another global packing,
-partition or clique constraint;
-\item $K$: remaining choices with a trusted existing product $y_{kj}=x_kx_j$;
+\item $Z$: choices incompatible with $x_j=1$, because another set row contains both $x_k$
+and $x_j$;
+\item $K$: the remaining choices that have a product column $y_{kj}$;
 \item $U$: the remaining choices, whose product is missing.
 \end{itemize}
-Incompatibility takes precedence over the existence of a product column. Its
-product is zero. The base relaxation contains $0\le x\le1$, the set rows,
-$x_k+x_j\le1$ for $k\in Z$, and, for each retained product,
-\[
- 0\le y_{kj}\le x_k,\quad y_{kj}\le x_j,\quad
- y_{kj}\ge x_k+x_j-1.
-\]
-These inequalities are called the McCormick bounds here. No sign restriction on
-objective coefficients or on other constraints is needed.
-If a product column exists for a member of $Z$, the comparison relaxation fixes
-that column to zero and omits it from $S$ and $T$ below. McCormick bounds alone
-would allow a positive value there. Native implementations retain the column's
-original uses and either prove the fixing in the active model or supply a
-tolerance-safe zero upper row within their output budget.
+Incompatibility takes precedence over the existence of a product column: such a product
+is zero. The base relaxation contains $0\le x\le1$, the set rows, $x_k+x_j\le1$ for
+$k\in Z$, and the McCormick inequalities of every retained product. No sign restriction
+on objective coefficients or on other constraints is needed. If a product column exists
+for a member of $Z$, the comparison relaxation fixes that column to zero and omits it from
+$S$ and $T$ below; McCormick inequalities alone would allow a positive value there. The
+implementations keep the column's original uses and add an upper row that bounds it by
+zero, relaxed by the tolerance allowance.
 
 Write $H=K\cup Z$ and $S=\sum_{k\in K}y_{kj}$. The targeted rows are
 \begin{align}
  S&\le x_j,\label{onehot-rlt:upper}\\
  S&\ge x_j+\sum_{k\in H}x_k-1.\label{onehot-rlt:lower}
 \end{align}
-They are valid for both packing and partition rows. If $G$ is a partition and
-$U=\varnothing$, use $S=x_j$. Completeness alone does not give an equality for a
-packing row. An isolated known product without incompatible choices gives only
-the usual McCormick inequalities and need not be added again.
+They are valid for packing and partition rows. If $G$ is a partition and
+$U=\varnothing$, the rows are replaced by $S=x_j$. Completeness alone does not give an
+equality for a packing row. A single known product without incompatible choices gives only
+the McCormick inequalities, so the rows are used only when $|H|\ge2$ and $K\ne\varnothing$.
 
 \begin{proposition}[Validity]\label{onehot-rlt:valid}
 Every feasible integer point, lifted with its actual products, satisfies
@@ -65,23 +55,26 @@ $x_Z=0$, and $S=\sum_Kx_k\le1$; the lower inequality holds at equality. For a
 complete partition, $x_j=1$ also forces its selected member into $K$, giving $S=1$.
 \end{proof}
 
-\subsection{Exactly what projection preserves}
+\subsection{What the projection preserves}
 
-For the missing products introduce $w_k=x_kx_j$, $k\in U$, with McCormick bounds.
-Put $t=x_j$, $q=\sum_Gx_k$, $T=S+\sum_Uw_k$. The full lifted row for a packing is
+The rows \eqref{onehot-rlt:upper}--\eqref{onehot-rlt:lower} are the level-one RLT
+products of the set row with $x_j$ and $1-x_j$, after the missing products have been
+eliminated. For the missing products introduce $w_k=x_kx_j$, $k\in U$, with McCormick
+inequalities. Put $t=x_j$, $q=\sum_Gx_k$ and $T=S+\sum_Uw_k$. The full lifted row of a
+packing row is
 \begin{equation}\label{onehot-rlt:full}
  q+t-1\le T\le t.
 \end{equation}
-The two sides follow from $(1-q)(1-t)\ge0$ and $(1-q)t\ge0$ respectively.
-For a partition $q=1$, this is $T=t$. Merely adding $T\le t$ to a packing
-is a weaker system and is not the full row in the following claim.
+The two sides follow from $(1-q)(1-t)\ge0$ and $(1-q)t\ge0$ respectively. For a
+partition, $q=1$ and the row is $T=t$. The packing row multiplied by $x_j$ alone gives only
+$T\le t$, which is weaker than \eqref{onehot-rlt:full}.
 
 \begin{theorem}[Projection of one lifted row]\label{onehot-rlt:projection}
-With the stated base relaxation, projecting the missing products from
-\eqref{onehot-rlt:full} and their McCormick bounds gives exactly
-\eqref{onehot-rlt:upper}--\eqref{onehot-rlt:lower}. For several lifted rows the
-same statement holds if each missing unordered product occurs in only one
-row--multiplier pair and has no other use, apart from its own bounds.
+Over the base relaxation, projecting the missing products out of
+\eqref{onehot-rlt:full} and their McCormick inequalities gives exactly
+\eqref{onehot-rlt:upper}--\eqref{onehot-rlt:lower}. For several lifted rows the same
+holds if each missing unordered product occurs in only one row--multiplier pair and has no
+other use apart from its own bounds.
 \end{theorem}
 \begin{proof}
 Necessity follows from $w_k\ge0$, $w_k\le x_k$, $q=\sum_Hx_k+\sum_Ux_k$,
@@ -90,9 +83,9 @@ and \eqref{onehot-rlt:full}. For sufficiency, define
  A=\sum_Hx_k,\quad B=\sum_Ux_k,\quad
  l=\sum_U\max(0,x_k+t-1),\quad u=\sum_U\min(x_k,t).
 \]
-All sums of feasible missing products form the interval $[l,u]$ because their
+The sums of feasible missing products form the interval $[l,u]$, because their
 individual bounds are intervals. It suffices to show that this interval meets
-$[q+t-1-S,t-S]$. Both intervals are internally ordered, since $q\le1$.
+$[q+t-1-S,t-S]$. Both intervals are nonempty, since $q\le1$.
 If no term in $l$ is positive, $l=0\le t-S$. Otherwise let $D$ be the nonempty
 set of positive terms. Then
 \[
@@ -102,554 +95,130 @@ using $A+B\le1$ and $S\le\sum_Kx_k\le A$.
 If every $x_k\le t$ on $U$, then $u=B$, and
 $u\ge q+t-1-S$ is exactly the targeted lower inequality. If some $x_k>t$,
 then $u\ge t\ge q+t-1-S$. These arguments also cover $U=\varnothing$.
-Thus the intervals meet and missing products can be chosen within their bounds.
+Thus the intervals meet, and the missing products can be chosen within their bounds.
 Independent missing products allow these choices for every pair simultaneously.
 \end{proof}
 
-Independence is necessary for this general assertion. For partitions
+Independence is necessary for the statement about several rows. For partitions
 $a_1+a_2=b_1+b_2=1$, take
 \[
  (a_1,a_2)=(0.7,0.3),\qquad(b_1,b_2)=(0.4,0.6),\qquad
  y_{a_1b_2}=0.3,\quad y_{a_2b_1}=0.1.
 \]
-All targeted rows and retained McCormick bounds hold. In a full completion,
+All targeted rows and retained McCormick inequalities hold. In a full completion,
 $y_{a_1b_1}$ must equal $0.7-0.3=0.4$ from one marginal and
-$0.4-0.1=0.3$ from the other, which is impossible. Therefore an observed equality
-of two LP bounds is not a general equality of relaxations.
-In ordinary one-hot models a missing crossing pair usually occurs in the
-row--multiplier systems of both endpoints. The independence premise then fails:
-the theorem supplies an exact projection for each row separately, and the
-intersection of these projections is a valid, possibly strictly weaker relaxation
-of the shared full lift. No simultaneous completion is promised for the targets.
+$0.4-0.1=0.3$ from the other, which is impossible. Equal LP bounds of the two systems
+on one instance therefore do not imply that the relaxations are equal. In one-hot models a
+missing crossing product usually occurs in the row--multiplier systems of both of its
+endpoints, so the independence premise fails. The theorem then gives an exact projection
+for each row separately, and the intersection of these projections is a valid, and possibly
+strictly weaker, relaxation than the projection of the joint lift.
 
 \subsection{Separation and work}
 
-Store a sparse map from an unordered variable pair to its product and an inverted
-index from a choice to its set rows. Each represented product $(k,j)$ proposes
-only rows containing exactly one endpoint. Deduplicate these row--multiplier
-pairs. Require at least one nonzero represented product; rows involving only
-zero and missing products are outside this feature's candidate set.
+Index the products by unordered variable pair and the set rows by member. Each product
+$(k,j)$ proposes the rows that contain exactly one of its endpoints, with the other endpoint
+as multiplier; duplicate row--multiplier pairs are merged. A pair is a candidate only if it
+has at least one product column; rows whose crossing products are all zero or missing are
+not candidates.
 
-At a point satisfying the base relaxation, the upper violation is $S-t$, and the
-lower violation is
+At a point that satisfies the base relaxation, the violation of
+\eqref{onehot-rlt:upper} is $S-t$, and the violation of \eqref{onehot-rlt:lower} is
 \[
  t+\sum_Zx_k-1+\sum_K(x_k-y_{kj}).
 \]
-Both are evaluated in one pass. The full known set maximizes violation among its
-subsets because $y_{kj}\ge0$ and $x_k-y_{kj}\ge0$. Thus this separates the entire
-subset family under the base bounds. At a point with envelope residuals, selecting
-only positive contributions separately on each side gives a valid subset row;
-alternatively use the canonical full row and native violation checks. Never change
-coefficients by clipping product values.
+Both are evaluated in one pass. Among the rows obtained from subsets of $H$, the full set
+has the largest violation, because $y_{kj}\ge0$ and $x_k-y_{kj}\ge0$, so the full rows
+separate the whole family of subset rows under the base bounds. Coefficients are never
+changed to clip product values.
 
-Let $I$ be the number of choice--row incidences, $D$ the number of products,
-$R$ the number of candidate pairs and $V=\sum_{(G,j)}|G|$. Product indexing and
-candidate construction cost $O(I+D+\sum_{(k,j)}(\deg_G(k)+\deg_G(j)))$ expected
-hash operations. Classification and each full separation scan cost $O(V)$
-bounded incompatibility and product lookups; clique-index construction and lookups
-also consume the work budget. Enumerating every absent pair or every pair in a
-clique is unnecessary. A canonical cut has at most $2|G|+1$ nonzeros before
-aggregation. Candidate and scan caps are enforced before making a partial index
-visible.
+Let $I$ be the number of choice--row incidences, $D$ the number of products, $R$ the
+number of candidate pairs and $V=\sum_{(G,j)}|G|$. Indexing and candidate construction cost
+$O(I+D+\sum_{(k,j)}(\deg(k)+\deg(j)))$ expected hash operations, where $\deg$ counts
+set rows. Classification and each separation scan cost $O(V)$ incompatibility and
+product lookups. No absent pair is enumerated. A row has at most $2|G|+1$ nonzeros before
+duplicate coefficients are merged.
 
 \subsection{A structural test for no objective improvement}
 
-Here the full set-row RLT relaxation has a column for every unordered binary
-product, binary diagonals $y_{ii}=x_i$, all McCormick bounds, and every source
-set row multiplied by each binary variable and its complement. A partition
-gives equality, and a packing gives both sides of
-\eqref{onehot-rlt:full}. There are no row-times-row products or higher moments.
+Some one-hot models gain nothing from any set-row RLT. Here the \emph{full set-row RLT
+relaxation} has a column for every unordered product of binary variables, diagonals
+$y_{ii}=x_i$, all McCormick inequalities, and every set row multiplied by each binary
+variable and by its complement. A partition gives an equality and a packing row gives
+both sides of \eqref{onehot-rlt:full}. There are no products of two rows and no higher
+moments.
 
 \begin{proposition}[Zero-cost fractional witness]\label{onehot-rlt:zero}
-Suppose the entire model consists of disjoint partitions of one common size
-$r\ge2$, ordinary binary bounds, and a minimized objective with no constant or
-unary terms. Within-group products vanish; every cross-group coefficient is
-nonnegative. Treat absent coefficients as zero. If each interacting $r\times r$
-cost block has a perfect matching of zero entries, the full set-row RLT relaxation
-and the targeted relaxation have optimal value zero, for every choice of the
-nonnegative coefficients on the other entries.
+Suppose the model consists only of disjoint partition rows of one common size $r\ge2$,
+binary bounds, and a minimized objective with no constant or unary terms. Products
+within a group vanish, and every coefficient of a product across two groups is
+nonnegative; absent coefficients are zero. If each interacting $r\times r$ cost block has
+a perfect matching of zero entries, the full set-row RLT relaxation and the targeted
+relaxation have optimal value zero, for every choice of the nonnegative coefficients on
+the other entries.
 \end{proposition}
 \begin{proof}
 Set $x_{ga}=1/r$. In each interacting block choose a zero-cost perfect matching
-and set its entries to $1/r$, all other entries to zero. Complete every other
-block with any permutation matching, and within-group products with zero.
+and set its entries to $1/r$ and all other entries to zero. Complete every other
+block with any permutation matching, and set products within a group to zero.
 Every block has both marginals $1/r$, so every partition RLT row holds. The
 McCormick lower bound $2/r-1$ is nonpositive. Every source row holds, the objective
 is zero, and the nonnegative objective cannot be smaller.
 \end{proof}
 
+The point of the proof is a relaxation witness, not an integer solution. Nonnegative
+penalties on equal labels (Potts models) are a special case, because a derangement is a
+zero-cost perfect matching of every block whatever its weights. The matchings are chosen
+independently for each block, so no globally consistent labelling is needed. Negative
+penalties, unary costs, unequal group sizes, fixed labels, overlapping groups or further
+constraints do not satisfy the hypotheses, and in particular one-hot rows alone do not.
 
-Nonnegative equal-label Potts penalties are a special case: a derangement is a
-zero-cost perfect matching for every block, whatever its weights. Matchings are
-independent across blocks; no globally consistent assignment of labels is needed.
-This is a relaxation witness, not an integer solution. Negative Potts weights,
-label-dependent unary costs, unequal group sizes, fixed labels, overlapping groups,
-or additional constraints do not pass this test automatically. In particular it
-does not exclude assignment models merely because their constraints are one-hot.
-The proposed gate checks the whole model and zero-entry matchings within its
-budget; a failed or incomplete check proves nothing and cannot justify a
-zero-bound claim. A cheap coefficient/support test for pure Potts blocks can
-precede matching. Refusal of this feature leaves existing reductions unchanged.
-The zero value concerns this RLT relaxation by itself. Other valid cuts can remove
-its fractional witness and interact with RLT; the exclusion is a conservative
-cost policy, not a proof that every possible combined separator is useless.
+For unequal group sizes $r_g\ge2$, the same proof works if every interacting block has a
+zero-cost transport with uniform marginals $1/r_g$ and $1/r_h$. This is tested by an
+integer maximum flow: each left label has supply $r_h$, each right label has demand $r_g$,
+and flow is allowed only on zero-cost entries. A flow of value $r_gr_h$, divided by
+$r_gr_h$, is the required transport. Its entries are at most either marginal, and
+$1/r_g+1/r_h\le1$ gives the McCormick lower bounds. When this uniform witness does not
+exist, the test makes no statement; nonuniform witnesses are not searched for. For an
+objective written through a free carrier variable, the test applies only after the
+objective row is proved to define the carrier and the witness is shown to admit a carrier
+value. Other rows or bounds are never discarded to pass the test.
 
-For unequal group sizes $r_g\ge2$, the same proof works if every block has a
-zero-cost transport with uniform marginals $1/r_g$ and $1/r_h$. Test this by
-integer max-flow: give each left label supply $r_h$, each right label demand
-$r_g$, and allow flow only on zero-cost entries. A flow of $r_gr_h$, divided by
-$r_gr_h$, is the required transport. Transport entries are at most either
-marginal, and $1/r_g+1/r_h\le1$ proves the McCormick lower bounds. This bounded
-extension is included: it avoids assuming equal domains when the source does
-not have them. It does not assert zero value when this particular uniform
-witness is unavailable. Nonuniform witness discovery is deferred.
-For an objective represented by a free carrier, apply the test only after
-proving the defining objective-row equivalence and verifying that the zero-cost
-witness has an admissible carrier value. Other rows or bounds must not be
-silently discarded to obtain this exclusion.
+Both implementations refuse a model that passes this test. A failed or incomplete test
+proves nothing and does not establish a bound of zero. The zero value concerns the RLT
+relaxation alone: other valid cuts can remove the witness and interact with RLT, so the
+refusal is a cost policy.
 
-\subsection{Numerical contract}
+\subsection{Rows that cover accepted points}
+\label{onehot-rlt:sec-accepted}
 
-The equalities above concern exact integral points. Recognition must establish
-the structure of the stored model, not round nearby coefficients to fit it. A
-native global setppc or clique is trusted according to its solver semantics.
-An ordinary linear row is admitted only if its nonzero coefficients are exactly
-one common nonzero value and its finite side, after accounting for the constant,
-is exactly that value. Reverse signs when needed. A partition needs both sides.
-Use exact arithmetic on stored binary64 values for these comparisons. In an
-original-row recognizer, also require that a rounded binary assignment selecting
-two choices violates the source row beyond the solver's actual feasibility
-tolerance, including the movement allowed by integrality tolerances. Otherwise
-refuse that row. For a partition, also require this protection for selecting no
-choice. Tiny common coefficients are not automatically safe.
+The results above concern exact integer points. The added rows must also hold at every
+point that the solver accepts (Section~\ref{sec:numerical-safety}), so each premise is
+relaxed by its allowance and the rows are relaxed outward.
 
-Every source-row test has three outcomes: satisfied exactly, it may be used;
-violated beyond the solver's feasibility tolerance, it may be rejected; between
-these outcomes, refuse the attempt and publish no change. Incompatibilities must
-be global and proved in the same scope. Local cliques and local bounds cannot
-produce global cuts. A complemented literal needs its full affine identity;
-the initial set-row recognizer admits positive literals only. Product identities
-come from constraint-handler semantics or the relaxation builder's product
-registry, never from variable names or similar-looking rows. Fixed or aggregated
-variables require exact native affine substitution; refuse an unsupported map.
+A set row is used as a premise only if Lemma~\ref{numerical-safety:lem-rounding} applies
+to it: rounding an accepted point gives a binary point that selects at most one member
+(packing) or exactly one member (partition). The lemma is applied to the stored row with
+one common nonzero coefficient and a side equal to that coefficient, with signs reversed
+if needed; coefficients are compared exactly and never rounded to fit. A row whose rounded
+count is not protected is refused, however small its coefficients. Incompatibilities come
+only from such rows, so they are global and hold at the rounded point. Product identities
+come from the semantics of the solver's product constraints or from the relaxation's
+product registry, never from variable names or from rows that only look like a product
+definition.
 
-The feature does not remove source rows, product definitions or objective checks
-to obtain a gain. Native presolve may remove a premise; only the current proofs
-specified below may then be used. To protect
-points accepted near integer coordinates, let $b$ be their integral witness,
-$|x_i-b_i|\le\eta_i$, and let $e_{kj}$ bound
-$|y_{kj}-b_kb_j|$ under the native product handler's acceptance tolerances.
-For example, a bound $|y_{kj}-x_kx_j|\le\delta_{kj}$ on $[0,1]^2$ gives
-$e_{kj}=\delta_{kj}+\eta_k+\eta_j$. If acceptance allows coordinates outside
-the box, use its tolerance enlargement and, in particular, include the additional
-$\eta_k\eta_j$ term in this product error estimate. Safe outward relaxations of
-the upper and lower sides have respective margins
+Let $b$ be the integral point obtained by rounding an accepted point $x$, with
+$|x_i-b_i|\le\eta_i$, and let $e_{kj}$ bound $|y_{kj}-b_kb_j|$ under the acceptance tests of
+the product constraint. For example, a bound $|y_{kj}-x_kx_j|\le\delta_{kj}$ on $[0,1]^2$
+gives $e_{kj}=\delta_{kj}+\eta_k+\eta_j$; if acceptance allows coordinates outside the box,
+the estimate gains the term $\eta_k\eta_j$. Evaluating the valid row at $(b,bb)$ and
+bounding the movement of each coordinate shows that the rows relaxed by
 \[
  \rho_U=\eta_j+\sum_K e_{kj},\qquad
- \rho_L=\eta_j+\sum_H\eta_k+\sum_K e_{kj}.
+ \rho_L=\eta_j+\sum_H\eta_k+\sum_K e_{kj}
 \]
-Both $\rho_L$ and the complete-partition equality margin require the rounded
-witness to satisfy every incompatibility used for $Z$. For the equality, the
-witness must also satisfy the partition; both sides then use $\rho_U$.
-Ordinary linear incompatibility rows require the same protected rounded-count
-test as ordinary set rows. These formulas follow by evaluating the valid
-row at $(b,bb)$ and bounding every coordinate's movement. The implementation must
-use each handler's actual acceptance contract, with row scaling, to enclose these
-errors; it must refuse if no finite reliable margin can be obtained. A roundoff
-enclosure for affine aggregation is added outward. Emit violated sides through
-native row APIs only after native efficacy checks using these weakened sides.
-Exact unit coefficients alone do not eliminate summation error or tolerance risk.
-
-No new primal cutoff or claimed exact dual is derived from a numerical LP
-objective. For prototype minimization LPs with rows $l\le Az\le u$ and finite
-variable box $L\le z\le U$, any row-multiplier proposal $\pi$ gives the certificate
-\[
- c_0+\sum_i\pi_i b_i+\sum_j\min\{r_jL_j,r_jU_j\},\qquad
- r=c-A^{\mathsf T}\pi,
-\]
-where $b_i=l_i$ for $\pi_i\ge0$ and $b_i=u_i$ otherwise. Unsupported infinite
-sides force the corresponding multiplier to zero; a nonzero residual on an
-unbounded column refuses the certificate. The proof is $\pi^{\mathsf T}Az\ge
-\pi^{\mathsf T}b$ followed by a box minimum. Exact dyadic arithmetic and rounding
-the final lower bound downward make this independent of LP stationarity residuals.
-This certificate is exact for the floating-point LP supplied to it. A builder
-that has already rounded coefficient sums or shifted sides has not thereby
-certified the unrounded source model: it must independently compare exact source
-assembly or subtract a proved assembly-error allowance. Such a comparison was
-checked for the cited color, qap and retained mbtd models; qap has integer data
-and no source constants. The qap integer lower bound from the complete LP is
-mathematical headroom, not a prediction for a capped native SCIP run.
-
-\section{Implementation}
-
-\subsection{Common gate and scope}
-
-Both implementations add rows over existing product columns. Each has unfinished
-targets and the rows strengthen verified source relaxations. The class is G:
-all detection and separation have deterministic work budgets. SCIP enables the
-extension by default; Discopt keeps it off. Each off path reads only the switch.
-The affected set consists of models with a certified global packing or partition row crossing a trusted binary
-product, with at least one candidate side not already a single-product envelope,
-which pass the work and growth budgets and do not pass the zero-witness test.
-It does not depend on instance identifiers, cost magnitudes or baseline outcomes.
-SCIP admission is based on a captured source set row and crossing product, or
-their original native AND/set equivalents, before presolve changes their form.
-Additional native clique rows may be used only inside an already admitted model.
-Discovering a clique later must not silently admit a new model outside the
-declared source class. This restriction makes the source-based affected-set
-definition auditable while still using presolve's stronger incompatibilities.
-Native presolve can reduce the set of usable products; actual activation is
-reported separately. The independent census over all 1609 source models finds
-74 crossing models. The affected lists use the implemented frontend gates,
-including product and work limits, rather than copying this source class.
-SCIP admits 13 models. Its read-only source gate scans all 1038 nonlinear,
-discrete NL candidates, of which 1037 are readable; the remaining model hits a
-baseline reader limitation. The pre-review Discopt frontend inspection covered the same 1038 candidates:
-1020 refusals, 14 admissions and four unresolved preparation or memory cases,
-after resolving six SOS-inspector errors through the actual solve path. Its
-affected list contains the fourteen observed admissions; those four cases remain
-unknown rather than being counted as gate refusals. The declared-source revision
-reconfirms thirteen of these candidates through the actual solve path; mbtd
-does not reach its emitter within the bounded refresh and stays in the list.
-The independent 1609-model mathematical census is complete.
-The frontend lists differ because ordinary preparation exposes different
-products and exact set rows. In particular Discopt's factorable preparation
-creates binary auxiliaries that make wager eligible. A model remains in the
-affected set when its solve ends before the row emitter is reached.
-Open baseline cases with no LP bound, such as mbtd and the qspp models in
-Discopt, do not establish relaxation headroom. The smaller colors are the
-clearest observed Discopt targets; qap, wager and ghg remain less certain.
-Crossdock already has stronger rows from the enabled transport-floor feature.
-
-The fixed resource allowances are two million counted source inspection/lookup
-operations, at most $32\,768$ source product entries, $32\,768$ candidate pairs,
-$10^6$ candidate member visits, and row support at most $1025$ after aggregation.
-An exhausted initial budget refuses transactionally. New separation work shares
-a separate $16\cdot10^6$ counted-operation allowance, with at most $10^6$ member
-visits per callback. SCIP separation is root-only,
-with at most 16 scans, 128 admitted inequalities per scan, 2048 admitted
-inequalities and
-$65\,536$ added nonzeros in total, charging both sides of an equality. Duplicate
-and single-product envelope rows are skipped. Persistent LP growth is bounded
-even if admitted cuts are later purged. Rejected attempts do not spend admission
-allowance, but their inspection spends the work budget. Candidate order is deterministic;
-violated rows are ranked by native efficacy with deterministic ties. These are
-resource limits, not assertions that every admitted model benefits. In particular
-dense product models must not trigger full static row insertion or all-pairs lifting.
-
-\subsection{SCIP}
-
-The extension lives inside the existing \texttt{rlt} separator, with private
-helpers in \texttt{sepa\_rlt\_onehot.h}. Its only candidate option is
-\texttt{separating/rlt/onehot=TRUE}, default on. It does not change the ordinary
-RLT settings or add a second separator. The primary product registry reads
-current checked, globally enforced two-input AND constraints. It also recognizes
-the current varbound/linear form used by
-\texttt{reformbinprodsand=FALSE}: two sides $x_k-y\ge0$, $x_j-y\ge0$, the side
-$x_k+x_j-y\le1$, and the resultant's global bounds $0\le y\le1$.
-The lower bound on $y$ is essential. Matching three superficially similar rows
-without it is insufficient.
-
-\paragraph{Admission and product growth.}
-At separator initialization, before dual presolve, inspect exact source set rows
-and literal binary products, allowing scalar wrappers around factors but no
-unrestricted distribution. Require a source candidate with a nonzero known
-product and at least two known-or-zero terms. The source work, product,
-candidate and member-visit caps apply before declaring admission. The uniform
-zero-cost transport test checks the whole pure-partition model, including a
-verified objective carrier, ordinary domains and absence of additional rows.
-It supports unequal partitions. An incomplete zero-cost proof gives no zero
-claim; an exhausted gate budget refuses the whole feature.
-
-The product-column growth rule is exact: \emph{add no product columns and split
-no compact factor}. The ordinary binary-product reformulation and both factor
-collectors are unchanged. A source product absorbed into a compact factor is
-missing for this pass unless a current separate product proof exists. Thus the
-preserved product graph has the same columns as SCIP's ordinary graph. This
-avoids the measured large-color expansion from about 1640 columns to about
-27\,000. It also gives up the complete pairwise qap graph used by the forced
-MILP probe. There is no claim that a bounded pass on ordinary qap factors reaches
-that probe's bound.
-
-For context, full pairwise envelopes imply the four Glover inequalities for a
-\emph{fixed} star $z=\sum_kc_ky_{kj}$:
-\[
- Lx_j\le z\le Ux_j,\qquad
- \sum_kc_kx_k-U(1-x_j)\le z\le\sum_kc_kx_k-L(1-x_j),
- \quad L=\sum_k\min(c_k,0),\quad U=\sum_k\max(c_k,0).
-\]
-Signed summation of upper and lower envelopes proves each side, and $L,U$ add
-when a star is split on its original anchor. Reassigning residual terms to new
-anchors does not preserve this implication: the reviewed 100-term $A$ star and
-50-term $B$ star permit $24.5$ after refactoring where the original forces $25$.
-A fixed-anchor split would release 51 protected and 49 induced pairwise terms.
-The initial implementation avoids this representation change entirely; it
-makes no dominance claim for lazy nonlinear estimators or a refactored graph.
-
-\paragraph{Current proofs after presolve.}
-Captured structure decides admission only. Every callback reads current active, unmodifiable
-global setppc/linear rows and positive clique supports; a clique's equation flag
-is required for a partition. After mapping, row members and the outside multiplier
-must be distinct active binary/integer-typed variables in $[0,1]$ with
-supported positive representatives. Weakly implied integer operands are refused.
-Continuous implied-integer variables are not choice coordinates: their
-integrality is not separately checked by the native integrality handler. Strongly implied integer continuous
-AND resultants are admissible, as in SCIP's ordinary reformulation.
-
-Only a current active AND or verified current varbound/linear triple registers a
-resultant. Removed, fixed or aggregated representations without such a current
-proof are treated as missing; a surviving mapped pointer is never a certificate.
-This conservative reader also declines a vanished identity when a more elaborate
-fixing/merge proof might recover it. The native regression actually aggregates a
-resultant while the other operand stays free, then checks that the reader returns
-missing. This exercises the reader beyond the earlier fixture solved by presolve.
-
-Use the current global clique formulas $xy=0$, $xy=x$, $xy=y$, and
-$xy=x+y-1$ where the corresponding literal relations prove them. Shared active
-set rows prove zero even when the clique-table budget omitted them. All clique
-incidence scans spend the inspection budget. After zero detection, prefer a
-trusted existing product column to a nonzero clique expression, preserving the
-column coupling and avoiding unnecessary clique queries. A trusted
-existing column for an incompatible pair gets an outward zero upper row; its
-original uses and product definition remain. No stale column is fixed from an
-old operand pair. Every set and incompatibility premise must protect the rounded
-witness required by the numerical contract.
-
-\paragraph{Admission, scheduling and tolerances.}
-Rank violated canonical inequality sides by native efficacy and deterministic
-source order. Admit chosen sides directly with
-\texttt{SCIPaddRow(..., TRUE, ...)}, bypassing cut selection. Priority alone is
-not the contract. Charge the output budget on rows admitted to the separation
-store, including both sides of an equality and zero upper rows. There are at
-most 128 admitted sides per callback, sixteen callbacks, 2048 sides and
-$65\,536$ nonzeros cumulatively. Purging a removable row does not restore its
-allowance. Work and member-visit budgets also cover rejected attempts. A
-productive onehot callback returns before generic RLT runs, but still counts
-against generic RLT's ten root calls. Ten productive calls can therefore prevent
-later generic RLT work. When onehot adds nothing, the generic pass runs subject
-to that shared call count. This interaction does not occur outside admission or
-in the no-action controls; no independent generic-round allowance is promised.
-
-The separator uses its native priority 10, root frequency zero and no delay;
-it declines sub-SCIPs, probing, pricing and exact-solving mode. Its own scan
-counter precedes the generic RLT round limit. Setting
-\texttt{separating/rlt/maxncuts=0} disables this extension too, providing the
-no-action identity test. No nonlinear handler is added. Report a marker named
-\texttt{onehot-rlt}, including detection and separation time, plus the admitted
-side/nonzero counts and the zero extra-product-column count on a separate line.
-Every activity line ends immediately after the seconds value. Initialization,
-first admission and incremental callback markers preserve activity even on an
-interrupted solve; teardown does not charge the same time twice.
-
-Write $\tau=\texttt{SCIPfeastol}$. The implementation uses
-$\eta=2\tau/(1-\tau)$ and $e=6\eta$ as conservative allowances for accepted
-binary coordinates and checked AND/linear sides and bounds. AND checks use the
-absolute envelope violation; unit linear sides and bounds use SCIP's relative
-comparisons. Their magnitudes are bounded by the verified unit domains. The
-source row guard rejects a rounded wrong count even after the permitted
-coordinate movement, finite opposite-side scaling and floating evaluation error.
-It refuses repeated stored columns, modifiable premises and infinity-scale
-activity. Boxed packing sides are allowed when they pass this same guard. Decline rows when
-$(|G|+1)\eta\ge1/4$. These larger allowances enclose the displayed $\rho_U$ and
-$\rho_L$, including clique-derived affine expressions. Round sides outward.
-
-After merging row coefficients, let $n$ be the support size,
-$A=\sum_i|a_i|$, $c$ the accumulated constant, and $r$ the shifted upper side.
-Use $\gamma=(2n+8)\epsilon/[1-(2n+8)\epsilon]$, with binary64 machine epsilon,
-and add $2\gamma[1+|r|+|c|+(1+\eta)A]$ outward before a final
-\texttt{nextafter}. This covers premise and final-row evaluation as well as
-side assembly. The coefficient sums are exact small integers.
-Source linear rows use \texttt{SCIPisInfinity} before recognizing equal sides;
-equal infinite sides do not certify a partition row. Infinity-scale common
-coefficients and activities are refused as well.
-Normalize every added row by an exact power of two after aggregation, so its
-largest coefficient lies in $[1,2)$. Tolerance rows are marked modifiable solely
-to prevent SCIP from converting a singleton into an integrality-rounded bound
-and losing its allowance. Pricing is refused; this feature never modifies a
-row or adds a column. Native tests
-check an accepted three-AND point with aggregate violation $2.7\tau$, and an
-accepted positive resultant for incompatible operands. Both remain inside the
-outward rows. Original feasibility and objective checking are unchanged.
-
-\paragraph{Evidence and stopping rule.}
-The earlier adaptive MILP probe \emph{forced} its cuts; it was not ordinary
-submission. Its presolve-off bound $142\,591.27$ and the independent presolve-on
-AND probe $128\,348.3$ concern a full pairwise graph. Unforced admission gives
-much weaker bounds, so they do not establish a selection-only benefit.
-The default roots of the two smaller color instances are $16.3357$ and
-$7.0833$; the earlier capped nonlinear route gives $44.6601$ and $15.5283$,
-but their baseline 600-second final duals are $45.3153$ and $21.6426$.
-These are separate comparisons.
-
-The Phase 2 stopping rule was set before the native forced-row measurement:
-retain the SCIP candidate only if its bounded native root exceeds at least one
-of those two recorded final duals or qap's recorded final dual $4066$ under the
-same one-node, at-most-600-second local profile. Otherwise drop this SCIP
-implementation and keep the Discopt work. This is an implementation headroom
-check, not the protocol's eventual performance decision. Numerical correctness,
-activity and no-action/off identity remain required independently.
-The final native root profile uses one node and a 600-second cap with ordinary
-presolve and factorization. It gives $58.6424$ and $43.2053$ on the two smaller
-color models, compared with default roots $16.3357$ and $7.0833$. Their respective
-admission counts are $1132$ sides/$4528$ nonzeros and $1576$ sides/$7880$ nonzeros,
-meeting the stopping condition. On qap it gives $1016.4480$, with $421$ admitted sides and $4850$
-nonzeros, far below the full-pairwise probe and the recorded final dual $4066$.
-All three exhaust sixteen callbacks and add zero product columns. These are local
-headroom checks, not performance decisions. The larger color model keeps the
-ordinary 1640-variable representation and admits only 46 sides, but its root
-bound is $-6945.0633$ against the default $-6866.0613$. Zero product growth
-avoids the earlier sixteenfold expansion; it does not guarantee monotonic final
-bounds under SCIP's other cuts and heuristics. This remaining regression is
-reported for the performance decision. The counted clique-query budget is also
-binding on the three qspp models: their final native checks add no rows, so the
-earlier unbudgeted prototype gains are not claimed.
-
-
-\subsection{Discopt}
-
-Add \texttt{DISCOPT\_ONEHOT\_RLT=1}. The private \texttt{onehot\_rlt.py} pass
-extends the set-row functionality of \texttt{uniform\_relax.py}, using
-\texttt{ctx.bilinear\_map} and global domains, with declared-source provenance. Recognize the set-row
-subclass once, include packing rows, and count shared-row pairs as zero. Emit the targeted rows when
-some products are missing, rather than dropping that row or creating missing
-columns. The existing equality pass retains complete-product equality rows;
-\texttt{\_emit\_linear\_inequality\_rlt}, on by default, retains
-complete-product packing rows. When the relevant legacy pass is enabled, omit
-its complete rows from the new pass. The new pass owns partial/known-zero
-extensions and deduplicates its own rows. Never skip a legacy candidate merely
-because the new output budget is exhausted. General equality lifting and
-nonbinary functionality retain their switches and behavior.
-If an incompatible product already has a column, keep that column and its
-original uses, and add its tolerance-safe zero upper row within the same output
-budget. Substituting zero in a derived RLT row must not delete the original
-product definition or objective term. These zero rows also count as activity.
-
-The first implementation uses a bounded static subset of the canonical rows
-at relaxation construction: complete partitions first, then remaining candidates
-in stable source order, with a 4096-row and $65\,536$-nonzero allowance.
-Each inequality consumes one row and an equality consumes two. The larger row
-allowance compensates for the absence of adaptive selection while preserving
-the same nonzero limit. It does not add
-every candidate, solve an extra LP to rank them, or introduce a new root
-separation lifecycle. SCIP uses the adaptive, forced-admission algorithm above;
-dynamic selection in Discopt is deferred until its native kernel can consume it
-without extra solves. For the native spatial route, export selected rows as fixed
-\texttt{nonenvelope\_rows}; the kernel must not mistake them for extra McCormick
-envelopes. Their identity is independent of node boxes. Recognition must use
-original model integrality and global bounds, not the artificial probe box used
-by \texttt{spatial\_producer.py}. Fix row selection before probe/real-box export
-so column and fixed-row layouts agree. The hook is in the common relaxation
-constructor used by the native spatial exporter and the Python tree. It does not
-restart the solve or change bound aggregation; a downstream invalid-bound result
-remains absent.
-Check the context's variable, constraint and product limits before reading
-its domain metadata or any cached plan, on every relaxation build.
-Before scanning rows, require an existing product between binary coordinates.
-Capture the declared scalar row expressions, sides, variable identities and
-binary domains before solve preparation; charge that capture and the module
-import to the solve deadline and activity marker. Carry this record through
-ordinary preparation. Both product operands must retain their declared integer domains in $[0,1]$;
-preparation tightening a wider integer is insufficient. A prepared premise must
-match both its current certified form and a certified declared set row under an identical-variable coordinate
-map. An unsupported map or uncertified rewrite is refused. Thus distributing a
-row cannot erase repeated-column or cancellation evidence before certification.
-Direct factorable preparation carries the same record. Model copies drop the
-analysis/plan cache; copies that retain source provenance can be checked afresh.
-JSON omits the expression record but retains a refusal marker, so a reloaded
-prepared model cannot silently certify rewritten rows without their provenance.
-
-Deduplicate certified set groups, retaining every source-row ownership index.
-Charge each membership-incidence entry inspected, memoize pair incompatibilities,
-and reuse the resulting completeness flags during candidate ordering. Cache the
-selected semantic row templates, not just the candidates: cache hits validate
-and remap the bounded product layout and copy fixed rows, without incidence
-scans or candidate assembly. Cold template selection shares the remaining work
-budget. Declared-record capture and cache validation are separate linear
-metadata scans, each limited to at most two million variables/coordinates and
-constraints; their time is included in the marker and solve deadline. Recognition uses exact dyadic affine accumulation on the canonical DAG,
-then compares it with an independent walk of the declared scalar expression.
-The original walk supports additions, negation, scalar variables/indices and
-power-of-two scalar products; unsupported array or nonlinear forms are refused.
-Repeated original columns are refused before using the canonical row.
-For $m$ original visits and absolute leaf magnitude $M$ (including constants and
-coordinates enlarged by $\eta$), let $S$ sum the absolute remaining outer
-power-of-two scales at all visited nodes. The original evaluation enclosure is
-$2\gamma_mM+2\,\mathrm{DBL\_MIN}S$, rounded outward, where
-$\gamma_m=(2m+8)\epsilon/[1-(2m+8)\epsilon]$.
-Intermediate outer multipliers must remain finite and normal. The $S$ term
-accounts for amplification of underflow by later scaling.
-This enclosure also catches constant cancellation hidden by canonicalization.
-The incumbent verifier snaps integers within \texttt{INT\_TOL}; its scaled
-row acceptance uses \texttt{ABS\_TOL}. Reject a source row if a wrong rounded
-count can pass that acceptance test plus the original evaluation enclosure. Use $\eta=\texttt{INT\_TOL}$ and
-$e=2\eta+\eta^2$ for the true products of accepted original coordinates;
-product columns are relaxation-only auxiliaries. The resulting outward margins
-use global domains and fixed verifier constants, so they are independent of the
-producer's probe box. A source-DAG or bounds/integrality/side change invalidates
-the cached plan; runtime analysis caches and activity do not travel through serialization; an incompatible product layout refuses before any output.
-The switch enables no general root cut-pool reuse or other solver tuning.
-Outside the admitted structure it must reproduce the ordinary relaxation.
-An invalid LP bound, a missing objective, an interrupted build or a refused
-representative map gives no feature bound and follows the ordinary solver's
-no-bound path.
-The full-pairwise prototype with this static row ordering certifies about
-$68\,586$ on qap, below the complete targeted LP's integer lower bound
-$350\,646$. This is not a native Discopt bound: the actual one-node run
-returns no finite dual bound on qap. The native smaller-color bounds are
-$54.8131$ and $41.5159$. The implementation promises bounded row growth,
-not the prototype's LP strength. Its added coefficients are already $\pm1$:
-distinct source pairs map to distinct freshly allocated product columns.
-
-\subsection{Distinct scope and validation}
-
-The existing Boolean and Potts methods perform exact finite optimization under
-whole-model restrictions. This method adds relaxation rows and allows other
-constraints and arbitrary signed objectives. The zero-witness gate excludes
-the pure nonnegative Potts case. Matching certificates, assignment-flow and
-cardinality-core require narrower complete-model certificates and are not
-extended here. The transport-floor method uses integrality and capacities to
-bound a complete line-metric objective; it can exceed the transportation RLT
-floor on crossdock. A crossdock gain against a baseline without that feature is
-not evidence of a gain over its enabled version. Capacity RLT, continuous
-multipliers, nonuniform zero-cost witness discovery, and missing-product
-completion are deferred; none is needed for the stated method.
-
-The unit and integration checks cover integer validity for both row senses; shared-row zeros
-with and without a product column; complete and incomplete products; the
-projection theorem and its independence counterexample; a positive Potts block
-and a block with no zero perfect matching; additional rows, unary and negative
-costs that invalidate the zero-witness gate; local versus global cliques;
-implicit integer AND resultants; fixed, negated and aggregated representatives;
-factorization with mixed signs and fixed anchors; refusal at every budget;
-artificial probe boxes; and tolerance-borderline scaled source rows. Include an
-AND whose dual presolve merges its resultant into an operand: without another
-current proof that product must be missing. Test positive, negative and collapsed
-active representatives, all four clique product formulas, and the varbound/linear
-form with \texttt{reformbinprodsand=FALSE}.
-Outside-class SCIP controls include sonet22v5 and pb351535: neither may inherit
-the gated RLT settings or a product representation change.
-
-For an acceptance test take a packing witness $(x_1,x_2,x_3)=(1,0,0)$ and $x_j=1$,
-with three active checked AND resultants. Perturb each resultant down by
-$0.9\tau$ within its native side/bound acceptance allowance. Each premise can
-still be accepted, but their sum violates the unweakened lower RLT row by
-$2.7\tau$. The outward row must retain the accepted point; also test the upward
-perturbation on the upper side and a large objective coefficient that amplifies
-these errors. Use the solver's actual acceptance checks for the test rather
-than assuming a universal value of $\tau$.
-Original-model replay and final
-proved bounds, not just improved incumbents, determine whether any observed gain
-is genuine. Each solver also needs the protocol's off-check and required local
-suite before a decision run. Full 60-second ON/OFF solves over the affected
-sets use no node limit and compare objectives, statuses and cross-arm primal/dual
-certificates. All 27 final pairs complete without a process error or conflicting
-certificate, but none certifies an optimum. Discopt's second smaller color
-returns no finite bound in the feature-on full solve while the off arm has one;
-its one-node improvement does not imply a final-bound improvement. Diagnostic
-node observers found iteration-limit exits, no numerical-status exits and no
-uncertified solved LPs on that no-bound path. Independent HiGHS solves of both
-saved node LPs were optimal, near $41.5159$, with equality residuals below
-$1.5\cdot10^{-14}$. A later 60-second rerun returned a finite native bound.
-This points to node-LP work/deadline sensitivity, rather than evidence of invalid
-rows; it is not a guarantee of numerical robustness or consistent performance.
-These local checks are separate from the eventual decision run.
+on the upper and lower side hold at every accepted point. Both $\rho_L$ and the equality
+of a complete partition need the rounded point to satisfy every incompatibility used for
+$Z$; the equality also needs it to satisfy the partition, and then both of its sides use
+$\rho_U$. The summation error of the row is added outward, and a row with no finite margin
+is refused. Appendix~\ref{app:onehot-rlt} gives each solver's allowances.
