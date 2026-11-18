@@ -1,0 +1,57 @@
+Both solvers apply the method once, before the search, to rows whose variables are all
+declared integer or binary. They read every stored binary64 coefficient and side as its
+exact rational value and do all recognition and interval arithmetic in exact integers
+and rationals. Each solver caps the work per row at 128 variables, 10{,}000 monomials,
+expression depth 64 and numerators and denominators of at most 2048 bits, and accepts
+only the exponents 0, 1 and 2. A row that reaches a cap is refused and left unchanged.
+All rows share a budget of $10^6$ counted operations; when it is exhausted, the scan
+stops and the rows added before stay. The weights $w_i$ and the end points $\ell,u$ are
+exported only if they lie in $[-2^{53},2^{53}]$, where every integer is exactly a
+binary64 number, so the added row is exactly the proved row; otherwise the row is
+refused.
+
+\paragraph{Numerical safety.}
+The added rows are proved for exactly feasible points of the stored model
+(Theorem~\ref{integer-aggregate-row:thm:valid}). This departs from the rule for derived
+rows in Section~\ref{sec:numerical-safety-publication}, which requires the validity
+proof to hold on the acceptance relaxation
+(Section~\ref{sec:numerical-safety-allowances}). A point that the solver
+accepts within its tolerances can therefore violate an added row. For example, for
+integer $x$ the row $(x_1+x_2)^2\le16-10^{-7}$ gives $-3\le x_1+x_2\le3$, while the
+point $x_1=4$, $x_2=0$ passes SCIP's check of the nonlinear row, because its violation
+$10^{-7}$ is below the feasibility tolerance $10^{-6}$. The baselines' own rounding of
+integer bounds can also exclude points that their feasibility checks accept
+(Section~\ref{sec:numerical-safety}), although they round with a tolerance and the method
+rounds the end points exactly. A census outside the measured solves
+found no aligned row in the benchmark models
+(Section~\ref{sec:integer-aggregate-row-decision}).
+
+\paragraph{SCIP.}
+A presolver runs once per transformed problem, in the first presolving round, and not
+in SCIP's exact mode. It returns at once when neither the transformed nor the original
+problem has binary, integer or implied-integral variables. Otherwise it scans the nonlinear constraints
+that are active, enabled, enforced, checked, global and not modifiable, and reads the
+current expression and sides of each. Every variable must be active. The original
+constraint from which the row was transformed must also be nonlinear and pass the same
+parser, so that a row whose original form has a continuous or unsupported part is
+refused. The upper side is tried first and the lower side if the upper one is not
+aligned. For an aligned row the presolver adds a linear constraint
+$\ell\le w^{\mathsf T}x\le u$, or the contradictory row $0\ge1$ when the interval is
+empty, so that SCIP's linear constraint handler detects the infeasibility. The
+nonlinear constraint stays. The presolver polls SCIP's stop signal every 256 counted
+operations and adds no row after a stop.
+
+\paragraph{Discopt.}
+The method wraps both of Discopt's solve entry points and runs at solve entry, before
+any model transformation. It skips the whole step when presolve is switched off, a
+warm start is given or sensitivity output is requested. It parses every ordinary row
+of the model, built from constants, scalar or indexed integer variables, negation,
+sums, products and powers, and refuses a row at its first continuous variable or
+unsupported node. For an equality row both sides are tried, and at most one can be
+aligned. For an aligned row it appends the bounds $w^{\mathsf T}x\ge\ell$ and
+$w^{\mathsf T}x\le u$, or the contradictory row $1\le0$, for the duration of the solve,
+and restores the model afterwards. The work also stops at the solve's deadline, and its
+time is charged to the solve: the time limit passed to the solver is reduced by it, and
+the reported time includes it. Row duals, bound duals, KKT data, infeasibility
+certificates and the solve report are withheld when rows were added, because they have
+no mapping to the original rows.
