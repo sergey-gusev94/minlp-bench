@@ -1,56 +1,34 @@
-\section{What the method does and why it should help}
-The chapter describes the revised F1/F2/F3 peaking certificate. The current
-decisions compare it with the earlier implementation on \texttt{main}; the
-labelled earlier decisions below concern the direct-selector version.
-
-The nuclear core reload problem chooses fuel placement and flux over several burn
-steps and minimizes minus the terminal eigenvalue, $-\lambda_T$. A weak upper bound
-on $\lambda_T$ leaves both the objective and its bilinear relaxations weak. The method
-recognizes the physical equations and reload structure, proves an upper bound, and
-tightens this one variable before ordinary optimization. It supplies no reload pattern
-or incumbent. All original rows and variable types remain.
-
-The published peaking bound uses the terminal eigenstate, normalization, power
-limits and a proved fuel cap, with explicit allowances for native row acceptance.
-A stronger depletion bound combines every burn and eigenstate with conservation
-through an exact reload. Its proof is retained as exact-point theory; it remains
-unpublished as a solver bound in this version because its tolerance adapter is
-incomplete. Recognition concerns equations and domains, including
-explicit selector copies; model names, dimensions and particular data values do not
-establish applicability. Work and storage limits are conservative refusal conditions.
-
-\section{Mathematics}
-\subsection{Physical rows and three reload formulations}
-Use coordinates $i=1,\ldots,N$, $N\ge2$, and times $t=0,\ldots,T$, $T\ge1$.
-Write $p_{it}=k_{it}\phi_{it}$ as notation for the actual product, not an extra
-variable or an unverified power alias. The physical rows are
+\subsection{Model class}
+Use nodes $i=1,\ldots,N$, $N\ge2$, and times $t=0,\ldots,T$, $T\ge1$. At node $i$
+and time $t$, $k_{it}$ is the reactivity of the fuel, $\phi_{it}$ the flux and
+$\lambda_t$ the eigenvalue of the core. Write $p_{it}=k_{it}\phi_{it}$ for the power;
+$p$ is notation for this product, not a variable of the model. The physical rows are
 \begin{align}
  k_{i,t+1}&=k_{it}-a_{it}p_{it} &&(t<T),
        \label{nuclear-root-bounds:burn}\\
  \lambda_t\phi_{it}&=\sum_jG_{ijt}p_{jt},
        \label{nuclear-root-bounds:eigen}\\
- W_t^{\mathsf T}p_t&=1,\qquad 0\le p_t\le c_t.
+ W_t^{\mathsf T}p_t&=1,\qquad 0\le p_t\le c_t,
        \label{nuclear-root-bounds:power}
 \end{align}
-Here $a_{it}>0$, $W_{it}>0$, $G_t\ge0$, $c_{it}\ge0$; fuel, flux and
-eigenvalues are nonnegative. The terminal peaking bound needs the terminal rows
-and the burn rows used to establish the fuel cap. Depletion additionally needs all
-physical rows, positive fuel and irreducible $G_t$. Other constraints may be present.
-The complete objective must be exactly $-\lambda_T$, with unit scale and zero offset.
-For discopt the evaluator program must itself compute this exactly: sign flips,
-literal unit factors or divisors and literal zero additions may surround the
-single carrier. Polynomial cancellation alone is insufficient; for example,
-$(10^{20}\lambda+\lambda)-10^{20}\lambda-2\lambda$ has coefficient $-1$
-but its native evaluation can equal $-2\lambda$. Such an objective refuses.
-SCIP's original linear objective stores the single coefficient $-1$ directly.
+with data $a_{it}>0$, $W_{it}>0$, $G_t\ge0$ entrywise and $c_{it}\ge0$. Fuel, flux and
+eigenvalues are nonnegative. The rows are burn-up
+\eqref{nuclear-root-bounds:burn}, the eigenvalue equations
+\eqref{nuclear-root-bounds:eigen}, and normalization and peaking limits
+\eqref{nuclear-root-bounds:power}. Other constraints may be present. The complete
+objective is to minimize $-\lambda_T$, with unit scale and zero offset. The peaking
+bound below uses the terminal eigenvalue, normalization and peaking rows and the burn
+rows that establish the fuel cap.
 
-Let $V_i>0$ be physical reload weights and $K>0$ the common fresh-fuel value.
-Selectors in the following three formulations are binary. A continuous selector
-copy is usable only with an explicit checked equality to a binary variable. Such
-copies are substituted in the proof, and retained in the solver model.
+Let $V_i>0$ be reload weights and $K>0$ the reactivity of fresh fuel. The fuel at the
+start of the cycle, $k_{i0}$, comes from fresh fuel or from fuel at the end of the
+cycle, $k_{jT}$, through binary selectors, in one of three formulations. A continuous
+copy of a selector is used only when an equality to a binary variable is present; the
+proofs substitute the binary variable, and the copy stays in the model.
 
 \paragraph{F1: type averages.}
-Partition types into fresh types $\mathcal F$ and old types $\mathcal H$. Require
+Fuel types are fresh types $\mathcal F$ or old types $\mathcal H$, and each old type
+$h$ has a predecessor type $\pi(h)$. Require
 \begin{align}
  k_{i0}&=K\sum_{f\in\mathcal F}y_{if}
                   +\sum_{h\in\mathcal H}y_{ih}\kappa_h,
@@ -60,26 +38,26 @@ Partition types into fresh types $\mathcal F$ and old types $\mathcal H$. Requir
  \kappa_h&=\sum_jV_jy_{j,\pi(h)}k_{jT}.
        \label{nuclear-root-bounds:average}
 \end{align}
-Following predecessors from every old type must reach a fresh type. This excludes
+Following predecessors from every old type must reach a fresh type, so there are no
 cycles. Let $L$ be the largest number of types in such a chain, including its fresh
-type. The $\kappa_h$ variables need no declared nonnegative lower bound: their
-average rows provide it. Injectivity of $\pi$ is an additional requirement for
-depletion, but is unnecessary for the fuel cap or peaking bound.
+type. The variables $\kappa_h$ need no declared lower bound, because the average rows
+provide one.
 
-\paragraph{F2: exact donor copies.}
+\paragraph{F2: donor copies.}
 Require
 \begin{equation}
  k_{i0}=K f_i+\sum_j y_{ij}k_{jT},\quad
  f_i+\sum_jy_{ij}=1,\quad
- \sum_iV_i y_{ij}\le V_j,\quad \sum_iV_i f_i=F>0.
+ \sum_iV_i y_{ij}\le V_j,\quad \sum_iV_i f_i=F>0,
  \label{nuclear-root-bounds:copy-reload}
 \end{equation}
-The donor and fresh selectors are binary, and each potential donor must have at least one burn with a strictly
-positive power loss. Positive fuel and flux lower bounds at one of that donor's
-burns suffice. This also excludes a self-copy with no fresh anchor. The weighted donor capacity and fresh-volume row are needed for
-depletion, rather than for the fuel cap.
+with binary donor selectors $y_{ij}$ and fresh selectors $f_i$. Each potential donor
+$j$ must have at least one burn step with strictly positive power loss; positive fuel
+and flux lower bounds at one of its burn steps suffice. This also excludes a node that
+copies itself with no fresh fuel. The donor capacity and fresh-volume rows are needed
+only for the depletion bound of Appendix~\ref{app:nuclear-root-bounds}.
 
-\paragraph{F3: discretionary donor amounts.}
+\paragraph{F3: donor amounts.}
 Require $z_{ij}\ge0$ and
 \begin{equation}
  k_{i0}=K f_i+\sum_jz_{ij},\quad
@@ -87,23 +65,36 @@ Require $z_{ij}\ge0$ and
  z_{ij}\le K y_{ij},\quad z_{ij}\le k_{jT}.
  \label{nuclear-root-bounds:amount-reload}
 \end{equation}
-Each amount has its own selector, distinct from the fresh selector and from
-all other amount selectors in that node's reload, and each appears once in the
-node assignment row. The same distinctness is required for F1 and F2 selectors.
-The native peaking gate needs only the amount cap $z_{ij}\le K y_{ij}$;
-the donor upper row is unnecessary for that proof and, when present, stays in
-the model. These rows do not assert $z_{ij}=y_{ij}k_{jT}$.
-Weighted donor capacities or a fresh-volume equation, if present, do not turn
-this inequality formulation into an exact reload.
+These rows do not force $z_{ij}=y_{ij}k_{jT}$, and donor capacities or a
+fresh-volume row, if present, do not make them exact. The peaking bound uses only the
+amount cap $z_{ij}\le Ky_{ij}$.
 
-\subsection{Fuel envelopes}
+In all three formulations, each amount has its own selector, and the selectors in the
+assignment row of a node are distinct from each other and from its fresh selector.
+This matters for F3: if two amounts shared one selector, both could equal $K$ when that
+selector is one.
+
+\subsection{Idea of the bound}
+At time $T$ the eigenvalue equations say that $\phi_T$ is an eigenvector of the
+nonnegative matrix $G_T\operatorname{diag}(k_T)$ for the eigenvalue $\lambda_T$, and
+normalization makes $\phi_T$ nonzero. Every eigenvalue of a matrix is at most its
+spectral radius in absolute value, and the spectral radius of a nonnegative matrix does
+not decrease when entries increase~\cite[Chapter~9, Section~9.3,
+Fact~8(a)]{hogben2006handbook}. So a cap $k_{iT}\le K$
+gives $\lambda_T\le K\rho(G_T)$. An ordinary relaxation treats the bilinear terms
+$\lambda_t\phi_{it}$ and $k_{it}\phi_{it}$ one at a time, and the flux has no upper
+bound in the models, so this argument is not available to it. The method proves the fuel cap from the
+reload structure, strengthens $K\rho(G_T)$ with the peaking limits, and certifies
+the result.
+
+\subsection{Fuel cap}
 \begin{lemma}\label{nuclear-root-bounds:fuel}
 Each of F1--F3, with its stated assumptions, implies $0\le k_{it}\le K$.
 In F1 define $Q=\sum_{t<T}\max_i a_{it}c_{it}$. Then also $k_{it}\ge K-LQ$.
 \end{lemma}
 \begin{proof}
-Burn and nonnegativity give $k_{i,t+1}\le k_{it}$. In F1 a fresh node starts
-at $K$. Every predecessor average is a convex combination because its weights
+Burn-up and nonnegativity give $k_{i,t+1}\le k_{it}$. In F1 a fresh node starts
+at $K$. Every predecessor average is a convex combination, because its weights
 are nonnegative and sum to one by the type-volume equation. Induction along
 the predecessor chains bounds every old type by $K$. Each cycle loses at most
 $Q$ in a coordinate. The same induction, now with lower bounds and at most
@@ -116,732 +107,147 @@ it also excludes a self-copy. In F3 the
 node row and $z_{ij}\le K y_{ij}$ directly imply $k_{i0}\le K$.
 \end{proof}
 A declared fuel lower bound may strengthen the F1 lower envelope. A nonpositive
-$K-LQ$ refuses depletion, without invalidating the peaking bound. The F2 maximum
-argument is not valid with zero loss; an unanchored donor cycle can otherwise
-carry fuel above $K$.
+$K-LQ$ rules out the depletion bound of the appendix but does not affect the peaking
+bound. The F2 argument fails
+with zero loss: a donor cycle with no fresh fuel can then carry fuel above $K$.
 
-\subsection{Peaking bound and its certificate}
-Set $\mathcal P=\{p:0\le p\le c_T,\ W_T^{\mathsf T}p=1\}$. Require this
-polytope to be nonempty. For any vector $y\ge0$ with
-$d=\min_{p\in\mathcal P}y^{\mathsf T}p>0$, define
+\subsection{Peaking bound}
+Let $\mathcal P=\{p:0\le p\le c_T,\ W_T^{\mathsf T}p=1\}$ be the terminal powers
+allowed by \eqref{nuclear-root-bounds:power}, and assume that $\mathcal P$ is nonempty.
+For a vector $y\ge0$ with $d=\min_{p\in\mathcal P}y^{\mathsf T}p>0$, define
 \begin{equation}
  U_P(y)=K\max_{p\in\mathcal P}
                 \frac{y^{\mathsf T}G_Tp}{y^{\mathsf T}p}.
  \label{nuclear-root-bounds:peak}
 \end{equation}
-\begin{theorem}
-Every exactly feasible point of any of F1--F3 satisfies $\lambda_T\le U_P(y)$.
-Neither irreducibility nor strictly positive fuel is needed here.
+\begin{theorem}\label{nuclear-root-bounds:peaking}
+Let $y\ge0$ satisfy $d>0$. Every exactly feasible point of a model with
+rows \eqref{nuclear-root-bounds:burn}--\eqref{nuclear-root-bounds:power} and one of the
+reload formulations F1--F3, with their stated assumptions, satisfies
+$\lambda_T\le U_P(y)$. The bound needs neither irreducibility of $G_T$ nor positive
+fuel.
 \end{theorem}
 \begin{proof}
-The fuel cap gives $p_i\le K\phi_i$. Multiplication by $\lambda_T y_i\ge0$
-and summation, followed by the terminal eigen equations, gives
+Lemma~\ref{nuclear-root-bounds:fuel} gives $p_i\le K\phi_i$. Multiplication by
+$\lambda_T y_i\ge0$ and summation, followed by the terminal eigenvalue equations, give
 $\lambda_T y^{\mathsf T}p\le K\lambda_T y^{\mathsf T}\phi
-=K y^{\mathsf T}G_Tp$. Divide by the positive denominator.
+=K y^{\mathsf T}G_Tp$. Divide by $y^{\mathsf T}p\ge d>0$.
 \end{proof}
+The weights $y$ are free. For a left Perron vector $y>0$ of an irreducible $G_T$,
+$y^{\mathsf T}G_T=\rho(G_T)y^{\mathsf T}$, so $U_P(y)=K\rho(G_T)$. For $y=\boldsymbol1$,
+$U_P(y)$ is at most $K$ times the largest column sum of $G_T$, which is its value when
+the peaking limits are dropped. For other $y$, and for $y=\boldsymbol1$, the peaking
+limits can make $U_P(y)$ smaller than both $K\rho(G_T)$ and $K$ times the largest column
+sum.
 
-For a coefficient vector $h$, the continuous knapsack
-$H(h)=\max_{p\in\mathcal P}h^{\mathsf T}p$ is computed by sorting
-$h_i/W_{iT}$ in descending order and filling mass $W_{iT}p_i$ up to
-$W_{iT}c_{iT}$ until mass one is reached. An exchange of equal masses from a
-smaller ratio to a larger one cannot decrease the objective, proving optimality.
-The minimum is $-H(-h)$. Alternatively every real price $\beta$ gives
+\subsection{Certificate}
+The maximum in \eqref{nuclear-root-bounds:peak} is a linear-fractional program over
+$\mathcal P$, and the method evaluates it exactly with two standard tools. First, for
+a coefficient vector $h$, the continuous knapsack
+$H(h)=\max_{p\in\mathcal P}h^{\mathsf T}p$ is solved by sorting the ratios
+$h_i/W_{iT}$ in decreasing order and filling mass $W_{iT}p_i$ up to
+$W_{iT}c_{iT}$ until the total mass is one~\cite[p.~2293]{gomesdasilva2008core}. The minimum is
+$-H(-h)$. Every real price $\beta$ gives the dual bound
 \begin{equation}
- H(h)\le \beta+\sum_i c_{iT}(h_i-\beta W_{iT})_+.
+ H(h)\le \beta+\sum_i c_{iT}(h_i-\beta W_{iT})_+,
  \label{nuclear-root-bounds:knapsack}
 \end{equation}
-This follows by writing $h^{\mathsf T}p=\beta+\sum_i(h_i-\beta W_{iT})p_i$.
-Thus, with the strict denominator condition $d>0$,
-$H(KG_T^{\mathsf T}y-Uy)\le0$ is a directly checkable certificate for
-$\lambda_T\le U$. For any trial $r$ and $y$ with denominator floor $d>0$,
+because $h^{\mathsf T}p=\beta+\sum_i(h_i-\beta W_{iT})p_i$ on $\mathcal P$. So, when
+$d>0$, the inequality $H(KG_T^{\mathsf T}y-Uy)\le0$ certifies $\lambda_T\le U$, and it
+can be checked directly. For any trial value $r$,
 \begin{equation}
  \lambda_T\le K\left(r+
-       \frac{\max\{0,H(G_T^{\mathsf T}y-r y)\}}{d}\right).
+       \frac{\max\{0,H(G_T^{\mathsf T}y-r y)\}}{d}\right),
  \label{nuclear-root-bounds:proposal-repair}
 \end{equation}
-Subtract $r y^{\mathsf T}p$ in the numerator of
-\eqref{nuclear-root-bounds:peak} to prove this formula. A floating point
-proposal can therefore be corrected by exact arithmetic; an LP's reported
-feasibility is never a certificate.
+which follows by subtracting $ry^{\mathsf T}p$ in the numerator of
+\eqref{nuclear-root-bounds:peak}. A proposal computed in floating point is therefore
+corrected in exact arithmetic; the feasibility reported by a linear programming solver
+is never used as a certificate.
 
-For a fixed vector the published value is obtained by a one-dimensional solve,
-not a single repair from an arbitrary starting value. With the native constants
-below define $n(p)=\overline K(y^{\mathsf T}G_Tp+e)$ and
-$d(p)=y^{\mathsf T}p-s$, and first certify $\min d(p)>0$.
-The support function $F(U)=\max_p[n(p)-Ud(p)]$ is continuous, strictly decreasing
-and piecewise linear over the box-and-mass polytope. Starting at $U_0=0$, choose
-a maximizing knapsack point $p_k$ and put
-$U_{k+1}=\max(0,n(p_k)/d(p_k))$ whenever $F(U_k)>0$.
-These Dinkelbach steps increase to the nonnegative optimum. There are finitely
-many vertices, so exact arithmetic terminates; a work limit may instead return
-an already checked upper certificate or refuse. The final support inequality
-is checked independently. Directed bisection of $F$, with a proved bracket and
-strict denominator floor, is an equally valid interval implementation. Thus no
-saved LP cap is needed to seed a Perron or weight-vector calculation.
+Second, for a fixed $y$ the value is computed by Dinkelbach's
+method~\cite{dinkelbach1967nonlinear}. With numerator $n(p)$ and denominator $d(p)$
+over a polytope (in the exact-point case $\mathcal P$, $n(p)=Ky^{\mathsf T}G_Tp$ and
+$d(p)=y^{\mathsf T}p$; in the tolerance-robust case the enlarged polytope
+$\overline{\mathcal P}$, $n(p)=\overline K(y^{\mathsf T}G_Tp+e)$ and
+$d(p)=y^{\mathsf T}p-s$ with the constants of Appendix~\ref{app:nuclear-root-bounds}),
+first certify $\min_p d(p)>0$. The function $F(U)=\max_p[n(p)-Ud(p)]$ is
+continuous, strictly decreasing and piecewise linear. Starting at $U_0=0$, while
+$F(U_k)>0$, choose a maximizing knapsack point $p_k$ and put
+$U_{k+1}=\max(0,n(p_k)/d(p_k))$. These steps increase to the nonnegative optimum and,
+because the polytope has finitely many vertices, terminate in exact arithmetic. A work
+limit may stop the iteration; it then returns an already checked upper bound or
+refuses. The final inequality $F(U)\le0$ is checked independently. Bisection on $F$
+with a proved bracket and the strict denominator condition is an equally valid
+implementation.
 
-The cheap default proposes a positive left Perron vector by a bounded power
-iteration on $I+G_T^{\mathsf T}$, then checks it with the same knapsack and native
-allowances as any other vector. Convergence and a numerical eigenvalue are not
-trusted. For an exact positive left Perron vector of irreducible $G_T$,
-$y^{\mathsf T}G_T=\rho(G_T)y^{\mathsf T}$, so
-$U_P(y)=K\rho(G_T)$ whenever $\mathcal P$ is nonempty. The optimized vector can
-still improve that value. Also check the cheap vector $y=W_T$. Invoke the optional
-LP search if the certified bound from $y=W_T$ beats the Perron-vector candidate
-beyond their arithmetic enclosure, or if the Perron candidate cannot be certified, indicating that terminal caps may help. This is a
-coefficient-based proposal policy, not a formulation or model-name test. Skipping
-the LP can only lose strength.
-
-A bounded proposal search bisects $r$ and solves a small linear feasibility
-problem in $y,\beta,s$: $y\ge0$, $\sum_i y_i=1$, $s\ge0$,
-$G_T^{\mathsf T}y-r y\le\beta W_T+s$, and $\beta+c_T^{\mathsf T}s\le0$.
-There are $2N+1$ variables, $N+1$ displayed inequalities, one equality,
-and the stated variable bounds. Strictly positive rational
-$y$ is a simple conservative implementation choice; zero components may also
-be used if the knapsack certifies $d>0$. Iteration and time limits affect
-strength only. The fixed choice $y=W_T$ and
-\eqref{nuclear-root-bounds:knapsack} also remains a valid cheap candidate.
-The LP supplies a proposal only; every returned vector, including one with zero
-components, must pass the strict native denominator and support checks below.
-No matrix normalization or stochastic row-sum assumption is made.
-
-\subsection{Unpublished exact-point depletion bound}
-The extra reload premise is the following identity at every feasible assignment:
-\begin{equation}
- k_0=K f+Rk_T,\quad R\ge0,\quad R\boldsymbol1=\boldsymbol1-f,
- \quad 0\le f\le1,\quad V^{\mathsf T}R\le V^{\mathsf T},
- \quad V^{\mathsf T}f=F>0.
- \label{nuclear-root-bounds:conservation}
-\end{equation}
-Here $R$ and $f$ may depend on the retained selectors, but $F$ is fixed data.
-In F2 use its donor matrix. In F1 use
-$f_i=\sum_{g\in\mathcal F}y_{ig}$ and
-$R_{ij}=\sum_{h\in\mathcal H}y_{ih}V_jy_{j,\pi(h)}$.
-The node and type-volume rows give the row sums and
+\paragraph{Choice of the weights.}
+The default proposes a positive approximate left Perron vector by at most 256 steps of
+the power iteration on $I+G_T^{\mathsf T}$, and also tries $y=W_T$. Neither the
+convergence of the iteration nor its eigenvalue estimate is trusted: each vector is
+checked like any other. If the bound from $y=W_T$ is better than the bound from the
+Perron candidate by more than their arithmetic error, or if the Perron candidate cannot
+be certified, the terminal peaking limits may help, and an optional search runs. It
+bisects $r$ and solves the linear feasibility problem in $(y,\beta,s)$
 \[
- \sum_iV_i R_{ij}=V_j\sum_{h\in\mathcal H}y_{j,\pi(h)}\le V_j.
+ y\ge0,\quad \sum_i y_i=1,\quad s\ge0,\quad
+ G_T^{\mathsf T}y-r y\le\beta W_T+s,\quad \beta+c_T^{\mathsf T}s\le0,
 \]
-The last inequality requires injective predecessors and one type per node;
-$F=|\mathcal F|$. F3 does not meet this premise, so depletion is refused there.
+which has $2N+1$ variables, $N+1$ displayed inequalities and one equality; in the
+tolerance-robust case, with a signed box and two mass bounds, a mass-price epigraph gives
+$2N+2$ variables, $N+3$ inequalities and one equality. By
+\eqref{nuclear-root-bounds:knapsack} with $h=G_T^{\mathsf T}y-ry$, a solution shows
+$H(h)\le0$, that is, $U_P(y)\le Kr$ when $d>0$. Every returned vector, including one with zero
+entries, must pass the denominator and support checks; iteration and time limits affect
+only the strength of the bound. The rule that decides when to run the search reads only
+the coefficients of $G_T$, $W_T$ and $c_T$. Skipping the search can only weaken the
+bound. No normalization of $G_T$, such as unit row sums, is assumed.
 
-Assume positive fuel lower bounds $\ell_{it}$ for every $i$ and $0\le t<T$, and
-$\theta_{it}=a_{it}c_{it}/\ell_{it}<1$. Write
-\begin{align*}
- B&=V^{\mathsf T}(k_0-k_T),&
- b&=\sum_{t<T}\min_i\frac{V_i a_{it}}{W_{it}},\\
- C(x)&=1+\frac{x}{2(1-x)},&
- w_{it}&=V_i a_{it}C(\theta_{it}),& h_t&=G_t^{\mathsf T}w_t.
-\end{align*}
-Acquire $D_t\ge\max\{h_t^{\mathsf T}p:0\le p\le c_t,
-W_t^{\mathsf T}p=1\}$ by the same knapsack calculation, and constants
-$\Gamma_t>0$ such that $\lambda_t\ge\lambda_T/\Gamma_t$ for $t<T$.
-The ratio conditions imply $k_{iT}\ge(1-\theta_{i,T-1})k_{i,T-1}>0$,
-so terminal positivity is also covered. Require $0<b<KF$ and let
-$S=\sum_{t<T}\Gamma_tD_t$.
-\begin{theorem}\label{nuclear-root-bounds:depletion}
-Under these assumptions,
-\begin{equation}
- \lambda_T\le \frac{S}{F\log(K/(K-b/F))}.
- \label{nuclear-root-bounds:log-bound}
-\end{equation}
-For $z=b/(KF)\in(0,1)$ every integer $m\ge1$ gives the rational certificate
-\begin{equation}
- \lambda_T\le U_D:=\frac{S}{F\sum_{q=1}^{m}z^q/q}.
- \label{nuclear-root-bounds:rational-bound}
-\end{equation}
-\end{theorem}
-\begin{proof}
-Summing all burns against $V$ and applying each normalization gives $B\ge b$.
-Set $d^{\mathsf T}=V^{\mathsf T}-V^{\mathsf T}R\ge0$. Conservation implies
-$\sum_jd_j=F$ and $d^{\mathsf T}k_T=KF-B$. Positive terminal fuel gives
-$0<B<KF$. Concavity of logarithm applied to each reload row gives
-\[
- E:=\sum_iV_i\log(k_{i0}/k_{iT})
- \ge F\log K-\sum_jd_j\log k_{jT}
- \ge F\log\frac{K}{K-B/F}
- \ge F\log\frac{K}{K-b/F}>0.
-\]
-The second inequality is Jensen's inequality with weights $d_j/F$.
+\subsection{Validity for points accepted within tolerances}
+A solver accepts points whose rows and variable bounds hold within tolerances, and
+selectors that are integral within a tolerance, so fuel and flux may be slightly
+negative. Theorem~\ref{nuclear-root-bounds:peaking} holds for exactly
+feasible points, so the published bound uses a tolerance-robust version of it. For each
+original row, the method bounds the residual that the solver's original feasibility
+check can accept, including the rounding error of evaluating the row in binary64
+arithmetic, by a band $|P_r|\le\epsilon_r+\tau_rB_r$, where $B_r$ is the sum of the
+absolute values of the terms of the row. With these bands it proves:
+\begin{enumerate}
+\item Every selector rounds to a unique value in $\{0,1\}$, and each rounded
+  assignment and type-volume row holds exactly, when the residual after rounding is
+  smaller than the spacing of the row's possible values.
+\item Every power $p_{it}$ lies in a finite interval, derived from the peaking and
+  normalization bands without a finite fuel or flux bound.
+\item The fuel has a finite cap $\overline K$ at all times: in F1 if a smallness
+  condition on the reload and average bands holds, along chains of at most $L$ types;
+  in F2 if the reload bands contract, which uses the positive-loss burns of the
+  donors; in F3 directly from the amount caps and distinct selectors.
+\item The fuel has a positive lower bound $\ell$, which gives a finite flux interval.
+  The bound $\ell$ comes from declared fuel lower bounds in F2 and F3 and is derived in
+  F1; without it the attempt refuses, although
+  Theorem~\ref{nuclear-root-bounds:peaking} does not need positive fuel.
+\end{enumerate}
+The certificate then replaces $\mathcal P$ by a box-and-mass polytope
+$\overline{\mathcal P}$ enlarged by the peaking and normalization bands, replaces $K$ by
+$\overline K$, and adds constants $e$ and $s$ that pay for the eigenvalue-row bands and
+the slack in the flux lower bounds (\eqref{nuclear-root-bounds:robust-peak} in
+Appendix~\ref{app:nuclear-root-bounds}); it requires a strict reserve in the
+denominator. If any condition fails, the attempt refuses and the model is unchanged.
+Appendix~\ref{app:nuclear-root-bounds} gives all constants and proofs. The general
+rules for publishing proved results are in Section~\ref{sec:numerical-safety}.
 
-For $0\le x\le\theta<1$, the logarithm series gives
-$-\log(1-x)\le x[1+x/(2(1-x))]\le C(\theta)x$.
-Apply this to $x=a_{it}\phi_{it}\le\theta_{it}$ in every burn. Telescoping and
-the eigen equations give
-\[
- E\le\sum_{t<T}w_t^{\mathsf T}\phi_t
-   =\sum_{t<T}\frac{h_t^{\mathsf T}p_t}{\lambda_t}
-   \le\frac{S}{\lambda_T}.
-\]
-Combining the two estimates proves \eqref{nuclear-root-bounds:log-bound}.
-Finally $-\log(1-z)\ge\sum_{q=1}^m z^q/q>0$ proves the rational bound.
-\end{proof}
-For an exact-point calculation one can use $m=32$ without evaluating logarithms.
-Round $z$ downward and evaluate every positive term and their sum with a lower
-interval endpoint; this encloses the denominator below without large exact
-powers. Enclose every $D_t$, $\Gamma_t$ and the numerator above, each fuel
-floor and the denominator below, and each error debit above. A zero or
-unproved denominator refuses. These rounding rules do not complete a native
-depletion adapter, and this version does not publish that bound. A shorter universal alternative is the denominator
-$2b/(2K-b/F)$, since $\log x\ge2(x-1)/(x+1)$ for $x\ge1$.
-The latter inequality follows by differentiation; the derivative of the difference
-is $(x-1)^2/[x(x+1)^2]\ge0$, and the difference is zero at one.
+\subsection{What the solver receives}
+The result is a valid upper bound $U$ on $\lambda_T$, installed as a bound on the
+objective variable; it is never a feasible point, and it is not an optimality claim.
+The strongest certified candidate is installed only when it improves the current upper
+bound on $\lambda_T$. A refusal or an exhausted work limit is inconclusive and leaves
+the model unchanged, except that a candidate certified before a limit was reached may
+still be installed.
 
-\paragraph{Eigenvalue comparison.}
-For positive fuel and irreducible $G_t$, normalization makes the nonnegative
-flux vector nonzero. Irreducibility then forces every component positive, so
-its eigenvalue is the positive Perron root of $G_t\operatorname{diag}(k_t)$.
-With common $G$, componentwise fuel depletion and Perron monotonicity give
-$\lambda_t\ge\lambda_T$, hence $\Gamma_t=1$. More generally it suffices to
-verify $G_T\le\Gamma_tG_t$ entry by entry: then
-$G_T\operatorname{diag}(k_T)\le\Gamma_tG_t\operatorname{diag}(k_t)$.
-A missing positive support entry refuses that comparison. These checks are
-additional to the terminal peaking gate; a reducible matrix or zero fuel may
-select a smaller eigenvalue, so mere nonnegative eigenvectors do not justify
-this step.
-
-A conservation-free exact estimate, $E\ge B/K$, also follows from
-$\log(k_0/k_T)\ge(k_0-k_T)/K$ for $0<k_T\le k_0\le K$.
-The scalar inequality follows by integrating $1/x\ge1/K$ between $k_T$
-and $k_0$. It can be considered for F3 but is weaker than the conservative-reload estimate
-and does not improve the peaking certificates on the checked models. It is not
-published either; it still needs a native burn and eigenvalue comparison.
-
-\subsection{Native acceptance allowances for the published peaking bound}
-\label{nuclear-root-bounds:numerics}
-Only the peaking bound is published in this version. The depletion theorem above
-is an exact-point result; its perturbed eigenvalue comparison has not been acquired
-for zero declared flux floors. Its values are not installed as variable bounds,
-used for cutoffs, or counted as the benefit of this version.
-
-\paragraph{Source acceptance and arithmetic.}
-The allowances are derived from the original stored rows and their original-space
-checkers: SCIP's relative linear and bound checks and absolute nonlinear check,
-and discopt's declared-bound, integrality, Jacobian-scaled and absolute row checks.
-They enclose every point accepted by those original checks, including unsnapped
-selectors. The gradient-distance cap can only reject points and is unnecessary here.
-This does not change SCIP's ordinary transformed-space solution checking. The
-original-to-presolved objective carrier must have unit scale and zero offset, so
-its global upper bound excludes no originally accepted point. A transformed point
-that fails the original checks need not be preserved. No assumption that arbitrary
-presolve transformations preserve residuals is made.
-
-Here is an explicit conversion to the row bands used below. Write a normalized
-witness as $P_r=\sum_m c_m x^m-b_r$ and its stored residual as $\sigma_rP_r$,
-$\sigma_r\ne0$. Let $B_r=\sum_m|c_m x^m|+|b_r|$. Capture also the
-\emph{uncancelled} expression majorant $A_r$, and certify coefficientwise
-$A_r\le M_r B_r+C_r$, $M_r,C_r\ge0$. This is a check on expressions, not just
-on their simplified coefficients. Refuse if their supports do not permit it.
-
-For supported sums, scalar products and squares, count the actual binary64
-operations, including residual subtraction and the derivative evaluation when
-used. A sum with $n$ terms counts at least $2n$ operations, and a fused multiply-add
-may conservatively count as two. Standard rounding error propagation gives
-\[
- |\widehat{\sigma_rP_r}-\sigma_rP_r|\le g_r A_r+\omega_r,
- \qquad g_r=\frac{D_r u}{1-D_r u},\quad u=2^{-53},\quad D_ru<1.
-\]
-$D_r$ bounds all operations on an expanded term's path; using the total count
-is conservative. Here is a direct construction that also pays underflow. For each
-node keep its nonnegative polynomial majorant $A$ and an error polynomial $F$ in
-$|x|$. Literal leaves have $F=0$. With $\eta=2^{-1074}$, addition and multiplication
-have the containing recurrences
-\begin{align*}
- F_{+}&=F_1+F_2+u(A_1+A_2+F_1+F_2)+\eta,\\
- F_{\times}&=A_1F_2+A_2F_1+F_1F_2
-                    +u(A_1+F_1)(A_2+F_2)+\eta.
-\end{align*}
-Subtraction uses the addition recurrence; a square uses the multiplication
-recurrence with the same operand twice. They follow directly from
-$|\operatorname{fl}(z)-z|\le u|z|+\eta$ and include error products.
-For the final node take the positive coefficient part of $F-g_rA_r$ and evaluate
-it with every coordinate equal to the largest finite binary64 value. This is an
-explicit $\omega_r$: the positive coefficient part dominates $F-g_rA_r$,
-and is monotone in every $|x_j|$. Thus $F\le g_rA_r+\omega_r$ on the entire
-finite-coordinate domain. Refuse if its computation or magnitude exceeds
-the budget. This calculation needs no prior fuel cap.
-The same construction for $x_j\widehat{\partial_j(\sigma_rP_r)}$ gives $g_{Jr},\omega_{Jr}$.
-It is a finite arithmetic calculation on the captured expression. Unsupported
-powers, evaluators with no such operation bound, overflow, nonfinite intermediate
-values, excessive majorants or work exhaustion refuse. No fixed epsilon replaces
-this calculation. Intermediate enclosures use the endpoint required by the
-inequality; the final upper bound is rounded upward.
-
-The native implementation uses a conservative specialization of these recurrences.
-It admits sums of scalar monomials of degree at most two, and refuses products
-of variable-dependent sums, squares, external evaluators and general powers.
-Every nonzero scalar literal and every uncancelled monomial coefficient is at
-least $2^{-500}$ in magnitude. Constant-only subprograms must evaluate exactly
-to a normal binary64 value (or zero). The captured product of all scalar
-amplification factors on any path, including reciprocal divisors, is $A_*\le10^{20}$.
-These checks prevent scalar-only underflow, including during scalar AD: any
-subproduct is bounded below by the checked monomial coefficient divided by
-$A_*$, hence remains normal. Underflow after a coordinate can be amplified by
-at most one remaining coordinate, since degree is at most two. The same holds
-for a derivative multiplied by its coordinate in the Jacobian scale.
-
-Let $E_r$ denote the unfolded expression visit count. Reserve
-$D_r=64(E_r+1)$ operations for value, scalar AD, weighted derivatives and row
-comparison. This exceeds the constant number of scalar operations per supported
-node; sums count each child occurrence, including repeated shared subtrees.
-Require $D_ru<1/8$. With $X_{\max}$ the largest finite binary64 value,
-$32\eta X_{\max}<2^{-45}$, so the recurrences are contained by
-\[
- g_r=\operatorname{up}\frac{D_ru}{1-D_ru},\qquad
- \omega_r=\operatorname{up}(D_r A_*2^{-45}).
-\]
-The factor 32 pays error products, summation and the weighted-derivative
-operations; $D_ru<1/8$ bounds their geometric rounding amplification by $8/7$.
-Use the same enclosing pair for value and Jacobian scale. This uniform allowance
-needs no fuel cap or coordinate box. Every rational comparison is exact;
-bound intermediates are enclosed upward or downward by decoding the resulting
-binary64 endpoint and checking its rational ordering. Overflow, nonfinite
-conversion, magnitude above $10^{20}$ or an unsupported runtime refuses.
-
-Let $v_r$ be a stored finite row side, and inflate comparison thresholds outward
-for their scalar arithmetic. For SCIP put
-$\varepsilon_{\rm cmp}\ge(\texttt{feastol}+\texttt{epsilon}+10^{-15})/(1-u)^8$.
-An absolute nonlinear check is contained by $a_r=\varepsilon_{\rm cmp}$, $b'_r=0$.
-For a linear check, including the optional zero-side maximum-term test,
-\[
- a_r=\varepsilon_{\rm cmp}(1+|v_r|+2\omega_r),\qquad b'_r=2\varepsilon_{\rm cmp}(1+g_r)
-\]
-contains its allowance $a_r+b'_r A_r$: activity and the largest term are at most
-$(1+g_r)A_r+\omega_r$. This also contains the absolute linear-check option.
-Read the parameters; require $\varepsilon_{\rm cmp}<1/8$. In discopt let $t$ be an outward enlargement
-of \texttt{ABS\_TOL} ($10^{-6}$), and $t_a$ the largest absolute-check tolerance
-of the eligible route (default $10^{-4}$), both inflated by $(1-u)^{-8}$.
-Then a containing union is
-\[
- a_r=t_a+t(1+|v_r|+\omega_{Jr}),\qquad
- b'_r=2t(1+g_{Jr}).
-\]
-Indeed for degree at most two,
-$\max_j|x_j\partial_j(\sigma_rP_r)|\le2A_r$; the Jacobian-free fallback and
-the absolute checker are no looser than this union. User tolerances replace the
-defaults. A point with an overflowed or nonfinite row evaluation is outside the accepted
-source: SCIP must return \texttt{SCIP\_INVALID}, and the eligible discopt
-evaluator/verifier must reject NaN and infinity. Confirm this runtime behavior
-for the selected backend; an evaluator that accepts a nonfinite row is ineligible.
-A finite error allowance above the magnitude cap $10^{20}$ also refuses.
-For the ordinary nuclear monomials only tiny constant or degree-one underflow
-remainders survive; an astronomical remainder is never considered usable.
-A route with an unknown larger threshold refuses, as does an unknown
-Jacobian evaluator. In either solver define
-\begin{equation}
- \epsilon_r=\frac{a_r+\omega_r+(b'_r+g_r)C_r}{|\sigma_r|},\qquad
- \tau_r=\frac{(b'_r+g_r)M_r}{|\sigma_r|}.
- \label{nuclear-root-bounds:row-allowance}
-\end{equation}
-Triangle inequality proves the containing band
-$|P_r|\le\epsilon_r+\tau_r B_r$ for equalities, or
-$P_r\le\epsilon_r+\tau_r B_r$ for upper inequalities. Scaling a row changes
-these constants through its \emph{stored} expression and $|\sigma_r|$.
-All subsequent $\epsilon,\tau$ refer to these normalized bands. Require every
-used $\tau<1$.
-
-For a finite lower bound $l$, SCIP's relative comparison permits the containing
-slack $\delta(l)=\varepsilon_{\rm cmp}\max(1,|l|)/(1-\varepsilon_{\rm cmp})$; the upper-bound formula is the same.
-For discopt a containing bound, including threshold and endpoint rounding, is
-\[
- \delta(l)=\frac{a_B+r_B|l|+4u\max(1,|l|)}{1-4u},
- \qquad a_B=\texttt{ABS\_TOL},\quad r_B=\texttt{BOUND\_REL\_TOL}.
-\]
-Here the default relative coefficient is $10^{-4}$; enlarge the allowance if
-the route's absolute bound check is looser. These formulas give all physical lower floors and selector boxes.
-Require the binary box to lie inside $(-1/2,3/2)$, and use the solver's actual
-integrality distance $\iota<1/2$, enlarged for the check's scalar arithmetic
-(for binary coordinates, the parameter plus $8u$ is conservative: SCIP uses
-its feasibility tolerance and discopt uses \texttt{INT\_TOL}, default $10^{-5}$). Every selector has a unique rounded
-value $\widehat y\in\{0,1\}$ with $|y-\widehat y|\le\iota$.
-Snapped discopt points may use zero distance, but the bounds below remain valid
-for the larger unsnapped distance.
-
-For a continuous copy $x=y$ with normalized alias band
-$|x-y|\le\epsilon_A+\tau_A(|x|+|y|)$, $|y|\le1+\delta_y$ gives
-\begin{equation}
- |x-y|\le\frac{\epsilon_A+2\tau_A(1+\delta_y)}{1-\tau_A},\qquad
- |x-\widehat y|\le\rho_x:=\iota+
-        \frac{\epsilon_A+2\tau_A(1+\delta_y)}{1-\tau_A}.
- \label{nuclear-root-bounds:alias-error}
-\end{equation}
-A direct selector has $\rho_y=\iota$. Copies are never silently exact.
-For each node or type-volume equation compute its band using the finite selector
-boxes. Add $\sum_j|c_j|\rho_j$ to enclose the residual after rounding.
-Require this sum to be strictly below the smallest positive spacing of
-$\sum_j c_j\widehat y_j-b$ (the rational gcd of coefficients and side is a
-conservative spacing). Then the rounded equation holds \emph{exactly}.
-Otherwise refuse. This proves one source per node and the exact type volumes
-for every accepted assignment, without changing its continuous coordinates.
-Selectors and alias roots within a node must be distinct, including the fresh
-selector and every F3 amount's selector.
-
-\paragraph{Power bounds before any fuel cap.}
-This step avoids assuming a finite fuel or flux box in order to prove that box.
-At each time let the peaking row have constants $\epsilon_{pi},\tau_{pi}$ and
-normalization constants $\epsilon_N,\tau_N$. Its actual product, of either sign,
-satisfies
-\[
- p_i\le u_i:=\frac{(1+\tau_{pi})c_i+\epsilon_{pi}}{1-\tau_{pi}}.
-\]
-Let $P_+=\sum_iW_i\max(0,u_i)$ and set
-\[
- N_-:=\max\left(0,\frac{(1+\tau_N)P_+-1+\epsilon_N+\tau_N}
-                              {1-\tau_N}\right),\quad
- l_i=-N_-/W_i,\quad P_i=\max(|l_i|,|u_i|).
-\]
-To verify the lower bound, write positive and negative weighted power masses as
-$P,N$. Normalization gives
-$1-P+N\le\epsilon_N+\tau_N(1+P+N)$, so $N\le N_-$ since $P\le P_+$.
-Thus $l_i\le p_i\le u_i$ and $|p_i|\le P_i$ without a sign assumption on fuel
-or flux. An empty enclosing set refuses, rather than certifying infeasibility.
-
-\paragraph{Burn envelopes shared by F1 and F3.}
-Let $k_{it}\ge-\delta_k$ and $\phi_{it}\ge-\delta_\phi$, using maxima of the
-actual bound slacks. For a burn with constants $\epsilon_b,\tau_b$, put
-\[
- q_{it}=\frac{1+\tau_b+a_{it}\delta_\phi}{1-\tau_b},\quad
- e_{it}=\frac{\epsilon_b+\tau_b a_{it}P_{it}}{1-\tau_b},\quad
- C_{it}=\frac{a_{it}(-l_{it})+\epsilon_b+
-                 \tau_b(\delta_k+a_{it}P_{it})}{1-\tau_b}.
-\]
-If both fuel values are nonnegative, $p_{it}\ge-\delta_\phi k_{it}$ yields
-$k_{i,t+1}\le q_{it}k_{it}+e_{it}$. If the preceding fuel is negative,
-$k_{i,t+1}\le C_{it}$ whenever the latter is positive. Negative fuel itself
-has absolute value at most $\delta_k$. Take
-$A=\max(K,\delta_k,\max_{it}C_{it})$. Use timewise maxima of $q_{it},e_{it}$
-and the recurrence $Q_0=1,E_0=0$,
-$Q_{t+1}=q_tQ_t$, $E_{t+1}=q_tE_t+e_t$.
-Since $q_t\ge1$, every time satisfies
-\begin{equation}
- |k_{it}|\le Q_t\max(A,|k_{i0}|)+E_t.
- \label{nuclear-root-bounds:burn-envelope}
-\end{equation}
-Write $q=Q_T\ge1$ and $E=E_T$; these also bound all earlier times.
-
-\paragraph{F1: explicit depth recursion and smallness test.}
-For a reload node define $R_i=\sum_\tau\rho_{i\tau}$, summing actual occurrences.
-For an average of predecessor type $g$ define
-$r_h=\sum_jV_j\rho_{jg}$. Use upper bounds over the respective rows, taking maxima over an empty
-collection as zero, and set
-\begin{align*}
- \alpha_r&=\max_i\frac{\epsilon_{ri}}{1-\tau_{ri}},&
- \beta_r&=\max_i\frac{2\tau_{ri}+(1+\tau_{ri})R_i}{1-\tau_{ri}},\\
- \alpha_a&=\max_h\frac{\epsilon_{ah}}{1-\tau_{ah}},&
- \beta_a&=\max_h\frac{2\tau_{ah}+(1+\tau_{ah})r_h}{1-\tau_{ah}}.
-\end{align*}
-Let $H_f=\max(A,\max_h|\kappa_h|)$ and $M_f=\max_{it}|k_{it}|$ at an arbitrary
-accepted point. Comparing its reload with the single rounded selection and
-absorbing the defining row's own residual gives a discrepancy at most
-$\alpha_r+\beta_r H_f$. Comparing an average with its rounded, unit-volume average
-gives discrepancy at most $\alpha_a+\beta_a M_f$. For example the latter error
-$d$ obeys
-$d\le\epsilon_a+\tau_a d+[2\tau_a+(1+\tau_a)r_h]M_f$;
-this proves the stated coefficient without assuming an upper bound on $\kappa$.
-Consequently $M_f\le c_fH_f+d_f$, where
-\[
- c_f=q(1+\beta_r),\quad d_f=q\alpha_r+E,\quad
- A_f=q\alpha_r+E+\alpha_a+\beta_a d_f,\quad
- B_f=q\beta_r+\beta_a c_f,\quad J=\sum_{j=0}^{L-2}q^j.
-\]
-For $L=1$ set $J=0$. Along a predecessor edge,
-$\max(A,|\kappa_h|)\le q\max(A,|\kappa_{\pi(h)}|)+A_f+B_fH_f$,
-with a fresh predecessor bounded by $A$. This follows by applying
-\eqref{nuclear-root-bounds:burn-envelope} to nodes of that rounded type and
-then the two discrepancy bounds. At most $L-1$ old edges give
-$H_f\le q^{L-1}A+J(A_f+B_fH_f)$. Therefore require
-\begin{equation}
- JB_f<1,\qquad
- \overline H_f=\frac{q^{L-1}A+JA_f}{1-JB_f},\qquad
- \overline K=c_f\overline H_f+d_f.
- \label{nuclear-root-bounds:f1-tube}
-\end{equation}
-These are explicit uniform caps on the unbounded average and fuel variables.
-Failure of the smallness test refuses; exact acyclicity alone is insufficient.
-Off-support selectors pointing to later types are paid by $JB_f$.
-
-\paragraph{F2: explicit contraction with off-support donors.}
-Require the relaxed fuel lower bounds to be positive at every burn endpoint.
-Let $\underline\phi_{it}$ be the declared flux floor minus its bound slack;
-it may be negative at burns where no positive floor is available. Put
-\[
- q_{it}^{(2)}=\frac{1+\tau_b-a_{it}\underline\phi_{it}}{1-\tau_b},\qquad
- e_{it}^{(2)}=\frac{\epsilon_b+\tau_b a_{it}P_{it}}{1-\tau_b}.
-\]
-Require $q_{it}^{(2)}\ge0$. Rearranging the burn band gives
-$k_{i,t+1}\le q_{it}^{(2)}k_{it}+e_{it}^{(2)}$.
-Propagate each node separately and take $q_2=\max_i\prod_{t<T}q_{it}^{(2)}$,
-$E_2$ the largest propagated additive term. Only one burn with a positive flux
-floor per potential donor is needed in the exact limit; with tolerances the
-following stronger computed test decides.
-
-Let $\mathcal D$ be the nodes that occur as potential donors. Only these
-nodes enter the maxima defining $q_2,E_2$; partial-cycle fuel bounds still cover
-all nodes. An empty donor set needs only the fresh-reload case.
-The rounded node equation and $R_i=\rho_{f_i}+\sum_j\rho_{ij}$ give the
-absolute selector-mass bound $1+R_i$. There is also a tighter bound from the
-actual assignment row. With its constants $\epsilon_{Ai},\tau_{Ai}$ and
-negative selector slacks summing to $D_i$, set
-\[
- S_i=\min\left(1+R_i,
-          \frac{1+\epsilon_{Ai}+\tau_{Ai}+2D_i}{1-\tau_{Ai}}+\Delta_i^{\rm copy}\right),\quad
- g=\max_i\frac{(1+\tau_{ri})S_i}{1-\tau_{ri}},\quad
- h=\max_i\frac{\epsilon_{ri}}{1-\tau_{ri}}.
-\]
-Indeed $\sum|y|\le\sum y+2D_i$ and the assignment band gives
-$(1-\tau_{Ai})\sum|y|\le1+\epsilon_{Ai}+\tau_{Ai}+2D_i$.
-Use declared negative slacks for direct selectors and the better of declared
-and alias-enclosed negative slacks for copies. This includes all off-support
-mass without paying its full integrality distance unnecessarily.
-The value $\Delta_i^{\rm copy}=0$ is valid when assignment and reload use the same
-actual selector occurrences. The implementation conservatively always takes
-$\Delta_i^{\rm copy}=2\sum_\tau\max(0,\rho_{i\tau}-\iota)$.
-Each copy differs from its binary root by at most $\rho-\iota$; triangle
-inequality therefore bounds the difference between assignment and reload
-absolute masses by $\Delta_i^{\rm copy}$. This pays for different continuous copies in the two
-rows. It leaves the direct-selector F2 calibration unchanged.
-For $M=\max_i k_{i0}$ the reload bands imply
-$M\le g\max(K,q_2 M+E_2)+h$. Require $gq_2<1$ and set
-\begin{equation}
- \overline M=\max\left(gK+h,\frac{gE_2+h}{1-gq_2}\right),\qquad
- \overline K=\max_{i,\,0\le t\le T}(Q_{it}^{(2)}\overline M+E_{it}^{(2)}).
- \label{nuclear-root-bounds:f2-tube}
-\end{equation}
-Here $Q_{it}^{(2)},E_{it}^{(2)}$ are the per-node partial-cycle recurrence
-coefficients, including $Q_{i0}^{(2)}=1,E_{i0}^{(2)}=0$. Taking all times
-covers temporary growth before a donor's positive-loss burn. The two cases of
-the maximum prove the formula. Every off-support donor times
-unbounded terminal fuel is included in $R_i$ and hence in $gq_2$.
-No terminal fuel cap was assumed to establish contraction. If any test fails,
-refuse; there is no fallback to the exact-point $K$.
-
-\paragraph{F3: direct amount cap with distinct selectors.}
-For each amount's inequality $z\le K y$, use its own constants
-$\epsilon_z,\tau_z$ and its selector distance $\rho_z$. Define
-\[
- \chi_z=\frac{1+\tau_z}{1-\tau_z},\qquad
- d_z=\frac{K(1+\tau_z)\rho_z+\epsilon_z}{1-\tau_z}.
-\]
-For $z\ge0$, rearrangement gives $z\le K\chi_z\widehat y+d_z$;
-for $z<0$ this upper bound is automatic. Let $\delta_z$ be its negative bound
-slack and $\delta_f$ the fresh selector's negative slack. Distinct selectors in
-the exact rounded node equation imply
-$K f_i+\sum_jz_{ij}\le B_i:=K\max(1,\max_j\chi_{ij})+
-K\rho_{f_i}+\sum_jd_{ij}$. Since $|z|\le z+2\delta_z$ and
-$|f|\le f+2\delta_f$, a positive initial fuel satisfies
-\[
- k_{i0}\le M_i:=
- \frac{(1+\tau_{ri})B_i+\epsilon_{ri}+
-        2\tau_{ri}(K\delta_f+\sum_j\delta_{z_{ij}})}{1-\tau_{ri}}.
-\]
-A negative initial value already has magnitude at most $\delta_k$. Thus
-$\overline K=q\max(A,\max_i M_i)+E$ is a cap at every time. No donor-cycle
-or conservation assumption is used. If two amounts share a selector the proof
-fails: two amounts can each equal $K$ when that one selector equals one.
-The recognizer must reject this case before forming a selector-keyed dictionary.
-
-\paragraph{Fuel floor and finite flux, without a positive flux declaration.}
-For F2 and F3 use their relaxed declared positive fuel floors. F1 can derive
-one after \eqref{nuclear-root-bounds:f1-tube}. Put
-\[
- d_r=\alpha_r+\beta_r\overline H_f,\quad
- d_a=\alpha_a+\beta_a\overline K,\quad
- Q_+=\sum_{t<T}\max_i\{a_{it}u_{it}+\epsilon_{bit}
-                     +\tau_{bit}(2\overline K+a_{it}P_{it})\}.
-\]
-Each actual burn loses at most its contribution to $Q_+$. Induction down the
-\emph{rounded} type graph, paying each reload and average discrepancy, gives
-$k_{it}\ge K-L(d_r+Q_+)-(L-1)d_a$ for every time, including $T$.
-Combine with the declared lower bounds and require a uniform $\ell>0$.
-Failure refuses the present native peaking adapter, even though its exact-point
-theorem needs no fuel floor. Now the actual terminal flux satisfies
-$-\delta_\phi\le\phi_i\le u_i/\ell$ and
-$p_i\ge-\overline K\delta_\phi$. This proves a finite flux box from zero
-\emph{declared} flux floors, without a Perron or positive-flux argument.
-
-\paragraph{Explicit terminal allowances and publication.}
-Tighten the outer product box with
-$l_i\leftarrow\max(l_i,-\overline K\delta_\phi)$ and put
-$P_i=\max(|l_i|,|u_i|)$,
-$\eta_N=\epsilon_N+\tau_N(1+\sum_iW_iP_i)$ and $n_\pm=1\pm\eta_N$.
-Let
-\[
- \overline{\mathcal P}=\{p:l\le p\le u,\ n_-\le W_T^{\mathsf T}p\le n_+\},
- \quad \Phi_i=\max(\delta_\phi,|u_i|/\ell),\quad
- C_i=\sum_jG_{ijT}P_j.
-\]
-The eigen row's balanced band implies, for $\lambda_T\ge0$,
-\[
- \lambda_T\phi_i\le(G_Tp)_i+e_{0i}+\lambda_T e_{1i},\qquad
- e_{0i}=\epsilon_{ei}+\tau_{ei}C_i,\quad e_{1i}=\tau_{ei}\Phi_i.
-\]
-This pays $|\lambda_T\phi_i|\le\lambda_T\Phi_i$ without first bounding
-$\lambda_T$. For $y\ge0$ define
-\[
- e=\sum_i y_i e_{0i},\qquad
- s=(\overline K+\delta_k)\delta_\phi\sum_i y_i
-                         +\overline K\sum_i y_i e_{1i}.
-\]
-Indeed $p_i-\overline K\phi_i=(k_i-\overline K)\phi_i$ is at most
-$(\overline K+\delta_k)\delta_\phi$, with no upper flux assumption needed
-for that inequality. Multiplication by $\lambda_T y_i$ and summation now give
-$\lambda_T(y^{\mathsf T}p-s)\le\overline K(y^{\mathsf T}G_Tp+e)$.
-Consequently require $\overline K\ge0$, $U\ge0$,
-\begin{equation}
- \min_{p\in\overline{\mathcal P}}y^{\mathsf T}p>s,\qquad
- \max_{p\in\overline{\mathcal P}}
-      (\overline K G_T^{\mathsf T}y-Uy)^{\mathsf T}p+\overline K e+Us\le0.
- \label{nuclear-root-bounds:robust-peak}
-\end{equation}
-Subtracting $U(y^{\mathsf T}p-s)$ proves $\lambda_T\le U$.
-For $\lambda_T<0$ the nonnegative bound is automatic. This completes the
-allowances per formulation rather than postulating an error packet.
-The signed box-and-mass extrema are continuous knapsacks: shift by $l$, sort
-ratios, and optimize over the permitted mass interval. Enclose the extrema;
-a lower endpoint must prove the strict denominator reserve, while an upper
-endpoint must prove the support inequality. A nonfinite value, nonpositive
-reserve, ambiguous ordering not resolved by enclosure, bound conflict inside
-the acceptance band, failed contraction or lattice test, or an unsupported
-native acceptance path refuses without modifying the model.
-
-Every point or assignment row test has three outcomes: exact satisfaction may
-be accepted, violation beyond the native allowance may be excluded, and an
-intermediate result refuses the whole attempt. Tightening uses the containing
-bound above; it never installs the unprotected exact-point cap after a refusal.
-
-\section{Recognition and implementation}
-The recognizers identify roles from sparse incidence and exact row signatures,
-starting from the single objective variable, its terminal eigen rows and burn
-chains. They check every
-participating node, time, coefficient, domain and alias, including unique role
-ownership. Extra supported constraints stay in place. Unsupported expressions,
-local or modifiable witnesses, active pricing and ambiguous matches refuse.
-F1, F2 and F3 have separate reload certificates with the same physical block.
-The F1 native recognizer takes $V=W_T$ and requires the type-volume and average
-rows to use those weights; a different positive reload-weight vector is a
-conservative refusal, although the exact fuel theorem permits it.
-The native gate requires normalization and peaking rows at every burn time
-for its independent signed-power bounds, even though the exact peaking theorem
-uses only the terminal eigenstate. Earlier eigen rows, matrix invariance,
-irreducibility and injective predecessors are not native peaking requirements.
-The recognizers reject repeated selectors before building keyed incidence maps,
-including two F3 amounts sharing a selector or a fresh selector reused as a donor.
-Alias canonicalization is tentative and valid only in selector roles. An alias
-or its binary root in any physical or average role refuses; physical domains
-are never inferred from a selector root. After the final formulation is known,
-every F3 node must have exactly one fresh selector, including a fresh-only node
-with no amounts. The OSiL census
-is evidence only; native witnesses and the numerical tests above are the gate.
-This version publishes peaking only. It applies the strongest certified peaking
-candidate available only when it improves the current terminal upper bound.
-
-Sparse storage replaces fixed dense arrays. Safety limits are 32768
-variables and rows, 1024 terms per polynomial, 500000 captured polynomial terms, one million expression visits, expression depth 512, 4096-bit exact numbers,
-$2\cdot10^8$ counted work units. SCIP additionally checks a term-scaled
-128 MiB admission estimate against its memory limit. This is an admission
-reserve, not a proof of allocator overhead; allocation failure also refuses. Normalized witness coefficients must be dyadic and satisfy the structural
-bit limit; other ratios conservatively refuse.
-A single-variable negative objective screen precedes full expansion. A second,
-pointer-only screen requires a possible bilinear equality, which every burn/eigen
-formulation needs. It searches equality graphs breadth first and marks nodes when
-queuing them. Thus repeated children and shared subexpressions occupy only one
-queue entry. The independent screen allowance is the full capture's one million
-expression visits plus at most 32768 rows; the queue contains at most one million
-distinct nodes, with at most 1024 traversed children per node.
-It refuses for absence only after a complete search. Any distinct-node exhaustion
-also exhausts full capture, since the screen's nodes are a subset of those full
-capture must visit. Inspected references have a separate bound: one million in
-SCIP, whose uncached capture visits every reference, and 32 million in discopt,
-whose cached capture charges every reference against its expansion allowance.
-Reference exhaustion therefore also implies that the budgeted full capture cannot
-admit the model. None of these screen counters debits the full recognizer's work
-allowance or the expression counts used for acceptance allowances.
-A surviving product remains only a candidate; full row capture and every proof
-test still follow.
-
-Exact expansion has a separate budget of 32 million charged units. Both solvers
-charge each generated term, merge insertion, visited majorant entry and expression
-reference. Discopt additionally charges dictionary copies and sign/division
-comprehensions before performing them. Constant thresholds are reused rather
-than reconstructed inside coefficient scans. The existing 4096-bit arithmetic
-limit, total work allowance and caller's deadline remain. The largest of the 18
-targets uses 14.83 million expansion units in discopt and fewer than 1.50 million
-in SCIP, leaving at least a factor of two below the common expansion limit.
-These charges alter neither coefficients nor the original evaluation counts;
-all 18 old/new certificates agree exactly in each solver.
-
-Work limits are not portable wall-time bounds. With the benchmark's 60-second
-limit, a structurally plausible but ultimately refused model may use the
-remaining caller deadline (up to 60 seconds). Deadline checks occur between
-bounded work chunks; this allowance is not an exact wall-clock cutoff. There is no subsecond claim for that expensive phase. A local deliberate
-32-million-unit exhaustion took 25.45 seconds in discopt. At the raised screen
-limits, local stress tests took 0.335 seconds for one million distinct nodes and
-2.982 seconds for 32 million shared references. SCIP took 0.0069 seconds at its
-one-million-reference ceiling and 0.127 seconds with distinct nodes at that
-ceiling. These are diagnostic timings,
-not benchmark speedup claims or universal upper bounds. The seven reviewed
-non-applicable models refuse before expansion, in at most 0.142 seconds in
-discopt and 0.0044 seconds in SCIP. The full decision run measures refusal cost
-on models outside the affected set.
-The default vector proposal uses at most 256 sparse power iterations.
-Optional proposal LPs run only after its numerical contract and a complete structural
-match, with at most 32 proposals, 10000 simplex iterations per proposal, one
-thread, also bounded by the solve deadline. SCIP uses these counted limits
-without a component wall-clock slice. Discopt has a shared one-second slice and
-routes it through its existing role-2 deadline helper:
-deterministic mode removes the one-second slice, retaining the proposal and
-simplex iteration limits and the caller's solve deadline.
-For the signed native box and two mass endpoints, the support dual adds a
-mass-price epigraph: $2N+2$ variables, $N+3$ inequalities, one equality
-and the stated variable bounds.
-A failed proposal may leave a previously certified candidate. Exhaustion of the
-shared work or solve deadline refuses further work; an already certified
-candidate may still be returned.
-Both solvers declare class C: full native capture and certification can cost seconds.
-Outside the admitted structure the action is identity; the decision run must also
-measure the gate cost over the full set.
-
-\paragraph{SCIP.}
-The implementation in \texttt{src/scip/presol\_nuclear.cpp} uses the problem-stage
-hook in \texttt{src/scip/scip\_solve.c} to capture original rows. Its plugin is
-\texttt{nuclear}; the switch is \texttt{presolving/nuclear/enabled=TRUE}.
-The LPI proposes multipliers, and exact rational checks with directed binary64
-enclosures certify them. Original and transformed carrier references are
-retained with checked ownership. A unit-scale, zero-offset mapping is required
-before the one-shot FAST presolver, at priority 10000000, tightens the transformed
-global upper bound. It never calls \texttt{SCIPupdateLocalDualbound} during
-presolve. An interrupted presolve retains the tightened variable bound, but need
-not report a finite objective dual bound before solving starts. Unknown mappings
-refuse. A certificate below the current carrier lower bound is skipped rather
-than inferring a cutoff across conflicting acceptance bands. Recognition returns
-immediately in sub-SCIPs, avoiding a second capture of heuristic subproblems.
-
-\paragraph{Discopt.}
-The implementation in \texttt{python/discopt/\_relax/nuclear\_root\_bounds.py}
-and its \texttt{solve\_model} hook uses the switch
-\texttt{DISCOPT\_NUCLEAR\_ROOT\_BOUNDS=1}. It checks exact rational inequalities
-with outward rounding and tightens a model clone. Caller-owned callbacks, warm
-starts and decomposition objects cause refusal. Squared-SOC row records remain
-on the caller's model even after cloning. HiGHS supplies bounded multiplier
-proposals; a proposal failure preserves an already certified candidate.
-The proved objective floor $-U$ lives in a solve-scoped context restored across
-nested calls. Budgeted or uncertified global exits retain it through the bound
-setter with validity and root-certificate provenance. Only a finite bound marked
-valid can supersede it. Stronger valid bounds and the infeasibility contract are
-preserved; no incumbent, closed gap or optimality is inferred. With no incumbent,
-the objective and gap remain absent. If the clone cannot allocate, the input is
-unchanged and only the independent certificate is retained. Failure before a
-certificate is complete refuses the attempt. The feature enables no general
-solver pass. The activity marker is \texttt{name=nuclear-root-bounds}, with
-applicability, action and total gate time.
-
-In both solvers the revised implementation replaces the earlier nuclear bound
-on \texttt{main}; it does not add a second feature or plugin. The switch defaults
-to on, and disabling it skips capture and certification. The affected set is the
-union of structural F1--F3 matches for which a publication contract can be
-certified within budget, rather than a list inferred from model names. Native
-activation and tolerance-boundary tests check this contract; the measurements
-establish dual progress rather than a runtime or completion gain.
-
-\paragraph{Reading the results tables.}
-The current tables compare the revised implementation with the earlier nuclear
-bound on \texttt{main}, enabled in both arms. Earlier direct-selector and
-revised-versus-baseline runs provide context, not the current decision evidence.
+Appendix~\ref{app:nuclear-root-bounds} also proves a stronger bound for exactly
+feasible points (Theorem~\ref{nuclear-root-bounds:depletion}). It combines every burn
+step with conservation of fuel through an exact reload, which F2 and F1 with injective
+predecessors satisfy and F3 does not. The solvers do not use it, because its
+tolerance-robust version is not derived: it needs a comparison of eigenvalues at
+different times that holds within tolerances when the declared flux lower bounds are
+zero.
