@@ -180,8 +180,13 @@ def same_measurement(a, b):
             and {r["instance"] for r in a[2]} == {r["instance"] for r in b[2]})
 
 
-def affected_of(row, sets_dir, runs_found=()):
-    """The declared list under sets/affected, else the one a run stored in its run.json."""
+def affected_of(row, sets_dir, runs_found=(), declared=None):
+    """The list the topic's meta.json declares, else the one named after the feature under
+    sets/affected, else the one a run stored in its run.json."""
+    if declared:
+        path = Path(sets_dir).parent.parent / declared
+        if path.is_file():
+            return read_list(path.read_text())
     path = Path(sets_dir) / f"{row['solver']}-{row['name']}.txt"
     if path.exists():
         return read_list(path.read_text())
@@ -791,7 +796,8 @@ def generate(report_dir, sets_dir):
             noise_path = report_dir / "noise" / f"{s}.json"
             noise = json.loads(noise_path.read_text()) if noise_path.exists() else None
             found = current_runs(row, runs)
-            affected = affected_of(row, sets_dir, [run for _, run, _ in found.values()])
+            declared = metas.get(topic, {}).get("solvers", {}).get(s, {}).get("affected")
+            affected = affected_of(row, sets_dir, [run for _, run, _ in found.values()], declared)
             stem = out / f"{topic}-{s}"
             if found:
                 feature_class = declared_class(report_dir, topic, s, affected)
