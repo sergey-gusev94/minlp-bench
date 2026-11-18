@@ -1,0 +1,120 @@
+\subsection{SCIP: supplemental perspective separation}
+
+SCIP's nonlinear constraint handler skips separation when no nonlinear constraint
+is violated, skips each expression whose auxiliary variable is not violated, and
+its perspective handler strengthens an estimator only when another handler's
+estimate is violated~\cite{hojny2025scip,bestuzheva2023computational}. At a point
+where the ordinary square holds, such as the example of
+Section~\ref{sec:allocation-projection-method}, the owning constraint is not
+violated, so ordinary separation skips the term and its perspective gap is never
+cut; the auxiliary test, which depends on direction and tolerance, would also skip
+it. The
+feature adds a pass to the separation of the nonlinear constraint handler that runs
+before these tests. It acts only at strictly fractional selectors where the ordinary
+square holds, tests the perspective cut~\eqref{allocation-projection:squarecut}, adds it only
+after its certificate and an efficacy check pass, and leaves other points to ordinary
+separation. A
+successful pass still allows ordinary nonlinear separation in the same call; only a
+cutoff returns immediately. The pass claims no enforcement, leaves the other
+nonlinear handlers unchanged, and acts only in the main solve, not in sub-SCIPs.
+
+The pass acts on a checked positive diagonal cost epigraph $\sum_k q_kx_k^2\le v$
+of the presolved model whose terms are certified against the original cost, with
+square auxiliaries that SCIP generated internally, and on original checked unit
+links $x\le uz$ with $x\ge0$ and declared binary $z$; no demand balance is required.
+Appendix~\ref{app:allocation-projection} lists the full conditions. Each cut is
+certified for all points that SCIP's checks accept, after SCIP has stored and
+possibly rounded its coefficients. The proposed cut has $r=x/z$ clipped to $[0,u]$
+and pays the closed-state flow allowance through its $z$ coefficient, so open labels
+do not pay it.
+
+Work is bounded. Candidates are recognized once per restart with at most two
+million counted units. Each separation call visits at most 4096 candidates and adds
+at most 512 rows. The root allows 64 successful passes and 256 attempts, each other
+node two successful passes and four attempts, and the whole solve 200000 rows. A
+restart rebuilds the candidates and resets the root and node budgets; the row cap
+persists. The affected set is the 14 plain \texttt{squfl} models.
+
+\subsection{Discopt: rotated-cone route}
+
+Discopt's baseline treats $ax^2-htz\le0$ as a nonconvex quadratic row and relaxes
+it in its spatial branch and bound~\cite{kitchin2026discopt}. The feature, on by
+default, recognizes a complete scalar model with an affine objective, affine rows
+and canonical rows $ax^2-htz\le0$ with continuous $x$, a nonnegative priced carrier
+$t$ and a binary $z$, where every flow has a finite certified bound; the conditions
+are listed in Appendix~\ref{app:allocation-projection}. No allocation balances are
+required. The affected set is the 14 \texttt{persp} models of \texttt{squfl}.
+
+The caller's model is unchanged. The route solves the model by nonlinear branch and
+bound with two internal models that keep the column names and order. The exact
+norm model~\eqref{allocation-projection:normcone} supplies primal search, inside the
+cone's nonnegative domain and with a finite zero subgradient at the apex; its KKT
+value is a search value, not a bound. A separate convex outer model, built from
+supports certified for all accepted points, supplies domain propagation and node
+bounds: a safe LP bound with the dual correction of Neumaier and
+Shcherbina~\cite{neumaier2004safe} bounds each widened node, even from a stalled
+iterate, and a failure keeps the inherited bound. Only infeasibility of the outer
+model prunes; an infeasibility verdict of the search is not a proof. When an
+integral point's value exceeds its node bound, the tree keeps the safe bound. Before
+every incumbent update, an evaluator of the original model checks bounds, rows and
+objective; a source-invalid node point abstains. Postsolve polishing is checked and
+repriced and cannot replace a verified incumbent. Multipliers of split or replaced
+rows are withheld.
+
+At return, a paid bound above the checked incumbent, or above the price of the
+model's last solve, is dropped and reported as a conflict, with status feasible; it
+is never kept within the gap allowance. The returned bound also takes part in the
+final comparison with the solve's incumbent of
+Section~\ref{sec:numerical-safety-guard}. If the incumbent and the bound do not close
+the gap, the route withdraws an optimal status and reports a feasible result. The
+route declines caller options it cannot preserve, including explicit decomposition
+and a native NLP owner that bypasses its deadlines; inside its gate it disables
+generic root cutting and the RENS and local-search submodels that do not share its
+certificates.
+
+\subsection{Discopt: private allocation master}
+
+The extension is off by default and runs before the route is chosen; the cone route
+stays on by default. It recognizes complete scalar minimization models with private
+positive quadratic recourse (Proposition~\ref{allocation-projection:prop-master}),
+written either with squares in the objective or with private priced cone carriers,
+and with unit-flow links; Appendix~\ref{app:allocation-projection} lists the
+conditions. An independent scan of the 1609 models of the test set finds exactly
+the 28 \texttt{squfl} models in this class. Recognition has two million counted
+units, 4096-bit intermediates and, outside deterministic mode, two seconds.
+
+The bound pays the union of Discopt's acceptance profiles
+(Section~\ref{sec:numerical-safety-points}): the absolute row test of $10^{-4}$ of
+the search tree, the relative row test of $10^{-6}$ of the original-model verifier,
+and the matrix-row test, together with selector bands $[-10^{-6},10^{-5}]$ and
+$[1-10^{-5},1+10^{-5}]$ for both encodings. The master pays this wider band because
+it runs before the route is chosen, so a refusal of the cone route cannot invalidate
+it. Its premises are the binary64 environment of the tape evaluator on named
+Linux x86-64 platforms with glibc 2.34 or 2.39, and an error of at most four units
+in the last place for a stored square evaluated through \texttt{pow}; other
+environments and JAX evaluation refuse.
+
+Pricing starts at the all-open point. Each round solves, by bisection, the paid lower
+model's water-filling equation for prices at the current openings, certifies
+the bound~\eqref{allocation-projection:boxbound} in rational arithmetic, adds the
+customer supports to a bank, and asks a single-threaded HiGHS LP over the bank for
+the next fractional openings. The LP only proposes points. Outside deterministic
+mode the attempt has at most one fifteenth of the remaining time, 32 rounds, 40
+million certificate units and 128~MiB of charged data, reserved before allocation.
+It stops after three consecutive round-to-round changes of at most
+$10^{-6}\max(1,|L_{\rm best}|)$. In deterministic mode the count limits govern and
+the caller's deadline is a safety limit. An interrupted attempt keeps its best
+completed certificate.
+
+The bound is delivered as an objective floor, not as a constraint: a row
+$F(x)\ge L$ on a quadratic objective would be reverse convex. After the ordinary
+route and its own checks finish, the reported bound becomes
+$\max(L_{\rm route},L_{\rm allocation})$, provided the result is not infeasible,
+unbounded or an error, the model is unchanged, the floor is at most the incumbent's
+objective in an exact comparison, and neither the model's earlier result nor the
+returned point, each priced raw and after rounding its integers, prices below the
+floor. The checks run again immediately before installation, and the floor is never
+capped to hide a crossing. The floor can stand without an incumbent or a route
+bound. It never sets an optimal or infeasible status and never certifies a gap. The
+attempt is charged once to the ordinary clock and leaves the time limit argument
+unchanged.
