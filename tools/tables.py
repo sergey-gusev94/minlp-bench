@@ -407,7 +407,7 @@ def classification_problems(topic_meta):
     allowed = {"contribution": CONTRIBUTIONS, "mechanism": MECHANISMS, "mechanism_secondary": MECHANISMS, "scope": SCOPES}
     per_solver = {"precedent": PRECEDENTS, "stage": STAGES, "written_against": None}
     found = [f"unknown field {key!r}" for key in c
-             if key not in (*allowed, *per_solver, *CLASSIFICATION_TEXT, "contribution_secondary", "elementary")]
+             if key not in (*allowed, *per_solver, *CLASSIFICATION_TEXT, "contribution_secondary")]
     for key, values in allowed.items():
         if key in c and (not isinstance(c[key], str) or c[key] not in values):
             found.append(f"{key} {c[key]!r} is not one of {', '.join(values)}")
@@ -417,8 +417,6 @@ def classification_problems(topic_meta):
         found.append("contribution_secondary must list other contribution values")
     if "mechanism_secondary" in c and c["mechanism_secondary"] == c.get("mechanism"):
         found.append("mechanism_secondary repeats the mechanism")
-    if not isinstance(c.get("elementary", False), bool):
-        found.append("elementary must be true or false")
     found += [f"{key} must be text" for key in CLASSIFICATION_TEXT if key in c and not isinstance(c[key], str)]
     if c.get("precedent") and not str(c.get("precedent_note") or "").strip():
         found.append("precedent needs a precedent_note: the component, solver or code, or the search date")
@@ -496,8 +494,6 @@ def glance_box(topic, topic_meta, outcomes):
     """The box at the head of a chapter in the new layout: the classification and the decisions."""
     c = topic_meta.get("classification") or {}
     contribution = classified(topic_meta, "contribution", CONTRIBUTIONS)
-    if c.get("elementary"):
-        contribution += " (elementary)"
     if c.get("contribution_secondary"):
         contribution += "".join("; also " + CONTRIBUTIONS[v].lower() for v in c["contribution_secondary"])
     mechanism = classified(topic_meta, "mechanism", MECHANISMS)
@@ -703,8 +699,7 @@ def topics_on(ledger, report_dir, metas, solver, until=None):
 def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
     """{name: value} of the counts that the report's prose cites as \\Count{name}.
 
-    topics[:<mechanism or contribution value>][:<group>]: topics, by GROUP_KEYS or on-any (on in at least one solver),
-    or elementary (a result an expert would find obvious).
+    topics[:<mechanism or contribution value>][:<group>]: topics, by GROUP_KEYS or on-any (on in at least one solver).
     decisions[:<solver>][:<outcome>]: current decisions by final outcome; decisions:measured, those with run data;
     decisions:differs, those whose final
     outcome differs from the recommendation; decisions:stored-base[:on] and decisions:48-workers[:on], those whose
@@ -730,7 +725,7 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
     workers (a set), limits (the time limits of its runs), slowdown (the outside slowdown or None),
     and gains, losses and losses_outside (instance names)."""
     # Every name is defined, with zero if nothing counts, so that the prose can cite it.
-    groups = (*GROUP_KEYS, "on-any", "elementary")
+    groups = (*GROUP_KEYS, "on-any")
     counts = {name: 0 for prefix in ["topics", *(f"topics:{v}" for v in [*MECHANISMS, *CONTRIBUTIONS])]
               for name in [prefix, *(f"{prefix}:{g}" for g in groups)]}
     counts |= {f"decisions{solver}{outcome}": 0 for solver in ("", *(f":{s}" for s in SOLVERS))
@@ -756,7 +751,6 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
             for prefix in ["topics"] + [f"topics:{c[key]}" for key in ("mechanism", "contribution") if c.get(key)]:
                 for name in (prefix, f"{prefix}:{group}") + ((f"{prefix}:on-any",) if group in ("on-all", "on-one") else ()):
                     add(name)
-                add(f"{prefix}:elementary", c.get("elementary") is True)
     for solver in SOLVERS:
         on = [d for d in decisions if d["solver"] == solver and d["final"] == "on"]
         gains = {n for d in on for n in d["gains"]}

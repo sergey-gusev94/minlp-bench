@@ -112,7 +112,6 @@ the pull request description, not in the report.
 "classification": {
   "contribution": "new-result | generalization | combination | application | integration | implementation",
   "contribution_secondary": ["..."],
-  "elementary": false,
   "statement": "One sentence: the closest prior work and the exact difference.",
   "precedent": {"scip": "narrower-here | other-solver | specialist | none-found", "discopt": "..."},
   "precedent_note": "Names: which component, solver or code; search date for none-found.",
@@ -154,9 +153,8 @@ Decision questions, in order:
 4. Otherwise `new-result`.
 
 Classify by the result that produces the measured effect. Recognition and numerical-safety work alone never
-makes a topic `new-result`. The merge outcome never affects the label. `elementary: true` marks a result
-proved here that an expert would find obvious. A topic whose search is not finished shows `?` (omit the
-field).
+makes a topic `new-result`. The merge outcome never affects the label. A topic whose search is not finished
+shows `?` (omit the field).
 
 ### Precedent (per solver)
 
