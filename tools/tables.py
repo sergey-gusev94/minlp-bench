@@ -691,15 +691,18 @@ def report_counts(parts, metas, outcomes, decisions, runs):
     decisions[:<solver>][:<outcome>]: current decisions by final outcome; decisions:measured, those with run data;
     decisions:differs, those whose final
     outcome differs from the recommendation; decisions:stored-base[:on] and decisions:48-workers[:on], those whose
-    measured runs compare with a stored base or ran with 48 workers; decisions:600s, those with a run at 600 s;
+    measured runs compare with a stored base or ran with 48 workers; decisions:other-base[:on], those whose base is
+    not a baseline of the ledger; decisions:600s, those with a run at 600 s;
     decisions:recommended-fail-correctness.
     gains:<solver> and gain-families:<solver>: the instances, and their families, that at least one feature with
     final outcome gains clearly on its affected set, each feature measured alone against its base, and each instance
     judged at the longest time limit of the feature's runs, as the recommendation judges it;
     gains:<solver>:<mechanism>, those that a feature of the topics with that primary mechanism gains.
+    losses:<solver> and losses-outside:<solver>: the same for clear losses on the affected set and outside it.
     runs and runs:48-workers: the runs in the report's data.
     `decisions` holds one dict per current decision: solver, mechanism, final, recommended (None without run data), stored,
-    workers (a set), limits (the time limits of its runs) and gains (instance names)."""
+    workers (a set), limits (the time limits of its runs), other_base, and gains, losses and losses_outside
+    (instance names)."""
     # Every name is defined, with zero if nothing counts, so that the prose can cite it.
     groups = (*GROUP_KEYS, "on-any", "elementary")
     counts = {name: 0 for prefix in ["topics", *(f"topics:{v}" for v in [*MECHANISMS, *CONTRIBUTIONS])]
@@ -707,7 +710,8 @@ def report_counts(parts, metas, outcomes, decisions, runs):
     counts |= {f"decisions{solver}{outcome}": 0 for solver in ("", *(f":{s}" for s in SOLVERS))
                for outcome in ("", *(f":{o}" for o in CURRENT_OUTCOMES))}
     counts |= {f"decisions:{name}": 0 for name in ("measured", "differs", "recommended-fail-correctness", "stored-base",
-                                                    "stored-base:on", "48-workers", "48-workers:on", "600s")}
+                                                    "stored-base:on", "48-workers", "48-workers:on", "600s",
+                                                    "other-base", "other-base:on")}
 
     def add(name, n=1):
         counts[name] += n
@@ -721,8 +725,11 @@ def report_counts(parts, metas, outcomes, decisions, runs):
                     add(name)
                 add(f"{prefix}:elementary", c.get("elementary") is True)
     for solver in SOLVERS:
-        gains = {n for d in decisions if d["solver"] == solver and d["final"] == "on" for n in d["gains"]}
+        on = [d for d in decisions if d["solver"] == solver and d["final"] == "on"]
+        gains = {n for d in on for n in d["gains"]}
         counts[f"gains:{solver}"], counts[f"gain-families:{solver}"] = len(gains), len({family(n) for n in gains})
+        counts[f"losses:{solver}"] = len({n for d in on for n in d["losses"]})
+        counts[f"losses-outside:{solver}"] = len({n for d in on for n in d["losses_outside"]})
         for mechanism in MECHANISMS:
             counts[f"gains:{solver}:{mechanism}"] = len({n for d in decisions if d["solver"] == solver and d["final"] == "on"
                                                          and d["mechanism"] == mechanism for n in d["gains"]})
@@ -733,7 +740,7 @@ def report_counts(parts, metas, outcomes, decisions, runs):
         add("decisions:differs", d["recommended"] is not None and d["recommended"] != d["final"])
         add("decisions:recommended-fail-correctness", d["recommended"] == "fail-correctness")
         add("decisions:600s", 600.0 in d["limits"])
-        for flag, name in ((d["stored"], "stored-base"), (48 in d["workers"], "48-workers")):
+        for flag, name in ((d["stored"], "stored-base"), (48 in d["workers"], "48-workers"), (d["other_base"], "other-base")):
             add(f"decisions:{name}", bool(flag))
             add(f"decisions:{name}:on", bool(flag) and d["final"] == "on")
     counts["runs"] = len(runs)
@@ -962,7 +969,10 @@ def generate(report_dir, sets_dir):
                                   "final": row["outcome"], "recommended": result["recommended"],
                                   "stored": any(run.get("base_reused_from") for run in measured),
                                   "workers": {run.get("workers") for run in measured}, "limits": set(found),
-                                  "gains": {n for m in result["affected"].values() for n in m["clear_gains"]["counted"]}})
+                                  "other_base": (s, row["baseline"]) not in dates,
+                                  "gains": {n for m in result["affected"].values() for n in m["clear_gains"]["counted"]},
+                                  "losses": {n for m in result["affected"].values() for n in m["clear_losses"]["counted"]},
+                                  "losses_outside": {n for m in result["outside"].values() for n in m["clear_losses"]}})
                 summary.append([topic, feature_class, result["recommended"], final,
                                 result["totals"]["clear_gains"] if result["affected"] else None,
                                 result["totals"]["clear_losses"] if result["affected"] else None,
@@ -974,7 +984,8 @@ def generate(report_dir, sets_dir):
                 Path(f"{stem}-affected.tex").write_text(text)
                 summary.append([topic, None, None, row["outcome"], None, None, None, None, dates.get((s, row["baseline"])), None])
                 decisions.append({"solver": s, "mechanism": None, "final": row["outcome"], "recommended": None, "stored": False,
-                                  "workers": set(), "limits": set(), "gains": ()})
+                                  "workers": set(), "limits": set(), "other_base": (s, row["baseline"]) not in dates,
+                                  "gains": (), "losses": (), "losses_outside": ()})
             topic_rows = [r for r in ledger if r["solver"] == s and topic_of(r, report_dir) == topic]
             Path(f"{stem}-history.tex").write_text(history_table(topic_rows, dates))
         (out / f"summary-{solver}.tex").write_text(small_long_table(
