@@ -22,7 +22,10 @@ TIME_FLOOR = 1.0  # seconds; shorter times count as this in ratios and in the sc
 FACTOR = 2.0  # the band of the scatter and the speedups the captions count
 ARMS = (("base", "Baseline"), ("cand", "Main"))
 # Colour-blind safe and apart in grayscale: the baseline orange and dashed, main blue and solid.
-STYLE = {"base": {"color": "#eb6834", "linestyle": (0, (5, 2))}, "cand": {"color": "#2a78d6", "linestyle": "-"}}
+# The dashed baseline is drawn over main, so that both stay visible where the curves coincide.
+STYLE = {"base": {"color": "#eb6834", "linestyle": (0, (5, 2)), "zorder": 3},
+         "cand": {"color": "#2a78d6", "linestyle": "-", "zorder": 2}}
+UNFINISHED = 2.5  # the scatter draws an arm that does not finish at this multiple of the time limit
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#d9d8d4"
 WIDTH = 6.3  # inches, the text width of the report
 FONT_SIZE = 9  # points, a little below the 11 pt body text
@@ -59,14 +62,14 @@ def dual_gaps(rows):
 
 
 def figure_counts(rows):
-    """The counts that the captions cite, per solver: finished-any (finished by at least one arm), finished-more
+    """The counts that the captions cite, per solver: instances, finished-any (finished by at least one arm), finished-more
     (finished by main minus finished by the baseline), faster:main and faster:base (finished by both, with the
     floored time of that arm at most 1/FACTOR of the other's), within:base and within:main (finished by the arm
     within FACTOR of the better floored time, the performance profile at FACTOR times finished-any), and
     dual-gap-median:base and dual-gap-median:main (to two decimals, over the instances of dual_gaps)."""
     both = [(floored(r, "base"), floored(r, "cand")) for r in rows if done(r, "base") and done(r, "cand")]
     ratios, gaps = profile_ratios(rows), dual_gaps(rows)
-    return {"finished-any": sum(done(r, "base") or done(r, "cand") for r in rows),
+    return {"instances": len(rows), "finished-any": sum(done(r, "base") or done(r, "cand") for r in rows),
             "within:base": sum(x <= FACTOR for x in ratios["base"]), "within:main": sum(x <= FACTOR for x in ratios["cand"]),
             "finished-more": sum(done(r, "cand") for r in rows) - sum(done(r, "base") for r in rows),
             "faster:main": sum(c * FACTOR <= b for b, c in both), "faster:base": sum(b * FACTOR <= c for b, c in both),
@@ -160,32 +163,38 @@ def profile(plt, finals, path):
 def scatter(plt, finals, path):
     fig, axes = panels(plt, len(finals), 3.1)
     for ax, (name, limit, rows) in zip(axes, finals):
-        top = limit * 1.6
-        shown = lambda r, arm: floored(r, arm) if done(r, arm) else limit  # noqa: E731
+        # An unfinished arm is drawn beyond every finish, some of which are recorded after the limit.
+        unfinished = limit * UNFINISHED
+        top = unfinished * 1.3
+        shown = lambda r, arm: floored(r, arm) if done(r, arm) else unfinished  # noqa: E731
         both = [(shown(r, "base"), shown(r, "cand")) for r in rows if done(r, "base") and done(r, "cand")]
         one = [(shown(r, "base"), shown(r, "cand")) for r in rows if done(r, "base") != done(r, "cand")]
-        line = [TIME_FLOOR, top]
+        line = [TIME_FLOOR, limit]  # the guides cover the instances that both arms finish
         ax.plot(line, line, color=MUTED, linewidth=0.8, zorder=1)
         ax.fill_between(line, [x / FACTOR for x in line], [x * FACTOR for x in line], color=GRID, alpha=0.5,
                         linewidth=0, zorder=0)
         limit_line(ax, limit)
         limit_line(ax, limit, vertical=False)
+        for vertical in (True, False):
+            (ax.axvline if vertical else ax.axhline)(unfinished, color=STYLE["base"]["color"], linewidth=0.5, zorder=1)
         if both:
             ax.scatter(*zip(*both), s=9, marker="o", color=STYLE["cand"]["color"], alpha=0.45, linewidths=0,
-                       label=f"Finished by both ({len(both)})", zorder=2)
+                       label=f"Both finish ({len(both)})", zorder=2)
         if one:
             ax.scatter(*zip(*one), s=18, marker="^", facecolors="none", edgecolors=STYLE["base"]["color"],
-                       linewidths=0.8, label=f"Finished by one arm ({len(one)})", zorder=3)
+                       linewidths=0.8, label=f"One finishes ({len(one)})", zorder=3)
         ax.set_xscale("log")
         ax.set_yscale("log")
         for axis in (ax.xaxis, ax.yaxis):
             plain_ticks(axis)
+        ax.set_xticks([1, 10, 100, unfinished], ["1", "10", "100", "unfinished"])
+        ax.set_yticks([1, 10, 100, unfinished], ["1", "10", "100", "unfinished"])
         ax.set_xlim(TIME_FLOOR * 0.8, top)
         ax.set_ylim(TIME_FLOOR * 0.8, top)
         ax.set_aspect("equal")
         ax.set_title(name)
         ax.set_xlabel("Baseline time (s)")
-        ax.legend(loc="upper left", bbox_to_anchor=(0, 0.9), handletextpad=0.2)
+        ax.legend(loc="upper left", bbox_to_anchor=(0, 0.83), handletextpad=0.2)
     axes[0].set_ylabel("Main time (s)")
     save(fig, path)
 
@@ -196,10 +205,10 @@ def dual_gap(plt, finals, path):
         gaps = dual_gaps(rows)
         n = len(gaps["base"])
         for arm, label in ARMS:
-            xs = [0.0, *gaps[arm], 1.0]
+            xs = [0.0, *gaps[arm], 1.05]
             ax.step(xs, [bisect.bisect_right(gaps[arm], x) / max(n, 1) for x in xs], where="post", label=label,
                     **STYLE[arm])
-        ax.set_xlim(0, 1)
+        ax.set_xlim(0, 1.05)
         ax.set_ylim(0, 1.02)
         ax.set_title(f"{name}, {n} instances")
         ax.set_xlabel("Dual gap $g$ to the best known value")

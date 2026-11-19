@@ -28,7 +28,7 @@ class FinalFiguresTest(unittest.TestCase):
         self.assertEqual(plots.profile_ratios(ROWS), {"base": [1, 1, 2, inf], "cand": [1, 1, 1, 3]})
         self.assertEqual(plots.dual_gaps(ROWS), {"base": [0.5], "cand": [0.2]})
         self.assertEqual(plots.figure_counts(ROWS), {
-            "finished-any": 4, "finished-more": 1, "faster:main": 1, "faster:base": 1, "within:base": 3,
+            "instances": 6, "finished-any": 4, "finished-more": 1, "faster:main": 1, "faster:base": 1, "within:base": 3,
             "within:main": 3, "dual-gap-median:base": "0.50", "dual-gap-median:main": "0.20"})
 
     def test_the_figures_are_written_and_the_same_data_give_the_same_files(self):

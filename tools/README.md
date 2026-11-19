@@ -1,6 +1,7 @@
 # Tools
 
-These scripts use only the Python standard library, apart from `gh` for the ones that talk to GitHub.
+These scripts use only the Python standard library, apart from `gh` for the ones that talk to GitHub and matplotlib
+for `plots.py`, which draws the report's figures.
 `tools/metrics.py` holds the metrics and the recommendation; `bench.py report` and the scripts below compute through it.
 
 | Script | Purpose |
