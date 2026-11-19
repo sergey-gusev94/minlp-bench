@@ -191,6 +191,25 @@ class ChapterTest(ReportCase):
         self.assertIn("Reformulation & 1 & 0 & 0 & 0 & 1", summary)
         self.assertIn("Other topics & 0 & 0 & 0 & 3 & 3", summary)
         self.assertIn("All topics & 1 & 0 & 0 & 3 & 4", summary)
+        self.assertIn("Known method, already in another general solver & 1 & 0 & 0 & 0 & 1", summary)
+        self.assertIn("Not classified & 0 & 0 & 0 & 3 & 3", summary)
+
+    def test_the_counts_for_the_prose_come_from_the_topics_the_ledger_and_the_runs(self):
+        # Instance c is a clear gain on the affected set: the base stops at the limit, the candidate finishes in 5 s.
+        (self.lists / "scip-binary-products.txt").write_text("a\nc\n")
+        gain = {**run_row("c"), "base_class": "limit", "base_time": 60.0}
+        with open(self.report / "data/scip-binary-products/6/instances.csv", "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=sorted(run_row("a")))
+            w.writeheader()
+            w.writerows([run_row("a"), run_row("b"), gain])
+        self.topic("cut", "Cut", classification={"mechanism": "cuts", "contribution": "new-result", "elementary": True})
+        counts = dict(re.findall(r"\\csname count:(\S+)\\endcsname\{(\d+)\}", (self.generate() / "counts.tex").read_text()))
+        expected = {"topics": "3", "topics:on-all": "1", "topics:not-merged": "2", "topics:on-any": "1",
+                    "topics:reformulation:on-any": "1", "topics:implementation": "1", "topics:new-result:elementary": "1",
+                    "topics:cuts:on-any": "0", "topics:branching": "0", "decisions": "1", "decisions:scip:on": "1",
+                    "decisions:discopt": "0", "decisions:differs": "0", "decisions:stored-base": "0", "runs": "1",
+                    "gains:scip": "1", "gain-families:scip": "1", "gains:scip:reformulation": "1", "gains:scip:cuts": "0"}
+        self.assertEqual({k: counts.get(k) for k in expected}, expected)
 
 
 class BibliographyTest(ReportCase):
