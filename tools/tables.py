@@ -32,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools.decide import mismatch, repeat_mismatch  # noqa: E402
-from tools.metrics import (compare, done, family, family_text, sgm_ratio, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
+from tools.metrics import (done, family, family_text, sgm_ratio, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
                            run_options, split_same_limit, time_at_least, value)
 
 SOLVERS = ("scip", "discopt")
@@ -806,9 +806,9 @@ def final_comparison(report_dir, runs):
     final:<solver>:<name>: <class>:base and <class>:main for each class of FINAL_CLASSES, finished:base and
     finished:main, only-main and only-base, new-unverified (unverified in main and not in the baseline), sgm-all and
     sgm-both (ratios of main to the baseline, to three decimals), both (instances that both arms finish),
-    limit-both, incumbent-better, incumbent-worse, bound-better and bound-worse (main against the baseline on
-    those), dual-gap:base and dual-gap:main (mean dual gaps to the reference, to three decimals), and
-    wrong-identical (instances wrong in both arms with the same objective and bound)."""
+    limit-both, limit-reference (those of them with a reference feasible value), incumbent-better,
+    incumbent-worse, bound-better and bound-worse (main against the baseline on those), and dual-gap:base and
+    dual-gap:main (mean dual gaps to the reference, to three decimals)."""
     counts, solvers = {}, []
     for solver in SOLVERS:
         found = sorted((int(run_id), run, rows) for (collection, run_id), (run, rows) in runs.items()
@@ -829,12 +829,9 @@ def final_comparison(report_dir, runs):
               "new-unverified": sum(r["cand_class"] == "unverified" and r["base_class"] != "unverified" for r in rows),
               "sgm-all": f"{sgm_ratio([(time(r, 'base'), time(r, 'cand')) for r in rows], shift):.3f}",
               "sgm-both": f"{sgm_ratio([(value(r, 'base', 'time'), value(r, 'cand', 'time')) for r in both], shift):.3f}",
-              "both": len(both), "limit-both": lim["instances"],
+              "both": len(both), "limit-both": lim["instances"], "limit-reference": lim["with_reference"],
               "incumbent-better": lim["incumbent_change"]["better"], "incumbent-worse": lim["incumbent_change"]["worse"],
-              "bound-better": lim["bound_change"]["better"], "bound-worse": lim["bound_change"]["worse"],
-              "wrong-identical": sum(r["base_class"] == r["cand_class"] == "wrong"
-                                     and all(compare(value(r, "base", k), value(r, "cand", k)) == 0
-                                             for k in ("objective", "bound")) for r in rows)}
+              "bound-better": lim["bound_change"]["better"], "bound-worse": lim["bound_change"]["worse"]}
         counts |= {f"final:{solver}:{k}": v for k, v in c.items()}
         solvers.append((solver, c, lim))
     if not solvers:
