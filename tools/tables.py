@@ -224,6 +224,19 @@ def affected_of(row, sets_dir, runs_found=(), declared=None):
     return sorted({n for run in runs_found for n in ((run.get("affected") or {}).get("instances") or ())})
 
 
+def affected_on(report_dir, ledger_text, metas, runs, sets_dir):
+    """{solver: the union of the affected lists of the features that the latest ledger decisions turn on in the
+    solver}, each list as `affected_of` finds it. Unlike `current_rows`, which shows one decision per topic, this keeps
+    a topic's legacy_feature while it is on. The topic's declared list belongs to its newer feature, so the legacy
+    feature's list is the one named after it."""
+    on = {solver: set() for solver in SOLVERS}
+    for row in latest_decisions(ledger_text, ("on",)):
+        declared = metas.get(topic_of(row, report_dir), {}).get("solvers", {}).get(row["solver"], {})
+        listed = None if row["name"] == declared.get("legacy_feature") else declared.get("affected")
+        on[row["solver"]] |= set(affected_of(row, sets_dir, [run for _, run, _ in current_runs(row, runs).values()], listed))
+    return on
+
+
 def declared_class(report_dir, topic, solver, affected):
     """The class in the topic's meta.json, else G with a list and B without."""
     meta = Path(report_dir) / "topics" / topic / "meta.json"
@@ -804,7 +817,7 @@ def final_runs(runs):
     return found
 
 
-def final_comparison(report_dir, runs):
+def final_comparison(report_dir, runs, affected):
     """The table of the final comparisons of main against the baseline, and their counts for the prose.
 
     For each solver the latest run of the collection <solver>-final counts. Its summary.json gives the classes,
@@ -817,7 +830,8 @@ def final_comparison(report_dir, runs):
     sgm-both (ratios of main to the baseline, to three decimals), both (instances that both arms finish),
     limit-both, limit-reference (those of them with a reference feasible value), incumbent-better,
     incumbent-worse, bound-better and bound-worse (main against the baseline on those), and dual-gap:base and
-    dual-gap:main (mean dual gaps to the reference, to three decimals), and the counts of plots.figure_counts."""
+    dual-gap:main (mean dual gaps to the reference, to three decimals), and the counts of plots.figure_counts and
+    plots.group_counts, the latter with the solver's affected set from `affected`, {solver: instance names}."""
     counts, solvers = {}, []
     for solver, run_id, run, rows in final_runs(runs):
         summary = json.loads((Path(report_dir) / "data" / f"{solver}-final" / str(run_id) / "summary.json").read_text())
@@ -838,7 +852,7 @@ def final_comparison(report_dir, runs):
               "both": len(both), "limit-both": lim["instances"], "limit-reference": lim["with_reference"],
               "incumbent-better": lim["incumbent_change"]["better"], "incumbent-worse": lim["incumbent_change"]["worse"],
               "bound-better": lim["bound_change"]["better"], "bound-worse": lim["bound_change"]["worse"]}
-        c |= plots.figure_counts(rows)
+        c |= plots.figure_counts(rows) | plots.group_counts(rows, affected[solver])
         counts |= {f"final:{solver}:{k}": v for k, v in c.items()}
         solvers.append((solver, c, lim))
     if not solvers:
@@ -1136,9 +1150,11 @@ def generate(report_dir, sets_dir):
     parts = chapter_order(metas, outcomes, read_order(report_dir / "topics" / "legacy-order.txt"))
     (out / "topics.tex").write_text(chapter_list(parts))
     (out / "summary-topics.tex").write_text(topic_summary(parts, metas, outcomes))
-    final_table, final_counts = final_comparison(report_dir, runs)
+    affected = affected_on(report_dir, ledger_text, metas, runs, sets_dir)
+    final_table, final_counts = final_comparison(report_dir, runs, affected)
     (out / "final-comparison.tex").write_text(final_table)
-    plots.final_figures(out, [(SOLVER_NAMES[s], float(run["time_limit"]), rows) for s, _, run, rows in final_runs(runs)])
+    plots.final_figures(out, [(SOLVER_NAMES[s], float(run["time_limit"]), rows, affected[s])
+                              for s, _, run, rows in final_runs(runs)])
     (out / "counts.tex").write_text(counts_tex(report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir)
                                                | final_counts))
     in_new_layout = [t for _, topics in parts for t in topics if new_layout(report_dir / "topics" / t)]

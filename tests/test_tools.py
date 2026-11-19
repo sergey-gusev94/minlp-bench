@@ -1048,3 +1048,28 @@ class AffectedListTest(unittest.TestCase):
             self.assertEqual(tables.affected_of(row, sets), ["a", "b"])
             self.assertEqual(tables.affected_of(row, sets, declared="sets/affected/discopt-levels-main.txt"), ["a", "b", "c"])
             self.assertEqual(tables.affected_of(row, sets, declared="sets/affected/missing.txt"), ["a", "b"])
+
+    def test_the_final_split_unions_the_lists_of_the_features_on_now(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sets = Path(tmp) / "sets" / "affected"
+            sets.mkdir(parents=True)
+            for name, names in (("scip-x", "a"), ("scip-y", "b"), ("scip-new", "e"), ("scip-new-main", "c"),
+                                ("scip-old", "d"), ("scip-w", "f"), ("discopt-y", "g")):
+                (sets / f"{name}.txt").write_text(names + "\n")
+            report = Path(tmp) / "report"
+            (report / "topics/t").mkdir(parents=True)
+            metas = {"t": {"solvers": {"scip": {"feature": "new", "legacy_feature": "old",
+                                                "affected": "sets/affected/scip-new-main.txt"}}}}
+            (report / "topics/t/meta.json").write_text(json.dumps(metas["t"]))
+            # x was on and is now off, w is off and y is not merged in Discopt. Topic t keeps both its new feature,
+            # whose declared list wins over its name, and its legacy feature, with the list named after it. Feature v
+            # has no list file, so its decision run's stored list counts.
+            runs = {("scip-v", "9"): ({"time_limit": 60, "arms": {"base": {"sha": "b" * 40}, "cand": {"sha": "c" * 40}},
+                                       "affected": {"instances": ["h"]}}, [{"instance": "h"}])}
+            ledger = ("date,solver,kind,name,pr,commit,baseline,runs,recommended,outcome,chapter,note\n"
+                      + "".join(f"d,{solver},feature,{name},,c,b,{'9' if name == 'v' else ''},,{outcome},{chapter},\n" for solver, name, outcome, chapter in (
+                          ("scip", "x", "on", ""), ("scip", "y", "on", ""), ("scip", "v", "on", ""), ("scip", "old", "on", "topics/t"),
+                          ("scip", "new", "on", "topics/t"), ("scip", "w", "off", ""), ("scip", "x", "off", ""),
+                          ("discopt", "y", "not-merged", ""))))
+            self.assertEqual(tables.affected_on(report, ledger, metas, runs, sets), {"scip": {"b", "c", "d", "h"},
+                                                                                   "discopt": set()})
