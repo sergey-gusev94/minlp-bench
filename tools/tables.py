@@ -17,7 +17,9 @@ From report/decisions.csv and the runs in report/data/<solver>-<feature>/<run-id
 - noise.tex: the measured noise of each solver;
 - run-index.tex: every run with its commits, the only table with commit IDs;
 - final-comparison.tex: the final comparison of each solver's main against its baseline, from the latest run of
-  the collection <solver>-final.
+  the collection <solver>-final;
+- final-solved-over-time.pdf, final-profile.pdf, final-scatter.pdf and final-dual-gap.pdf: its figures, drawn by
+  tools/plots.py.
 
 A topic is in the new layout when its folder has contribution.tex (report/README.md has the rules).
 The tables need the LaTeX packages adjustbox, array, booktabs, longtable and xltabular.
@@ -31,6 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from tools import plots  # noqa: E402
 from tools.decide import mismatch, repeat_mismatch  # noqa: E402
 from tools.metrics import (clear, done, gained, load_noise, noise_at, family, family_text, sgm_ratio, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
                            run_options, split_same_limit, time_at_least, value)
@@ -797,6 +800,16 @@ FINAL_CLASSES = (("solved", "Solved"), ("unverified", "Unverified"), ("limit", "
                  ("error", "Error"))
 
 
+def final_runs(runs):
+    """[(solver, run id, run.json, rows)] of the latest run of each collection <solver>-final."""
+    found = []
+    for solver in SOLVERS:
+        latest = sorted((int(run_id), run, rows) for (collection, run_id), (run, rows) in runs.items()
+                        if collection == f"{solver}-final")
+        found += [(solver, *latest[-1])] if latest else []
+    return found
+
+
 def final_comparison(report_dir, runs):
     """The table of the final comparisons of main against the baseline, and their counts for the prose.
 
@@ -810,14 +823,9 @@ def final_comparison(report_dir, runs):
     sgm-both (ratios of main to the baseline, to three decimals), both (instances that both arms finish),
     limit-both, limit-reference (those of them with a reference feasible value), incumbent-better,
     incumbent-worse, bound-better and bound-worse (main against the baseline on those), and dual-gap:base and
-    dual-gap:main (mean dual gaps to the reference, to three decimals)."""
+    dual-gap:main (mean dual gaps to the reference, to three decimals), and the counts of plots.figure_counts."""
     counts, solvers = {}, []
-    for solver in SOLVERS:
-        found = sorted((int(run_id), run, rows) for (collection, run_id), (run, rows) in runs.items()
-                       if collection == f"{solver}-final")
-        if not found:
-            continue
-        run_id, run, rows = found[-1]
+    for solver, run_id, run, rows in final_runs(runs):
         summary = json.loads((Path(report_dir) / "data" / f"{solver}-final" / str(run_id) / "summary.json").read_text())
         limit, shift = float(run["time_limit"]), float(run["shift"])
         flaky = set(noise_at(load_noise(Path(report_dir) / "noise" / f"{solver}.json"), limit)["flaky"])
@@ -836,6 +844,7 @@ def final_comparison(report_dir, runs):
               "both": len(both), "limit-both": lim["instances"], "limit-reference": lim["with_reference"],
               "incumbent-better": lim["incumbent_change"]["better"], "incumbent-worse": lim["incumbent_change"]["worse"],
               "bound-better": lim["bound_change"]["better"], "bound-worse": lim["bound_change"]["worse"]}
+        c |= plots.figure_counts(rows)
         counts |= {f"final:{solver}:{k}": v for k, v in c.items()}
         solvers.append((solver, c, lim))
     if not solvers:
@@ -1135,6 +1144,7 @@ def generate(report_dir, sets_dir):
     (out / "summary-topics.tex").write_text(topic_summary(parts, metas, outcomes))
     final_table, final_counts = final_comparison(report_dir, runs)
     (out / "final-comparison.tex").write_text(final_table)
+    plots.final_figures(out, [(SOLVER_NAMES[s], float(run["time_limit"]), rows) for s, _, run, rows in final_runs(runs)])
     (out / "counts.tex").write_text(counts_tex(report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir)
                                                | final_counts))
     in_new_layout = [t for _, topics in parts for t in topics if new_layout(report_dir / "topics" / t)]

@@ -4,14 +4,14 @@ The report shows the current state of the campaign. [../PROTOCOL.md](../PROTOCOL
 rules for what it contains; this file gives the rules for writing it.
 
 Build it with `make report` in this directory. It generates the tables and writes `build/main.pdf` and
-`build/roadmap.pdf`, which are not committed. It needs `latexmk`, BibTeX and a TeX distribution with the
+`build/roadmap.pdf`, which are not committed. It needs Python with matplotlib, `latexmk`, BibTeX and a TeX distribution with the
 `adjustbox`, `natbib` and `xltabular` packages. The build fails on a problem with the bibliography or the classification,
 and on an undefined citation or reference.
 
 - **Generated:** everything in `generated/` comes from `tools/tables.py`, which reads `decisions.csv`, `data/`,
   `noise/`, `topics/`, `references-common.bib` and `../sets/affected/`. This includes the list of chapters
-  (`generated/topics.tex`), the bibliography and the appendix of implementation details. Never edit these
-  files or type a table by hand.
+  (`generated/topics.tex`), the bibliography, the appendix of implementation details and the figures of the
+  final comparison, which `tools/plots.py` draws with matplotlib. Never edit these files or type a table by hand.
 - **Written:** `main.tex`, `chapters/`, `roadmap.tex`, `references-common.bib` (references cited by the
   chapters in `chapters/`) and the topic files below.
 - **Run data:** `data/<solver>-<feature>/<run-id>/` holds the four core files of each run, and nothing else.

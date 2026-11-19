@@ -11,7 +11,7 @@ These scripts use only the Python standard library, apart from `gh` for the ones
 | `collect.py RUN_ID NAME` | copies a run's four core files to `report/data/<NAME>/<RUN_ID>/` |
 | `check_repo.py [--warn-only]` | checks file sizes, `report/data/` and build products |
 | `check_activation.py EXECUTABLE --out SCRATCH [--solver scip\|discopt] [--workers 1..4]` | checks one activation witness for every selected solver feature whose latest ledger decision is `on`, using main defaults |
-| `tables.py` | generates the report's tables into `report/generated/` |
+| `tables.py` | generates the report's tables, and through `plots.py` its figures, into `report/generated/` |
 | `recount.py` | runs the current recommendation on every feature's latest ledger row, writes `report/recount/recount.csv` with the fairness of each run, and prints the disturbed ones |
 
 ## Deciding
