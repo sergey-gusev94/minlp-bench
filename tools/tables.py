@@ -15,7 +15,9 @@ From report/decisions.csv and the runs in report/data/<solver>-<feature>/<run-id
 - counts.tex: the counts that the report's prose cites as \\Count{name};
 - baseline-<solver>.tex: the runs of the solver's baseline rows;
 - noise.tex: the measured noise of each solver;
-- run-index.tex: every run with its commits, the only table with commit IDs.
+- run-index.tex: every run with its commits, the only table with commit IDs;
+- final-comparison.tex: the final comparison of each solver's main against its baseline, from the latest run of
+  the collection <solver>-final.
 
 A topic is in the new layout when its folder has contribution.tex (report/README.md has the rules).
 The tables need the LaTeX packages adjustbox, array, booktabs, longtable and xltabular.
@@ -30,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools.decide import mismatch, repeat_mismatch  # noqa: E402
-from tools.metrics import (done, family, family_text, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
+from tools.metrics import (clear, done, gained, load_noise, noise_at, family, family_text, sgm_ratio, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
                            run_options, split_same_limit, time_at_least, value)
 
 SOLVERS = ("scip", "discopt")
@@ -791,6 +793,85 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
     return counts
 
 
+FINAL_CLASSES = (("solved", "Solved"), ("unverified", "Unverified"), ("limit", "At the limit"), ("wrong", "Wrong"),
+                 ("error", "Error"))
+
+
+def final_comparison(report_dir, runs):
+    """The table of the final comparisons of main against the baseline, and their counts for the prose.
+
+    For each solver the latest run of the collection <solver>-final counts. Its summary.json gives the classes,
+    the instances finished by one arm only and the statistics of the instances that both arms stop at the limit,
+    as the harness reports them; its rows give the shifted-geometric-mean ratios. The counts are
+    final:<solver>:<name>: <class>:base and <class>:main for each class of FINAL_CLASSES, finished:base and
+    finished:main, only-main and only-base, clear-gain (instances finished by main only that are clear gains: main
+    finishes within 11/12 of the limit, the baseline stops at the limit, and the instance is not on the flaky list
+    of the baseline's self-comparisons at that limit), new-unverified (unverified in main and not in the baseline), sgm-all and
+    sgm-both (ratios of main to the baseline, to three decimals), both (instances that both arms finish),
+    limit-both, limit-reference (those of them with a reference feasible value), incumbent-better,
+    incumbent-worse, bound-better and bound-worse (main against the baseline on those), and dual-gap:base and
+    dual-gap:main (mean dual gaps to the reference, to three decimals)."""
+    counts, solvers = {}, []
+    for solver in SOLVERS:
+        found = sorted((int(run_id), run, rows) for (collection, run_id), (run, rows) in runs.items()
+                       if collection == f"{solver}-final")
+        if not found:
+            continue
+        run_id, run, rows = found[-1]
+        summary = json.loads((Path(report_dir) / "data" / f"{solver}-final" / str(run_id) / "summary.json").read_text())
+        limit, shift = float(run["time_limit"]), float(run["shift"])
+        flaky = set(noise_at(load_noise(Path(report_dir) / "noise" / f"{solver}.json"), limit)["flaky"])
+        time = lambda r, arm: value(r, arm, "time") if done(r, arm) else limit  # noqa: E731
+        both = [r for r in rows if done(r, "base") and done(r, "cand")]
+        classes, lim = summary["classes"], summary["limits"]
+        arms = ("base", "main")
+        c = {f"{name}:{arm}": classes[name][i] for name, _ in FINAL_CLASSES for i, arm in enumerate(arms)}
+        c |= {f"finished:{arm}": classes["solved"][i] + classes["unverified"][i] for i, arm in enumerate(arms)}
+        c |= {f"dual-gap:{arm}": f"{lim['dual_gap'][i]:.3f}" for i, arm in enumerate(arms)}
+        c |= {"only-main": len(summary["gained"]), "only-base": len(summary["lost"]),
+              "clear-gain": sum(gained(r) and clear(r, "cand", limit) and r["instance"] not in flaky for r in rows),
+              "new-unverified": sum(r["cand_class"] == "unverified" and r["base_class"] != "unverified" for r in rows),
+              "sgm-all": f"{sgm_ratio([(time(r, 'base'), time(r, 'cand')) for r in rows], shift):.3f}",
+              "sgm-both": f"{sgm_ratio([(value(r, 'base', 'time'), value(r, 'cand', 'time')) for r in both], shift):.3f}",
+              "both": len(both), "limit-both": lim["instances"], "limit-reference": lim["with_reference"],
+              "incumbent-better": lim["incumbent_change"]["better"], "incumbent-worse": lim["incumbent_change"]["worse"],
+              "bound-better": lim["bound_change"]["better"], "bound-worse": lim["bound_change"]["worse"]}
+        counts |= {f"final:{solver}:{k}": v for k, v in c.items()}
+        solvers.append((solver, c, lim))
+    if not solvers:
+        return "", counts
+
+    def cells(base, main):  # one cell per arm of each solver
+        return [x for _, c, lim in solvers for x in (base(c, lim), main(c, lim))]
+
+    def both_arms(key):
+        return cells(lambda c, _: c[f"{key}:base"], lambda c, _: c[f"{key}:main"])
+
+    def gaps(key):
+        return cells(lambda _, lim: f"{lim[key][0]:.3f}", lambda _, lim: f"{lim[key][1]:.3f}")
+
+    def change(key):
+        return cells(lambda c, _: None, lambda c, _: f"{c[key + '-better']} / {c[key + '-worse']}")
+
+    indent = Raw("\\quad ")
+    rows = ([[label, *both_arms(name)] for name, label in FINAL_CLASSES]
+            + [["Finished by this arm only", *cells(lambda c, _: c["only-base"], lambda c, _: c["only-main"])],
+               ["SGM time ratio, all instances", *cells(lambda c, _: None, lambda c, _: c["sgm-all"])],
+               ["Finished by both", *cells(lambda c, _: c["both"], lambda c, _: None)],
+               ["SGM time ratio, finished by both", *cells(lambda c, _: None, lambda c, _: c["sgm-both"])],
+               ["Stopped at the limit by both", *cells(lambda c, _: c["limit-both"], lambda c, _: None)],
+               [Raw(indent + "with an incumbent"), *cells(lambda _, lim: lim["incumbents"][0], lambda _, lim: lim["incumbents"][1])],
+               [Raw(indent + "mean final gap"), *gaps("final_gap")],
+               [Raw(indent + "mean primal gap to reference"), *gaps("primal_gap")],
+               [Raw(indent + "mean dual gap to reference"), *gaps("dual_gap")],
+               [Raw(indent + "incumbent better / worse in main"), *change("incumbent")],
+               [Raw(indent + "bound better / worse in main"), *change("bound")]])
+    head = (" & " + " & ".join(f"\\multicolumn{{2}}{{c}}{{{SOLVER_NAMES[s]}}}" for s, _, _ in solvers) + " \\\\\n"
+            + "".join(f"\\cmidrule(lr){{{2 + 2 * i}-{3 + 2 * i}}}" for i in range(len(solvers))) + "\n")
+    body = table(["", *["Baseline", "Main"] * len(solvers)], rows, "l" + "rr" * len(solvers))
+    return body.replace("\\toprule\n", "\\toprule\n" + head, 1), counts
+
+
 def counts_tex(counts):
     return ("% Generated by tools/tables.py: the counts that the prose cites as \\Count{name}.\n"
             + "".join(f"\\expandafter\\def\\csname count:{name}\\endcsname{{{value}}}\n" for name, value in sorted(counts.items())))
@@ -1052,7 +1133,10 @@ def generate(report_dir, sets_dir):
     parts = chapter_order(metas, outcomes, read_order(report_dir / "topics" / "legacy-order.txt"))
     (out / "topics.tex").write_text(chapter_list(parts))
     (out / "summary-topics.tex").write_text(topic_summary(parts, metas, outcomes))
-    (out / "counts.tex").write_text(counts_tex(report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir)))
+    final_table, final_counts = final_comparison(report_dir, runs)
+    (out / "final-comparison.tex").write_text(final_table)
+    (out / "counts.tex").write_text(counts_tex(report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir)
+                                               | final_counts))
     in_new_layout = [t for _, topics in parts for t in topics if new_layout(report_dir / "topics" / t)]
     (out / "details.tex").write_text(
         "\\chapter{Implementation details}\n\\label{ch:details}\n\n"
