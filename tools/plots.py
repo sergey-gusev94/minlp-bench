@@ -64,7 +64,8 @@ def dual_gaps(rows):
 def figure_counts(rows):
     """The counts that the captions cite, per solver: instances, finished-any (finished by at least one arm), finished-more
     (finished by main minus finished by the baseline), faster:main and faster:base (finished by both, with the
-    floored time of that arm less than 1/FACTOR of the other's, so that no instance is also within FACTOR), within:base and within:main (finished by the arm
+    floored time of that arm less than 1/FACTOR of the other's, so that an instance at exactly FACTOR counts
+    as within FACTOR for both arms and as faster for neither), within:base and within:main (finished by the arm
     within FACTOR of the better floored time, the performance profile at FACTOR times finished-any), and
     dual-gap-median:base and dual-gap-median:main (to two decimals, over the instances of dual_gaps)."""
     both = [(floored(r, "base"), floored(r, "cand")) for r in rows if done(r, "base") and done(r, "cand")]
@@ -172,10 +173,11 @@ def scatter(plt, finals, path):
         both = [(shown(r, "base"), shown(r, "cand")) for r in rows if done(r, "base") and done(r, "cand")]
         only = {arm: [(shown(r, "base"), shown(r, "cand")) for r in rows if done(r, arm) and not done(r, other)]
                 for arm, other in (("cand", "base"), ("base", "cand"))}
-        line = [TIME_FLOOR, limit]  # the guides cover the instances that both arms finish
-        ax.plot(line, line, color=MUTED, linewidth=0.8, zorder=1)
-        ax.fill_between(line, [x / FACTOR for x in line], [x * FACTOR for x in line], color=GRID, alpha=0.5,
-                        linewidth=0, zorder=0)
+        # The guides cover the instances that both arms finish, so they stay within the limit on both axes.
+        line = [TIME_FLOOR, limit / FACTOR, limit]
+        ax.plot(line[::2], line[::2], color=MUTED, linewidth=0.8, zorder=1)
+        ax.fill_between(line, [x / FACTOR for x in line], [min(x * FACTOR, limit) for x in line], color=GRID,
+                        alpha=0.5, linewidth=0, zorder=0)
         limit_line(ax, limit)
         limit_line(ax, limit, vertical=False)
         for vertical in (True, False):
