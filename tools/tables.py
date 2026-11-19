@@ -11,7 +11,8 @@ From report/decisions.csv and the runs in report/data/<solver>-<feature>/<run-id
 - details.tex: the appendix with the gates and details.tex files of topics in the new layout;
 - references.bib and bibliography.tex: the topics' references.bib files and references-common.bib merged;
 - summary-<solver>.tex: the current decisions;
-- summary-topics.tex: the topic overview and the count of topics by mechanism and outcome;
+- summary-topics.tex: the topic overview and the counts of topics by mechanism, contribution and outcome;
+- counts.tex: the counts that the report's prose cites as \\Count{name};
 - baseline-<solver>.tex: the runs of the solver's baseline rows;
 - noise.tex: the measured noise of each solver;
 - run-index.tex: every run with its commits, the only table with commit IDs.
@@ -28,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools.decide import mismatch, repeat_mismatch  # noqa: E402
-from tools.metrics import (done, family_text, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
+from tools.metrics import (done, family, family_text, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
                            run_options, split_same_limit, time_at_least, value)
 
 SOLVERS = ("scip", "discopt")
@@ -71,6 +72,8 @@ STAGES = {"presolve": "presolve", "root": "root", "separation": "separation", "p
 CLASSIFICATION_TEXT = ("statement", "precedent_note", "structure")
 # Topics by outcome, in chapter order within a Part.
 OUTCOME_GROUPS = ("On in all", "On in one", "Off", "Not merged")
+# The names of OUTCOME_GROUPS in counts.tex; on-any counts the first two together.
+GROUP_KEYS = ("on-all", "on-one", "off", "not-merged")
 # The hand-written sections of a topic in the new layout, in chapter order.
 NEW_LAYOUT_SECTIONS = (("contribution", "Contribution"), ("priorwork", "Prior work"), ("method", "Method"),
                        ("implementation", "Implementation"))
@@ -613,9 +616,9 @@ def chapter_list(parts):
 
 
 def topic_summary(parts, metas, outcomes):
-    """The topic overview with its legend, and the count of topics by mechanism and outcome, for the Summary."""
+    """The topic overview with its legend, and the counts of topics by mechanism or contribution and outcome."""
     columns = ["Topic", "What is new", "Already done by", "Acts on", "SCIP", "Discopt", "Ch."]
-    lines, counts, total = [], {}, 0
+    lines, counts = [], {"mechanism": {}, "contribution": {}}
     for title, topics in parts:
         lines.append(("\\addlinespace[4pt]\n" if lines else "")
                      + f"\\multicolumn{{{len(columns)}}}{{@{{}}l}}{{\\textbf{{\\textit{{{tex(title)}}}}}}} \\\\*")
@@ -625,9 +628,8 @@ def topic_summary(parts, metas, outcomes):
             row = [topic, classified(m, "contribution", CONTRIBUTIONS), precedent_text(m), classified(m, "scope", SCOPES),
                    *outcome, Raw(f"\\ref{{ch:{topic}}}")]
             lines.append(" & ".join(tex(c) for c in row) + " \\\\[2pt]")
-            group = counts.setdefault(classified(m, "mechanism", MECHANISMS), [0] * len(OUTCOME_GROUPS))
-            group[outcome_group(topic, m, outcomes)] += 1
-            total += 1
+            for key, names in (("mechanism", MECHANISMS), ("contribution", CONTRIBUTIONS)):
+                counts[key].setdefault(classified(m, key, names), [0] * len(OUTCOME_GROUPS))[outcome_group(topic, m, outcomes)] += 1
     text = "\\raggedright\\arraybackslash\\hspace{0pt}"  # \hspace{0pt} lets TeX hyphenate a cell's first word
     # The topic column fits every name of at most TOPIC_CHARS characters on one line; longer names break at a hyphen.
     names = "\\\\".join(tex(t) for _, topics in parts for t in topics if len(t) <= TOPIC_CHARS) or "Topic"
@@ -647,10 +649,17 @@ def topic_summary(parts, metas, outcomes):
                                      + "".join(f"\\hangindent=1.5em {name}: {tex(meaning)}\\par\n" for name, meaning in items)
                                      for heading, items in legend)
               + "}\n")
-    order = [*MECHANISMS.values(), UNCLASSIFIED]
-    count_rows = [[OTHER_TOPICS if name == UNCLASSIFIED else name] + counts[name] + [sum(counts[name])]
-                  for name in order if name in counts]
-    count_rows.append(["All topics"] + [sum(c[i] for c in counts.values()) for i in range(len(OUTCOME_GROUPS))] + [total])
+
+    def count_table(heading, names, counts, unclassified):
+        rows = [[unclassified if name == UNCLASSIFIED else name] + counts[name] + [sum(counts[name])]
+                for name in [*names.values(), UNCLASSIFIED] if name in counts]
+        rows.append(["All topics"] + [sum(c[i] for c in counts.values()) for i in range(len(OUTCOME_GROUPS))]
+                    + [sum(map(sum, counts.values()))])
+        return table([heading] + list(OUTCOME_GROUPS) + ["Total"], rows, "l" + "r" * (len(OUTCOME_GROUPS) + 1))
+
+    def float_table(caption, label, body):
+        return f"\\begin{{table}}[htbp]\n\\centering\n\\caption{{{caption}}}\n\\label{{{label}}}\n{body}\\end{{table}}\n"
+
     return ("\\section{Topics}\n\\label{sec:summary-topics}\n"
             "The first table classifies each topic as Section~\\ref{sec:classification} defines, with one block of rows "
             "for each primary mechanism, in the order of the Parts. \\emph{What is new} is the kind of contribution. "
@@ -661,11 +670,92 @@ def topic_summary(parts, metas, outcomes):
             "The box at the head of each chapter also gives the recognized structure and the stage of the solve. "
             "A question mark marks a field not yet classified, \\emph{no decision} a solver not yet decided, "
             "and a dash a solver the topic does not declare. The chapters follow the same order within each Part.\n\n\\medskip\n" + legend + "\\medskip\n" + overview + "\n\\medskip\n"
-            "The second table counts the topics by primary mechanism and outcome. A topic is \\emph{on in all} when "
+            "Table~\\ref{tab:summary-mechanisms} counts the topics by primary mechanism and outcome. A topic is \\emph{on in all} when "
             "it declares at least one solver and is on in each, and \\emph{on in one} when it is on in one of two. It is "
             "\\emph{off} when it is on in no solver and off in at least one. The remaining topics count as \\emph{not merged}: "
-            "those not merged, those that failed a correctness check and those not yet decided.\n\n\\medskip\n"
-            + table(["Mechanism"] + list(OUTCOME_GROUPS) + ["Total"], count_rows, "l" + "r" * (len(OUTCOME_GROUPS) + 1)))
+            "those not merged, those that failed a correctness check and those not yet decided. Table~\\ref{tab:summary-contributions} counts "
+            "the topics by kind of contribution and outcome in the same way.\n\n"
+            + float_table("Topics by primary mechanism and outcome. A topic is on in all when it is on in every solver "
+                          "it declares, and on in one when it is on in one of two.", "tab:summary-mechanisms",
+                          count_table("Mechanism", MECHANISMS, counts["mechanism"], OTHER_TOPICS))
+            + float_table("Topics by kind of contribution, the column What is new of the topic table, and outcome.",
+                          "tab:summary-contributions",
+                          count_table("What is new", CONTRIBUTIONS, counts["contribution"], "Not classified")))
+
+
+def report_counts(parts, metas, outcomes, decisions, runs):
+    """{name: value} of the counts that the report's prose cites as \\Count{name}.
+
+    topics[:<mechanism or contribution value>][:<group>]: topics, by GROUP_KEYS or on-any (on in at least one solver),
+    or elementary (a result an expert would find obvious).
+    decisions[:<solver>][:<outcome>]: current decisions by final outcome; decisions:measured, those with run data;
+    decisions:differs, those whose final
+    outcome differs from the recommendation; decisions:stored-base[:on] and decisions:48-workers[:on], those whose
+    measured runs compare with a stored base or ran with 48 workers; decisions:other-base[:on], those whose base is
+    not a baseline of the ledger; decisions:600s, those with a run at 600 s;
+    decisions:recommended-fail-correctness.
+    gains:<solver> and gain-families:<solver>: the instances, and their families, that at least one feature with
+    final outcome gains clearly on its affected set, each feature measured alone against its base, and each instance
+    judged at the longest time limit at which it ran, as the recommendation judges it;
+    gains:<solver>:<mechanism>, those that a feature of the topics with that primary mechanism gains.
+    losses:<solver> and losses-outside:<solver>: the same for clear losses on the affected set and outside it.
+    slowdown-known:on, the decisions on features that are on whose outside slowdown is known, and slowdown-max:on,
+    the largest of these slowdowns to three decimals.
+    runs and runs:48-workers: the runs in the report's data.
+    `decisions` holds one dict per current decision: solver, mechanism, final, recommended (None without run data), stored,
+    workers (a set), limits (the time limits of its runs), other_base, slowdown (the outside slowdown or None),
+    and gains, losses and losses_outside (instance names)."""
+    # Every name is defined, with zero if nothing counts, so that the prose can cite it.
+    groups = (*GROUP_KEYS, "on-any", "elementary")
+    counts = {name: 0 for prefix in ["topics", *(f"topics:{v}" for v in [*MECHANISMS, *CONTRIBUTIONS])]
+              for name in [prefix, *(f"{prefix}:{g}" for g in groups)]}
+    counts |= {f"decisions{solver}{outcome}": 0 for solver in ("", *(f":{s}" for s in SOLVERS))
+               for outcome in ("", *(f":{o}" for o in CURRENT_OUTCOMES))}
+    counts |= {f"decisions:{name}": 0 for name in ("measured", "differs", "recommended-fail-correctness", "stored-base",
+                                                    "stored-base:on", "48-workers", "48-workers:on", "600s",
+                                                    "other-base", "other-base:on")}
+
+    def add(name, n=1):
+        counts[name] += n
+
+    for _, topics in parts:
+        for topic in topics:
+            m = metas[topic]
+            c, group = m.get("classification") or {}, GROUP_KEYS[outcome_group(topic, m, outcomes)]
+            for prefix in ["topics"] + [f"topics:{c[key]}" for key in ("mechanism", "contribution") if c.get(key)]:
+                for name in (prefix, f"{prefix}:{group}") + ((f"{prefix}:on-any",) if group in ("on-all", "on-one") else ()):
+                    add(name)
+                add(f"{prefix}:elementary", c.get("elementary") is True)
+    for solver in SOLVERS:
+        on = [d for d in decisions if d["solver"] == solver and d["final"] == "on"]
+        gains = {n for d in on for n in d["gains"]}
+        counts[f"gains:{solver}"], counts[f"gain-families:{solver}"] = len(gains), len({family(n) for n in gains})
+        counts[f"losses:{solver}"] = len({n for d in on for n in d["losses"]})
+        counts[f"losses-outside:{solver}"] = len({n for d in on for n in d["losses_outside"]})
+        for mechanism in MECHANISMS:
+            counts[f"gains:{solver}:{mechanism}"] = len({n for d in decisions if d["solver"] == solver and d["final"] == "on"
+                                                         and d["mechanism"] == mechanism for n in d["gains"]})
+    for d in decisions:
+        for name in ("decisions", f"decisions:{d['final']}", f"decisions:{d['solver']}", f"decisions:{d['solver']}:{d['final']}"):
+            add(name)
+        add("decisions:measured", d["recommended"] is not None)
+        add("decisions:differs", d["recommended"] is not None and d["recommended"] != d["final"])
+        add("decisions:recommended-fail-correctness", d["recommended"] == "fail-correctness")
+        add("decisions:600s", 600.0 in d["limits"])
+        for flag, name in ((d["stored"], "stored-base"), (48 in d["workers"], "48-workers"), (d["other_base"], "other-base")):
+            add(f"decisions:{name}", bool(flag))
+            add(f"decisions:{name}:on", bool(flag) and d["final"] == "on")
+    slowdowns = [d["slowdown"] for d in decisions if d["final"] == "on" and d["slowdown"] is not None]
+    counts["slowdown-known:on"] = len(slowdowns)
+    counts["slowdown-max:on"] = f"{max(slowdowns):.3f}" if slowdowns else "--"
+    counts["runs"] = len(runs)
+    counts["runs:48-workers"] = sum(run.get("workers") == 48 for run, _ in runs.values())
+    return counts
+
+
+def counts_tex(counts):
+    return ("% Generated by tools/tables.py: the counts that the prose cites as \\Count{name}.\n"
+            + "".join(f"\\expandafter\\def\\csname count:{name}\\endcsname{{{value}}}\n" for name, value in sorted(counts.items())))
 
 
 BIB_ENTRY = re.compile(r"@\s*(\w+)\s*([{(])")
@@ -859,6 +949,7 @@ def generate(report_dir, sets_dir):
         sys.exit("\n".join(problems))
     current = current_rows(report_dir, ledger_text, metas)
     outcomes = {key: row["outcome"] for key, row in current.items()}
+    decisions = []
     for solver in SOLVERS:
         summary = []
         for (topic, s), row in sorted(current.items()):
@@ -878,6 +969,16 @@ def generate(report_dir, sets_dir):
                 result = judge(found, affected, s, noise, feature_class)
                 outside = result["outside"].values()
                 final = row["outcome"] + (" *" if row["outcome"] != result["recommended"] else "")
+                measured = [run for tl in found for _, run, _ in found[tl][1]["merged"]]
+                decisions.append({"solver": s, "mechanism": (metas.get(topic, {}).get("classification") or {}).get("mechanism"),
+                                  "final": row["outcome"], "recommended": result["recommended"],
+                                  "stored": any(run.get("base_reused_from") for run in measured),
+                                  "workers": {run.get("workers") for run in measured}, "limits": set(found),
+                                  "other_base": (s, row["baseline"]) not in dates,
+                                  "slowdown": result["cost"]["outside_slowdown"],
+                                  "gains": {n for m in result["affected"].values() for n in m["clear_gains"]["counted"]},
+                                  "losses": {n for m in result["affected"].values() for n in m["clear_losses"]["counted"]},
+                                  "losses_outside": {n for m in result["outside"].values() for n in m["clear_losses"]}})
                 summary.append([topic, feature_class, result["recommended"], final,
                                 result["totals"]["clear_gains"] if result["affected"] else None,
                                 result["totals"]["clear_losses"] if result["affected"] else None,
@@ -888,6 +989,9 @@ def generate(report_dir, sets_dir):
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
                 summary.append([topic, None, None, row["outcome"], None, None, None, None, dates.get((s, row["baseline"])), None])
+                decisions.append({"solver": s, "mechanism": None, "final": row["outcome"], "recommended": None, "stored": False,
+                                  "workers": set(), "limits": set(), "other_base": (s, row["baseline"]) not in dates, "slowdown": None,
+                                  "gains": (), "losses": (), "losses_outside": ()})
             topic_rows = [r for r in ledger if r["solver"] == s and topic_of(r, report_dir) == topic]
             Path(f"{stem}-history.tex").write_text(history_table(topic_rows, dates))
         (out / f"summary-{solver}.tex").write_text(small_long_table(
@@ -910,6 +1014,7 @@ def generate(report_dir, sets_dir):
     parts = chapter_order(metas, outcomes, read_order(report_dir / "topics" / "legacy-order.txt"))
     (out / "topics.tex").write_text(chapter_list(parts))
     (out / "summary-topics.tex").write_text(topic_summary(parts, metas, outcomes))
+    (out / "counts.tex").write_text(counts_tex(report_counts(parts, metas, outcomes, decisions, runs)))
     in_new_layout = [t for _, topics in parts for t in topics if new_layout(report_dir / "topics" / t)]
     (out / "details.tex").write_text(
         "\\chapter{Implementation details}\n\\label{ch:details}\n\n"

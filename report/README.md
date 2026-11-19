@@ -129,7 +129,7 @@ Per-solver keys appear only for solvers the topic declares. `statement`, `preced
 are plain text: the generator escapes them, so they hold no LaTeX commands or mathematics. A missing field is shown as `?`; omit a field
 whose search or decision is not finished. The build fails on an unknown field or value. The names shown in
 the report come from `tools/tables.py`, and Methods, section "Classification of topics", defines them for
-the reader. The topic table in the Summary heads the contribution, precedent and scope columns *What is new*,
+the reader. The topic table in the Introduction heads the contribution, precedent and scope columns *What is new*,
 *Already done by* and *Acts on*, shows the precedent once when it is the same in every declared solver, and
 groups its rows by mechanism. Its legend takes one-line meanings from `MEANINGS` in `tools/tables.py`; keep
 them in line with Methods. Scope is shown as Whole model or Part of model.
@@ -200,8 +200,11 @@ leaves that Part when its `meta.json` gets a mechanism. Nothing else sets the or
 A ledger row reaches the topic whose folder its `chapter` column names; without one, the topic named like
 the feature.
 
-The Summary ends with two generated tables: a topic overview (topic, contribution, precedent, mechanism,
-scope, structure, outcome per solver, chapter) and the count of topics by mechanism and outcome.
+The Introduction ends with generated tables: a topic overview (topic, contribution, precedent, mechanism,
+scope, structure, outcome per solver, chapter) and the counts of topics by mechanism or contribution and
+outcome. Numbers in the prose that come from the ledger or the runs are written as `\Count{name}`;
+`report_counts` in `tools/tables.py` lists the names and writes them to `generated/counts.tex`, and an
+unknown name stops the build.
 
 ## Citations
 

@@ -191,6 +191,38 @@ class ChapterTest(ReportCase):
         self.assertIn("Reformulation & 1 & 0 & 0 & 0 & 1", summary)
         self.assertIn("Other topics & 0 & 0 & 0 & 3 & 3", summary)
         self.assertIn("All topics & 1 & 0 & 0 & 3 & 4", summary)
+        self.assertIn("Known method, already in another general solver & 1 & 0 & 0 & 0 & 1", summary)
+        self.assertIn("Not classified & 0 & 0 & 0 & 3 & 3", summary)
+
+    def test_the_counts_for_the_prose_come_from_the_topics_the_ledger_and_the_runs(self):
+        # On the affected set {a, c, d, e}: at 60 s, c is a clear gain (the base stops at the limit) and e a clear
+        # loss; d also ran at 600 s, where it is judged and is again a clear gain. Outside it, b is a clear loss.
+        (self.lists / "scip-binary-products.txt").write_text("a\nc\nd\ne\n")
+        limit = {"base_class": "limit", "base_time": 60.0}
+        lost = {"cand_class": "limit", "cand_time": 60.0}
+        rows = {6: [run_row("a"), {**run_row("b"), **lost}, {**run_row("c"), **limit}, {**run_row("d"), **limit},
+                    {**run_row("e"), **lost}],
+                7: [{**run_row("d"), "base_class": "limit", "base_time": 600.0, "cand_time": 100.0}]}
+        for run_id, run_rows in rows.items():
+            path = self.report / f"data/scip-binary-products/{run_id}"
+            path.mkdir(parents=True, exist_ok=True)
+            arms = {"base": {"sha": "b" * 40, "opts": {}}, "cand": {"sha": "a" * 40, "opts": {}}}
+            (path / "run.json").write_text(json.dumps({"time_limit": 60 if run_id == 6 else 600, "set": "full", "arms": arms}))
+            with open(path / "instances.csv", "w", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=sorted(run_row("a")))
+                w.writeheader()
+                w.writerows(run_rows)
+        self.ledger(f"d,scip,feature,binary-products,,{'a' * 40},{'b' * 40},6 7,on,on,topics/new-layout-topic,")
+        self.topic("cut", "Cut", classification={"mechanism": "cuts", "contribution": "new-result", "elementary": True})
+        counts = dict(re.findall(r"\\csname count:(\S+)\\endcsname\{([^}]*)\}", (self.generate() / "counts.tex").read_text()))
+        expected = {"topics": "3", "topics:on-all": "1", "topics:not-merged": "2", "topics:on-any": "1",
+                    "topics:reformulation:on-any": "1", "topics:implementation": "1", "topics:new-result:elementary": "1",
+                    "topics:cuts:on-any": "0", "topics:branching": "0", "decisions": "1", "decisions:scip:on": "1",
+                    "decisions:discopt": "0", "decisions:stored-base": "0", "decisions:600s": "1", "runs": "2",
+                    "gains:scip": "2", "gain-families:scip": "2", "gains:scip:reformulation": "2", "gains:scip:cuts": "0",
+                    "losses:scip": "1", "losses-outside:scip": "1", "decisions:other-base": "1", "decisions:measured": "1",
+                    "slowdown-known:on": "1"}
+        self.assertEqual({k: counts.get(k) for k in expected}, expected)
 
 
 class BibliographyTest(ReportCase):
