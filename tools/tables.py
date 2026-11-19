@@ -688,12 +688,14 @@ def report_counts(parts, metas, outcomes, decisions, runs):
 
     topics[:<mechanism or contribution value>][:<group>]: topics, by GROUP_KEYS or on-any (on in at least one solver),
     or elementary (a result an expert would find obvious).
-    decisions[:<solver>][:<outcome>]: current decisions by final outcome; decisions:differs, those whose final
+    decisions[:<solver>][:<outcome>]: current decisions by final outcome; decisions:measured, those with run data;
+    decisions:differs, those whose final
     outcome differs from the recommendation; decisions:stored-base[:on] and decisions:48-workers[:on], those whose
     measured runs compare with a stored base or ran with 48 workers; decisions:600s, those with a run at 600 s;
     decisions:recommended-fail-correctness.
     gains:<solver> and gain-families:<solver>: the instances, and their families, that at least one feature with
-    final outcome on gains clearly on its affected set at 60 s, each feature measured alone against its base;
+    final outcome gains clearly on its affected set, each feature measured alone against its base, and each instance
+    judged at the longest time limit of the feature's runs, as the recommendation judges it;
     gains:<solver>:<mechanism>, those that a feature of the topics with that primary mechanism gains.
     runs and runs:48-workers: the runs in the report's data.
     `decisions` holds one dict per current decision: solver, mechanism, final, recommended (None without run data), stored,
@@ -704,7 +706,7 @@ def report_counts(parts, metas, outcomes, decisions, runs):
               for name in [prefix, *(f"{prefix}:{g}" for g in groups)]}
     counts |= {f"decisions{solver}{outcome}": 0 for solver in ("", *(f":{s}" for s in SOLVERS))
                for outcome in ("", *(f":{o}" for o in CURRENT_OUTCOMES))}
-    counts |= {f"decisions:{name}": 0 for name in ("differs", "recommended-fail-correctness", "stored-base",
+    counts |= {f"decisions:{name}": 0 for name in ("measured", "differs", "recommended-fail-correctness", "stored-base",
                                                     "stored-base:on", "48-workers", "48-workers:on", "600s")}
 
     def add(name, n=1):
@@ -727,6 +729,7 @@ def report_counts(parts, metas, outcomes, decisions, runs):
     for d in decisions:
         for name in ("decisions", f"decisions:{d['final']}", f"decisions:{d['solver']}", f"decisions:{d['solver']}:{d['final']}"):
             add(name)
+        add("decisions:measured", d["recommended"] is not None)
         add("decisions:differs", d["recommended"] is not None and d["recommended"] != d["final"])
         add("decisions:recommended-fail-correctness", d["recommended"] == "fail-correctness")
         add("decisions:600s", 600.0 in d["limits"])
@@ -959,7 +962,7 @@ def generate(report_dir, sets_dir):
                                   "final": row["outcome"], "recommended": result["recommended"],
                                   "stored": any(run.get("base_reused_from") for run in measured),
                                   "workers": {run.get("workers") for run in measured}, "limits": set(found),
-                                  "gains": (result["affected"].get("60") or {}).get("clear_gains", {}).get("counted", ())})
+                                  "gains": {n for m in result["affected"].values() for n in m["clear_gains"]["counted"]}})
                 summary.append([topic, feature_class, result["recommended"], final,
                                 result["totals"]["clear_gains"] if result["affected"] else None,
                                 result["totals"]["clear_losses"] if result["affected"] else None,
