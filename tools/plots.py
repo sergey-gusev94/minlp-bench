@@ -64,7 +64,7 @@ def dual_gaps(rows):
 def figure_counts(rows):
     """The counts that the captions cite, per solver: instances, finished-any (finished by at least one arm), finished-more
     (finished by main minus finished by the baseline), faster:main and faster:base (finished by both, with the
-    floored time of that arm at most 1/FACTOR of the other's), within:base and within:main (finished by the arm
+    floored time of that arm less than 1/FACTOR of the other's, so that no instance is also within FACTOR), within:base and within:main (finished by the arm
     within FACTOR of the better floored time, the performance profile at FACTOR times finished-any), and
     dual-gap-median:base and dual-gap-median:main (to two decimals, over the instances of dual_gaps)."""
     both = [(floored(r, "base"), floored(r, "cand")) for r in rows if done(r, "base") and done(r, "cand")]
@@ -72,7 +72,7 @@ def figure_counts(rows):
     return {"instances": len(rows), "finished-any": sum(done(r, "base") or done(r, "cand") for r in rows),
             "within:base": sum(x <= FACTOR for x in ratios["base"]), "within:main": sum(x <= FACTOR for x in ratios["cand"]),
             "finished-more": sum(done(r, "cand") for r in rows) - sum(done(r, "base") for r in rows),
-            "faster:main": sum(c * FACTOR <= b for b, c in both), "faster:base": sum(b * FACTOR <= c for b, c in both),
+            "faster:main": sum(c * FACTOR < b for b, c in both), "faster:base": sum(b * FACTOR < c for b, c in both),
             **{f"dual-gap-median:{key}": f"{statistics.median(gaps[arm]):.2f}" if gaps[arm] else "--"
                for arm, key in (("base", "base"), ("cand", "main"))}}
 
@@ -121,7 +121,9 @@ def solved_over_time(plt, finals, path):
     fig, axes = panels(plt, len(finals), 2.5)
     for ax, (name, limit, rows) in zip(axes, finals):
         times = {arm: finished_times(rows, arm) for arm, _ in ARMS}
-        start, end = 0.01, max([limit, *(t for arm in times for t in times[arm])]) * 1.08
+        finished = [t for arm in times for t in times[arm]]
+        start = 10 ** math.floor(math.log10(max(min(finished, default=1), 0.01)))
+        end = max([limit, *finished]) * 1.08
         for arm, label in ARMS:
             xs = [start, *times[arm], end]
             ax.step(xs, finished_by(rows, arm, xs), where="post", label=f"{label} ({len(times[arm])})", **STYLE[arm])
@@ -168,7 +170,8 @@ def scatter(plt, finals, path):
         top = unfinished * 1.3
         shown = lambda r, arm: floored(r, arm) if done(r, arm) else unfinished  # noqa: E731
         both = [(shown(r, "base"), shown(r, "cand")) for r in rows if done(r, "base") and done(r, "cand")]
-        one = [(shown(r, "base"), shown(r, "cand")) for r in rows if done(r, "base") != done(r, "cand")]
+        only = {arm: [(shown(r, "base"), shown(r, "cand")) for r in rows if done(r, arm) and not done(r, other)]
+                for arm, other in (("cand", "base"), ("base", "cand"))}
         line = [TIME_FLOOR, limit]  # the guides cover the instances that both arms finish
         ax.plot(line, line, color=MUTED, linewidth=0.8, zorder=1)
         ax.fill_between(line, [x / FACTOR for x in line], [x * FACTOR for x in line], color=GRID, alpha=0.5,
@@ -176,13 +179,15 @@ def scatter(plt, finals, path):
         limit_line(ax, limit)
         limit_line(ax, limit, vertical=False)
         for vertical in (True, False):
-            (ax.axvline if vertical else ax.axhline)(unfinished, color=STYLE["base"]["color"], linewidth=0.5, zorder=1)
+            (ax.axvline if vertical else ax.axhline)(unfinished, color=MUTED, linewidth=0.5, zorder=1)
+        # Neutral circles for both arms; an instance finished by one arm only takes that arm's colour.
         if both:
-            ax.scatter(*zip(*both), s=9, marker="o", color=STYLE["cand"]["color"], alpha=0.45, linewidths=0,
+            ax.scatter(*zip(*both), s=9, marker="o", color=MUTED, alpha=0.4, linewidths=0,
                        label=f"Both finish ({len(both)})", zorder=2)
-        if one:
-            ax.scatter(*zip(*one), s=18, marker="^", facecolors="none", edgecolors=STYLE["base"]["color"],
-                       linewidths=0.8, label=f"One finishes ({len(one)})", zorder=3)
+        for (arm, label), marker in zip(reversed(ARMS), ("^", "s")):
+            if only[arm]:
+                ax.scatter(*zip(*only[arm]), s=18, marker=marker, facecolors="none", edgecolors=STYLE[arm]["color"],
+                           linewidths=0.8, label=f"{label} only ({len(only[arm])})", zorder=3)
         ax.set_xscale("log")
         ax.set_yscale("log")
         for axis in (ax.xaxis, ax.yaxis):
