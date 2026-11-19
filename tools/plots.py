@@ -238,7 +238,7 @@ def scatter(plt, finals, path):
                     hollow = group == "other"
                     ax.scatter([shown(r, "base") for r in part], [shown(r, "cand") for r in part],
                                s=size * (2.2 if hollow else 1), marker=marker, facecolors="none" if hollow else colour,
-                               edgecolors=colour, linewidths=0.6, alpha=0.6 if hollow else 0.8,
+                               edgecolors=colour, linewidths=0.6, alpha=0.6 if hollow and not rank else 0.8,
                                zorder=(4 if hollow else 2) + rank)
             # Half filled, since the kind's points are filled or hollow by group.
             handles += [Line2D([], [], linestyle="none", marker=marker, markersize=4.5, fillstyle="left",
