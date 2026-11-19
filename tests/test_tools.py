@@ -1048,3 +1048,19 @@ class AffectedListTest(unittest.TestCase):
             self.assertEqual(tables.affected_of(row, sets), ["a", "b"])
             self.assertEqual(tables.affected_of(row, sets, declared="sets/affected/discopt-levels-main.txt"), ["a", "b", "c"])
             self.assertEqual(tables.affected_of(row, sets, declared="sets/affected/missing.txt"), ["a", "b"])
+
+    def test_the_final_split_unions_the_lists_of_the_features_on_now(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sets = Path(tmp) / "sets" / "affected"
+            sets.mkdir(parents=True)
+            for name, names in (("scip-x", "a"), ("scip-y", "b\nc"), ("scip-z", "e"), ("scip-z-main", "c\nd"),
+                                ("scip-w", "f"), ("discopt-y", "g")):
+                (sets / f"{name}.txt").write_text(names + "\n")
+            metas = {"z": {"solvers": {"scip": {"affected": "sets/affected/scip-z-main.txt"}}}}
+            # x was on and is now off, w is off and y is not merged in Discopt; z's declared list wins over its name.
+            ledger = ("date,solver,kind,name,pr,commit,baseline,runs,recommended,outcome,chapter,note\n"
+                      + "".join(f"d,{solver},feature,{name},,c,b,,,{outcome},,\n" for solver, name, outcome in (
+                          ("scip", "x", "on"), ("scip", "y", "on"), ("scip", "z", "on"), ("scip", "w", "off"),
+                          ("scip", "x", "off"), ("discopt", "y", "not-merged"))))
+            current = tables.current_rows(Path(tmp) / "report", ledger, metas)
+            self.assertEqual(tables.affected_on(current, metas, {}, sets), {"scip": {"b", "c", "d"}, "discopt": set()})

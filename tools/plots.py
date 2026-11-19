@@ -5,9 +5,13 @@ conventions of the report's tables: an instance is finished when it is solved or
 wall-clock time including model loading. Time ratios use times raised to at least TIME_FLOOR, because shorter
 times are too coarse to compare (tools/metrics.py leaves them out of the fairness check for the same reason).
 
+The affected instances of a solver are the union of the affected lists of the features on in it (tables.affected_on);
+the other instances are the rest.
+
 - final-solved-over-time.pdf: the number of instances finished by each time, per solver and arm;
+- final-solved-split.pdf: the same on the affected and the other instances separately;
 - final-profile.pdf: the performance profile of the two arms, per solver;
-- final-scatter.pdf: the time of main against the time of the baseline, per solver;
+- final-scatter.pdf: the time of main against the time of the baseline, per solver, with the affected instances filled;
 - final-dual-gap.pdf: the distribution of the dual gap to the best known value over the instances that both arms
   stop at the limit, per solver and arm.
 """
@@ -78,6 +82,23 @@ def figure_counts(rows):
                for arm, key in (("base", "base"), ("cand", "main"))}}
 
 
+def split(rows, affected):
+    """(the rows of the affected instances, the rows of the others)."""
+    return [r for r in rows if r["instance"] in affected], [r for r in rows if r["instance"] not in affected]
+
+
+def group_counts(rows, affected):
+    """The counts that the captions cite for the affected and the other instances, per solver: <group>:instances,
+    <group>:finished:base and <group>:finished:main, and <group>:finished-more, <group>:faster:main and
+    <group>:faster:base as figure_counts gives them on the group, for each group affected and other."""
+    counts = {}
+    for group, part in zip(("affected", "other"), split(rows, affected)):
+        c = figure_counts(part)
+        counts |= {f"{group}:{key}": c[key] for key in ("instances", "finished-more", "faster:main", "faster:base")}
+        counts |= {f"{group}:finished:{key}": sum(done(r, arm) for r in part) for arm, key in (("base", "base"), ("cand", "main"))}
+    return counts
+
+
 def pyplot():
     try:
         import matplotlib
@@ -118,33 +139,57 @@ def plain_ticks(axis):
     axis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:g}"))
 
 
+def finished_panel(ax, title, limit, rows, span):
+    """The instances finished by each time on one axis, over the times `span` (start, end), with the legend's counts."""
+    start, end = span
+    times = {arm: finished_times(rows, arm) for arm, _ in ARMS}
+    for arm, label in ARMS:
+        xs = [start, *times[arm], end]
+        ax.step(xs, finished_by(rows, arm, xs), where="post", label=f"{label} ({len(times[arm])})", **STYLE[arm])
+    limit_line(ax, limit)
+    ax.text(limit, 0.02, f"{limit:g} s limit ", transform=ax.get_xaxis_transform(), ha="right", va="bottom",
+            rotation=90, color=MUTED, fontsize=FONT_SIZE - 2)
+    ax.set_xscale("log")
+    plain_ticks(ax.xaxis)
+    ax.set_xlim(start, end)
+    ax.set_ylim(0, 1.15 * max(1, *(len(t) for t in times.values())))
+    ax.set_title(title)
+    ax.legend(loc="upper left", title=f"Finished of {len(rows)}", title_fontsize=FONT_SIZE - 1, alignment="left")
+
+
+def time_span(rows, limit):
+    """The times a curve covers: from the power of ten at or below the first finish of either arm, and at least
+    0.01 s, to a little beyond the limit and the last finish."""
+    finished = [t for arm, _ in ARMS for t in finished_times(rows, arm)]
+    return 10 ** math.floor(math.log10(max(min(finished, default=1), 0.01))), max([limit, *finished]) * 1.08
+
+
 def solved_over_time(plt, finals, path):
     fig, axes = panels(plt, len(finals), 2.5)
-    for ax, (name, limit, rows) in zip(axes, finals):
-        times = {arm: finished_times(rows, arm) for arm, _ in ARMS}
-        finished = [t for arm in times for t in times[arm]]
-        start = 10 ** math.floor(math.log10(max(min(finished, default=1), 0.01)))
-        end = max([limit, *finished]) * 1.08
-        for arm, label in ARMS:
-            xs = [start, *times[arm], end]
-            ax.step(xs, finished_by(rows, arm, xs), where="post", label=f"{label} ({len(times[arm])})", **STYLE[arm])
-        limit_line(ax, limit)
-        ax.text(limit, 0.02, f"{limit:g} s limit ", transform=ax.get_xaxis_transform(), ha="right", va="bottom",
-                rotation=90, color=MUTED, fontsize=FONT_SIZE - 2)
-        ax.set_xscale("log")
-        plain_ticks(ax.xaxis)
-        ax.set_xlim(start, end)
-        ax.set_ylim(0, 1.15 * max(len(t) for t in times.values()))
-        ax.set_title(name)
+    for ax, (name, limit, rows, _) in zip(axes, finals):
+        finished_panel(ax, name, limit, rows, time_span(rows, limit))
         ax.set_xlabel("Time $t$ (s)")
-        ax.legend(loc="upper left", title=f"Finished of {len(rows)}", title_fontsize=FONT_SIZE - 1, alignment="left")
     axes[0].set_ylabel("Instances finished by time $t$")
+    save(fig, path)
+
+
+def solved_split(plt, finals, path):
+    """The instances finished over time with a row of panels for the affected and for the other instances and a
+    column for each solver; both panels of a solver share its time axis."""
+    fig, axes = plt.subplots(2, len(finals), figsize=(WIDTH, 4.6), squeeze=False, layout="constrained")
+    for column, (name, limit, rows, affected) in enumerate(finals):
+        span = time_span(rows, limit)
+        for ax, group, part in zip(axes[:, column], ("affected", "other"), split(rows, affected)):
+            finished_panel(ax, f"{name}, {group} instances", limit, part, span)
+        axes[-1, column].set_xlabel("Time $t$ (s)")
+    for ax in axes[:, 0]:
+        ax.set_ylabel("Instances finished by time $t$")
     save(fig, path)
 
 
 def profile(plt, finals, path):
     fig, axes = panels(plt, len(finals), 2.5)
-    for ax, (name, _, rows) in zip(axes, finals):
+    for ax, (name, _, rows, _) in zip(axes, finals):
         ratios = profile_ratios(rows)
         n = max(len(ratios["base"]), 1)
         finite = [x for arm, _ in ARMS for x in ratios[arm] if math.isfinite(x)]
@@ -165,14 +210,17 @@ def profile(plt, finals, path):
 
 def scatter(plt, finals, path):
     fig, axes = panels(plt, len(finals), 3.1)
-    for ax, (name, limit, rows) in zip(axes, finals):
+    from matplotlib.lines import Line2D
+    for ax, (name, limit, rows, affected) in zip(axes, finals):
         # An unfinished arm is drawn beyond every finish, some of which are recorded after the limit.
         unfinished = limit * UNFINISHED
         top = unfinished * 1.3
         shown = lambda r, arm: floored(r, arm) if done(r, arm) else unfinished  # noqa: E731
-        both = [(shown(r, "base"), shown(r, "cand")) for r in rows if done(r, "base") and done(r, "cand")]
-        only = {arm: [(shown(r, "base"), shown(r, "cand")) for r in rows if done(r, arm) and not done(r, other)]
-                for arm, other in (("cand", "base"), ("base", "cand"))}
+        # The kinds of point: (rows, marker, colour, size, legend label), first the instances that both arms finish,
+        # in neutral circles, then those finished by one arm only, in that arm's colour.
+        kinds = [([r for r in rows if done(r, "base") and done(r, "cand")], "o", MUTED, 10, "Both finish")]
+        kinds += [([r for r in rows if done(r, arm) and not done(r, other)], marker, STYLE[arm]["color"], 20,
+                   f"{label} only") for (arm, label), other, marker in zip(reversed(ARMS), ("base", "cand"), ("^", "s"))]
         # The guides cover the instances that both arms finish, so they stay within the limit on both axes.
         line = [TIME_FLOOR, limit / FACTOR, limit]
         ax.plot(line[::2], line[::2], color=MUTED, linewidth=0.8, zorder=1)
@@ -182,14 +230,21 @@ def scatter(plt, finals, path):
         limit_line(ax, limit, vertical=False)
         for vertical in (True, False):
             (ax.axvline if vertical else ax.axhline)(unfinished, color=MUTED, linewidth=0.5, zorder=1)
-        # Neutral circles for both arms; an instance finished by one arm only takes that arm's colour.
-        if both:
-            ax.scatter(*zip(*both), s=9, marker="o", color=MUTED, alpha=0.4, linewidths=0,
-                       label=f"Both finish ({len(both)})", zorder=2)
-        for (arm, label), marker in zip(reversed(ARMS), ("^", "s")):
-            if only[arm]:
-                ax.scatter(*zip(*only[arm]), s=18, marker=marker, facecolors="none", edgecolors=STYLE[arm]["color"],
-                           linewidths=0.8, label=f"{label} only ({len(only[arm])})", zorder=3)
+        # Filled points are affected instances and hollow points the others; the affected are drawn on top.
+        handles = []
+        for rank, (kind, marker, colour, size, label) in enumerate(kinds):
+            for group, part in zip(("affected", "other"), split(kind, affected)):
+                if part:
+                    ax.scatter([shown(r, "base") for r in part], [shown(r, "cand") for r in part], s=size,
+                               marker=marker, facecolors=colour if group == "affected" else "none", edgecolors=colour,
+                               linewidths=0.6, alpha=0.8 if group == "affected" else 0.5,
+                               zorder=4 + rank if group == "affected" else 2 + rank)
+            handles.append(Line2D([], [], linestyle="none", marker=marker, markersize=4.5, markerfacecolor="none",
+                                  markeredgecolor=colour, label=f"{label} ({len(kind)})"))
+        handles += [Line2D([], [], linestyle="none", marker="o", markersize=4.5, markeredgecolor=INK,
+                           markerfacecolor=fill, label=f"{group} ({len(part)})")
+                    for fill, group, part in zip((INK, "none"), ("Affected", "Other"),
+                                                 split([r for r in rows if done(r, "base") or done(r, "cand")], affected))]
         ax.set_xscale("log")
         ax.set_yscale("log")
         for axis in (ax.xaxis, ax.yaxis):
@@ -201,14 +256,14 @@ def scatter(plt, finals, path):
         ax.set_aspect("equal")
         ax.set_title(name)
         ax.set_xlabel("Baseline time (s)")
-        ax.legend(loc="upper left", bbox_to_anchor=(0, 0.83), handletextpad=0.2)
+        ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(0, 0.83), handletextpad=0.2)
     axes[0].set_ylabel("Main time (s)")
     save(fig, path)
 
 
 def dual_gap(plt, finals, path):
     fig, axes = panels(plt, len(finals), 2.5)
-    for ax, (name, _, rows) in zip(axes, finals):
+    for ax, (name, _, rows, _) in zip(axes, finals):
         gaps = dual_gaps(rows)
         n = len(gaps["base"])
         for arm, label in ARMS:
@@ -225,11 +280,12 @@ def dual_gap(plt, finals, path):
 
 
 def final_figures(out, finals):
-    """Write the four figures into the directory `out` from [(solver name, time limit, rows)]."""
+    """Write the five figures into the directory `out` from [(solver name, time limit, rows, affected instance names)]."""
     if not finals:
         return
     plt = pyplot()
     solved_over_time(plt, finals, out / "final-solved-over-time.pdf")
+    solved_split(plt, finals, out / "final-solved-split.pdf")
     profile(plt, finals, out / "final-profile.pdf")
     scatter(plt, finals, out / "final-scatter.pdf")
     dual_gap(plt, finals, out / "final-dual-gap.pdf")
