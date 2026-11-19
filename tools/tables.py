@@ -21,6 +21,7 @@ A topic is in the new layout when its folder has contribution.tex (report/README
 The tables need the LaTeX packages adjustbox, array, booktabs, longtable and xltabular.
 """
 import csv
+import io
 import json
 import re
 import sys
@@ -683,7 +684,18 @@ def topic_summary(parts, metas, outcomes):
                           count_table("What is new", CONTRIBUTIONS, counts["contribution"], "Not classified")))
 
 
-def report_counts(parts, metas, outcomes, decisions, runs):
+def topics_on(ledger, report_dir, metas, solver, until=None):
+    """The topics on in the solver by the current decisions, as `current_rows` finds them, among the ledger rows dated
+    on or before `until` (all, without it)."""
+    text = io.StringIO()
+    writer = csv.DictWriter(text, fieldnames=list(ledger[0]) if ledger else ["kind"])
+    writer.writeheader()
+    writer.writerows(row for row in ledger if until is None or row["date"] <= until)
+    return {topic for (topic, s), row in current_rows(report_dir, text.getvalue(), metas).items()
+            if s == solver and row["outcome"] == "on"}
+
+
+def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
     """{name: value} of the counts that the report's prose cites as \\Count{name}.
 
     topics[:<mechanism or contribution value>][:<group>]: topics, by GROUP_KEYS or on-any (on in at least one solver),
@@ -701,9 +713,16 @@ def report_counts(parts, metas, outcomes, decisions, runs):
     losses:<solver> and losses-outside:<solver>: the same for clear losses on the affected set and outside it.
     slowdown-known:on, the decisions on features that are on whose outside slowdown is known, and slowdown-max:on,
     the largest of these slowdowns to three decimals.
+    decisions:<solver>:base:<kind>[:<outcome>]: decisions by their base, kind current-baseline (the solver's latest
+    baseline in the ledger), earlier-baseline or other; decisions:<solver>:baseline:<date>[:<outcome>]: those measured
+    on the solver's baseline of that date, as the column Baseline of shows it.
+    main:<run id>:topics-on, for each run of the collection <solver>-main: the topics on in the run's solver by the
+    decisions dated on or before the day the run started; main:<run id>:topics-on-since: the topics on now that were
+    not on then.
     runs and runs:48-workers: the runs in the report's data.
-    `decisions` holds one dict per current decision: solver, mechanism, final, recommended (None without run data), stored,
-    workers (a set), limits (the time limits of its runs), other_base, slowdown (the outside slowdown or None),
+    `decisions` holds one dict per current decision: solver, mechanism, baseline (the base commit), final, recommended
+    (None without run data), stored,
+    workers (a set), limits (the time limits of its runs), slowdown (the outside slowdown or None),
     and gains, losses and losses_outside (instance names)."""
     # Every name is defined, with zero if nothing counts, so that the prose can cite it.
     groups = (*GROUP_KEYS, "on-any", "elementary")
@@ -714,6 +733,13 @@ def report_counts(parts, metas, outcomes, decisions, runs):
     counts |= {f"decisions:{name}": 0 for name in ("measured", "differs", "recommended-fail-correctness", "stored-base",
                                                     "stored-base:on", "48-workers", "48-workers:on", "600s",
                                                     "other-base", "other-base:on")}
+
+    dates = baseline_dates(ledger)
+    current = {row["solver"]: row["commit"] for row in ledger if row["kind"] == "baseline"}
+    kinds = ("current-baseline", "earlier-baseline", "other")
+    counts |= {f"decisions:{s}:{key}{outcome}": 0 for s in SOLVERS
+               for key in [*(f"base:{k}" for k in kinds), *(f"baseline:{d}" for (solver, _), d in dates.items() if solver == s)]
+               for outcome in ("", *(f":{o}" for o in CURRENT_OUTCOMES))}
 
     def add(name, n=1):
         counts[name] += n
@@ -742,12 +768,23 @@ def report_counts(parts, metas, outcomes, decisions, runs):
         add("decisions:differs", d["recommended"] is not None and d["recommended"] != d["final"])
         add("decisions:recommended-fail-correctness", d["recommended"] == "fail-correctness")
         add("decisions:600s", 600.0 in d["limits"])
-        for flag, name in ((d["stored"], "stored-base"), (48 in d["workers"], "48-workers"), (d["other_base"], "other-base")):
+        date = dates.get((d["solver"], d["baseline"]))
+        keys = [f"base:{'other' if date is None else 'current-baseline' if d['baseline'] == current.get(d['solver']) else 'earlier-baseline'}"]
+        for key in keys + ([f"baseline:{date}"] if date else []):
+            add(f"decisions:{d['solver']}:{key}")
+            add(f"decisions:{d['solver']}:{key}:{d['final']}")
+        for flag, name in ((d["stored"], "stored-base"), (48 in d["workers"], "48-workers"), (date is None, "other-base")):
             add(f"decisions:{name}", bool(flag))
             add(f"decisions:{name}:on", bool(flag) and d["final"] == "on")
     slowdowns = [d["slowdown"] for d in decisions if d["final"] == "on" and d["slowdown"] is not None]
     counts["slowdown-known:on"] = len(slowdowns)
     counts["slowdown-max:on"] = f"{max(slowdowns):.3f}" if slowdowns else "--"
+    for solver in SOLVERS:
+        now = topics_on(ledger, report_dir, metas, solver)
+        for (collection, run_id), (run, _) in runs.items():
+            if collection == f"{solver}-main" and run.get("started"):
+                then = topics_on(ledger, report_dir, metas, solver, run["started"][:10])
+                counts[f"main:{run_id}:topics-on"], counts[f"main:{run_id}:topics-on-since"] = len(then), len(now - then)
     counts["runs"] = len(runs)
     counts["runs:48-workers"] = sum(run.get("workers") == 48 for run, _ in runs.values())
     return counts
@@ -974,7 +1011,7 @@ def generate(report_dir, sets_dir):
                                   "final": row["outcome"], "recommended": result["recommended"],
                                   "stored": any(run.get("base_reused_from") for run in measured),
                                   "workers": {run.get("workers") for run in measured}, "limits": set(found),
-                                  "other_base": (s, row["baseline"]) not in dates,
+                                  "baseline": row["baseline"],
                                   "slowdown": result["cost"]["outside_slowdown"],
                                   "gains": {n for m in result["affected"].values() for n in m["clear_gains"]["counted"]},
                                   "losses": {n for m in result["affected"].values() for n in m["clear_losses"]["counted"]},
@@ -990,7 +1027,7 @@ def generate(report_dir, sets_dir):
                 Path(f"{stem}-affected.tex").write_text(text)
                 summary.append([topic, None, None, row["outcome"], None, None, None, None, dates.get((s, row["baseline"])), None])
                 decisions.append({"solver": s, "mechanism": None, "final": row["outcome"], "recommended": None, "stored": False,
-                                  "workers": set(), "limits": set(), "other_base": (s, row["baseline"]) not in dates, "slowdown": None,
+                                  "workers": set(), "limits": set(), "baseline": row["baseline"], "slowdown": None,
                                   "gains": (), "losses": (), "losses_outside": ()})
             topic_rows = [r for r in ledger if r["solver"] == s and topic_of(r, report_dir) == topic]
             Path(f"{stem}-history.tex").write_text(history_table(topic_rows, dates))
@@ -1014,7 +1051,7 @@ def generate(report_dir, sets_dir):
     parts = chapter_order(metas, outcomes, read_order(report_dir / "topics" / "legacy-order.txt"))
     (out / "topics.tex").write_text(chapter_list(parts))
     (out / "summary-topics.tex").write_text(topic_summary(parts, metas, outcomes))
-    (out / "counts.tex").write_text(counts_tex(report_counts(parts, metas, outcomes, decisions, runs)))
+    (out / "counts.tex").write_text(counts_tex(report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir)))
     in_new_layout = [t for _, topics in parts for t in topics if new_layout(report_dir / "topics" / t)]
     (out / "details.tex").write_text(
         "\\chapter{Implementation details}\n\\label{ch:details}\n\n"

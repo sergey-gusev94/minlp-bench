@@ -224,6 +224,31 @@ class ChapterTest(ReportCase):
                     "slowdown-known:on": "1"}
         self.assertEqual({k: counts.get(k) for k in expected}, expected)
 
+    def test_the_counts_split_decisions_by_base_and_date_the_combined_checks(self):
+        # Baseline b, then c. One decision per kind of base: the earlier baseline b, the current baseline c, and d,
+        # which is no baseline. The combined check started on 2026-10-15, between the first decision on and the last.
+        b, c, d = "b" * 40, "c" * 40, "d" * 40
+        self.topic("cut", "Cut")
+        self.topic("z", "Z")
+        self.ledger(f"2026-10-01,scip,baseline,scip-baseline,,{b},,1,,frozen,chapters/baselines.tex,",
+                    f"2026-10-05,scip,feature,binary-products,,{'a' * 40},{b},6,on,on,topics/new-layout-topic,",
+                    f"2026-10-10,scip,baseline,scip-baseline,,{c},{b},2,,moved,chapters/baselines.tex,",
+                    f"2026-10-12,scip,feature,cut,,{'e' * 40},{c},,not-merged,not-merged,topics/cut,",
+                    f"2026-10-20,scip,feature,z,,{'f' * 40},{d},,on,on,topics/z,")
+        path = self.report / "data/scip-main/9"
+        path.mkdir(parents=True)
+        arms = {"base": {"sha": b, "opts": {}}, "cand": {"sha": d, "opts": {}}}
+        (path / "run.json").write_text(json.dumps({"time_limit": 60, "set": "full", "arms": arms,
+                                                   "started": "2026-10-15T08:00:00"}))
+        (path / "instances.csv").write_text((self.report / "data/scip-binary-products/6/instances.csv").read_text())
+        counts = dict(re.findall(r"\\csname count:(\S+)\\endcsname\{([^}]*)\}", (self.generate() / "counts.tex").read_text()))
+        expected = {"decisions:scip:base:earlier-baseline": "1", "decisions:scip:base:earlier-baseline:on": "1",
+                    "decisions:scip:base:current-baseline": "1", "decisions:scip:base:current-baseline:not-merged": "1",
+                    "decisions:scip:base:other": "1", "decisions:scip:baseline:2026-10-01:on": "1",
+                    "decisions:scip:baseline:2026-10-10": "1", "decisions:other-base": "1",
+                    "main:9:topics-on": "1", "main:9:topics-on-since": "1"}
+        self.assertEqual({k: counts.get(k) for k in expected}, expected)
+
 
 class BibliographyTest(ReportCase):
     def references(self):
