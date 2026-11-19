@@ -2,6 +2,7 @@
 bibliography and the prose checks. tests/data/new-layout-topic is a topic in the new layout."""
 import csv
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -251,6 +252,40 @@ class ChapterTest(ReportCase):
                     "decisions:scip:baseline:cccccccc": "2", "decisions:other-base": "1", "decisions:scip:on": "3",
                     "main:9:topics-on": "3", "main:9:topics-on-since": "1", "main:9:topics-off-since": "1"}
         self.assertEqual({k: counts.get(k) for k in expected}, expected)
+
+    def test_the_final_comparison_takes_its_classes_from_the_summary_and_its_ratios_from_the_rows(self):
+        # a: both finish, 10 s and 5 s; b: only main finishes; c: both stop at the 600 s limit; w: wrong in both
+        # arms with the same values. An older run of the collection is ignored.
+        rows = [{**run_row("a")}, {**run_row("b"), "base_class": "limit", "base_time": 600.0},
+                {**run_row("c"), "base_class": "limit", "cand_class": "limit", "base_time": 600.0, "cand_time": 600.0},
+                {**run_row("w"), "base_class": "wrong", "cand_class": "wrong"}]
+        limits = {"instances": 1, "incumbents": [1, 1], "final_gap": [0.5, 0.25], "primal_gap": [0.1, 0.1],
+                  "dual_gap": [0.4, 0.2], "incumbent_change": {"better": 0, "worse": 0}, "bound_change": {"better": 1, "worse": 0}}
+        summary = {"classes": {"solved": [1, 2], "unverified": [0, 0], "limit": [2, 1], "wrong": [1, 1], "error": [0, 0]},
+                   "gained": ["b"], "lost": [], "limits": limits}
+        for run_id, run_rows in ((8, rows[:1]), (9, rows)):
+            path = self.report / f"data/scip-final/{run_id}"
+            path.mkdir(parents=True)
+            arms = {"base": {"sha": "b" * 40, "opts": {}}, "cand": {"sha": "c" * 40, "opts": {}}}
+            (path / "run.json").write_text(json.dumps({"time_limit": 600, "shift": 10, "set": "full", "arms": arms}))
+            (path / "summary.json").write_text(json.dumps(summary))
+            with open(path / "instances.csv", "w", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=sorted(run_row("a")))
+                w.writeheader()
+                w.writerows(run_rows)
+        generated = self.generate()
+        counts = dict(re.findall(r"\\csname count:(final:\S+)\\endcsname\{([^}]*)\}", (generated / "counts.tex").read_text()))
+        ratio = lambda pairs: f"{math.exp(sum(math.log((c + 10) / (b + 10)) for b, c in pairs) / len(pairs)):.3f}"  # noqa: E731
+        expected = {"final:scip:finished:base": "1", "final:scip:finished:main": "2", "final:scip:only-main": "1",
+                    "final:scip:only-base": "0", "final:scip:both": "1", "final:scip:sgm-both": "0.750",
+                    "final:scip:sgm-all": ratio([(10, 5), (600, 5), (600, 600), (600, 600)]),
+                    "final:scip:limit-both": "1", "final:scip:bound-better": "1", "final:scip:dual-gap:main": "0.200",
+                    "final:scip:wrong-identical": "1", "final:scip:new-unverified": "0"}
+        self.assertEqual({k: counts.get(k) for k in expected}, expected)
+        self.assertNotIn("final:discopt:", " ".join(counts))
+        table = (generated / "final-comparison.tex").read_text()
+        self.assertIn(r"\multicolumn{2}{c}{SCIP}", table)
+        self.assertIn("Finished by this arm only & 0 & 1", table)
 
 
 class BibliographyTest(ReportCase):
