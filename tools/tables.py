@@ -696,13 +696,15 @@ def report_counts(parts, metas, outcomes, decisions, runs):
     decisions:recommended-fail-correctness.
     gains:<solver> and gain-families:<solver>: the instances, and their families, that at least one feature with
     final outcome gains clearly on its affected set, each feature measured alone against its base, and each instance
-    judged at the longest time limit of the feature's runs, as the recommendation judges it;
+    judged at the longest time limit at which it ran, as the recommendation judges it;
     gains:<solver>:<mechanism>, those that a feature of the topics with that primary mechanism gains.
     losses:<solver> and losses-outside:<solver>: the same for clear losses on the affected set and outside it.
+    slowdown-known:on, the decisions on features that are on whose outside slowdown is known, and slowdown-max:on,
+    the largest of these slowdowns to three decimals.
     runs and runs:48-workers: the runs in the report's data.
     `decisions` holds one dict per current decision: solver, mechanism, final, recommended (None without run data), stored,
-    workers (a set), limits (the time limits of its runs), other_base, and gains, losses and losses_outside
-    (instance names)."""
+    workers (a set), limits (the time limits of its runs), other_base, slowdown (the outside slowdown or None),
+    and gains, losses and losses_outside (instance names)."""
     # Every name is defined, with zero if nothing counts, so that the prose can cite it.
     groups = (*GROUP_KEYS, "on-any", "elementary")
     counts = {name: 0 for prefix in ["topics", *(f"topics:{v}" for v in [*MECHANISMS, *CONTRIBUTIONS])]
@@ -743,6 +745,9 @@ def report_counts(parts, metas, outcomes, decisions, runs):
         for flag, name in ((d["stored"], "stored-base"), (48 in d["workers"], "48-workers"), (d["other_base"], "other-base")):
             add(f"decisions:{name}", bool(flag))
             add(f"decisions:{name}:on", bool(flag) and d["final"] == "on")
+    slowdowns = [d["slowdown"] for d in decisions if d["final"] == "on" and d["slowdown"] is not None]
+    counts["slowdown-known:on"] = len(slowdowns)
+    counts["slowdown-max:on"] = f"{max(slowdowns):.3f}" if slowdowns else "--"
     counts["runs"] = len(runs)
     counts["runs:48-workers"] = sum(run.get("workers") == 48 for run, _ in runs.values())
     return counts
@@ -970,6 +975,7 @@ def generate(report_dir, sets_dir):
                                   "stored": any(run.get("base_reused_from") for run in measured),
                                   "workers": {run.get("workers") for run in measured}, "limits": set(found),
                                   "other_base": (s, row["baseline"]) not in dates,
+                                  "slowdown": result["cost"]["outside_slowdown"],
                                   "gains": {n for m in result["affected"].values() for n in m["clear_gains"]["counted"]},
                                   "losses": {n for m in result["affected"].values() for n in m["clear_losses"]["counted"]},
                                   "losses_outside": {n for m in result["outside"].values() for n in m["clear_losses"]}})
@@ -984,7 +990,7 @@ def generate(report_dir, sets_dir):
                 Path(f"{stem}-affected.tex").write_text(text)
                 summary.append([topic, None, None, row["outcome"], None, None, None, None, dates.get((s, row["baseline"])), None])
                 decisions.append({"solver": s, "mechanism": None, "final": row["outcome"], "recommended": None, "stored": False,
-                                  "workers": set(), "limits": set(), "other_base": (s, row["baseline"]) not in dates,
+                                  "workers": set(), "limits": set(), "other_base": (s, row["baseline"]) not in dates, "slowdown": None,
                                   "gains": (), "losses": (), "losses_outside": ()})
             topic_rows = [r for r in ledger if r["solver"] == s and topic_of(r, report_dir) == topic]
             Path(f"{stem}-history.tex").write_text(history_table(topic_rows, dates))
