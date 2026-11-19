@@ -32,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools.decide import mismatch, repeat_mismatch  # noqa: E402
-from tools.metrics import (done, family, family_text, sgm_ratio, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
+from tools.metrics import (clear, done, gained, load_noise, noise_at, family, family_text, sgm_ratio, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
                            run_options, split_same_limit, time_at_least, value)
 
 SOLVERS = ("scip", "discopt")
@@ -804,7 +804,9 @@ def final_comparison(report_dir, runs):
     the instances finished by one arm only and the statistics of the instances that both arms stop at the limit,
     as the harness reports them; its rows give the shifted-geometric-mean ratios. The counts are
     final:<solver>:<name>: <class>:base and <class>:main for each class of FINAL_CLASSES, finished:base and
-    finished:main, only-main and only-base, new-unverified (unverified in main and not in the baseline), sgm-all and
+    finished:main, only-main and only-base, clear-gain (instances finished by main only that are clear gains: main
+    finishes within 11/12 of the limit, the baseline stops at the limit, and the instance is not on the flaky list
+    of the baseline's self-comparisons at that limit), new-unverified (unverified in main and not in the baseline), sgm-all and
     sgm-both (ratios of main to the baseline, to three decimals), both (instances that both arms finish),
     limit-both, limit-reference (those of them with a reference feasible value), incumbent-better,
     incumbent-worse, bound-better and bound-worse (main against the baseline on those), and dual-gap:base and
@@ -817,7 +819,8 @@ def final_comparison(report_dir, runs):
             continue
         run_id, run, rows = found[-1]
         summary = json.loads((Path(report_dir) / "data" / f"{solver}-final" / str(run_id) / "summary.json").read_text())
-        limit, shift = float(run["time_limit"]), float(run.get("shift") or 10.0)
+        limit, shift = float(run["time_limit"]), float(run["shift"])
+        flaky = set(noise_at(load_noise(Path(report_dir) / "noise" / f"{solver}.json"), limit)["flaky"])
         time = lambda r, arm: value(r, arm, "time") if done(r, arm) else limit  # noqa: E731
         both = [r for r in rows if done(r, "base") and done(r, "cand")]
         classes, lim = summary["classes"], summary["limits"]
@@ -826,6 +829,7 @@ def final_comparison(report_dir, runs):
         c |= {f"finished:{arm}": classes["solved"][i] + classes["unverified"][i] for i, arm in enumerate(arms)}
         c |= {f"dual-gap:{arm}": f"{lim['dual_gap'][i]:.3f}" for i, arm in enumerate(arms)}
         c |= {"only-main": len(summary["gained"]), "only-base": len(summary["lost"]),
+              "clear-gain": sum(gained(r) and clear(r, "cand", limit) and r["instance"] not in flaky for r in rows),
               "new-unverified": sum(r["cand_class"] == "unverified" and r["base_class"] != "unverified" for r in rows),
               "sgm-all": f"{sgm_ratio([(time(r, 'base'), time(r, 'cand')) for r in rows], shift):.3f}",
               "sgm-both": f"{sgm_ratio([(value(r, 'base', 'time'), value(r, 'cand', 'time')) for r in both], shift):.3f}",
