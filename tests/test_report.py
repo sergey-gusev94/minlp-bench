@@ -116,10 +116,10 @@ class ChapterTest(ReportCase):
     def test_invalid_classification_values_are_reported(self):
         meta = {"solvers": {"scip": {}}, "classification": {
             "contribution": "new", "contribution_secondary": ["bogus"], "mechanism": "cuts",
-            "mechanism_secondary": "cuts", "elementary": "no", "precedent": {"discopt": "none-found"},
+            "mechanism_secondary": "cuts", "precedent": {"discopt": "none-found"},
             "stage": {"scip": "later"}, "written_against": {"scip": "\u00b2"}, "extra": 1}}
         problems = "\n".join(tables.classification_problems(meta))
-        for text in ("contribution 'new'", "precedent needs a precedent_note", "contribution_secondary", "mechanism_secondary repeats", "elementary",
+        for text in ("contribution 'new'", "precedent needs a precedent_note", "contribution_secondary", "mechanism_secondary repeats",
                      "precedent names 'discopt'", "stage for scip 'later'", "written_against for scip", "unknown field 'extra'"):
             self.assertIn(text, problems)
         self.assertEqual(tables.classification_problems(json.loads((FIXTURE / "meta.json").read_text())), [])
@@ -138,6 +138,11 @@ class ChapterTest(ReportCase):
                 self.assertIn(problem, found[0])
         self.topic("bad", "Bad", classification={"scope": "everything"})
         with self.assertRaisesRegex(SystemExit, "scope 'everything'"):
+            self.generate()
+
+    def test_the_removed_elementary_flag_is_rejected(self):
+        self.topic("flagged", "Flagged", classification={"contribution": "new-result", "elementary": True})
+        with self.assertRaisesRegex(SystemExit, "flagged/meta.json: unknown field 'elementary'"):
             self.generate()
 
     def test_a_ledger_row_reaches_the_topic_its_chapter_column_names(self):
@@ -214,10 +219,10 @@ class ChapterTest(ReportCase):
                 w.writeheader()
                 w.writerows(run_rows)
         self.ledger(f"d,scip,feature,binary-products,,{'a' * 40},{'b' * 40},6 7,on,on,topics/new-layout-topic,")
-        self.topic("cut", "Cut", classification={"mechanism": "cuts", "contribution": "new-result", "elementary": True})
+        self.topic("cut", "Cut", classification={"mechanism": "cuts", "contribution": "new-result"})
         counts = dict(re.findall(r"\\csname count:(\S+)\\endcsname\{([^}]*)\}", (self.generate() / "counts.tex").read_text()))
         expected = {"topics": "3", "topics:on-all": "1", "topics:not-merged": "2", "topics:on-any": "1",
-                    "topics:reformulation:on-any": "1", "topics:implementation": "1", "topics:new-result:elementary": "1",
+                    "topics:reformulation:on-any": "1", "topics:implementation": "1", "topics:new-result": "1",
                     "topics:cuts:on-any": "0", "topics:branching": "0", "decisions": "1", "decisions:scip:on": "1",
                     "decisions:discopt": "0", "decisions:stored-base": "0", "decisions:600s": "1", "runs": "2",
                     "gains:scip": "2", "gain-families:scip": "2", "gains:scip:reformulation": "2", "gains:scip:cuts": "0",
