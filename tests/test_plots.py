@@ -34,10 +34,8 @@ class FinalFiguresTest(unittest.TestCase):
     def test_the_group_counts_split_the_instances_by_the_affected_set(self):
         # Affected: a, b and an instance outside the run; the others are c, n, d and e.
         self.assertEqual(plots.group_counts(ROWS, {"a", "b", "z"}), {
-            "affected:instances": 2, "affected:finished:base": 1, "affected:finished:main": 2, "affected:finished-more": 1,
-            "affected:faster:main": 0, "affected:faster:base": 0,
-            "other:instances": 4, "other:finished:base": 2, "other:finished:main": 2, "other:finished-more": 0,
-            "other:faster:main": 0, "other:faster:base": 1})
+            "affected:instances": 2, "affected:finished-more": 1, "affected:faster:main": 0,
+            "other:instances": 4, "other:finished-more": 0, "other:faster:main": 0})
 
     def test_the_figures_are_written_and_the_same_data_give_the_same_files(self):
         names = ["final-solved-over-time.pdf", "final-solved-split.pdf", "final-profile.pdf", "final-scatter.pdf",

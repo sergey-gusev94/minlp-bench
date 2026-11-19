@@ -224,20 +224,16 @@ def affected_of(row, sets_dir, runs_found=(), declared=None):
     return sorted({n for run in runs_found for n in ((run.get("affected") or {}).get("instances") or ())})
 
 
-def feature_affected(topic, row, metas, sets_dir, found):
-    """The affected list of the feature of a current ledger row, from the topic's meta.json as `affected_of` reads it;
-    `found` is the row's runs as `current_runs` gives them."""
-    declared = metas.get(topic, {}).get("solvers", {}).get(row["solver"], {}).get("affected")
-    return affected_of(row, sets_dir, [run for _, run, _ in found.values()], declared)
-
-
-def affected_on(current, metas, runs, sets_dir):
-    """{solver: the union of the affected lists of the features that the current decisions turn on in the solver},
-    with `current` as `current_rows` gives it."""
+def affected_on(report_dir, ledger_text, metas, runs, sets_dir):
+    """{solver: the union of the affected lists of the features that the latest ledger decisions turn on in the
+    solver}, each list as `affected_of` finds it. Unlike `current_rows`, which shows one decision per topic, this keeps
+    a topic's legacy_feature while it is on. The topic's declared list belongs to its newer feature, so the legacy
+    feature's list is the one named after it."""
     on = {solver: set() for solver in SOLVERS}
-    for (topic, solver), row in current.items():
-        if row["outcome"] == "on":
-            on[solver] |= set(feature_affected(topic, row, metas, sets_dir, current_runs(row, runs)))
+    for row in latest_decisions(ledger_text, ("on",)):
+        declared = metas.get(topic_of(row, report_dir), {}).get("solvers", {}).get(row["solver"], {})
+        listed = None if row["name"] == declared.get("legacy_feature") else declared.get("affected")
+        on[row["solver"]] |= set(affected_of(row, sets_dir, [run for _, run, _ in current_runs(row, runs).values()], listed))
     return on
 
 
@@ -1098,7 +1094,8 @@ def generate(report_dir, sets_dir):
             noise_path = report_dir / "noise" / f"{s}.json"
             noise = json.loads(noise_path.read_text()) if noise_path.exists() else None
             found = current_runs(row, runs)
-            affected = feature_affected(topic, row, metas, sets_dir, found)
+            declared = metas.get(topic, {}).get("solvers", {}).get(s, {}).get("affected")
+            affected = affected_of(row, sets_dir, [run for _, run, _ in found.values()], declared)
             stem = out / f"{topic}-{s}"
             if found:
                 feature_class = declared_class(report_dir, topic, s, affected)
@@ -1153,7 +1150,7 @@ def generate(report_dir, sets_dir):
     parts = chapter_order(metas, outcomes, read_order(report_dir / "topics" / "legacy-order.txt"))
     (out / "topics.tex").write_text(chapter_list(parts))
     (out / "summary-topics.tex").write_text(topic_summary(parts, metas, outcomes))
-    affected = affected_on(current, metas, runs, sets_dir)
+    affected = affected_on(report_dir, ledger_text, metas, runs, sets_dir)
     final_table, final_counts = final_comparison(report_dir, runs, affected)
     (out / "final-comparison.tex").write_text(final_table)
     plots.final_figures(out, [(SOLVER_NAMES[s], float(run["time_limit"]), rows, affected[s])

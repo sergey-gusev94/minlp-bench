@@ -88,14 +88,13 @@ def split(rows, affected):
 
 
 def group_counts(rows, affected):
-    """The counts that the captions cite for the affected and the other instances, per solver: <group>:instances,
-    <group>:finished:base and <group>:finished:main, and <group>:finished-more, <group>:faster:main and
-    <group>:faster:base as figure_counts gives them on the group, for each group affected and other."""
+    """The counts that the captions cite for the affected and the other instances, per solver: <group>:instances, and
+    <group>:finished-more and <group>:faster:main as figure_counts gives them on the group, for each group affected and
+    other."""
     counts = {}
     for group, part in zip(("affected", "other"), split(rows, affected)):
         c = figure_counts(part)
-        counts |= {f"{group}:{key}": c[key] for key in ("instances", "finished-more", "faster:main", "faster:base")}
-        counts |= {f"{group}:finished:{key}": sum(done(r, arm) for r in part) for arm, key in (("base", "base"), ("cand", "main"))}
+        counts |= {f"{group}:{key}": c[key] for key in ("instances", "finished-more", "faster:main")}
     return counts
 
 
@@ -209,7 +208,7 @@ def profile(plt, finals, path):
 
 
 def scatter(plt, finals, path):
-    fig, axes = panels(plt, len(finals), 3.1)
+    fig, axes = panels(plt, len(finals), 3.6)
     from matplotlib.lines import Line2D
     for ax, (name, limit, rows, affected) in zip(axes, finals):
         # An unfinished arm is drawn beyond every finish, some of which are recorded after the limit.
@@ -230,17 +229,21 @@ def scatter(plt, finals, path):
         limit_line(ax, limit, vertical=False)
         for vertical in (True, False):
             (ax.axvline if vertical else ax.axhline)(unfinished, color=MUTED, linewidth=0.5, zorder=1)
-        # Filled points are affected instances and hollow points the others; the affected are drawn on top.
+        # Filled points are affected instances and hollow points the others. The hollow points are larger and drawn
+        # on top, so that both stay visible where an affected and another instance have the same times.
         handles = []
         for rank, (kind, marker, colour, size, label) in enumerate(kinds):
             for group, part in zip(("affected", "other"), split(kind, affected)):
                 if part:
-                    ax.scatter([shown(r, "base") for r in part], [shown(r, "cand") for r in part], s=size,
-                               marker=marker, facecolors=colour if group == "affected" else "none", edgecolors=colour,
-                               linewidths=0.6, alpha=0.8 if group == "affected" else 0.5,
-                               zorder=4 + rank if group == "affected" else 2 + rank)
-            handles.append(Line2D([], [], linestyle="none", marker=marker, markersize=4.5, markerfacecolor="none",
-                                  markeredgecolor=colour, label=f"{label} ({len(kind)})"))
+                    hollow = group == "other"
+                    ax.scatter([shown(r, "base") for r in part], [shown(r, "cand") for r in part],
+                               s=size * (2.2 if hollow else 1), marker=marker, facecolors="none" if hollow else colour,
+                               edgecolors=colour, linewidths=0.6, alpha=0.6 if hollow else 0.8,
+                               zorder=(4 if hollow else 2) + rank)
+            # Half filled, since the kind's points are filled or hollow by group.
+            handles += [Line2D([], [], linestyle="none", marker=marker, markersize=4.5, fillstyle="left",
+                               markerfacecolor=colour, markerfacecoloralt="none", markeredgecolor=colour,
+                               label=f"{label} ({len(kind)})")] if kind else []
         handles += [Line2D([], [], linestyle="none", marker="o", markersize=4.5, markeredgecolor=INK,
                            markerfacecolor=fill, label=f"{group} ({len(part)})")
                     for fill, group, part in zip((INK, "none"), ("Affected", "Other"),
@@ -256,7 +259,8 @@ def scatter(plt, finals, path):
         ax.set_aspect("equal")
         ax.set_title(name)
         ax.set_xlabel("Baseline time (s)")
-        ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(0, 0.83), handletextpad=0.2)
+        ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncols=2, handletextpad=0.2,
+                  columnspacing=1.0)
     axes[0].set_ylabel("Main time (s)")
     save(fig, path)
 
