@@ -225,15 +225,18 @@ class ChapterTest(ReportCase):
         self.assertEqual({k: counts.get(k) for k in expected}, expected)
 
     def test_the_counts_split_decisions_by_base_and_date_the_combined_checks(self):
-        # Baseline b, then c. One decision per kind of base: the earlier baseline b, the current baseline c, and d,
-        # which is no baseline. The combined check started on 2026-10-15, between the first decision on and the last.
+        # Baseline b, then c, and d, which is no baseline. The combined check started on 2026-10-15: w is decided on
+        # that day and counts as on at the check, y is on at the check and not merged later, z is on only later.
         b, c, d = "b" * 40, "c" * 40, "d" * 40
-        self.topic("cut", "Cut")
-        self.topic("z", "Z")
+        for topic in ("cut", "w", "y", "z"):
+            self.topic(topic, topic.upper())
         self.ledger(f"2026-10-01,scip,baseline,scip-baseline,,{b},,1,,frozen,chapters/baselines.tex,",
+                    f"2026-10-02,scip,feature,y,,{'e' * 40},{b},,on,on,topics/y,",
                     f"2026-10-05,scip,feature,binary-products,,{'a' * 40},{b},6,on,on,topics/new-layout-topic,",
                     f"2026-10-10,scip,baseline,scip-baseline,,{c},{b},2,,moved,chapters/baselines.tex,",
                     f"2026-10-12,scip,feature,cut,,{'e' * 40},{c},,not-merged,not-merged,topics/cut,",
+                    f"2026-10-15,scip,feature,w,,{'e' * 40},{b},,on,on,topics/w,",
+                    f"2026-10-16,scip,feature,y,,{'e' * 40},{c},,not-merged,not-merged,topics/y,",
                     f"2026-10-20,scip,feature,z,,{'f' * 40},{d},,on,on,topics/z,")
         path = self.report / "data/scip-main/9"
         path.mkdir(parents=True)
@@ -242,11 +245,11 @@ class ChapterTest(ReportCase):
                                                    "started": "2026-10-15T08:00:00"}))
         (path / "instances.csv").write_text((self.report / "data/scip-binary-products/6/instances.csv").read_text())
         counts = dict(re.findall(r"\\csname count:(\S+)\\endcsname\{([^}]*)\}", (self.generate() / "counts.tex").read_text()))
-        expected = {"decisions:scip:base:earlier-baseline": "1", "decisions:scip:base:earlier-baseline:on": "1",
-                    "decisions:scip:base:current-baseline": "1", "decisions:scip:base:current-baseline:not-merged": "1",
-                    "decisions:scip:base:other": "1", "decisions:scip:baseline:2026-10-01:on": "1",
-                    "decisions:scip:baseline:2026-10-10": "1", "decisions:other-base": "1",
-                    "main:9:topics-on": "1", "main:9:topics-on-since": "1"}
+        expected = {"decisions:scip:base:earlier-baseline": "2", "decisions:scip:base:earlier-baseline:on": "2",
+                    "decisions:scip:base:current-baseline": "2", "decisions:scip:base:current-baseline:not-merged": "2",
+                    "decisions:scip:base:other": "1", "decisions:scip:baseline:bbbbbbbb:on": "2",
+                    "decisions:scip:baseline:cccccccc": "2", "decisions:other-base": "1", "decisions:scip:on": "3",
+                    "main:9:topics-on": "3", "main:9:topics-on-since": "1", "main:9:topics-off-since": "1"}
         self.assertEqual({k: counts.get(k) for k in expected}, expected)
 
 

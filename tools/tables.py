@@ -714,11 +714,11 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
     slowdown-known:on, the decisions on features that are on whose outside slowdown is known, and slowdown-max:on,
     the largest of these slowdowns to three decimals.
     decisions:<solver>:base:<kind>[:<outcome>]: decisions by their base, kind current-baseline (the solver's latest
-    baseline in the ledger), earlier-baseline or other; decisions:<solver>:baseline:<date>[:<outcome>]: those measured
-    on the solver's baseline of that date, as the column Baseline of shows it.
+    baseline in the ledger), earlier-baseline or other; decisions:<solver>:baseline:<commit>[:<outcome>]: those
+    measured on the solver's baseline whose commit starts with these eight characters.
     main:<run id>:topics-on, for each run of the collection <solver>-main: the topics on in the run's solver by the
     decisions dated on or before the day the run started; main:<run id>:topics-on-since: the topics on now that were
-    not on then.
+    not on then; main:<run id>:topics-off-since: the topics on then that are not on now.
     runs and runs:48-workers: the runs in the report's data.
     `decisions` holds one dict per current decision: solver, mechanism, baseline (the base commit), final, recommended
     (None without run data), stored,
@@ -738,7 +738,7 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
     current = {row["solver"]: row["commit"] for row in ledger if row["kind"] == "baseline"}
     kinds = ("current-baseline", "earlier-baseline", "other")
     counts |= {f"decisions:{s}:{key}{outcome}": 0 for s in SOLVERS
-               for key in [*(f"base:{k}" for k in kinds), *(f"baseline:{d}" for (solver, _), d in dates.items() if solver == s)]
+               for key in [*(f"base:{k}" for k in kinds), *(f"baseline:{commit[:8]}" for solver, commit in dates if solver == s)]
                for outcome in ("", *(f":{o}" for o in CURRENT_OUTCOMES))}
 
     def add(name, n=1):
@@ -770,7 +770,7 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
         add("decisions:600s", 600.0 in d["limits"])
         date = dates.get((d["solver"], d["baseline"]))
         keys = [f"base:{'other' if date is None else 'current-baseline' if d['baseline'] == current.get(d['solver']) else 'earlier-baseline'}"]
-        for key in keys + ([f"baseline:{date}"] if date else []):
+        for key in keys + ([f"baseline:{d['baseline'][:8]}"] if date else []):
             add(f"decisions:{d['solver']}:{key}")
             add(f"decisions:{d['solver']}:{key}:{d['final']}")
         for flag, name in ((d["stored"], "stored-base"), (48 in d["workers"], "48-workers"), (date is None, "other-base")):
@@ -785,6 +785,7 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
             if collection == f"{solver}-main" and run.get("started"):
                 then = topics_on(ledger, report_dir, metas, solver, run["started"][:10])
                 counts[f"main:{run_id}:topics-on"], counts[f"main:{run_id}:topics-on-since"] = len(then), len(now - then)
+                counts[f"main:{run_id}:topics-off-since"] = len(then - now)
     counts["runs"] = len(runs)
     counts["runs:48-workers"] = sum(run.get("workers") == 48 for run, _ in runs.values())
     return counts
