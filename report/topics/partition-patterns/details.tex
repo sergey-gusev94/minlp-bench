@@ -45,6 +45,7 @@ acceptance refuses the whole attempt; an uncertainty confined to publication dis
 only the publication of a partial bound.
 
 \subsection{Final-acceptance and publication certificates}
+\label{sec:partition-patterns-row-allowances}
 
 Enumeration uses no tolerance: a pattern is excluded when its exact residual is positive.
 Each exclusion is checked separately for the strict margins needed at final acceptance and
@@ -96,11 +97,34 @@ acceptance box; additional distance caps only tighten acceptance. A bound sent t
 solver must protect every route that accepts an incumbent or sets a cutoff. Its
 $\eta=\eta_{\rm pub}$ is the integrality tolerance unless all those routes are proved to
 snap before checking rows and the objective; one snapped verifier does not justify zero.
-Discopt uses $\eta_{\rm pub}=10^{-5}$, because some of its routes accept points before
-snapping, and SCIP uses its active integrality tolerance, normally $10^{-6}$. These
-publication values enter $H_j$, $\phi_j$, $\tau_j$ and $A_j$ over the acceptance box and
-the objective allowance below; they do not change the exact enumeration tests. If the
-allowance of a route cannot be certified, no partial bound is published in that solve.
+Discopt uses the exact dyadic value of the tree's binary64 literal for $10^{-5}$ plus
+$2^{-53}$ as $\eta_{\rm pub}$. The extra term covers rounding in $x-\lfloor x\rfloor$
+and in the cutoff $1-10^{-5}$ near one, where each operation rounds by at most $2^{-54}$.
+SCIP uses its active integrality tolerance, normally $10^{-6}$. These publication values
+enter $H_j$, $\phi_j$, $\tau_j$, $A_j$ and the objective allowance. The enumeration tests
+use exact residuals. A partial bound requires a certified allowance for each covered route.
+
+Discopt uses the binary64 literal for $10^{-4}$ in the absolute part of $\tau_j$.
+For a linear row $a^{\mathsf T}x\le b$, let $h_j$ be the sum of the absolute raw
+linear coefficients before any cancellation. The additive matrix check allows
+$10^{-6}+10^{-9}\sum_i|a_ix_i|$, which $\tau_j$ covers on the acceptance box.
+The two native MILP node engines also test rows with a tolerance
+$\epsilon(1+|b|)$, where $\epsilon$ is the dyadic value of the binary64 literal for
+$10^{-5}$. Extracting the LP adds logical columns and removing them can reverse
+the row's sign. The node checks use the source row's scale, even if the LP engine
+scales its own solve internally.
+
+When all binary coordinates are exactly integral, the rounded-point matrix recheck
+is skipped and the displacement is zero. For a positive violation
+$v=a^{\mathsf T}x-b$, put $S=\sum_i|a_ix_i|\le h_j$.
+Then $|b|\le S+v$, so the node test allows at most
+$\epsilon(1+h_j)/(1-\epsilon)$ plus forward error from row extraction and the
+comparison, paid in $\phi_j$. An equality uses the same argument for both signs.
+The excess of this tolerance over $\eta_{\rm pub}(1+\eta_{\rm pub})h_j$
+is at most $\epsilon/(1-\epsilon)+\epsilon^3 h_j/(1-\epsilon)$.
+The first term is below half the absolute $10^{-4}$ allowance, and the second
+is at most half of $10^{-6}h_j$. Their sum is within $\tau_j$, so the
+unscaled node test fits within $A_j/2$.
 
 \subsection{Exact bound arithmetic}
 
@@ -205,7 +229,7 @@ winner, and the checks of the original rows and objective prove attainment. The 
 check shows that the solver accepts that exact winner. This proof does not use
 $\eta_{\rm pub}$. Separately, the final-acceptance certificate protects the set of points
 that the solver accepts, and an ambiguity there refuses the whole attempt. Only an
-ambiguity confined to Discopt's wider $\eta_{\rm pub}=10^{-5}$ can disable the bound for
+ambiguity confined to Discopt's wider publication threshold can disable the bound for
 the ordinary search while leaving the checked finish available.
 
 When these checks pass, fixing the recognized binaries at the winner, as SCIP does, is a
@@ -271,12 +295,9 @@ from the complete proof. On interruption, only fully certified bounds are kept, 
 the strongest completed failed target $\kappa+U_k$, with the publication allowances, and
 all private incumbents are discarded. Feature time is charged once against the solve time.
 
-For partial publication let $B$ be the exact lower bound in minimization units
-and let $p$ be the binary rounding of a point $x$ on the search route. Let
-$\eta$ be the exact dyadic value of the tree's binary64 literal for $10^{-5}$
-plus $2^{-53}$. The extra term covers rounding in $x-\lfloor x\rfloor$ and
-in the cutoff $1-10^{-5}$ when the fractional part is near one, where each
-operation rounds by at most $2^{-54}$. Suppose the live objective, expanded
+For partial publication let $B$ be the exact lower bound in minimization units,
+let $p$ be the binary rounding of a point $x$ on the search route, and set
+$\eta=\eta_{\rm pub}$. Suppose the live objective, expanded
 as a sum of raw monomials, has coefficient $c_\mu$ and degree $d_\mu\leq 2$ for each
 monomial $\mu$. Replacing each factor in turn by its value at $p$ changes a
 product by at most $\eta d_\mu(1+\eta)^{d_\mu-1}$, since every factor is
@@ -290,9 +311,12 @@ vanishes on binary points but contributes $3|M|$ to the sum, and $c x^2$
 contributes $2|c|$. Subtract this displacement and the forward error of
 the live objective evaluation, then round the result down to binary64.
 
-For a binary-alias model, the source premises and fixings must still hold
-at its rounded points. The feature checks these premises and certifies
-unit identities from the live rows and domains. A unit equality sets a
+For a binary-alias model, the feature checks that source fixings are unchanged
+and that each source row has a live counterpart with the same sense and rounded
+polynomial. For each such sense and polynomial, the row counts must agree and
+the largest live publication allowance, computed from the raw row, must be at
+most the smallest certified source allowance. The feature certifies unit
+identities from the live rows and domains. A unit equality sets a
 bit, identifies two bits or makes them complements. Its residual at a
 rounded point is an integer, so an allowance below one forces equality.
 At a rounded point the
@@ -307,12 +331,14 @@ bound attached to the source result.
 On stored binary64 rows, all thirteen complete pools are kept at SCIP's unsnapped
 integrality tolerance $10^{-6}$ and at Discopt's snapped final verifier. The narrowest SCIP
 margin is an allowance of $0.822$ against a residual of $1$, on
-\texttt{sonet21v6}. These are the final-acceptance margins; they do not imply the wider
-publication margins. At Discopt's $\eta_{\rm pub}=10^{-5}$, a test of all row boundaries
-fails on seven of the complete-pool models, including all five E models. A row-by-row test
+\texttt{sonet21v6}. A test of the wider publication margins used exactly $1/100000$
+as the displacement threshold. The test of all row boundaries fails on seven of the
+complete-pool models, including all five E models. A row-by-row test
 of the 253 capacity rows of the thirteen models, which reproduces all thirteen pool sizes,
 finds that six models pass the exclusion margins and the same seven have ambiguous
 exclusions, even when another row may certify an exclusion in P. Under this conservative
-allowance, six models could receive a partial bound in Discopt if their search were
-interrupted, subject to the acceptance, objective and transport checks of the
-implementation; a tighter allowance might admit some of the other seven.
+allowance, the six models meet the row margin condition for a partial bound if
+their search is interrupted. Publication also requires the acceptance, objective
+and transport checks, a search without a tracked rewrite and successful seeding
+of every tree offered the bound. The binary-multilinear pass leaves the six
+source models unchanged.
