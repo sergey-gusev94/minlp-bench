@@ -61,14 +61,18 @@ def test_current_on_witnesses_have_recorded_activation(solver):
     selected = cases(ledger, solver)
     assert {name for name, _, _ in selected} == decisions.keys()
     for name, instance, marker in selected:
+        recorded = {marker}
+        if (solver, name) == ('scip', 'location-allocation'):
+            # The original run requested plugin stats. The current smoke
+            # check requires the explicit marker for the INITPRE action.
+            recorded.add('locationallocation')
+        if (solver, name) == ('scip', 'shared-service-conditional'):
+            # The affected-set confirmation names the emitted subvariant.
+            recorded.add('shared-service-conditional')
         evidence = []
         for run in decisions[name]['runs'].split():
             for path in (ROOT / 'report/data').glob(f'{solver}-*/{run}/instances.csv'):
                 metadata = json.loads(path.with_name('run.json').read_text())
-                # The original location-allocation run requested plugin stats;
-                # its INITPRE action did not increment their change counts.
-                # Current smoke checks require its explicit hyphenated marker.
-                recorded = {marker, 'locationallocation'} if (solver, name) == ('scip', 'location-allocation') else {marker}
                 if metadata.get('feature') not in recorded:
                     continue
                 with path.open() as stream:

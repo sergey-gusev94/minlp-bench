@@ -19,9 +19,36 @@ The \emph{stored model} is the model as the solver holds it: its rows, variable 
 
 The theorems in the topic chapters are statements about the stored model, which can differ from the decimal data of the modeling source; the example of Section~\ref{sec:numerical-safety-example} shows a case in which the two models have different optima. An exactly feasible point need not be accepted, because the solver evaluates rows in floating point, and an accepted point need not be exactly feasible, because the check has a tolerance. The two solvers check points as follows; the values are the defaults of the measured baselines, which the benchmark uses.
 
-\paragraph{SCIP.} SCIP's checks are defined by its constraint handlers~\cite{scip2026scip}. A linear row $\ell\leq a^{\mathsf T}x\leq r$ and a variable bound are checked with a relative comparison: the computed activity $\widehat g$ violates an upper side $b$ if $(\widehat g-b)/\max\{1,|\widehat g|,|b|\}$ exceeds the feasibility tolerance \texttt{numerics/feastol}, and a lower side in the same way. Linear rows that SCIP creates from nonlinear rows are checked with an absolute comparison. A nonlinear row is checked with an absolute comparison of its computed violation against the same tolerance, and an integer variable is accepted when its distance to the nearest integer is at most the tolerance. Objective values are compared with the absolute tolerance \texttt{numerics/epsilon}. The defaults are $10^{-6}$ and $10^{-9}$. An optional rule for linear rows, \texttt{constraints/linear/checkrelmaxabs}, also accepts a violated row if its violation is at most $10^{-15}\max\{1,\max_j|a_jx_j|\}$, on any side, or at most the feasibility tolerance times $\max\{1,\max_j|a_jx_j|\}$, on a side that SCIP treats as zero; it is off by default, and a chapter that admits it states the allowance it needs. Other constraint types, such as knapsack, set partitioning, indicator and SOS constraints, have their own checks; a chapter that relies on one derives its allowance or refuses. During the search SCIP usually checks points in its transformed model. When it prints its solve summary, it also checks the best solution in the original model, with the feasibility tolerance multiplied by \texttt{numerics/checkfeastolfac}, which is 1 by default, and reports a violation without changing the solution. The last paragraph of Section~\ref{sec:numerical-safety-guard} says which model's checks a result covers.
+\paragraph{SCIP.} SCIP's checks are defined by its constraint handlers~\cite{scip2026scip}. A linear row $\ell\leq a^{\mathsf T}x\leq r$ and a variable bound are checked with a relative comparison: the computed activity $\widehat g$ violates an upper side $b$ if $(\widehat g-b)/\max\{1,|\widehat g|,|b|\}$ exceeds the feasibility tolerance \texttt{numerics/feastol}, and a lower side in the same way. Linear rows that SCIP creates from nonlinear rows are checked with an absolute comparison. A nonlinear row is checked with an absolute comparison of its computed violation against the same tolerance, and an integer variable is accepted when its distance to the nearest integer is at most the tolerance. Objective values are compared with the absolute tolerance \texttt{numerics/epsilon}. The defaults are $10^{-6}$ and $10^{-9}$. An optional rule for linear rows, \texttt{constraints/linear/checkrelmaxabs}, also accepts a violated row if its violation is at most $10^{-15}\max\{1,\max_j|a_jx_j|\}$, on any side, or at most the feasibility tolerance times $\max\{1,\max_j|a_jx_j|\}$, on a side that SCIP treats as zero; it is off by default, and a chapter that admits it states the allowance it needs. SCIP can store a node, dive or probing LP solution that passed its primal check without running another row check. The linear-constraint handler can also evaluate a point through the LP row. Lemma~\ref{numerical-safety:lem-scip-lp-premises} gives allowances for these routes and for redundancy deletion. The LP route requires \texttt{lp/checkprimfeas} to be on and \texttt{numerics/epsilon} to be at most \texttt{numerics/feastol}. The default relative check requires \texttt{constraints/linear/checkrelmaxabs} to be off. For an unbounded LP, SCIP checks the point against the original model. Other constraint types, such as knapsack, set partitioning, indicator and SOS constraints, have their own checks; a chapter that relies on one derives its allowance or refuses. During the search SCIP usually checks points in its transformed model. When it prints its solve summary, it also checks the best solution in the original model, with the feasibility tolerance multiplied by \texttt{numerics/checkfeastolfac}, which is 1 by default, and reports a violation without changing the solution. The last paragraph of Section~\ref{sec:numerical-safety-guard} says which model's checks a result covers.
 
 \paragraph{Discopt.} Discopt accepts points on several routes with different tests~\cite{kitchin2026discopt}. Its original-model verifier accepts a row violation of up to $10^{-6}\max\{1,|b|,\max_j|J_{j}x_j|\}$, where $J$ is the row's gradient, or less where a cap derived from the gradient is smaller; it accepts a bound violation of up to $10^{-6}+10^{-4}|b|$ for a bound $b$, and an integrality distance of up to $10^{-5}$. The verifier checks bounds, rounds the integer variables, checks the bounds again and checks the rows at the rounded copy, while the stored point can stay unrounded; an allowance for this route therefore adds the change of the row over the integrality allowance. Other routes use other tests. The row check of the search tree accepts an absolute row violation of up to $10^{-4}$, or less where a cap derived from the distance to the row is smaller, and does not always round integer variables first. A check of linear rows in matrix form accepts $10^{-6}+10^{-9}\sum_j|a_jx_j|$, with a similar cap and a recheck of small residuals against a floor for what binary64 values can represent. The gap test of the default route accepts an absolute gap of $10^{-6}$ or a relative gap of $10^{-4}$.
+
+\begin{lemma}\label{numerical-safety:lem-matrix-terms}
+Let $t_j=|J_j x_j|$ for the $n$ columns contributing to a row, with
+$J_j$ the stored coefficient on the matrix route and the row derivative
+on the nonlinear exit route. Put $M=\max_j t_j$, or $M=0$ for the empty
+set. If $n\leq1000$, then the relative part of the nominal term-sum
+threshold, $10^{-9}\sum_jt_j$, is bounded by $10^{-6}M$.
+The additive threshold $10^{-6}+10^{-9}\sum_jt_j$ is thus bounded
+by $10^{-6}+10^{-6}M$.
+\end{lemma}
+\begin{proof}
+Each summand is at most $M$, so the sum is at most $nM$.
+Multiplication by $10^{-9}$ and the column limit give the claim.
+\end{proof}
+The inequality covers the relative term in the allowance, with the absolute
+term paid separately. Its premises include finite stored coefficients and
+finite derivative entries. The matrix check tests variable bounds with
+$10^{-6}+10^{-9}|x_j|$, so a feature covering that route also needs the
+coordinate-scaled bound envelope. Use the stored tolerances and an outward allowance
+for products, summation and comparison in binary64. The matrix check can
+reduce its threshold by a distance cap. Its representability floor, used
+on the recheck, is at most $2\epsilon M$ in exact arithmetic for binary64
+machine epsilon $\epsilon=2^{-52}$, plus its construction error. Both the
+matrix evaluation and the literal expression evaluation still need their
+own error enclosures. A feature relying on this lemma refuses an oversized
+row or an unresolved arithmetic range. A feature with a direct enclosure
+of the term sum can pay that enclosure at any certified row width.
 
 The covered set of a result that excludes points must contain every point that any acceptance route active while the result is in use can accept, under the settings in effect, in the representation in which the result is used (see the paragraph on model space). A chapter names the routes it covers and refuses when another route is active.
 
@@ -63,6 +90,232 @@ $a^{\mathsf T}\widehat y-b\leq a^{\mathsf T}y-b+\sum_j|a_j|\iota_j\leq\varepsilo
 \end{proof}
 
 The lemma applies to both sides of an equality. For example, if the margin of an assignment row $\sum_jy_j=1$ is positive on both sides, then its rounded point selects exactly one variable. When the margin cannot be certified, the attempt refuses.
+
+\begin{lemma}[SCIP affine premises]\label{numerical-safety:lem-scip-lp-premises}
+Let $a^{\mathsf T}x\le b$ be a stored side of a checked, enforced,
+unmodifiable constraint in the transformed model. Its columns are
+distinct and active after negation. Suppose $|x_i|\le m_i$ on a finite
+box containing the relevant accepted points and node bounds. Let $\tau<1$
+bound the effective feasibility tolerance, including comparison roundoff,
+and let $\epsilon_{\mathrm{num}}\le\tau$ bound the absolute comparison
+error due to \texttt{numerics/epsilon}. Write
+$\beta_i=\tau\max(1,m_i)/(1-\tau)$. Assume finite, unclipped evaluation.
+
+If LP conversion changes $a_i$ by at most $\delta_i$ and exact column
+substitution preserves the side up to error $C$, let $I_c$ be the set
+of nonintegral columns and define
+\[
+ R=C+\sum_i\delta_i m_i
+     +\sum_i |a_i|\beta_i
+     +\epsilon_{\mathrm{num}}\sum_{i\in I_c}(|a_i|+1).
+\]
+For a negated form, use the larger of the coefficient changes for the
+two signs when either sign can reach the LP, including changes caused
+by a coefficient treated as zero. Let $M$ bound the sum of absolute
+term magnitudes in both row representations, including the magnitude
+of any LP row constant.
+Let $E$ bound the evaluation error of the stored and LP activities.
+With $n$ terms, direct binary64 evaluation in any order admits
+$E=\gamma_{2n+2}M+2(2n+2)\eta$ when $(2n+2)u<1/2$ and the bound
+includes any required constant and negation operations. A larger
+operation count covers additional operations. In a build that reads row
+activities from the LP solver, the accuracy of the reported activities
+relative to the same column values is a host premise and $E$ must
+cover that error and the addition of the LP row constant.
+
+The checked routes under the default linear comparison have allowance
+\[
+ H=\max\left\{\frac{\tau\max(1,|b|)}{1-\tau},\
+              \tau+\epsilon_{\mathrm{num}}\right\}+R+E ,
+\]
+provided LP primal feasibility checking is enabled and uses an
+effective absolute tolerance at most $\tau$. A heuristic that modifies
+an LP point and omits the LP-row check is covered if its final LP row
+violation is at most $\tau\max(1,|b|,M)$ and the allowance uses the
+larger of this bound and the comparison term in $H$.
+
+For a row deleted as redundant, suppose SCIP's maintained upper activity
+is no more than $D$ below the exact upper activity on the deletion box,
+including conversion to binary64. If the redundancy comparison has
+effective absolute tolerance $\epsilon_{\mathrm{num}}$, an allowance for
+this route is
+\[
+ J=\epsilon_{\mathrm{num}}+D+\sum_i|a_i|\beta_i .
+\]
+The overall allowance for the two routes is $\max(H,J)$. For a lower
+side the formula applies to its negation, using the corresponding
+one-sided drift bound.
+\end{lemma}
+
+\begin{proof}
+The coefficient changes contribute $\sum_i\delta_i m_i$ by the
+triangle inequality. When building an LP row, SCIP can substitute
+the global lower bound for a loose variable whose global bound width
+passes the absolute equality comparison. Its coordinate differs from
+that lower bound by at most the bound width plus $\beta_i$. SCIP can
+also drop the constant contribution if it passes the absolute zero
+comparison. These two steps cost $|a_i|\beta_i+
+\epsilon_{\mathrm{num}}(|a_i|+1)$ per nonintegral column, with arithmetic
+roundoff included in $E$. The global bounds on an integral column
+are integers, so the equality comparison implies exact equality and
+the rounded coordinate is the substituted integer. The term $\sum_i |a_i|\beta_i$ also covers any difference between
+a substituted integral bound and the stored unrounded coordinate.
+A margin that already pays the displacement need only include it once.
+
+The relative handler comparison follows
+Lemma~\ref{numerical-safety:lem-relative}. A linear row upgraded from
+a nonlinear constraint can use an absolute check with allowance
+$\tau+\epsilon_{\mathrm{num}}$. The LP route applies to every LP point
+that passes SCIP's absolute primal check, including a node, dive or
+probing LP solution. The standard build computes the tested activities
+from the LP column values. For a heuristic with the stated residual
+bound, the same conversion and evaluation errors apply to its final
+point.
+
+For redundancy deletion, the exact maximum on the deletion box is
+at most $b+\epsilon_{\mathrm{num}}+D$. A node solution is within the
+bound allowances of that box. A local disabling leaves the constraint
+in the handler's checking array for a separately checked solution,
+which checks global bounds. When a deletion becomes global at the
+effective root, the corresponding bounds become global. Project the
+point onto the deletion box. Changing coordinate $i$ changes the row
+by at most $|a_i|\beta_i$, which gives $J$. If only the rounded binary
+assignment is required, the binary fixings of that box hold exactly
+at the rounded point, and the last sum can be omitted on this route.
+\end{proof}
+
+\begin{lemma}[SCIP activity update count]\label{numerical-safety:lem-scip-activity-drift}
+Assume SCIP's double-double activity build and round-to-nearest binary64
+arithmetic with gradual underflow. Since recomputation, suppose the
+same $n$ stored coefficients have contributed to the finite activity
+through $k$ updates. Let $M$ bound the sum of their absolute products
+at recomputation and at every intervening box, with $M_i$ bounding the
+absolute product for column $i$ at every box and $M=\sum_i M_i$.
+Assume no overflow or clipping. Let $u=2^{-53}$, let $\eta=2^{-1074}$,
+and define
+\[
+ \begin{aligned}
+ t&=(n+k)u<1, &
+ B&=uM+2ku(1+u)M+(n+k)\eta,\\
+ P&=M+B, &
+ L&=\frac{t^2 P}{(1-t)^2}+\frac{(n+k)\eta}{1-t}.
+ \end{aligned}
+\]
+The drift in either direction, including conversion to binary64, is
+at most $B+L+u(P+L)+\eta$. The update-count premise for the relative
+drift allowance holds if this expression is at most
+$\tau\max(1,|b|,M)/(1-\tau)$.
+\end{lemma}
+
+\begin{proof}
+Each of the four linear activity recomputations starts its two-word
+sum at zero and accumulates one binary64 product per finite term.
+A bound update forms the exact two-word difference of two binary64
+products and rounds it once for accumulation. The products telescope
+from recomputation to the current box. Their final rounding error
+is at most $uM+n\eta$. Each rounded difference costs at most
+$2u(1+u)M+\eta$. Thus the error in the sum of the already-rounded
+inputs is bounded by $B$, and every exact prefix sum of those inputs
+has magnitude at most $P$.
+
+SCIP uses an error-free two-sum on the high word and the next input.
+The high word differs from the exact prefix by the sum of all high-word
+rounding errors so far. Their total absolute magnitude is at most
+$tP/(1-t)$ by the usual summation recurrence. The low word accumulates
+the negatives of those errors in binary64, so its error is at most
+$L$. Adding the two words to obtain a binary64 activity costs at most
+$u(P+L)+\eta$.
+\end{proof}
+
+The leading drift term is $(2k+2)uM$. For rows of up to 4096 terms,
+$k\le\lfloor\tau/(2u)-2\rfloor$ satisfies the displayed condition at
+$\tau=10^{-6}$ and $\tau=10^{-9}$, about $4.5\cdot10^9$ and
+$4.5\cdot10^6$ updates, respectively. The inequality in the lemma
+gives the count test at other scales and tolerances. The bound $M$
+must also cover earlier boxes used in the maintained sum, and the
+reliability test imposes no limit on the count. Features budget the
+relative allowance under this SCIP premise.
+
+\begin{lemma}[Knapsack]\label{numerical-safety:lem-scip-knapsack}
+Consider a checked, enforced knapsack $\sum_i w_i x_i\le B$ on binary
+literals with nonnegative integer weights. Suppose the weights, capacity
+and offsets from negating literals convert exactly to the LP
+representation, and the sums in propagation fit the integer accumulator.
+LP enforcement requires positive values of both
+\texttt{constraints/knapsack/maxsepacuts} and
+\texttt{constraints/knapsack/maxsepacutsroot}.
+The checked-route allowance is $\tau+E$ with $\tau$ the effective absolute
+tolerance and $E$ an order-independent activity error. On the deletion
+route it is $\sum_i w_i\beta_i$.
+\end{lemma}
+\begin{proof}
+The handler sums normal and large contributions separately and checks
+the absolute violation. The LP row has the same weights and satisfies
+the absolute LP test. The redundancy test sums the weights of literals
+that can be one using integer arithmetic. The maximum on the binary
+node box is therefore at most $B$, and bound displacement gives the
+stated deletion allowance.
+\end{proof}
+
+\begin{lemma}[Set partitioning, packing and covering]\label{numerical-safety:lem-scip-setppc}
+Consider a checked, enforced set row on $n\ge1$ binary literals with accepted
+coordinates within $\iota$ of their rounded values. The LP row has unit
+coefficients. If the binary64 packing or partitioning early-exit
+threshold $\operatorname{fl}(1+2\tau_{\mathrm{SCIP}})$, with $\tau_{\mathrm{SCIP}}$ the configured feasibility tolerance, fails the handler's
+comparison against one, the allowance for a checked finite side of
+those rows is the relative allowance at one plus an order-independent
+summation error. For covering, add $(n-1)\iota$ to the checked lower
+side. On the deletion route the absolute displacement from the
+binary node box bounds the violation of each side.
+\end{lemma}
+\begin{proof}
+An accepted handler check of a packing or partitioning row reads all
+terms because the early-exit threshold already fails the comparison.
+A covering check can stop at a partial sum of at least one. Each
+omitted literal is at least $-\iota$. An LP row checks the full sum
+absolutely. The fixed literals that make a row redundant enforce it
+on the binary box. If only the rounded assignment of a covering row
+is required, the sole violating assignment has every literal zero.
+When every partial sum of an all-near-zero assignment stays below
+the early exit threshold, the full sum is checked and the integer
+margin suffices without the omitted-tail allowance.
+\end{proof}
+
+\begin{lemma}[Logic-or]\label{numerical-safety:lem-scip-logicor}
+The lower-side allowances of the set-covering lemma apply to a checked,
+enforced logic-or on binary literals. In particular, a strict integer
+margin suffices if it forces a full check on the all-near-zero
+assignment.
+\end{lemma}
+\begin{proof}
+The logic-or handler stops the partial sum at one and otherwise applies
+the relative comparison against one. Its LP row is the unit
+set-covering row. Redundancy requires a literal fixed to one, which
+enforces the rounded row.
+\end{proof}
+
+\begin{lemma}[AND]\label{numerical-safety:lem-scip-and}
+Let $z$ be the resultant of a checked, enforced AND on binary
+operands $x_1,\dots,x_n$. The handler and LP allowance on each side of
+$z\le x_i$ and $\sum_i x_i-z\le n-1$ is $\tau+E$, with $\tau$ the
+effective absolute comparison tolerance and $E$ an order-independent
+evaluation error that includes subtraction. If propagation removes
+the AND after enforcing the envelope on the node box, add the bound
+displacement on each side. If it replaces the AND with a logic-or
+after fixing $z=0$, use the covering allowance for the negated
+operands and the bound allowance at zero for $z$.
+\end{lemma}
+\begin{proof}
+The handler checks the maximum of the operand violations and the
+summed lower violation. It skips an LP point only when the individual
+operand rows and the summed side are all in the LP. All these rows have
+unit integer coefficients. The root's aggregate upper row alone does
+not trigger this skip. Deletion with fixed literals leaves the exact
+envelope on the node box. In the replacement case the logic-or supplies
+the lower envelope side, and the bounds at zero and the operand lower
+bounds supply the upper sides. Variable bound allowances give the
+displacement to the stored point.
+\end{proof}
 
 \subsection{Point tests}
 \label{sec:numerical-safety-tests}
@@ -158,7 +411,7 @@ The incumbents include points that exist before the search. In SCIP these are st
 
 A result that is in use in SCIP's presolved search covers it in one of two ways. Either its allowances are derived for the presolved model, or the feature restricts the presolved search to its covered set with an \emph{adoption check}: while the result is in use, SCIP stores a solution only if it passes SCIP's check of the original model under the tolerances that the certificate paid for, and the feature checks those tolerances before it installs the result. Refusal at storage is not enough on its own. When every constraint handler accepts the solution of a node, SCIP can close the node as a feasible leaf, as it does when every integer variable is fixed, so a refused solution would remove the region of the node with no stored point to account for it. The check must therefore also run where SCIP enforces constraints, so that a refused node solution closes its node only when the node is shown to contain no accepted point better than a stored one; otherwise SCIP branches on an unfixed integer variable or the solve ends without a conclusive status.
 
-SCIP has one shared registry of adoption checks. Its common check is SCIP's check of the original model together with the integrality of every original integer variable, including those that presolve aggregated, because for a transformed solution SCIP's own integrality check tests only the active variables. The registered checks run on every route that stores a solution: before storing on the routes that add a solution without checking it, and after SCIP's own feasibility check on the routes that check it. A constraint handler enforces the common checks after the handlers that can reject a solution. If a check refuses the solution of a node and the solve is not stopping, SCIP branches on an unfixed integer variable when the node has one; otherwise, if the refused solution is a pseudo solution and the model has continuous variables or active pricers, SCIP solves the LP of the node and enforces its solution next. In every other case, including a solve that is already stopping, the handler keeps the node open as a single child and stops the solve, so that the node's bound stays in the reported dual bound. A feasibility tolerance raised beyond the one a certificate paid for, or the optional relative row check switched on, after a result is installed, is detected at the next check, which stops the solve. Reductions that presolve, component decomposition and symmetry handling make before the first check is registered are judged by the presolved checks alone, as in the baseline; they can remove solutions but do not invalidate the bounds that the features publish.
+SCIP has one shared registry of adoption checks. Its common check is SCIP's check of the original model together with the integrality of every original integer variable, including those that presolve aggregated, because for a transformed solution SCIP's own integrality check tests only the active variables. The registered checks run on every route that stores a solution: before storing on the routes that add a solution without checking it, and after SCIP's own feasibility check on the routes that check it. A constraint handler enforces the common checks after the handlers that can reject a solution. If a check refuses the solution of a node and the solve is not stopping, SCIP branches on an unfixed integer variable when the node has one; otherwise, if the refused solution is a pseudo solution and the model has continuous variables or active pricers, SCIP solves the LP of the node and enforces its solution next. In every other case, including a solve that is already stopping, the handler keeps the node open as a single child and stops the solve, so that the node's bound stays in the reported dual bound. A feasibility tolerance raised beyond the one a certificate paid for, or the optional relative row check switched on, after a result is installed, is detected at the next check, which interrupts an active search. Pedigree lifting registers before presolve. Nuclear root bounds and log-space monomials register during presolve. With the default symmetry timing, these checks disable symmetry handling and component decomposition for the solve. With symmetry computed before presolve, the nuclear and log-space checks register after symmetry handling. Reductions that presolve, component decomposition and symmetry handling make before the first check is registered are judged by the presolved checks alone, as in the baseline; they can remove solutions but do not invalidate the bounds that the features publish.
 
 Facility Lagrangian (Chapter~\ref{ch:facility-lagrangian}), ratio objectives (Chapter~\ref{ch:ratio-objectives}) and trim-loss cells (Chapter~\ref{ch:trim-loss-cells}) use the common check. Dual-gap budgets (Chapter~\ref{ch:dual-gap-budgets}), which is off by default in SCIP, registers a check with its own enforcement. Its check runs on every candidate that passes SCIP's objective, duplicate and solution-store rank filters, before SCIP's own feasibility check, and for a solution tried in original space after SCIP's check of the original model. A refused solution with an unfixed integer variable makes SCIP branch; a node whose integer variables are all fixed is closed only after a search over the values of the objective carrier stores an accepted point, finds that the existing cutoff already prunes that point, or proves the node empty; in every other case the solve ends with an error. Location-allocation (Chapter~\ref{ch:location-allocation}) covers the presolved search differently: it adds its floor as a checked row while the presolved rows equal the original rows, a reduction that later presolve and SCIP's checks of the transformed model treat as part of the model. Termwise convexity (Chapter~\ref{ch:termwise-convexity}) proves its cuts on a box that also contains the presolved global bounds widened by their own allowance.
 
@@ -171,31 +424,163 @@ Each solver has one shared implementation of the checks that the exception requi
 
 \paragraph{SCIP, exact optimum.} SCIP's shared optimum guard checks conditions~3 to~5 of the exception for an optimum $m$ proved in transformed units; the feature supplies the certificate and checks the witness with SCIP's check of the original model before it submits it. The guard compares the stored solutions with $m$ before the witness is submitted and again after it is stored. The witness must be stored and must be SCIP's best solution, with exactly the witness's values on every original and every active variable. The objective of the witness must lie within $\epsilon_{\mathrm{obj}}$ of $m$, and no stored solution may lie below $m-\epsilon_{\mathrm{obj}}$. Both tests are made in transformed and in original units, with $m$ transported exactly through SCIP's objective scale and offsets, and each objective is taken both as SCIP reports it and as the exact sum over the stored values, because SCIP's binary64 sums can round a difference away. These comparisons are exact. SCIP's upper bound must equal the objective of the witness, so that no stricter objective limit supplies the primal bound, and the largest binary64 number at most $m$ must pass SCIP's own cutoff test, which uses SCIP's tolerance \texttt{numerics/epsilon}, so that SCIP closes every node at that bound. Features whose fixings or carrier bound would leave a search running report the node as cut off, so the solve ends on the witness. An interruption of the solve after the witness has been submitted counts as a refusal.
 
-\paragraph{SCIP, paid bound.} SCIP's shared paid-bound guard transports a lower bound proved in original units exactly into transformed units, through the objective scale and both offsets, and returns the largest binary64 number at most the result, which the feature installs. Immediately before installation, the guard compares the bound exactly, with no tolerance, with the objective values that SCIP reports for every stored solution in both units, and the feature refuses if any solution lies below. Features that audit later solutions report a failure of the contract when one lies below the installed bound, and most of them also stop the solve.
+\paragraph{SCIP, paid bound.} SCIP's shared paid-bound guard transports a lower bound proved in original units exactly into transformed units, through the objective scale and both offsets, and returns the largest binary64 number at most the result, which the feature installs. Immediately before installation, the guard compares the bound exactly, with no tolerance, with the objective values that SCIP reports for every stored solution in both units, and the feature refuses if any solution lies below. Features that audit later solutions mark a contract failure and stop the solve when one lies below the installed bound. The solve returns an error with unknown status. The exclusive-region guard also returns an immediate error when it must prevent a cutoff update. Facility Lagrangian checks stored solutions before registering adoption and checks repriced solutions at the next root call. Location-allocation and partition patterns evaluate the installed floor exactly at the stored coordinates. A crossing by a point that satisfies the original checks contradicts the certificate.
 
 \paragraph{Discopt, exact optimum.} Discopt's shared gate checks conditions~2 to~5; the feature supplies the certificate and proves that the witness is exactly feasible. The stored witness must pass the original-model verifier, with its objective priced by the evaluator with which Discopt itself prices points. The published bound must be rounded outward from the proved optimum, and the witness's objective $v$ must lie within $\epsilon_{\mathrm{obj}}=\min\{\text{the call's absolute gap tolerance},10^{-9}\}$ of both, compared exactly. No known point (below) may lie below the proved optimum minus $\epsilon_{\mathrm{obj}}$, and the published pair must pass Discopt's gap test. Values in the range that Discopt treats as infinite refuse, and so do models whose objective and row expressions together, with shared subexpressions expanded, have more than $2^{20}$ nodes. When $v$ lies below the outward-rounded bound, the bound is lowered to $v$ before publication, so the pair is ordered.
 
 \paragraph{Discopt, known points.} The known points of a solve are the start point and the warm-start point that the caller supplies, and the point of the model's last solve through Discopt's model-level solve call when that solve returned a point and the model's data are unchanged since; Section~\ref{sec:numerical-safety-limitations} states three limits of this rule. Each counts as a possible incumbent whether or not it is feasible. It is priced as given and with its integer coordinates rounded, and a point that cannot be priced counts as better than any bound. The exception refuses if a known point lies below $m-\epsilon_{\mathrm{obj}}$, and a feature that applies the check to a paid bound refuses the bound if a known point lies below it.
 
-\paragraph{Discopt, final check of feature bounds.} A feature compares its paid bound with the incumbents it can see when it installs the bound, but the solve can still change its incumbent afterwards, for example by merging a fallback result or adopting a repaired point. A feature that installs a paid bound during a solve therefore records it with the problem it bounds; Table~\ref{tab:numerical-safety-audit} shows which features record their bounds. When the solve has assembled its result, after every publication step, and the result has a finite objective, each recorded bound for the solved problem is compared, exactly and with no slack, with the final incumbent's value as the original-model verifier prices it, or with the reported objective when the point cannot be checked. A published bound or root bound whose value equals a recorded bound also counts, which covers a bound carried from another representation of the model, such as a recentred or log-space model. On a crossing, every published bound and root bound that crosses the incumbent's value is withdrawn together with its certificate, the incumbent stays, and the result's statistics name the features as a failure of the contract; when the withdrawn bound is the published dual bound, an optimal status becomes feasible. A bound that a feature publishes after this check compares itself with the checked value in the same way.
+\paragraph{Discopt, final check of feature bounds.}
+A feature records each paid bound with the problem it bounds. The final check
+compares each recorded bound for the solved problem with both available
+incumbent prices, the finite reported objective and the objective from a
+successful original-model verification. It compares the binary64 values
+exactly and treats either crossing as a contradiction. A reported dual or
+root bound whose value matches a record from another representation is
+also checked. An error identifying the problem makes the solver log the
+error and check all records. The solver withdraws each reported bound that crosses either
+price and names the feature in its result statistics.
 
-\paragraph{Discopt, recentred twins.} When a box lies far from the origin, Discopt can solve a recentred twin of the model, which substitutes $x=z+c$ and folds the shifted constants in binary64, and map the twin's result back. The twin is not the stored model, so a certificate for the twin's exact points does not prove condition~1 for the stored model. Every exact-optimum route of the features therefore refuses inside a twin's solve, including models that the solver derives from the twin, and falls back to its paid route where it has one. Paid bounds computed on the twin rest on the premise stated in Section~\ref{sec:numerical-safety-recentring}.
+\paragraph{Discopt, paid root seeds.}
+Before installing a paid root bound, the shared guard compares it with the
+known points at their raw and integer-rounded prices and with the price of
+the tree's incumbent. The guard detects a crossing by any incumbent the
+tree stored, at the price the tree stored for it. The polish reports each
+price passing its other acceptance checks, including adopted points and
+points refused by the dual-bound floor. A replaced point can have a different price
+when checked by the original-model verifier. Other trees or engines can
+have different incumbents and a leaf can store its node bound as the
+incumbent price. The seed token's coverage is limited to the recorded
+prices in its own search, including the polish check.
+
+A contradicted seed can affect pruning and gap termination. The outermost
+solve withdraws both bounds and their gap certificates if any seed in its
+record has crossed, including one from a nested or discarded search. The
+solver keeps a returned incumbent and changes an optimal status to feasible.
+An optimal status without a point becomes unknown. An infeasible status
+also becomes unknown, with its infeasibility certificate withdrawn.
+A seed for another representation is compared with the outer final prices
+when its value is a published bound. If another route later replaces that
+incumbent and the seed value is absent from the published bounds, the
+original search's token supplies the crossing evidence.
+
+\paragraph{Discopt, recentred twins.} When a box lies far from the origin, Discopt can solve a recentred twin of the model, which substitutes $x=z+c$ and folds the shifted constants in binary64, and map the twin's result back. An exact certificate for the twin concerns a different stored model. Table~\ref{tab:numerical-safety-audit} gives the recentring gate for each affected feature. A source-model entry can publish before a twin exists. The opt-in allocation master uses its own gate.
 
 \subsection{Host premises and solver limitations}
 \label{sec:numerical-safety-limitations}
 
 The guarantees of the topic chapters rest on the following premises about the host and have the limitations stated here and in Sections~\ref{sec:numerical-safety-lifted} and~\ref{sec:numerical-safety-recentring}. Each is stated once; the audit table of Section~\ref{sec:numerical-safety-audit} lists the features that rely on each, except the premise on plugins, which applies to every SCIP result published under the exception, and the limits of Discopt's known points, which apply to every feature marked KP.
 
-\paragraph{Host premises.} Features that take a dual bound from a floating-point HiGHS solve rest on the premise that the dual bound of the pinned HiGHS version is valid, which Discopt's baseline also assumes for the MILPs it passes to HiGHS; they refuse with any other version. Discopt features that need binary64 evaluation either require Discopt's own tape evaluator or call a shared check that JAX runs in 64-bit mode; the latter rest on the premise that no other thread changes JAX's process-wide precision during a solve. Error bounds for library functions use explicit premises in the sense of Section~\ref{sec:numerical-safety-arithmetic}, each for named functions and for glibc on x86\_64, either for the releases 2.34 to 2.39 or for 2.34 and 2.39 alone, as each chapter states. Examples are four units in the last place for $\log$, $\exp$, $\mathrm{pow}$, $\sin$ or $\cos$, and, in the composite-envelopes certificate, $8u$ relative to the result plus an absolute term for underflow, for $\exp$, the square root and $\mathrm{pow}$, which is four times the largest error that the library lists for $\exp$ and $\mathrm{pow}$~\cite{loosemore2024gnu}. A platform gate checks the library version, and in some features the symbols that the evaluator binds; it selects the platform to which the premise applies and does not test the error bound. On x86\_64, binary64 arithmetic follows the SSE control register, whose rounding mode and flush-to-zero and denormals-are-zero flags the C library's query of the rounding mode does not report. Some features read this register directly, others probe the arithmetic with operands whose results reveal rounding and flushing, and where a chapter states neither it is a premise that the register is at its default. A check of the environment sees only its state between calls, so a further premise is that no code changes the rounding mode, the flush-to-zero or denormals-are-zero flags or the trap masks inside a native library call and restores them before returning.
+\paragraph{Host premises.} Features that take a dual bound from a floating-point HiGHS solve rest on the premise that the dual bound of the pinned HiGHS version is valid, which Discopt's baseline also assumes for the MILPs it passes to HiGHS; they refuse with any other version. Discopt features that need binary64 evaluation either require Discopt's own tape evaluator or call a shared check that JAX runs in 64-bit mode; the latter rest on the premise that no other thread changes JAX's process-wide precision during a solve. Error bounds for library functions use explicit premises in the sense of Section~\ref{sec:numerical-safety-arithmetic}, each for named functions and for glibc on x86\_64, either for the releases 2.34 to 2.39 or for 2.34 and 2.39 alone, as each chapter states. Examples are four units in the last place for $\log$, $\exp$, $\mathrm{pow}$, $\sin$ or $\cos$, and, in the composite-envelopes certificate, $8u$ relative to the result plus an absolute term for underflow, for $\exp$, the square root and $\mathrm{pow}$, which is four times the largest error that the library lists for $\exp$ and $\mathrm{pow}$~\cite{loosemore2024gnu}. A platform gate checks the library version, and in some features the symbols that the evaluator binds; it selects the platform to which the premise applies and does not test the error bound. On x86\_64, binary64 arithmetic follows the SSE control register, whose rounding mode and flush-to-zero and denormals-are-zero flags the C library's query of the rounding mode does not report. SCIP's shared check requires round-to-nearest in x87 and SSE, gradual underflow in SSE and an SSE2 build. Discopt's termwise convexity, chordal Shor, nuclear root bounds, option zonotopes, exclusive regions, neighborhood tours, dual-gap budgets and the radial route of composite envelopes check both control registers. They require round-to-nearest, gradual underflow and masked exceptions on the certifying thread. The composite radial route requires the same environment in every thread that prices a point while a seed is installed. A check of the environment sees only its state between calls, so a further premise is that no code changes the rounding mode, the flush-to-zero or denormals-are-zero flags or the trap masks inside a native library call and restores them before returning.
 
-\paragraph{SCIP.} A result published under the exception ends the solve on the witness only if no plugin stores a better point after the feature returns, for example in an event handler for presolving rounds, a callback at the end of presolving or a second handler of the node-focus event. A presolver cannot prevent this. SCIP's default plugins do not store points there, so the guarantee holds with them. Solutions submitted in original space take the route described in the paragraph on model space in Section~\ref{sec:numerical-safety-guard}. After a restart, SCIP carries a dual bound saved in original units into the new transformed problem through its floating-point objective scale and offset. This can round the bound inward, by many units in the last place when the objective offset is large; it is the behaviour of the baseline, and a bound that survives a restart rests on it.
+\paragraph{SCIP.} A result published under the exception ends the solve on the witness only if no plugin stores a better point after the feature returns, for example in an event handler for presolving rounds, a callback at the end of presolving or a second handler of the node-focus event. A presolver cannot prevent this. SCIP's default plugins do not store points there, so the guarantee holds with them. Solutions submitted in original space take the route described in the paragraph on model space in Section~\ref{sec:numerical-safety-guard}. After a restart, SCIP carries a dual bound saved in original units into the new transformed problem through its floating-point objective scale and offset. A bound that survives a restart relies on this baseline conversion. The same floating-point map can round a reported dual bound inward when it converts the bound to original units, especially with a large objective offset.
 
 \paragraph{Discopt.} The known points of Section~\ref{sec:numerical-safety-shared} have three limits, none of which applies to the benchmark, whose solves pass no start point and solve each model once through the model-level call. First, the model-level call converts the caller's start point before any guard sees it: it clamps values outside the bounds into them and rounds noninteger values of integer variables, and it clamps a warm start to the current bounds. The guard therefore prices the converted point, so a raw start point outside the bounds that prices below a proved optimum need not cause a refusal, although the same point passed to Discopt's lower-level solve function does. Second, the last solve's point counts only while the model's state fingerprint is unchanged, and this fingerprint also records the Gauss--Newton Hessian option, so a second solve of an unchanged model that changes only this option no longer counts the earlier point. Third, only the model-level call records its result as the model's last solve, so after two direct calls of the lower-level solve function, an optimum proved by the second call is not compared with the point of the first.
 
 \subsection{Discopt's lifted-row route}
 \label{sec:numerical-safety-lifted}
 
-On a model that Discopt classifies as nonconvex, its spatial branch and bound can solve a factorable lifting of the model~\cite{kitchin2026discopt}. The lifting keeps the original variables, adds an auxiliary variable $w_k$ with a defining row $w_k=g_k(x,w)$ for each lifted subexpression, and rewrites every original row in terms of these variables. Rows that a feature derived for the original model are carried into the lifted model. During the search, the row check of the tree, which accepts an absolute violation of up to $10^{-4}$, runs on the lifted rows; the original rows are checked when the reported point leaves the spatial search and by the verifier when the solve returns. Let an original row $r(x)\leq0$ be lifted with one level of auxiliary variables to $\tilde r(x,w)\leq0$, with defining rows that are not scaled. A point that the tree keeps satisfies $\tilde r(x,w)\leq10^{-4}$ and $|w_k-g_k(x,w)|\leq10^{-4}$ up to evaluation error, so
+A factorable lift keeps the source columns and can clear denominators, add
+auxiliary columns for subexpressions and rewrite the objective and rows.
+The convex fallback can also clear denominators. The spatial tree checks
+the rows it receives, with an absolute tolerance of $10^{-4}$. A feature's
+source-row proof needs an allowance for the source residual of every point
+the lifted search can accept. This also applies when the solver rewrites
+a squared-cone row to its norm form, because the two residuals are scaled
+differently.
+
+Entropy canonicalization keeps the same function up to evaluation error.
+The log-space recognizer refuses source function calls, and its added rows
+use exponentials of affine forms, so this pass finds no entropy term in
+an admitted log-space attempt.
+
+Discopt relaxes a sole scalar objective-defining equality only for a continuous
+carrier with no nonzero coefficient in a builder-generated row. For a
+minimization, write the equality as $z=g(x)$ with absolute tolerance $\tau$.
+The relaxation admits $z\geq g(x)-\tau$. Lowering $z$ to
+$\min(z,g(x)+\tau)$ restores the equality band and can only improve the
+objective. The other rows are independent of $z$. The maximization case
+reverses the direction. An infinite bound in the improving direction
+exempts the pass from rewrite tracking. A finite bound makes it a tracked
+rewrite. With a finite improving-side bound of magnitude at least $10^{15}$,
+the relaxed search can accept a point that cannot satisfy both the declared
+box and the equality band. The source verifier can reject that point.
+The epigraph pass admitted none of the 1,609 models in the full benchmark
+set, either on the comparison base or with these guards.
+
+\begin{lemma}\label{numerical-safety:lem-lifted}
+Let $r(x)\leq 0$ be the source row, with its sign chosen so that a positive
+residual is a violation. Fix a box $W$ for the auxiliaries. Suppose the
+definitions $w_i=g_i(x,w_{<i})$ are ordered and defined over $W$. For
+tuples in $W$ at fixed $x$, suppose
+\[
+ |g_i(x,v_{<i})-g_i(x,\hat v_{<i})|
+ \leq \sum_{j<i}L_{ij}|v_j-\hat v_j|.
+\]
+Let the accepted defining residuals satisfy $|w_i-g_i(x,w_{<i})|\leq b_i$.
+Compute $d_i=b_i+\sum_{j<i}L_{ij}d_j$ in order, and require that
+$\prod_i[w_i-d_i,w_i+d_i]\subseteq W$ for every accepted tuple $w$.
+Let the lifted row be $R(x,w)\leq0$, with accepted residual at most $b_R$.
+Let $L_{Rj}$ bound its differences over $W$ in the same way.
+Write $w_i^*=g_i(x,w_{<i}^*)$ for the exact auxiliary values at $x$.
+If $|R(x,w^*)-s(x)r(x)|\leq e_R$ and $s(x)\geq s_0>0$, then every
+accepted point satisfies
+\[
+ r(x)\leq \frac{b_R+e_R+\sum_j L_{Rj}d_j}{s_0}.
+\]
+The same bound holds for the absolute residual of an equality when the
+lifted equality has absolute residual at most $b_R$.
+\end{lemma}
+\begin{proof}
+At step $i$, the tuple with the first $i-1$ coordinates replaced by their
+exact values lies in $W$ by induction. The difference bound gives
+$|w_i-w_i^*|\leq b_i+\sum_{j<i}L_{ij}|w_j-w_j^*|\leq d_i$.
+The required inclusion puts the next tuple in $W$. The lifted row then
+gives $R(x,w^*)\leq b_R+\sum_jL_{Rj}d_j$. Add the discrepancy $e_R$
+and divide by the positive scale. For an equality apply the argument to
+both signs.
+\end{proof}
+
+Each $b_i$ and $b_R$ pays the largest tolerance of all relevant lifted-row
+checks and encloses the error in evaluating the live row. These routes
+include the tree's absolute $10^{-4}$ check, the matrix check for linear
+rows with its term-scaled threshold, and the exit test. If a route omits
+an auxiliary's defining row, the feature refuses that route. For a scaled
+definition, divide its allowance and discrepancy by a positive lower
+bound on its scale before using it as $b_i$.
+
+For one cleared denominator $D$, the equivalent oriented row is
+$|D(x)|r(x)$ before scaling and folding. A test of size $\tau$ on this
+row pays $\tau/|D(x)|$ in source units. With repeated denominator clearing,
+the scale is the product of the absolute denominators and any positive
+stored normalizing factor. Discopt can use a computed reciprocal
+denominator floor for that factor. Use the stored factor and certify the
+scale on the box widened by the bound and integrality allowances. The
+solver's interval estimate on the declared box does not certify this
+wider domain. Stored row sides are zero and clearing multiplies the
+whole body, so $e_R$ pays folding and rounding. A transformation with a
+nonzero stored side also has to account for any side discrepancy.
+
+Finite derivative bounds on the fixed box give the difference bounds
+when the functions are differentiable there. A power with exponent in
+$(0,1)$ and base reaching zero, for instance, has no finite uniform
+Lipschitz constant on such a box. The feature refuses a lifted route if
+it cannot verify the box inclusion, enclose evaluations and discrepancies,
+or prove the scale positive with a finite propagated allowance. This
+argument transports a source-row proof to a lifted search. A proof that
+starts in the lifted space needs its own transport to the source space,
+and one that uses a source-space objective also needs to transport its
+price.
+
+Discopt tracks disjunction lowering, binary and integer product reformulation,
+factorable lifting, denominator clearing, squared-cone normalization, the
+rotated-cone oracle and the nuclear and native mixfix search copies.
+A tracked rewrite unwinds the outermost open guard and discards that
+attempt, including nested attempts. The solver retries on its source
+model with the remaining time. The allocation projection cone can mark
+activity before an enclosing guard unwinds. When the retry has time, it
+repeats cone recognition. An exhausted retry can leave only the activity
+marker from the discarded attempt.
 \[
  r(x)\leq\Bigl(1+\sum_k\Bigl|\frac{\partial\tilde r}{\partial w_k}\Bigr|\Bigr)10^{-4}
 \]
@@ -204,88 +589,151 @@ up to evaluation error, with the partial derivatives bounded along the segment f
 \subsection{Discopt's recentred bound}
 \label{sec:numerical-safety-recentring}
 
-When Discopt solves a recentred twin, it maps the twin's point back and checks it on the original model, but it carries the twin's dual bound over to the original model unchanged. Because the twin's constants are folded in binary64, the two models price a point differently, and the carried bound can exceed the original model's price of the returned point. With an offset $c=2^{30}$, the measured excess lies between $6\times10^{-9}$ and $3\times10^{-8}$ on small examples. The error has the scale of $|c|u$ times the objective's coefficients, so it grows with the offset. This is the baseline's behaviour on every route that runs on a twin. Paid bounds that features install on the twin pay the twin's allowances and evaluation error, not those of the original model, and rest on the same untransported mapping. The final check of feature bounds compares them with the original model's price of the final incumbent, so it detects a crossing of that incumbent, but it does not make such a bound paid for the original model.
+Let $A_o$ be the original model's accepted set and $S_t$ the set a
+certificate covers in the twin. Write $p_o$ and $p_t$ for the two
+objective values in minimization units. To transport a twin bound $L_t$,
+it suffices that each $x\in A_o$ has a translated point $z\in S_t$ with
+$p_t(z)\le p_o(x)+E$ for a common finite $E\ge0$. Then $p_o(x)\ge L_t-E$,
+which gives a lower bound when rounded down. Inclusion also transports
+infeasibility if $S_t$ is empty.
+
+Translation can narrow even the bound allowance. The verifier accepts
+$x=999.95$ for $x\in[1000,1001]$, but the image in $z\in[0,1]$ is about
+$0.05$ below zero, whose bound allowance is $10^{-6}$. A transport proof
+must pay the original row thresholds and the rounding of the point map,
+the integer snapping, the folding of constants and the evaluation errors
+in both representations. A binary64 product with the shift $c$ can
+contribute an objective error on the scale of $|c|u$ times its coefficient.
+
+The ordinary solver checks the mapped incumbent on the original model and
+carries the twin's dual bound over unchanged. For a shift of $2^{30}$,
+the carried bound exceeded the verifier's price by $6\times10^{-9}$ to
+$3\times10^{-8}$ on small examples. The feature gates in
+Table~\ref{tab:numerical-safety-audit} state when a certificate runs at the
+source entry or refuses inside a twin.
+
+\subsection{Known limitations}
+
+The benchmark calls each solver once per model with fixed tolerances and default
+plugins. The audit distinguishes three classes of findings. Tier~1 covers
+discrepancies on default solve routes on plausible models or disagreements
+demonstrated there. These take priority for correction. Tier~2 covers unusual
+arithmetic on default routes, where
+features add a check or refuse when the required premise cannot be verified
+cheaply. Tier~3 covers nondefault uses. Their coverage is limited to the routes
+stated in the feature chapters.
+
+Tier~3 includes concurrent solving, explicit solver backends, reoptimization,
+custom plugins, tolerance changes during a solve, repeated API solves and
+solutions submitted in original space. SCIP's solution audits assume plugins
+store points outside event callbacks. The audit and adoption stop applies to
+\texttt{SCIPsolve} and \texttt{SCIPpresolve}. Concurrent workers can receive a
+transformed problem without its adoption registry. In Discopt the termwise
+convexity proof uses the box tightened during propagation. An original-space
+submission outside that box falls outside the proof.
+
+Three numerical observations concern the host solvers. SCIP crashes on
+\texttt{arki0021} with the dual limit set to $-150$ on both compared builds.
+On a small Discopt example, the baseline spatial bound after denominator
+clearing is about $-1.3862944$, above the source verifier's price of about
+$-1.3912819$. On \texttt{sonet24v2}, the ordinary zero-node bound was a
+subnormal number of about $-1.374\times10^{-321}$ in one replay and absent in
+the other. The partition-pattern certificate refused in both arms.
+
+Discopt's matrix check can accept a row without rechecking it when the computed
+violation is NaN or its threshold is infinite. Matrix coverage assumes finite
+products and thresholds. Exclusive regions and shared-service perspective
+enforce their own range limits. Log-space monomials covers the verifier and
+tree checks. A separate solver change proposes stricter handling of nonfinite
+Jacobian scales in the spatial exit gate. The matrix gate remains open.
+
+In the SCIP facility Lagrangian replay on \texttt{supplychainp1\_053050}, the
+pricing master stopped in one arm and converged in the other. The time-limited
+bound was 48.03 lower, about 0.0013\%, with the same incumbent. Upstream SCIP
+can skip knapsack enforcement when its separation cut limit is zero. The
+neighborhood-tour certificate requires both the root and nonroot limits to
+be positive.
 
 \subsection{Audit of published results}
 \label{sec:numerical-safety-audit}
 
-Table~\ref{tab:numerical-safety-audit} lists, for each feature that is on by default in SCIP or Discopt, what it publishes, which acceptance routes its covered set contains, which guard it uses, and where it departs from the rules above or relies on a premise of Section~\ref{sec:numerical-safety-limitations}. Each entry summarizes the Implementation section and appendix of the feature's chapter, whose number is given in parentheses; the chapter states the details.
+Table~\ref{tab:numerical-safety-audit} lists, for each feature that is on by default in SCIP or Discopt, what it publishes, which acceptance routes its covered set contains, which guard it uses, and the premises or checks that determine its scope. Each entry summarizes the Implementation section and appendix of the feature's chapter, whose number is given in parentheses; the chapter states the details.
 
-The table uses the following short forms. Solver: S for SCIP, D for Discopt. Publishes: B, a paid bound in use during the search; B\textsubscript{ret}, a paid bound used only at return; O, an optimum under the exception; C, derived rows or cuts; R, reductions; I, infeasibility; F, a reformulation. Routes in the covered set: orig, SCIP's check of the original model; pres, SCIP's checks of the presolved model; adopt, an adoption check; ver, Discopt's original-model verifier; tree, the row check of Discopt's search tree; mat, Discopt's check of linear rows in matrix form; exit, the exit test of Discopt's NLP-based branch and bound; ret, the result is used only at return; box, the result holds on the whole box that the bound checks accept. Guards (Section~\ref{sec:numerical-safety-shared}): S-opt and S-paid, SCIP's shared optimum and paid-bound guards; audit, later solutions are compared with the bound; D-opt, Discopt's shared exact-optimum gate; KP, known points; FC, the bound is recorded for the final check of feature bounds; RT, refusal of the exception inside a recentred twin; own, the feature's own guard. Departures: lib, an error premise for library functions; HiGHS, JAX and SSE, the host premises of Section~\ref{sec:numerical-safety-limitations}; restart, the inward rounding after a restart; lifted, the route of Section~\ref{sec:numerical-safety-lifted}, followed after a colon by the reason it does not affect the published results where it does not; recentred, the bound of Section~\ref{sec:numerical-safety-recentring}.
+The table uses the following short forms. Solver: S for SCIP, D for Discopt. Publishes: B, a paid bound in use during the search; B\textsubscript{ret}, a paid bound used only at return; O, an optimum under the exception; C, derived rows or cuts; R, reductions; I, infeasibility; F, a reformulation. Routes in the covered set: orig, SCIP's check of the original model; pres, SCIP's checks of the presolved model; adopt, an adoption check; ver, Discopt's original-model verifier; tree, the row check of Discopt's search tree; mat, Discopt's check of linear rows in matrix form; exit, the exit test of Discopt's NLP-based branch and bound; ret, the result is used only at return; box, the result holds on the whole box that the bound checks accept. LP denotes a node, dive or probing LP point that passed primal checking, under Lemma~\ref{numerical-safety:lem-scip-lp-premises}. It also covers rounding that preserves the lemma's final LP-row residual bound. For ZI rounding, the residual estimate follows from the initial slack, at least $-\texttt{numerics/feastol}$, clipping negative slack to zero and limiting each shift to the tracked slack. The estimate is the original feasibility allowance plus the roundoff of the tracked updates. SCIP's other default heuristics that move LP points and skip the LP-row check need the same residual premise. These include shift-and-propagate, simple rounding, integer shifting, one-opt and rounding during diving (including objective pseudocost, root-solution and integer diving). The label del denotes redundancy deletion under Lemmas~\ref{numerical-safety:lem-scip-lp-premises} and~\ref{numerical-safety:lem-scip-activity-drift}. Entries tagged LP or del cover the certified settings on the transformed model. Guards (Section~\ref{sec:numerical-safety-shared}): S-opt and S-paid, SCIP's shared optimum and paid-bound guards; audit, later solutions are compared with the bound; D-opt, Discopt's shared exact-optimum gate; KP, known points; FC, the bound is recorded for the final check of feature bounds; RT, a restriction inside a recentred twin stated in the row, or refusal of the exact-optimum exception where no further gate is listed; own, the feature's own guard. The label lib gives an error premise for library functions. The HiGHS, JAX and SSE premises appear in Section~\ref{sec:numerical-safety-limitations}.
 
 {\footnotesize
 \setlength{\tabcolsep}{3pt}
 \setlength{\LTcapwidth}{\textwidth}
 \begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.6cm}c>{\raggedright\arraybackslash}p{1.4cm}>{\raggedright\arraybackslash}p{1.8cm}>{\raggedright\arraybackslash}p{1.7cm}>{\raggedright\arraybackslash}p{6.0cm}@{}}
-\caption{Published results, covered routes, guards and stated departures of the features that are on by default. The short forms are defined in the text above the table.}
+\caption{Published results, covered routes, guards and validation of the audited features.}
 \label{tab:numerical-safety-audit}\\
 \toprule
-Feature (chapter) & Solver & Publishes & Routes & Guard & Departures and premises \\
+Feature (chapter) & Solver & Publishes & Routes & Guard & Scope and checks \\
 \midrule
 \endfirsthead
 \toprule
-Feature (chapter) & Solver & Publishes & Routes & Guard & Departures and premises \\
+Feature (chapter) & Solver & Publishes & Routes & Guard & Scope and checks \\
 \midrule
 \endhead
 \bottomrule
 \endfoot
-Allocation projection (cone route) (\ref{ch:allocation-projection}) & D & B, C, R, I & tree & own, KP, FC & The rows pay the tree's absolute $10^{-4}$, which does not cover every scaled row that the verifier accepts on the whole admitted class; lifted: no affected model can be lifted. \\
-Binary aliases (\ref{ch:binary-aliases}) & S & R & pres & -- & None; reductions follow the integer convention of Section~\ref{sec:numerical-safety-publication}. \\
+Allocation projection (cone route) (\ref{ch:allocation-projection}) & D & B, C, R, I & ver, tree & own, KP, FC, RT & The cone pays the source and verifier allowances and returns before factorable lifting. It refuses twins. Tests cross the final and root bounds independently. \\
+Binary aliases (\ref{ch:binary-aliases}) & S & R & pres, LP, del & -- & The endpoint test pays LP conversion and floor roundoff. The 57-model switch comparison checks reductions and solve results. \\
 Boolean exact (\ref{ch:boolean-exact}) & S & O & orig & S-opt & None. \\
 Boolean exact (\ref{ch:boolean-exact}) & D & O & ver & D-opt, KP, RT & None. \\
-Chordal Shor (\ref{ch:chordal-shor}) & D & B, I & ver, tree & own & Before the exit, compares stored tree values without rechecking the points and allows a crossing within the native tolerance; at return its own exit check applies the rule of the final check of feature bounds, exactly, with the verifier's price of the final incumbent or, when the point cannot be checked, the reported objective, but does not record the bound for that check; lib ($\sin$, $\cos$); lifted: no affected model can be lifted. \\
-Composite envelopes (\ref{ch:composite-envelopes}) & D & B, R & box & -- & No incumbent guard: the seeded root bound is not compared with incumbents or known points and is not recorded for the final check; lib ($8u$). \\
+Chordal Shor (\ref{ch:chordal-shor}) & D & B, B\textsubscript{ret}, I & ver, tree & own, KP, FC, RT & The nested twin fails the scope and ownership checks. Only the unrewritten search uses a seed. A return-only bound uses the source proof. Tests check known points, later crossings and withdrawal of dependent bounds. Lib ($\sin$, $\cos$). \\
+Composite envelopes (\ref{ch:composite-envelopes}) & D & B, R & box & KP, FC, RT & Both routes refuse twins. The radial seed checks tree prices and refuses tracked rewrites and native \texttt{.nl} pricing. A cached certificate is tested inside a twin. Lib ($8u$). \\
 Diagonal attainment (\ref{ch:diagonal-attainment}) & D & O & ver & own, KP, RT & Lib. \\
-Dissection layouts (\ref{ch:dissection-layouts}) & D & B\textsubscript{ret} & ver, tree & own, FC & None. \\
+Dissection layouts (\ref{ch:dissection-layouts}) & D & B\textsubscript{ret} & ver, tree & own, FC, RT & The nested twin fails the ownership gate. \\
 Dual-gap budgets (\ref{ch:dual-gap-budgets}) & D & O & ver & own, KP, RT & None. \\
-Exclusive regions (\ref{ch:exclusive-region-points}) & S & B & pres & own, audit & None; restarts are disabled while the bound is installed. \\
-Exclusive regions (\ref{ch:exclusive-region-points}) & D & B\textsubscript{ret} & ver, tree & own, FC & None. \\
-Facility Lagrangian (\ref{ch:facility-lagrangian}) & S & B, O & orig, adopt & own, audit & Premise that the stored objective value agrees with a fresh evaluation; the audit reports a crossing without stopping the solve; lib. \\
-Facility Lagrangian (\ref{ch:facility-lagrangian}) & D & B\textsubscript{ret}, O & ver, tree, mat & own, KP, RT & JAX; recentred (paid bound inside a twin). \\
+Exclusive regions (\ref{ch:exclusive-region-points}) & S & B & pres, LP, del & own, audit & The affine allowance pays coefficient conversion and substitutions. The later audit stops on a crossing. The switch comparison checks the 26 affected models. \\
+Exclusive regions (\ref{ch:exclusive-region-points}) & D & B\textsubscript{ret} & ver, tree, mat, exit & own, FC, RT & Refuses nested twin solves,  oversized rows and derivatives outside the finite range. Matrix and finite-range tests check the expanded allowance. \\
+Facility Lagrangian (\ref{ch:facility-lagrangian}) & S & B, O & orig, adopt & own, audit & Stored solutions pass adoption before registration. Both objective units are audited, including at the next root after repricing. Tests exercise the root guard. Lib. \\
+Facility Lagrangian (\ref{ch:facility-lagrangian}) & D & B\textsubscript{ret}, O & ver, tree, mat & own, KP, RT & Both routes refuse inside twins and can act at the source entry. Matrix products must be finite. JAX. \\
 Finite fibers (\ref{ch:finite-fibers}) & S & O, R & orig, pres & S-opt & None. \\
 Finite fibers (\ref{ch:finite-fibers}) & D & O & ver & D-opt, KP, RT & None. \\
 Grid counts (\ref{ch:grid-counts}) & S & O, R & orig, pres & S-opt & None. \\
 Grid counts (\ref{ch:grid-counts}) & D & O & ver & D-opt, KP, RT & None. \\
-Integer energy (\ref{ch:integer-energy}) & S & I & orig, pres & own & Lib. \\
-Integer quadratic (\ref{ch:integer-quadratic}) & S & O, R & orig & S-opt & The factor two of the row allowance does not cover SCIP's binary64 evaluation of a row that cancels coefficients near $10^{19}$. \\
-Integer quadratic (\ref{ch:integer-quadratic}) & D & O & ver & own, KP, RT & Lib. \\
-Location-allocation (\ref{ch:location-allocation}) & S & B, R, O & orig, and pres${}={}$orig when the row is added & own & Later incumbents are not compared with the floor; the floor is a checked model row, which SCIP's checks test within its tolerance instead of reporting a contradiction, except on routes that skip rows already in the LP. \\
-Location-allocation (\ref{ch:location-allocation}) & D & B\textsubscript{ret}, O & ver, ret & D-opt, own, KP, RT & None. \\
-Log-space monomials (\ref{ch:log-space-monomials}) & S & C, F & orig & -- & Coverage of presolved checks not stated; lib. \\
-Log-space monomials (\ref{ch:log-space-monomials}) & D & C, F & ver, tree & own & Lifted; lib premise not checked. \\
+Integer energy (\ref{ch:integer-energy}) & S & I & orig, pres & own & Lib. The shared binary64 check refuses unsupported rounding and underflow modes. \\
+Integer quadratic (\ref{ch:integer-quadratic}) & S & O, R & orig & S-opt & The row allowance pays cancellation before terms are collected. The x86-64 gate and binary64 checks qualify the library premise. The 15 affected models retain the same activity in the replay. \\
+Integer quadratic (\ref{ch:integer-quadratic}) & D & O & ver & own, KP, RT & The default entry refuses twins. All objectives pay underflow with the POUNCE tape and checked binary64 environment. Lib. Tests exercise rounding and underflow refusals. \\
+Location-allocation (\ref{ch:location-allocation}) & S & B, R, O & orig, pres & own, audit & The checked floor is installed while the original and transformed rows agree. The audit evaluates later stored coordinates exactly. The 18-model replay checks the publication route. \\
+Location-allocation (\ref{ch:location-allocation}) & D & B\textsubscript{ret}, O & ver, ret & D-opt, own, KP, RT & The nested twin fails the scope gate. \\
+Log-space monomials (\ref{ch:log-space-monomials}) & S & C, F & orig, adopt & own & Original-model adoption runs before rows are added. The 10-model switch comparison measures the presolve route. Lib. \\
+Log-space monomials (\ref{ch:log-space-monomials}) & D & C, F & ver, tree & own & The source entry precedes recentring. A tracked rewrite discards the added rows and dependent bounds. Tests cover denominator clearing and squared cones. Lib. \\
 Low-dimension engine (\ref{ch:low-dimension-engine}) & S & O & orig & S-opt & None. \\
 Low-dimension engine (\ref{ch:low-dimension-engine}) & D & O & ver & D-opt, KP, FC, RT & None. \\
-Mixfix (\ref{ch:mixfix}) & D & R, I & ver, tree & KP & None; the caps are refused on a lifted model. \\
-Neighborhood tours (\ref{ch:neighborhood-tours}) & S & B & pres & own, audit & Solutions submitted in original space are not covered. \\
-Neighborhood tours (\ref{ch:neighborhood-tours}) & D & B\textsubscript{ret} & ver, tree & own, FC & Other admission routes need their own adapter or refuse. \\
-Nuclear root bounds (\ref{ch:nuclear-root-bounds}) & S & B & orig & own, audit & Original rows only, under the unchecked premise that presolve admits no further points; the audit reports a transformed solution only beyond two bands of SCIP's relative bound check. \\
-Nuclear root bounds (\ref{ch:nuclear-root-bounds}) & D & B & ver, tree & KP, FC & Lifted: no affected model can be lifted. \\
-One-hot RLT (\ref{ch:onehot-rlt}) & S & C & pres & -- & Premise that the feasibility tolerance is not raised after separation. \\
-Transport floor (\ref{ch:onehot-transport-floor}) & S & O & orig, pres & S-opt, audit & The audit reports a crossing without stopping the solve. \\
-Transport floor (\ref{ch:onehot-transport-floor}) & D & O, B\textsubscript{ret} & ver, tree, mat & own, KP, FC, RT & Recentred (paid route inside a twin). \\
-Option zonotopes (\ref{ch:option-zonotopes}) & S & C & pres & own & An incumbent that SCIP accepts from an integral LP solution without checking the rows can violate a row; that row is skipped. \\
-Option zonotopes (\ref{ch:option-zonotopes}) & D & C & ver, tree, mat & own & Its finite-activity row check also runs when preparation refuses; lifted: its premises are affine rows, which the lifting leaves unchanged. \\
-Partition patterns (\ref{ch:partition-patterns}) & S & O, R, B & orig, pres & S-opt, own & Later incumbents are not compared with the bound row, which SCIP's checks of the presolved model test within its tolerance; a point submitted in original space can be stored without that test. \\
-Partition patterns (\ref{ch:partition-patterns}) & D & O, B & ver, tree & D-opt, KP, FC & A crossing by an incumbent that the final polish replaces goes unreported; on the spatial tree the bound is seeded before the root heuristics; lifted: no affected model can be lifted. \\
+Mixfix (\ref{ch:mixfix}) & D & R, I & ver, tree & KP, RT & Refuses a lifted model or a nested twin solve. \\
+Neighborhood tours (\ref{ch:neighborhood-tours}) & S & B & pres, LP, del & own, audit & The affine and binary allowances apply in transformed space. Tests exercise the later audit and refusal without LP primal checking. \\
+Neighborhood tours (\ref{ch:neighborhood-tours}) & D & B\textsubscript{ret} & ver, tree & own, FC, RT & The source certificate refuses inside twins. Other admission routes require their own adapter. \\
+Nuclear root bounds (\ref{ch:nuclear-root-bounds}) & S & B & orig, adopt & own, audit & The cap requires original-model adoption and an exact carrier audit. An unchanged bound leaves no adoption constraint. The 18-model comparison measures the full route. \\
+Nuclear root bounds (\ref{ch:nuclear-root-bounds}) & D & B, B\textsubscript{ret} & ver, tree & KP, FC, RT & The cap requires an unrewritten default solve and a continuous carrier. Other routes retain the bound at return. Recognition refuses twins. Tests cover both return-only cases. \\
+One-hot RLT (\ref{ch:onehot-rlt}) & S & C & pres, LP, del & -- & The numerical settings must stay in range. Tests cover original set rows and the early-exit check. \\
+Transport floor (\ref{ch:onehot-transport-floor}) & S & O & orig, pres & S-opt, audit & The original-objective audit stops on a crossing. The 17-model replay checks the published results. \\
+Transport floor (\ref{ch:onehot-transport-floor}) & D & O, B\textsubscript{ret} & ver, tree, mat & own, KP, FC, RT & Both routes refuse inside twins and can act at the source entry. Matrix products must be finite. \\
+Option zonotopes (\ref{ch:option-zonotopes}) & S & C & pres, LP, del & own & Each cut is checked exactly against the incumbent. The 32-model switch comparison checks the expanded affine allowance. \\
+Option zonotopes (\ref{ch:option-zonotopes}) & D & C & ver, tree, mat & own, RT & Refuses twins and tracked rewrites. Finite matrix products are required. Activity is counted after source verification. \\
+Partition patterns (\ref{ch:partition-patterns}) & S & O, R, B & orig, pres & S-opt, own, audit & The floor is a checked row and later stored coordinates are evaluated exactly. The affected models install no floor. A fixture exercises the audit. \\
+Partition patterns (\ref{ch:partition-patterns}) & D & O, B & ver, tree, mat & D-opt, KP, FC, RT, audit & The partial floor pays raw objective displacement and refuses twins and rewritten trees. Seeding and withdrawal are tested on fixtures. Matrix products must be finite. \\
 Deep pedigree (\ref{ch:pedigree-deep}) & S & C & pres & -- & None; restarts are disabled. \\
-Deep pedigree (\ref{ch:pedigree-deep}) & D & B\textsubscript{ret} & ver, ret & own, FC & HiGHS, JAX. \\
-Pedigree lifting (\ref{ch:pedigree-lifting}) & S & C & orig & -- & The rows do not cover the presolved form of the model. \\
-Pedigree lifting (\ref{ch:pedigree-lifting}) & D & F, B\textsubscript{ret} & ver, ret & own, FC & HiGHS, JAX. \\
+Deep pedigree (\ref{ch:pedigree-deep}) & D & B\textsubscript{ret} & ver, ret & own, FC, RT & The certificate refuses inside twins. HiGHS and JAX. \\
+Pedigree lifting (\ref{ch:pedigree-lifting}) & S & C & orig, adopt & own & Adoption registers before presolve. The eight affected models were measured with the deep route off in both arms. Lib. \\
+Pedigree lifting (\ref{ch:pedigree-lifting}) & D & F, B\textsubscript{ret} & ver, ret & own, FC, RT & The certificate refuses inside twins. HiGHS and JAX. \\
 Polar-pair cones (\ref{ch:polar-pair-cones}) & S & C & box & -- & None stated. \\
 Potts elimination (\ref{ch:potts-elimination}) & S & O, R & orig, pres & S-opt & None. \\
 Pump floors (\ref{ch:pump-floors}) & S & C & orig & -- & The presolved checks are not covered; lib. \\
-Ratio objectives (\ref{ch:ratio-objectives}) & S & B & orig, adopt & S-paid, audit & Solutions stored before publication are compared at their stored values without a check by a covered route; restart; lib. \\
-Ratio objectives (\ref{ch:ratio-objectives}) & D & B\textsubscript{ret} & ver, tree, exit & own, FC & Without a returned point the bound is attached unchecked; lib. \\
+Ratio objectives (\ref{ch:ratio-objectives}) & S & B & orig, adopt & S-paid, audit & The bound suppresses restarts. Reoptimization refuses. Tests exercise crossings in both units and a second call after an audit stop. Lib. \\
+Ratio objectives (\ref{ch:ratio-objectives}) & D & B\textsubscript{ret} & ver, tree, exit & own, FC, RT & The source certificate refuses twins. A bound can return without an incumbent. Lib. \\
 Rectangle layouts (\ref{ch:rectangle-layouts}) & S & O & orig & S-opt & None. \\
 Rectangle layouts (\ref{ch:rectangle-layouts}) & D & O & ver & D-opt, KP, RT & None. \\
 Reflection rescue (\ref{ch:reflection-rescue}) & S & O, R & orig, pres & S-opt & None. \\
 Reflection rescue (\ref{ch:reflection-rescue}) & D & O & ver & D-opt, KP, RT & None. \\
-Shared-service conditional (\ref{ch:shared-service-conditional}) & S & C & pres & -- & None; the premises' stored rows, bounds and types and the feasibility tolerance are checked again before each insertion and each replay after a restart. \\
+Shared-service conditional (\ref{ch:shared-service-conditional}) & S & C & pres, LP, del & -- & Premises are checked before insertion and restart replay. The switch comparison checks the effect of the expanded allowances. \\
 Shared-service models (\ref{ch:shared-service-models}) & S & O & orig & S-opt & None. \\
-Shared-service perspective (\ref{ch:shared-service-perspective}) & D & C & ver, tree & -- & Lifted. \\
-Termwise convexity (\ref{ch:termwise-convexity}) & S & C & box & -- & The proof box holds for the tolerances of the proof; further cuts are made or verified only while the feasibility tolerance and the final-check factor are unchanged. \\
-Termwise convexity (\ref{ch:termwise-convexity}) & D & C, B & ver, tree & own, FC & SSE (the register is not checked); lib; lifted: its proofs are derived again on the lifted model. \\
+Shared-service perspective (\ref{ch:shared-service-perspective}) & D & C & ver, tree, mat, exit & own, RT & Requires the default selector and continuous service and load columns. Refuses existing and planned recentring. A tracked rewrite discards the attempt. \\
+Termwise convexity (\ref{ch:termwise-convexity}) & S & C & box & -- & The perspective handler leaves certified expressions on the checked row path. Further cuts require unchanged tolerances. The affected replay covers continuous models. \\
+Termwise convexity (\ref{ch:termwise-convexity}) & D & C, B\textsubscript{ret} & ver, tree & own, FC, RT & The tightened proof box applies before a tracked rewrite and outside twins. Tests cover stale proof state and late route selection. Lib. \\
 Trim-loss cells (\ref{ch:trim-loss-cells}) & S & B & pres, orig, adopt & S-paid, own, audit & Restarts are disabled; lib. \\
-Trim-loss cells (\ref{ch:trim-loss-cells}) & D & B\textsubscript{ret}, O & ver, ret & own, KP, FC, RT & Recentred (paid pair inside a twin); lib. \\
+Trim-loss cells (\ref{ch:trim-loss-cells}) & D & B\textsubscript{ret}, O & ver, ret & own, KP, FC, RT & Both routes refuse inside twins and can act at the source entry. Lib. \\
 \end{longtable}
 }
