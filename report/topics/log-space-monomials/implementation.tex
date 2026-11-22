@@ -48,10 +48,11 @@ the floating-point environment at run time, including the SSE control register, 
 requires a build that keeps IEEE semantics; otherwise it refuses.
 SCIP encloses the logarithms and exponentials used to construct the added rows
 by series with explicit tail bounds. Discopt encloses them in correctly rounded
-decimal arithmetic. For the native evaluator, Discopt requires x86\_64 Linux
+decimal arithmetic. For the tape evaluator, Discopt requires x86\_64 Linux
 with glibc 2.34 or 2.39 and the standard binary64 environment, including the
-x87 and SSE controls. The four-ulp premise remains an assumption about the native
-library functions on that platform (Section~\ref{sec:numerical-safety-arithmetic}).
+x87 and SSE controls. The four-ulp premise concerns the tape evaluator's calls
+to those library functions. The gate cannot detect a preloaded replacement
+(Section~\ref{sec:numerical-safety-arithmetic}).
 
 \subsection{SCIP}
 
@@ -81,8 +82,12 @@ zero values and could be rejected. A hook therefore fills the log, interpretatio
 selector columns from the physical values before transformed bounds and constraints
 are checked, including during presolve initialization and exit. Columns fixed by
 presolve keep their fixed values, free columns are completed within their current
-global bounds, and physical values and objectives are retained. The added columns
-belong to the transformed problem. The original-space check uses the physical
+global bounds. The hook skips a log column or table whose physical source
+has been aggregated. If any physical variable depends on a feature column
+after aggregation, the hook leaves the candidate as supplied. This preserves
+the physical values and the objective that SCIP used to rank the candidate.
+The added columns belong to the
+transformed problem. The original-space check uses the physical
 values and therefore also covers a candidate with missing or fixed auxiliary
 columns. The transformed checker uses the live auxiliary values and rows.
 
@@ -91,13 +96,14 @@ columns. The transformed checker uses the live auxiliary values and rows.
 Discopt recognizes the caller's coordinates at its public
 solve entry, before its automatic recentring, because replacing a positive variable
 by a shifted sum would hide the monomial structure. The lower-level solve entry uses
-the same action, and nested solves skip it. Callbacks, lazy rows, warm starts, an
-explicitly chosen alternative solver, complementarity, logical and other non-scalar
-constraints refuse; streaming, explanation, sensitivity, debug and validation-report
-requests keep the ordinary path. A refused entry keeps the ordinary recentring and
-solve. The feature changes no general solver setting. Before exact arithmetic, a bounded syntax scan declines models without a
-product or quotient of variable-dependent expressions, including plain LP and MILP
-models.
+the same action, and nested solves skip it. The feature refuses callbacks, lazy rows,
+warm starts, a caller-selected NLP-based branch and bound, alternative solvers,
+complementarity, logical or other non-scalar constraints. Streaming, explanation,
+sensitivity, debug and validation-report requests use the ordinary path. Before
+exact arithmetic, a bounded syntax scan declines models without a product or
+quotient of variable-dependent expressions, including plain LP and MILP models.
+Each source row may involve at most 1000 distinct variables. The feature requires
+the tape evaluator and checks that both the source and augmented models can use it.
 
 The feature keeps three existing routes. Continuous geometric programs stay on
 Discopt's own GP route, and models served by its exact lift of bounded integer
@@ -111,18 +117,21 @@ convexity test would no longer recognize it as convex; this route test keeps suc
 models, among them the three \texttt{psig} models, on the convex route.
 
 The augmented attempt retains the source rows, linear data, variables and
-objective, and supplies a start completed in the auxiliary coordinates. Discopt's
-rewrite guard unwinds the attempt if the solver adopts a model rewrite
-(Section~\ref{sec:numerical-safety-lifted}). The ordinary solve then continues on
-the source model with its remaining budget. This discards any tightening made
-with the added rows. The refusal is needed because separate checks of lifted
-rows and auxiliary definitions can accept a larger source residual than the
-allowance in a derived log row.
+objective, and supplies a start completed in the auxiliary coordinates. Imported
+objective carriers keep their physical variable and row. A feasible point of a
+GP subproblem supplies no lower bound. Discopt's rewrite guard unwinds the attempt
+if the solver or a nested solve would adopt a model rewrite
+(Section~\ref{sec:numerical-safety-lifted}). The ordinary solve continues on the
+source model with the remaining budget and discards any tightening from the
+attempt. Separate checks of lifted rows and auxiliary definitions can accept a
+larger source residual than the allowance in a derived log row. The gate admits
+all seven declared models and the rewrite guard refuses four during the augmented
+search. The declared set retains those four to measure the cost of the attempt.
 
 A completed augmented solve projects its returned point onto the source
 variables and checks it with the source verifier. If verification fails, the
-feature withdraws the point, conclusive status and final bound because search
-pruning may depend on the point. It also clears the published root bound and
-gap. The root value, when available, remains in the solver statistics as a
-diagnostic of the augmented attempt. Root tightening can depend on the rejected
-point, so this value carries no bound claim for the source model.
+feature withdraws the point and reports that no feasible point was found. If the
+augmented solve already rejected its incumbent, the feature retains that error.
+In either case it withdraws the final and root bounds and the gap certificates
+because pruning and root tightening may depend on the rejected point. Any root
+value remains in the solver statistics as a diagnostic of the augmented attempt.
