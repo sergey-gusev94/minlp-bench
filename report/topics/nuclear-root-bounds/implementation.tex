@@ -1,6 +1,6 @@
-Both solvers apply the method once, before the search, to the original rows of the
-model, and install only a certified upper bound on $\lambda_T$. They add no rows and
-remove none, and they supply no reload pattern or incumbent.
+Both solvers certify an upper bound on $\lambda_T$ from the original model before
+search. They can use the certificate to tighten the variable bound without changing
+the model rows.
 
 \paragraph{Recognition.}
 The recognizers start from the single objective variable $\lambda_T$, its terminal
@@ -45,31 +45,42 @@ full gate and its measured cost. Both solvers declare protocol class C, because
 recognition and certification can take seconds.
 
 \paragraph{SCIP.}
-The original rows are captured when the problem is created. A presolver that runs once, in
-the fast presolving stage with priority $10^7$, then tightens the global upper bound of
-the transformed $\lambda_T$ variable. It requires that the map from the original to the
-transformed objective variable has unit scale and zero offset, and it refuses unknown
-maps, and it publishes no local dual bound during presolve. Before it tightens the bound,
-it compares the cap $U$ exactly with the value of $\lambda_T$ in every stored solution and
-refuses if any value exceeds $U$ or is not finite. From the start of the branch-and-bound search it
-checks every solution that SCIP stores: a solution submitted in the original space, which SCIP
-does not check against the tightened bound, is compared with $U$ exactly. A solution in
-the transformed space can exceed $U$ by the band that SCIP's relative bound check accepts,
-$\tau_{\rm feas}\max\{1,|U|\}/(1-\tau_{\rm feas})$ for the feasibility tolerance
-$\tau_{\rm feas}$ (Lemma~\ref{numerical-safety:lem-relative}), and it is flagged only
-beyond twice this band. A transformed-space solution between one and two bands above $U$
-is therefore not reported, a departure from the incumbent guard of
-Section~\ref{sec:numerical-safety-guard}. A flagged solution is reported as a contract
-failure, and the solve stops with an error. If presolve is interrupted, the tightened
-variable bound remains, but a finite objective bound may not be reported before the search
-starts. A certificate below the current lower bound of $\lambda_T$ is skipped instead of
-being used to infer infeasibility. SCIP's LP solver proposes the weights, within the
+SCIP captures the original rows before transformation and skips recognition when
+reoptimization is enabled. A presolver in the first fast presolve round, with
+priority $10^7$, requires a unit-scale, zero-offset map of $\lambda_T$ to the
+transformed variable. It skips a cap below the current lower bound, a cap that SCIP
+would round for an integer or implied-integral carrier, and a tightening too small
+to change the bound. It checks the feasibility tolerance and the relative linear
+row setting against the certificate's premises. Every stored solution must pass the
+original checks and have a finite $\lambda_T\le U$. Only then does the presolver
+register the adoption check and tighten the global variable bound
+(Section~\ref{sec:numerical-safety-shared}). When the cap is installed, the adoption
+constraint disables symmetry handling and component decomposition.
+
+From cap installation until SCIP frees the transformed problem, adoption checks
+solution storage and node enforcement, and the audit compares each newly stored
+carrier value with $U$ exactly in either solution space. A nonfinite value or a
+value above $U$ stops the solve with a contract error. This coverage applies to
+sequential solves. Concurrent workers receive the bound with an empty adoption
+registry. If the feasibility tolerance rises beyond the paid tolerance, the next
+adoption check detects it, refuses its candidate and stops the solve during tree
+search. The certificate also pays for the value of \texttt{numerics/epsilon} at
+capture, and detection of later tolerance changes covers only the feasibility
+tolerance and the relative linear row setting. SCIP separately converts stored
+solutions to original space during presolve and at each restart, dropping
+aggregation coefficients below \texttt{numerics/epsilon}. The proof assumes this
+conversion reproduces the coordinates evaluated at adoption up to rounding.
+Later presolve reductions may aggregate the carrier or mark it implied integral.
+SCIP then transports the installed cap through its usual bound reductions.
+
+If presolve is interrupted, the tightened bound can remain in force before SCIP reports a finite objective
+bound. SCIP's LP solver proposes the weights, within the
 counted limits and without a time slice of its own. Sub-SCIPs of heuristics skip
 recognition. SCIP checks an estimate of 128~MiB of memory, scaled by the number of terms,
 against its memory limit before capture; an allocation failure also causes a refusal.
 
 \paragraph{Discopt.}
-The method runs at the start of the solve and tightens a copy of the model. It requires
+The method runs at the start of the solve and can tighten a copy of the model. It requires
 that the objective evaluates exactly to $-\lambda_T$ in binary64, not only after algebraic
 cancellation (Appendix~\ref{app:nuclear-root-bounds}). User callbacks, warm starts and
 decomposition objects cause a refusal. Before it tightens the copy or publishes the bound,
@@ -77,9 +88,14 @@ it compares $-U$ with the known points (Section~\ref{sec:numerical-safety-shared
 refuses if one lies below it. HiGHS
 proposes the weights, within a one-second time slice that deterministic mode removes; if a
 proposal fails, an already certified candidate is kept. Discopt keeps the proved objective
-bound $-U$ for the whole solve: if the solve stops on a budget or without a certified
-result, it still reports this bound, and only a finite bound marked valid replaces it. No
-incumbent, gap or optimality is inferred from this bound; without an incumbent, the
-objective and the gap stay unreported. If the copy cannot be allocated, the model is
-unchanged and only the certified bound is kept. The bound $-U$ is recorded for Discopt's
-final check of feature bounds (Section~\ref{sec:numerical-safety-shared}).
+bound $-U$ for the whole solve. If the solve stops on a budget or without a certified
+result, it reports $-U$ unless it has a stronger finite valid bound. The bound supplies
+neither an incumbent nor a gap certificate. Without an incumbent, the objective and
+gap stay unreported. Discopt uses the capped copy only on a solve route that has kept
+the original model representation. If a later pass tries to rewrite the model, the
+search resumes on the caller's model with the time left. A failed copy allocation
+also leaves the search on the caller's model. In these cases $-U$ remains available
+only at return and is recorded for the final check of feature bounds
+(Section~\ref{sec:numerical-safety-shared}). The
+recognizer requires every divisor to be a finite nonzero literal constant
+(Appendix~\ref{app:nuclear-root-bounds}).
