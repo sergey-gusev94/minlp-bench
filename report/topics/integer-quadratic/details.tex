@@ -4,17 +4,27 @@ Write a row side as $g(x)\le0$, where $g$ is a polynomial of degree at most two 
 that includes the side as its constant term. The row test of the Method section accepts a point at which every side has $g(x)\le0$, excludes it if some side has
 $g(x)$ above the allowance below, and otherwise refuses the attempt.
 
-\paragraph{SCIP.} Let $\tau$ be SCIP's feasibility tolerance and let $s(x)$ bound how far $g$ can move when each
-coordinate moves by at most $\tau$: a linear term $a_jx_j$ contributes $|a_j|\tau$, and a quadratic term
-$a_{jk}x_jx_k$ contributes $|a_{jk}|\tau(|x_j|+|x_k|+\tau)$. A point is excluded only if
+\paragraph{SCIP.} Write an oriented row as $a(x)\le b$ and let $\tau$ be SCIP's feasibility tolerance.
+A linear term $a_jx_j$ contributes $|a_j|\tau$ to the movement bound $s(x)$ for shifting each coordinate
+by at most $\tau$. A quadratic term $a_{jk}x_jx_k$ contributes
+$|a_{jk}|\tau(|x_j|+|x_k|+\tau)$. On the search box widened by $\tau$, the method computes a bound $E$ on
+the evaluation error of the original row. It follows the stored order of products and sums before
+collecting terms. For each operation it propagates bounds on the exact magnitude and the error, using
+the formulas of Section~\ref{sec:numerical-safety-allowances}, and rounds each bound upward. It refuses
+if a pre-rounding magnitude can exceed half the largest binary64 number. It charges $64u$ relative
+error and $2^{-1074}$ absolute error for a nonconstant \texttt{pow}. This uses the same library premise
+as the integer-energy certificate (Appendix~\ref{app:integer-energy}). The host check requires standard
+binary64 rounding and gradual underflow on x86\_64 with glibc 2.34--2.39.
+
+At a point within the integrality tolerance of $x$, the activity $\widehat a$ used by SCIP differs from $a(x)$
+by at most $D=s(x)+E$. Thus the scale of the relative row check is at most
+$M=\max\{1,|a(x)|+D,|b|\}$. Reversing the rounded subtraction and division gives an accepted residual
+of at most $2\tau M$, since $M\ge1$ and SCIP's smallest feasibility tolerance exceeds $2^{-1074}$ by
+more than a factor of four. This also bounds the absolute row check. The method excludes $x$ only if
 \[
- g(x)>2\tau\max\{1,|\text{activity}|,|\text{side}|\}+s(x).
+ a(x)-b > D+2\tau M+2^{-1074}.
 \]
-SCIP accepts a coordinate within $\tau$ of an integer, and a linear row within $\tau$ times this magnitude, its widest
-default row check (Section~\ref{sec:numerical-safety-points}); doubling the row term leaves room for the
-floating-point evaluation. The allowance assumes SCIP's default row checks, so the presolver refuses when
-\texttt{constraints/\allowbreak linear/\allowbreak checkrelmaxabs} is set. The factor two does not cover every
-evaluation error; the Decision section states the known exception.
+The method refuses when \texttt{constraints/\allowbreak linear/\allowbreak checkrelmaxabs} is set.
 
 \paragraph{SCIP, integers outside the bounds.} For the integer $k$ just outside a bound, the presolver finds the
 binary64 point nearest to the box that SCIP's integrality test accepts as $k$, and refuses if SCIP's bound comparison
@@ -50,50 +60,65 @@ Discopt's evaluator may flatten nested sums and products, reorder and regroup th
 equal to one before it evaluates the stored objective. The bound on the evaluation error therefore does not follow the
 source tree.
 
-\begin{lemma}\label{integer-quadratic:lem-native}
-Let the objective be an expression built from constants, variables, negation, sums, products, quotients by nonzero
-literals and powers with literal exponent 0, 1 or 2, and let $\overline{q}(x)$ be the sum of the absolute values of the terms of its expanded form at $x$, before like
-terms are collected. Suppose that, in an evaluation in binary64 with round-to-nearest, the exact result of each floating-point operation
-applied to its computed operands is zero or lies in the normal range, and that each term of the expanded form of the
-expression is multiplied by error factors $1+\theta_j$ with $|\theta_j|\le\gamma_{k_j}$ and $\sum_jk_j\le K$, where
-$u=2^{-53}$ and $Ku<1$. Then the
-computed value differs from the exact value at $x$ by at most $\gamma_K\,\overline{q}(x)$, with $\gamma_K=Ku/(1-Ku)$.
-\end{lemma}
+Let $A$ bound the sum of the absolute values of the expanded terms before like terms are collected.
+The method obtains $A$ by evaluating the expression over the box with absolute constants, absolute
+variable maxima, and addition in place of subtraction. In a second evaluation it raises every leaf
+magnitude and every reciprocal factor to at least one. Denote the resulting majorant by $R$. An empty
+sum has majorant one.
 
-\begin{proof}
-Negation and the power 0 are exact. A correctly rounded operation contributes a factor $1+\delta$ with
-$|\delta|\le u\le\gamma_1$. Each term of the expanded form is computed as its exact value times the product of its
-factors, and a product of factors $1+\theta_j$ with $|\theta_j|\le\gamma_{k_j}$ lies within $\gamma_K$ of one when
-$\sum_jk_j\le K$~\citep[Lemmas~3.1 and~3.3]{higham2002accuracy}. Summing over the terms, whose absolute values add up to $\overline{q}(x)$, gives the bound.
-\end{proof}
+Each arithmetic operation rounds its exact result $z$ on the computed operands to
+$z(1+\delta)+\zeta$, with $|\delta|\le u$ and $|\zeta|\le\eta$, where $u=2^{-53}$ and $\eta=2^{-1074}$.
+For library powers the corresponding charges are $8u$ and $4\eta$. A quotient by a literal can be
+evaluated as a division or by a rounded reciprocal followed by multiplication. A square uses its
+base twice.
 
-The method bounds $\overline{q}$ over a box by evaluating the expression with each constant replaced by its absolute
-value, each variable by its largest absolute value in the box, negation omitted and subtraction replaced by addition.
-It takes $K$ as twice the number of operations of the expression tree, counting a shared node once per use,
-a quotient as two operations and a power with exponent $k\in\{1,2\}$ as $k$ times its base's operations plus four.
-Flattening and regrouping a sum or product of $p$ parts still uses $p-1$ operations, and dropping a unit factor removes
-one, so in any grouping a term passes at most as many roundings as the tree has operations; the doubling is a margin on
-this count. A power is evaluated by the C library's \texttt{pow}; under the premise below its error is at most four
-units in the last place, that is at most $8u\le\gamma_8$ relative to the exact result, which the four operations
-charged to it, doubled, cover. The premise on the
-range of intermediate results rests on a magnitude guard. For each node the method tracks an upper bound on the
-magnitude of any partial result that a regrouping of the node can form, and a lower bound on the magnitude of a nonzero
-one, using that a nonzero sum of binary64 numbers of magnitude at least $L$ is a nonzero multiple of the spacing of
-binary64 numbers near $L$, so its magnitude is at least $2^{-53}L$; it refuses unless these bounds stay within $[2^{-1000},2^{500}]$. The large distance of these limits from the
-binary64 range is meant to keep every rounded intermediate result normal or zero; the guard is the implementation's
-check of the range premise, and the report gives no proof that it implies the premise for every regrouping. The
-lemma also assumes round-to-nearest with gradual underflow for every objective, while the implementation checks the
-floating-point environment only when the objective contains a power.
+Let $m$ be the number of operations of the expression tree, counting each use of a shared node, a
+quotient as two operations and a power with exponent $k\in\{1,2\}$ as $k$ times its base's count plus
+four. The method uses $K=2m$ and requires $Ku<1/2$. Flattening a sum of $p$ parts takes $p-1$ additions.
+Folding coefficients into monomials moves their multiplications and additions before multiplication
+by the variables. A factored square retains the affine sum as its base. In the quadratic read-out,
+the doubling and halving for a symmetric quadratic matrix introduce exact factors of two and the
+two contributions of a split cross term sum to its original coefficient. A compensated sum of
+$p\ge2$ terms charges at most twice the count for a plain sum. The residual of each addition is recovered
+exactly by subtracting from its larger operand and adding the smaller one. Summing those residuals
+has error at most $\gamma_{p-2}\gamma_{p-1}$ times the sum of term magnitudes, followed by the final
+rounded addition to the running sum. Together these charges give a relative-factor bound
+$\gamma_K A$, where $\gamma_K=Ku/(1-Ku)$~\citep[Lemmas~3.1 and~3.3]{higham2002accuracy}.
 
-The method applies the lemma twice. Over the whole search box it gives an error $e_0$. A point whose exact value
+The majorant $R$ bounds all partial magnitudes of that positive expression. For sums this follows
+by adding over subsets. For products it follows because any omitted factor is at least one. The
+same argument bounds amplification toward the root: the factors left after inserting a local
+underflow error are a subproduct of factors counted by $R$. A square contributes two occurrences of
+its base. When a coefficient is distributed over a sum, the copies of its error travel through
+disjoint terms counted by the sum in $R$. Folding terms into a coefficient uses the same positive
+majorant with the variable magnitudes raised to at least one, so it also bounds the coefficient
+before the variables are applied.
+
+This gives the following bound, including gradual underflow,
+\[
+ e=\frac{K}{1-Ku}\bigl(uA+256\eta R\bigr).
+\]
+The absolute term charges a local error at every operation and carries it through its surviving
+factors. Each expanded term has at most $K$ source operation charges. The factor 256 also covers
+the separate coefficient assembly and evaluation passes, the two matrix contributions, and
+the $4\eta$ charge for a library power. Subsequent relative factors amplify these errors by at
+most $1/(1-Ku)$. To see the bound with multiple absolute errors, insert the local errors in
+evaluation order and telescope the resulting values. In each product with an already perturbed
+operand, a local error contributes along with the preceding relative and absolute factors.
+For the positive majorant, each such error is at most $4\eta$ times the unperturbed magnitude
+at its insertion site because that magnitude is at least one. The factor 256 includes these cross
+products, since $Ku<1/2$ and $4\eta\ll u$. The method requires the majorant of every node to be
+at most $2^{500}$, leaving room for these factors and the matrix scaling before binary64 overflow.
+
+The method computes this error bound twice. Over the whole search box it gives an error $e_0$. A point whose exact value
 exceeds $q^*+e_0$, where $q^*$ is the optimum, then has a native value above $q^*$. The other points lie in the
 sublevel set $\{x:q(x)\le q^*+e_0\}$, and by Lemma~\ref{integer-quadratic:lem-square} and the Cauchy--Schwarz
 inequality in the inner product defined by $Q$, each of them satisfies
 \[
  (x_i-u_i)^2\le\bigl(Q^{-1}\bigr)_{ii}\,(q^*+e_0-m).
 \]
-The method computes these coordinate extents from the exact factors, with an integer square root, and applies the
-lemma again over the integer box they define, intersected with the search box. The resulting error $e$ is subtracted
+The method computes these coordinate extents from the exact factors, with an integer square root, and computes the
+error again over the integer box they define, intersected with the search box. The resulting error $e$ is subtracted
 from $q^*$ to give the published bound. By Theorem~\ref{integer-quadratic:thm-complete} and the check that every excluded point below the optimum fails the
 verifier, every integer point of the search box that the verifier accepts has exact value at least $q^*$, so its native
 value is at least $q^*-e$.
@@ -101,11 +126,9 @@ value is at least $q^*-e$.
 The premise on \texttt{pow} (Section~\ref{sec:numerical-safety-limitations}) is an error of at most four units in the last place, four times the largest
 error that the GNU C library's test tables for double-precision \texttt{pow} list for x86\_64 in releases 2.34 and
 2.39~\citep{glibc2021libm,glibc2024libm}. Every
-power with exponent 1 or 2 requires the premise. The run-time check, made before and again after the evaluator is built
-and used, selects the host: the library must be one of these releases on x86\_64,
-\texttt{exp}, \texttt{log} and \texttt{pow} must resolve to the library's \texttt{libm.so.6} in both symbol versions that the evaluator can bind,
-the rounding mode must be round-to-nearest, flush-to-zero and denormals-are-zero must be off in the SSE unit, and no
-floating-point trap may be enabled in the x87 or SSE unit. Any other host refuses an objective with such a power. The
-check cannot see a change made inside a library call; the premise of
-Section~\ref{sec:numerical-safety-limitations} excludes it. The bound also requires Discopt's tape evaluator, because the alternative JAX evaluator flushes subnormal numbers to
-zero on the CPU.
+power with exponent 1 or 2 requires the premise. The library must be one of these releases on x86\_64, and
+\texttt{exp}, \texttt{log} and \texttt{pow} must resolve to its \texttt{libm.so.6} in both symbol versions the evaluator
+can bind. All objectives require Discopt's tape evaluator and the shared floating-point environment check.
+It reads the certifying thread's x87 and SSE registers at entry, after building the evaluator, and after
+verifying the points. It requires round-to-nearest, gradual underflow and masked exceptions. The host
+premise in Section~\ref{sec:numerical-safety-limitations} also applies inside native calls.
