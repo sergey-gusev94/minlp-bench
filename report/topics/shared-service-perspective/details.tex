@@ -101,10 +101,14 @@ $s\ge-\delta_s$, $t_j\ge-\delta_{t,j}$ and $|y_j-z_j|\le\delta_y$. SCIP uses an 
 enclosure $\epsilon$ of its feasibility tolerance that adds $8\cdot2^{-52}+8\cdot2^{-1074}$
 to the configured value, which covers the rounding in the addition of SCIP's integral
 floor test near one; its bound margins are $\epsilon\max\{1,|b|\}/(1-\epsilon)$ and its
-integrality margin is $\epsilon$. Discopt uses the constants of its original-model
-verifier: bound margins $10^{-6}+10^{-4}|b|$, padded for the binary64 bound
-comparison, and integrality margin $10^{-5}$. The search tree's bound and integrality
-tolerances are no larger than these; otherwise the certificate refuses. Finite upper
+integrality margin is $\epsilon$. Discopt uses the original-model verifier's integrality margin $10^{-5}$.
+For a bound $b$ it takes the larger of the verifier's margin
+$10^{-6}+10^{-4}|b|$ and an outward enclosure of
+$(10^{-6}+10^{-9}|b|)/(1-10^{-9})$. The second margin follows from the
+matrix test's threshold $10^{-6}+10^{-9}|x|$ by substituting
+$|x|\le |b|+\delta_b$ for a bound miss of size $\delta_b$ and solving for
+$\delta_b$. Both margins pay the binary64 comparisons. The tree's bound and
+integrality tolerances must fit these margins. Finite upper
 bounds on the loads that hold within tolerance are required; the service variable may
 be unbounded. When a load has no declared upper bound, its off link provides one: for
 a link $at-by+C\le0$ with $|y|\le1+\delta_y$, an uncancelled magnitude
@@ -115,7 +119,9 @@ exact. In Discopt the absolute part of this allowance is $10^{-4}$, the absolute
 threshold of the search tree, which exceeds the verifier's $10^{-6}$, plus an underflow
 term $(2n+8)\,2^{-1022}\,2^{200}$ with $n=2m+4$ for a link of $m$ expression nodes,
 where $2^{200}$ bounds the amplification by its coefficients.
-Declared finite bounds may tighten the interval further. Unsupported or unbounded
+The matrix allowance also has a constant and a coefficient of $|t|$. The
+certificate solves its inequality for the load bound and takes the larger of
+the literal and matrix bounds. Declared finite bounds may tighten the interval further. Unsupported or unbounded
 auxiliary terms in a premise refuse the group.
 
 Only global bounds and global rows justify the cuts, which are global. Capacity
@@ -147,9 +153,9 @@ $M_ae_b+M_be_a+e_ae_b+u(M_a+e_a)(M_b+e_b)+h$, and the reciprocal, with
 $\ell=\min|I|>e$, by $e/[\ell(\ell-e)]+u/(\ell-e)+h$, where $u=2^{-52}$ is a full unit
 in the last place. SCIP uses $h=2^{-1074}$ and follows the order in which it evaluates
 the expression tree; its error model does not cover reassociation or fast-math
-rewrites of that evaluation. Discopt's certificates apply to its tape evaluator: they refuse
-unless the tape evaluator is requested and builds for the model, so the JAX evaluator
-refuses. They use $h=2^{-1022}$ for
+rewrites of that evaluation. Discopt's certificates require its tape evaluator to build for the model.
+They check the certifying thread's floating-point environment
+(Section~ef{sec:numerical-safety-limitations}) and use $h=2^{-1022}$ for
 each operation and each variable leaf, which also covers evaluators that flush
 subnormal numbers to zero. Each maximal additive subtree is charged as one sum of $m$
 terms in any order, with the bound $\gamma_{m-1}=(m-1)u/(1-(m-1)u)$ times the sum of
@@ -164,14 +170,25 @@ test.
 The row allowances follow from the solvers' checks. For a SCIP nonlinear row the
 allowance is the absolute $\epsilon$, and for an affine row it is
 $\epsilon(1+\sum|\text{term}|)/(1-\epsilon)$, which also covers relative side and
-activity checks and the optional maximum-term scale. Discopt's allowance for a source
-row is $\max\{10^{-6}(1+u)^3\max\{1,\max_i|J_ix_i|\},\,10^{-4}\}+3h$ over the box,
-where $J_i$ is the $i$th entry of the row's gradient, plus the evaluation error; the
-first term is the larger of
-the verifier's scaled threshold and the search tree's absolute threshold, which the
-tree can apply before it rounds integer variables; distance caps only reduce either.
-SCIP's allowances also add the evaluation error. A nonfinite enclosure, an uncertain
-denominator or an exhausted work limit refuses.
+activity checks and the optional maximum-term scale. Discopt uses the larger of its literal and matrix
+allowances on affine premises. On a literal row it pays its forward
+evaluation error and the maximum of the verifier threshold
+$10^{-6}max{1,max_i|J_i x_i|}$, the tree threshold $10^{-4}$ and the exit
+threshold $10^{-6}+10^{-9}sum_i|J_i x_i|$, with outward allowances for
+construction and comparison. The derivative intervals enclose the evaluated
+entries $J_i$. Distance caps can only reduce the thresholds.
+
+For the matrix check of an affine premise, let $M_i$ be the sum of the
+absolute contributions to coefficient $i$ before cancellation, and let $M_0$
+be the corresponding sum for the constant term. For an expression of $m$
+visits, the coefficient assembly, matrix dot product and side comparison
+charge $gamma_{4m+8}(M_0+sum_i M_i|x_i|)$. The underflow charge scales with
+$1+sum_i|x_i|$ and uses the certified multiplier range. The term-scaled
+threshold pays $10^{-6}+10^{-9}sum_i M_i|x_i|$ with the coefficient assembly
+and threshold rounding included. The recheck's representability floor is
+covered by the relative term. SCIP's allowances also add the evaluation
+error. A nonfinite enclosure, an uncertain denominator or an exhausted
+work limit refuses.
 
 The packing certificate must exclude two rounded selectors under these allowances,
 after the integrality margins of the selected indicators and the bound margins of
