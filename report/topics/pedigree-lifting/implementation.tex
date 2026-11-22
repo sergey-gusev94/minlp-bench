@@ -15,14 +15,16 @@ solve's remaining time (in SCIP at most 60~s), and the output to 6000 rows and $
 nonzeros. Exceeding a limit refuses without a change to the model. The auxiliary variables
 are continuous; only the original selections are integer.
 
-\paragraph{SCIP.} A presolver adds the lifted rows once, before presolving the main
-problem, and keeps the original nonlinear row with its ordinary presolve, enforcement and
-checks. Only checked, enforced, global, nonmodifiable nonlinear rows with a finite upper side
-are eligible; other nonlinear rows may be present. Sub-SCIPs and restarts are skipped, and
-at most one row is lifted. The coordinate deviation $e$ is SCIP's feasibility tolerance $f$
-($10^{-6}$ by default), and the row tolerance is $\tau=f/\lambda$ in normalized units,
-since SCIP checks a nonlinear row with an absolute comparison; $\beta$ is a forward error
-bound on the captured expression. For a
+\paragraph{SCIP.} A presolver reads the original expression and domains before presolving
+the main problem, adds the lift to the transformed model, and leaves ordinary presolve
+and enforcement of the nonlinear row in place. Only checked, enforced, global, nonmodifiable
+nonlinear rows with a finite upper side are eligible. The presolver installs at most one
+lift per transformed problem and skips installation in sub-SCIPs, after a restart and
+in exact solving mode. It also skips installation when reoptimization is enabled or a
+row leaf is a negated variable. With SCIP's feasibility tolerance $f$ ($10^{-6}$ by default) and
+$e=f+2^{-50}$, the coordinate deviation is bounded by $e$ and the row violation by
+$\tau=e/\lambda$ in normalized units. These bounds include rounding in the tests, and
+$\beta$ bounds the forward error of the captured expression. For a
 founder with $k\ge2$ selectable children, a continuous column $T_f$ with the defining
 equation $2T_f=\sum_cx_c$ replaces $N_f=2T_f$ in all facets, with $O(k)$ nonzeros instead of
 $O(k^2)$. Its bounds $[-ke/2,\,k(1+e)/2]$, rounded outward, admit every tolerated point, and
@@ -30,17 +32,26 @@ it is protected from aggregation, so the dense child sum is not substituted back
 continuous, because selecting one child gives $T_f=1/2$. Each row is scaled by a power of
 two; its coefficients are exact, and the side $B+\Delta$ of the budget row is rounded up.
 
-The rows are proved for the points that the original nonlinear row accepts
-(Proposition~\ref{pedigree-lifting:tolerance}). This departs from the common rule of
-Section~\ref{sec:numerical-safety-points}, which requires a row to cover every point that
-the search accepts: in the presolved model SCIP replaces binary squares by the variables
-and, by default, products of binaries by AND constraints, and the allowance does not cover
-the rounding of these products or bound and integrality propagation from other rows. Every
-exactly feasible selection extends to the lifted rows
-(Theorem~\ref{pedigree-lifting:exact}), so the optimum is kept. The original row stays
-enforced in its presolved form, whose tolerance differs from that of the original model;
-SCIP's final check in the original model reports a violation but does not change the
-solution.
+The allowance covers the original checks. The presolved checks can accept additional points
+because a product replaced by an AND resultant has its own allowance
+(Appendix~\ref{app:pedigree-lifting}). Before installing the rows, the presolver checks
+any stored solutions and registers the shared adoption check of
+Section~\ref{sec:numerical-safety-guard}. The lift is installed only if the stored solutions
+pass and registration succeeds. Because registration precedes the first presolve round,
+SCIP skips symmetry handling and component decomposition for the whole solve when the lift
+is applied. The check tests the original bounds, the checked
+nonmodifiable rows, and integrality of the original integer coordinates, including
+those eliminated by presolve. If a node's solution fails this check, SCIP branches or
+stops with the node open.
+
+A feasibility tolerance raised above the value that the certificate paid for is detected
+at the next adoption check, which refuses its candidate and, during the tree search,
+stops the solve. A rise that no check follows goes undetected. The guarantee applies to
+sequential solves in which the feasibility tolerance never rises during the solve.
+In a concurrent solve, SCIP copies the lifted rows to workers with empty adoption
+registries. Theorem~\ref{pedigree-lifting:exact} gives an extension for every exactly
+feasible selection, and Proposition~\ref{pedigree-lifting:tolerance} gives an extension
+for every adopted point under these premises.
 
 \paragraph{Discopt.} Discopt tries the route before its ordinary solve and replaces the
 whole model by the lifted MILP. The model must consist of binaries and fixed zeros, scalar
