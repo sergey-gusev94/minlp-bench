@@ -16,12 +16,12 @@ refusal leaves the solve unchanged. With the switch off, the feature reads no mo
 The gate tests structure only, never a model name or a reference solution. Its cost
 can exceed a short solve, so the feature is in protocol class C.
 
-On the benchmark set the gate admits ten models in SCIP: the six
+The declared SCIP affected set contains ten models: the six
 \texttt{cvxnonsep\_nsig} and \texttt{cvxnonsep\_psig} models, \texttt{batch\_nc},
 \texttt{batch0812\_nc}, \texttt{prob03} and \texttt{prob07}. All six \texttt{cvxnonsep}
 models have monotone log signs in the sense of Section~\ref{sec:logspace-monotone},
 and \texttt{cvxnonsep\_psig40} has a repeated factor whose exponents are summed
-exactly. Discopt admits seven: the three
+exactly. The declared Discopt affected set contains seven: the three
 \texttt{nsig} models, both batch models, \texttt{prob07} and \texttt{ex7\_2\_4}.
 Discopt leaves the three \texttt{psig} models on its convex route and \texttt{prob03}
 on its integer-bilinear route (below). SCIP refuses \texttt{ex7\_2\_4} because its
@@ -30,23 +30,15 @@ $(y^{0.67})^{-1}$, which the parser does not admit. Both solvers refuse
 \texttt{nvs06}: its posynomial form appears only after expanding quotients of sums
 such as $(x_1^2+1)/x_0^2$, which the recognizer of stored expressions does not do.
 
-The added rows are derived rows in the sense of Section~\ref{sec:numerical-safety},
-valid for each point accepted by the check they cover. In SCIP the allowances cover the checks of
-the original rows by their linear and nonlinear handlers. In Discopt they cover, with the exception stated below, both
-routes on which a source point is accepted: the search tree checks the rows at the
-stored point with an absolute allowance of $10^{-4}$, and the original-model verifier,
-through which every incumbent passes before it is published, checks them at the copy
-with integer coordinates rounded. A point accepted by the tree lifts at $u=\log x$; a
-point accepted by the verifier lifts at the logarithms of its rounded integer
-coordinates, so the links of integer columns allow the integrality tolerance
-$10^{-5}$, and the carrier rows and the objective comparison pay the rounding. If the
-point that the augmented solve returns fails the source check, Discopt publishes
-neither the point nor a final bound, because the augmented search pruned against that
-point; only the root bound remains, as a diagnostic.
-On a nonconvex model, the added rows do not cover the points that Discopt's search tree
-accepts on its lifted-row route (Section~\ref{sec:numerical-safety-lifted}); this is a
-departure from the common rule for derived rows.
-The allowances are derived in Appendix~\ref{app:log-space-monomials}.
+The added rows are derived rows in the sense of Section~\ref{sec:numerical-safety}.
+Appendix~\ref{app:log-space-monomials} derives allowances for SCIP's original
+linear and nonlinear row checks and for Discopt's verifier and unrewritten tree.
+Discopt's tree checks the stored point with an absolute row tolerance of
+$10^{-4}$. Its verifier checks a copy with integer coordinates rounded.
+These points extend to the added rows by taking logarithms at the respective
+checked coordinates. The links of integer columns allow the integrality
+tolerance $10^{-5}$, and the carrier rows and objective comparison allow the
+rounding displacement.
 
 The allowances bound the error of the solver's evaluation of the source rows under a
 premise that its library power function, and in Discopt its other elementary
@@ -54,12 +46,13 @@ functions, err by at most four units in the last place. SCIP states this premise
 the library \texttt{pow} of glibc 2.34 to 2.39 on x86\_64 and checks the platform and
 the floating-point environment at run time, including the SSE control register, and
 requires a build that keeps IEEE semantics; otherwise it refuses.
-The logarithms and exponentials of the added rows themselves are enclosed by series
-with explicit tail bounds, which need no library premise. Discopt computes these
-logarithms and exponentials in correctly rounded decimal arithmetic, but it does not
-check the premise on its native evaluation of the source against the running platform;
-this is its departure from the rule for library functions in
-Section~\ref{sec:numerical-safety-arithmetic}.
+SCIP encloses the logarithms and exponentials used to construct the added rows
+by series with explicit tail bounds. Discopt encloses them in correctly rounded
+decimal arithmetic. For the tape evaluator, Discopt requires x86\_64 Linux
+with glibc 2.34 or 2.39 and the standard binary64 environment, including the
+x87 and SSE controls. The four-ulp premise concerns the tape evaluator's calls
+to those library functions. The gate cannot detect a preloaded replacement
+(Section~\ref{sec:numerical-safety-arithmetic}).
 
 \subsection{SCIP}
 
@@ -70,30 +63,46 @@ source row to be checked and
 nonmodifiable, with a supported linear or nonlinear handler. Original variables must
 map to active transformed columns; aggregated or ambiguous maps refuse. It adds only
 ordinary variables and constraints, and every added linear row must survive
-read-back of its stored coefficients (Section~\ref{sec:logspace-rounding}). Exact
-solving mode is excluded. A marker that survives restarts and resets only when the
-transformed problem is freed prevents adding the block twice.
+read-back of its stored coefficients (Section~\ref{sec:logspace-rounding}). The gate
+refuses exact solving mode and reoptimization. A marker that survives restarts
+and resets when the transformed problem is freed prevents adding the block twice.
+
+Before adding the block, the presolver checks stored solutions and registers
+SCIP's common adoption check with the row tolerances used to derive the
+allowances. The check tests original bounds, rows and integrality, including
+original integer columns that presolve later aggregates. The common handler
+enforces the check at node solutions as well as at storage. The registration
+lasts through ordinary restarts. With default symmetry timing, registration during
+presolve disables symmetry handling. Component decomposition is disabled while
+the check is active. The check applies to the sequential solve
+under the tolerance premises of Section~\ref{sec:numerical-safety-guard}.
 
 A transformed solution that arrives without values for the new variables would get
 zero values and could be rejected. A hook therefore fills the log, interpretation and
 selector columns from the physical values before transformed bounds and constraints
 are checked, including during presolve initialization and exit. Columns fixed by
 presolve keep their fixed values, free columns are completed within their current
-global bounds, and no physical value or objective changes. Candidates in the original
-space keep the original-space check.
+global bounds. The hook leaves a feature column at its supplied value if
+a physical variable depends on it after aggregation. This preserves
+the physical values and the objective that SCIP used to rank the candidate.
+The added columns belong to the
+transformed problem. The original-space check uses the physical
+values and therefore also covers a candidate with missing or fixed auxiliary
+columns. The transformed checker uses the live auxiliary values and rows.
 
 \subsection{Discopt}
 
 Discopt recognizes the caller's coordinates at its public
 solve entry, before its automatic recentring, because replacing a positive variable
 by a shifted sum would hide the monomial structure. The lower-level solve entry uses
-the same action, and nested solves skip it. Callbacks, lazy rows, warm starts, an
-explicitly chosen alternative solver, complementarity, logical and other non-scalar
-constraints refuse; streaming, explanation, sensitivity, debug and validation-report
-requests keep the ordinary path. A refused entry keeps the ordinary recentring and
-solve. The feature changes no general solver setting. Before exact arithmetic, a bounded syntax scan declines models without a
-product or quotient of variable-dependent expressions, including plain LP and MILP
-models.
+the same action, and nested solves skip it. The feature refuses callbacks, lazy rows,
+warm starts, a caller-selected NLP-based branch and bound, alternative solvers,
+complementarity, logical or other non-scalar constraints. Streaming, explanation,
+sensitivity, debug and validation-report requests use the ordinary path. Before
+exact arithmetic, a bounded syntax scan declines models without a product or
+quotient of variable-dependent expressions, including plain LP and MILP models.
+Each source row may involve at most 1000 distinct variables. The feature requires
+the tape evaluator and checks that both the source and augmented models can use it.
 
 The feature keeps three existing routes. Continuous geometric programs stay on
 Discopt's own GP route, and models served by its exact lift of bounded integer
@@ -106,10 +115,22 @@ comparison would make the model a difference of convex functions, so Discopt's
 convexity test would no longer recognize it as convex; this route test keeps such
 models, among them the three \texttt{psig} models, on the convex route.
 
-The augmented model is an internal copy with all source rows, linear data, variables
-and the same objective expression. It is solved by the ordinary route, the LP-based spatial branch and bound or the
-NLP-based branch and bound if the caller selected it, with the remaining time and a
-start completed in the auxiliary coordinates. The result contains
-only the original variables and passes the original source verifier before an
-incumbent is published. Imported objective carriers keep their physical variable and
-row, and no feasible point of a GP subproblem is used as a lower bound.
+The augmented attempt retains the source rows, linear data, variables and
+objective, and supplies a start completed in the auxiliary coordinates. Imported
+objective carriers keep their physical variable and row. A feasible point of a
+GP subproblem supplies no lower bound. Discopt's rewrite guard unwinds the attempt
+if the solver or a nested solve would adopt a model rewrite
+(Section~\ref{sec:numerical-safety-lifted}). The ordinary solve continues on the
+source model with the remaining budget and discards any tightening from the
+attempt. Separate checks of lifted rows and auxiliary definitions can accept a
+larger source residual than the allowance in a derived log row. The gate admits
+all seven declared models and the rewrite guard refuses four during the augmented
+search. The declared set retains those four to measure the cost of the attempt.
+
+A completed augmented solve projects its returned point onto the source
+variables and checks it with the source verifier. If verification fails, the
+feature withdraws the point and reports that no feasible point was found. If the
+augmented solve already rejected its incumbent, the feature retains that error.
+In either case it withdraws the final and root bounds and the gap certificates
+because pruning and root tightening may depend on the rejected point. Any root
+value remains in the solver statistics as a diagnostic of the augmented attempt.
