@@ -219,19 +219,63 @@ new certified leaves, or on exhaustion.
 
 \subsection*{Evaluation error of the Discopt radial bound}
 
-The bound on the error of Discopt's floating-point evaluation of the captured objective holds at
-every point of the certified box and the widened box of every other variable that occurs. Each
-sum and product is charged $\gamma_N$ with $N=n(D+1)$, where $n$ is the number of nodes of its
-subtree with shared subexpressions expanded and $D$ is the depth of the whole objective; this covers reassociation,
-splitting of sums, expansion of shared subexpressions and distribution of constant factors by
-the evaluator. The magnitudes in the charges are interval enclosures of the subexpressions of the
-stored objective over the box, and the charge assumes that the evaluator's rewrites create no
-intermediate value larger than these enclosures allow. A
-library call to $\exp$, the square root or a power is charged $8u$ relative to its result, plus
-$8\cdot2^{-1074}$ for $\exp$ and $2^{-1074}$ for an admitted square or square root. A division is charged two
-roundings, and a reciprocal that cannot be stored refuses. The radius $\sqrt{\sum_id_iy_i^2}$ is
-charged by Minkowski's inequality, which avoids the square-root growth of the error at a kernel
-centre inside the box. Each node adds $N$ underflow terms $2^{-1074}$ scaled by the magnitudes of
-its leaves, where a nonzero constant counts with the larger of its magnitude and the magnitude of
-its reciprocal; scales above $2^{700}$ refuse, and so do partial sums or products that could leave
-the finite range. Unsupported operations and unbounded inputs refuse.
+The error bound covers finite native prices on the widened box of every variable in the
+literal objective. POUNCE splits the objective into summands from the root. It descends through
+addition, subtraction and negation, and through multiplication or division by a literal constant.
+It accumulates constant factors in binary64 and applies the accumulated scale to a summand when
+the descent stops. A shared subexpression can stop the descent early. Discopt's lowering can
+also flatten signed sums and replaces sums of zero or one operand by zero or that operand.
+The tapes inside the summands keep the other arithmetic operators,
+with a multiplication for a square and a square-root or power operation for the admitted
+radius. The captured objective has a nonconstant exponential term, so the quadratic evaluator
+does not replace it.
+
+Expand all paths from the objective root through the signed sums and literal scales, even
+when the evaluator keeps some subtrees together. For terminal $i$, let $w_i$ be the exact
+product of the absolute scales along its path, with division counted by the reciprocal.
+Let $C_i$ be the product of $\max(|c|,1/|c|)$ over the nonzero scales $c$ on that path.
+Let $m_i$ bound the absolute real value of the terminal on the widened box and $e_i$ bound
+its evaluation error. Each absolute partial product of nonzero scales lies in
+$[1/C_i,C_i]$. The implementation requires $C_i\leq2^{700}$ and
+\[
+ H=\sum_i C_i\max\{1,m_i+e_i\}\leq10^{300}.
+\]
+The first inequality keeps all nonzero intermediate folded coefficients normal, with
+room for rounding. A zero coefficient folds to zero. The second inequality bounds the
+absolute mass of every intermediate sum, including unsplit groups. Each such sum is a
+signed sum over a subset of the terminals weighted by partial products of their paths.
+The same bound covers a scaled terminal and all partial scaling outside the terminals.
+
+Put $M=\sum_i w_i(m_i+e_i)$, $E=\sum_i w_i e_i$, $C=\max_i C_i$ and
+$\eta=2^{-1074}$. With $n$ the number of literal nodes counted with shared occurrences
+expanded, $N=3n+3$ covers the scalar operations outside the terminals. Each descent
+processes a literal scale at most once per occurrence. The split can add one scale
+operation and one accumulation per emitted summand, and the objective readout adds
+the empty offsets. The sum flattening and sharing can discard work from this count.
+Expand each computed sum in terms of its terminals. A term acquires at most $N$
+relative rounding factors, including those of its folded coefficient, and each
+absolute underflow error is carried forward by a partial scale bounded by $C$
+and at most $N$ relative rounding factors. The code bounds the error by
+\[
+ E+\gamma_N M+(1+\gamma_N)N\eta C
+\]
+with outward arithmetic and an upper bound on $\gamma_N$. This argument applies to each
+prefix of the computation with $M$ replaced by $H$. The allowed operation count makes
+$\gamma_N<10^{-6}$, so even with the underflow term the bound leaves room below the
+binary64 overflow threshold. Applying the bound successively establishes the finite-range
+premise at each operation.
+
+Within a terminal, the error propagates through the literal subexpressions. A signed sum
+uses the sum of absolute operand bounds. A product uses the product of the operand
+bounds, each replaced by at least one when bounding partial products or underflow
+amplification. These bounds cover reassociation and expansion of shared operands.
+The operation count for such a subtree with $s$ expanded nodes is bounded by
+$s(D+1)$, where $D$ is the depth of the whole objective. Each node includes absolute
+underflow terms, with a nonzero constant scaled by the larger of its absolute value
+and that of its reciprocal. A division encloses the denominator away from zero and
+reserves two roundings. Library evaluations of $\exp$, the square root and power use
+the stated $8u$ allowance and an absolute underflow term. For a squared radius
+$\sum_i d_i y_i^2$ with nonnegative weights, Minkowski's inequality bounds the
+change due to errors in the $y_i$ without incurring a square-root error from those
+perturbations at a kernel centre. Unsupported operations, unbounded inputs or
+uncertified intermediate magnitudes make the route refuse.
