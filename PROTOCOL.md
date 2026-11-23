@@ -633,21 +633,20 @@ the artifact and on the server. Solver output stays on the server under
 
 [report/decisions.csv](report/decisions.csv) has one row per decision or baseline event.
 Rows are appended, never edited. A later row for the same feature replaces the earlier
-decision. A `fix` row records a measured solver correctness fix whose results are
-documented in a report chapter. It uses the same decision fields as a feature row.
+decision.
 
 | Column | Contents |
 | --- | --- |
 | `date` | date of the decision or event (YYYY-MM-DD) |
 | `solver` | `scip` or `discopt` |
-| `kind` | `feature`, `fix` or `baseline` |
-| `name` | feature or fix name, or `<solver>-baseline` |
+| `kind` | `feature` or `baseline` |
+| `name` | feature name, or `<solver>-baseline` |
 | `pr` | pull request URL; empty for baseline rows |
-| `commit` | feature or fix: the measured commit; `moved`, `frozen`: the new baseline commit |
-| `baseline` | feature or fix: the frozen baseline for the decision; `moved`: the previous baseline commit; `frozen`: empty |
+| `commit` | feature: the measured commit; `moved`, `frozen`: the new baseline commit |
+| `baseline` | feature: the baseline commit it was measured on; `moved`: the previous baseline commit; `frozen`: empty |
 | `runs` | run IDs, space separated, in chronological order |
-| `recommended` | feature or fix: what the code recommended at decision time; empty for baseline rows and for rows older than the column |
-| `outcome` | feature or fix: the agent's final decision, `on`, `off`, `not-merged`, `withdrawn` or `fail-correctness`; baseline: `moved` or `frozen` |
+| `recommended` | feature: what the code recommended at decision time; empty for baseline rows and for rows older than the column |
+| `outcome` | feature: the agent's final decision, `on`, `off`, `not-merged`, `withdrawn` or `fail-correctness`; baseline: `moved` or `frozen` |
 | `chapter` | chapter folder, relative to `report/`; empty for withdrawn features |
 | `note` | one plain sentence: the reason; when more could be learned, it includes `reconsider: <what could change it>` |
 
