@@ -654,23 +654,39 @@ stated in the feature chapters.
 Tier~3 includes concurrent solving, explicit solver backends, reoptimization,
 custom plugins, tolerance changes during a solve, repeated API solves and
 solutions submitted in original space. SCIP's solution audits assume plugins
-store points outside event callbacks. Rectangle layouts, which is on by default, stores its witness
-from inside its node-focus event handler, so on its models SCIP dispatches the
-solution event while another global event is being dispatched. SCIP's event
-filter is not reentrant: a build with assertions stops, and a release build
-runs the inner handlers. No model of the rectangle-layout affected set is one
-on which a feature with a solution audit acts. The audit and adoption stop applies to
+store points outside event callbacks. Several features raise a node bound from a
+node-focus or node-branched event handler; SCIP then dispatches a second event during that dispatch only
+if a plugin subscribes to dual-bound events, which no default plugin does.
+Changing the acceptance tolerances after a feature has registered an adoption
+check is another such use: a further solution offered before presolving then
+reaches SCIP's stop check through the shared adoption guard, and a debug build
+aborts on the upstream gap defect (\href{https://github.com/scipopt/scip/issues/309}{\#309}); a release
+build warns and refuses the solution. The audit and adoption stop applies to
 \texttt{SCIPsolve} and \texttt{SCIPpresolve}. Concurrent workers can receive a
 transformed problem without its adoption registry. In Discopt the termwise
 convexity proof uses the box tightened during propagation. An original-space
 submission outside that box falls outside the proof.
 
-Three numerical observations concern the host solvers. SCIP crashes on
-\texttt{arki0021} with the dual limit set to $-150$ on both compared builds.
-On a small Discopt example, the baseline spatial bound after denominator
-clearing is about $-1.3862944$, above the source verifier's price of about
-$-1.3912819$. The bound is valid: it equals the model's optimum, $-\ln 4$, to
-within $6\times10^{-15}$, and it is the same without denominator clearing. The
+Three observations concern the host solvers. SCIP crashed on
+\texttt{arki0021} with the dual limit set to $-150$, on the fork's main branch
+before the recognizer's stage guard. The defect is in upstream SCIP's
+stop check and is reported upstream (\href{https://github.com/scipopt/scip/issues/308}{\#308}): with
+\texttt{limits/primal} or \texttt{limits/dual} set, the check reads the primal
+or dual bound of the transformed problem, also before that problem exists.
+On the fork, nuclear root bounds called the check that early. The crash
+needed a minimization solve that enters presolve from problem creation with
+nuclear recognition switched on, as it is by default, and reaches the
+recognizer's first work charge: the recognizer skips sub-SCIPs, reoptimization
+and active pricers, and models outside its size and objective checks (1 to
+32768 original variables and constraints, objective scale one and no objective
+constant). Before presolving, the recognizer now reads only the interrupt flags
+and the time limit, so the fork no longer triggers the defect. Both limits are
+unset by default and the benchmark sets neither, so no result was affected.
+On a small Discopt example with a division, the baseline spatial bound is
+about $-1.3862944$, above the source verifier's price of about
+$-1.3912819$. The bound is valid for the model as written: it equals the
+model's optimum, $-\ln 4$, to within $6\times10^{-15}$, and it is the same at
+the reported precision with denominator clearing suppressed. The
 priced point lies 0.01 from the feasible set. The verifier accepts it only
 because it passes any row violated by at most $10^{-12}$ without a distance
 check, and the row's derivatives at the point are about $10^{-12}$. It accepts
@@ -731,6 +747,36 @@ patch as a correctness fix for the acceptance of overflowing violations.
 The suggested 600-second comparison of the affected families was skipped
 because the replays gave no evidence that the fix improved bounds and all
 four instances that finished near the limit did so in both arms.
+
+The closing SCIP fix round changes only how features run inside SCIP. Rectangle
+layouts and dual-gap budgets store solutions at the start of a node solve instead
+of inside event handlers, option zonotopes and the facility Lagrangian no longer
+stop assertion builds, and the fork's early stop checks have stage guards. Its
+60-second comparison with SCIP fork main (run 45110182534) used default options
+on all 1,609 instances. Both arms had the same four wrong results, all wrong in
+the baseline's self-comparison, and the same six errors. All 890 instances that
+both arms finished have identical node counts and LP iterations; among them are
+the 14 rectangle-layout models, which keep the same objective and bound at one
+node. Three completions changed, each within the last 5 seconds of the limit:
+the fix round lost \texttt{fo8} and \texttt{syn30m03hfsg} and gained
+\texttt{blend480}, and in each case the arm that reached the limit had processed
+fewer nodes. Among the 706 instances that reached the limit in both arms, three
+had materially stronger bounds and one a materially weaker bound, within the
+noise allowance of about four. The shifted geometric mean time ratio was 1.000
+overall and on the finished pairs. The formal fairness check has no eligible
+controls in this run, because the run records no activity information and has
+no instances outside the affected set. On the 377 identical-search instances
+whose base time is at least one second, the time ratio has median 1.000 and
+10th and 90th percentiles 0.983 and 1.015, inside the range of the baseline's
+self-comparison. The class~B rule recommends leaving the round unmerged because
+it shows no measurable performance benefit. The fixes are merged because they
+remove assertion stops and the nested solution-event dispatch, and the
+comparison found no evidence that they changed the search: the three
+completion changes occurred at the time limit, and the four bound differences
+were within the self-comparison noise allowance. The benchmark does not exercise
+the dual limit that crashed \texttt{arki0021}, nor dual-gap budgets and
+frustrated cycles, which are off by default; their evidence comes from unit
+tests and deterministic replays.
 
 Discopt's check admits the factorable lift on \texttt{batch0812\_nc},
 \texttt{batch\_nc} and \texttt{prob07}. It refuses on \texttt{ex7\_2\_4},
