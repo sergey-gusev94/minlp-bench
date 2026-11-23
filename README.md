@@ -47,6 +47,7 @@ Solver bugs found in the work are reported upstream:
 | SCIP | [#291](https://github.com/scipopt/scip/issues/291) | in `baseline`: reverse propagation recognizes odd exponents above the range of a 32-bit integer, avoiding false infeasibility |
 | SCIP | [#294](https://github.com/scipopt/scip/issues/294) | in `baseline`: equal-priority plugins retain inclusion order, including after statistics, priority changes and copying |
 | SCIP | [#303](https://github.com/scipopt/scip/issues/303) | not fixed: root c-MIR and flow cover cuts after presolve probing cut off the optimum of a constructed p_ball model on upstream `master`; the baseline solves that model correctly |
+| SCIP | [UPSTREAM-ISSUE-URL] | not fixed: with `limits/primal` or `limits/dual` set, the stop check reads bounds of the transformed problem before it exists and crashes; the fork's nuclear recognizer no longer calls it that early, and the benchmark sets neither limit |
 | SCIP | [#246](https://github.com/scipopt/scip/issues/246), [#247](https://github.com/scipopt/scip/issues/247) | none: performance only |
 | Discopt | [#1952](https://github.com/jkitchin/discopt/issues/1952)–[#1956](https://github.com/jkitchin/discopt/issues/1956), [#1958](https://github.com/jkitchin/discopt/issues/1958) | upstream [#1967](https://github.com/jkitchin/discopt/pull/1967), in `baseline` |
 | Discopt | [#1964](https://github.com/jkitchin/discopt/issues/1964)–[#1966](https://github.com/jkitchin/discopt/issues/1966) | upstream [#1971](https://github.com/jkitchin/discopt/pull/1971), in `baseline` |
