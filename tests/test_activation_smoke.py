@@ -206,6 +206,24 @@ def test_preemption_objective_comes_from_latest_decision(tmp_path, monkeypatch):
         smoke.discopt_preemptions(ledger, cases(ledger, 'discopt'))
 
 
+def test_preemption_objective_falls_back_to_the_preemptor_runs(tmp_path, monkeypatch):
+    # The cone route never finished its witness; the exact search that pre-empts it did.
+    ledger = ('solver,kind,name,outcome,runs\n'
+              'discopt,feature,allocation-projection,on,cone\n'
+              'discopt,feature,allocation-exact,on,exact\n')
+    for name, run, marker, status in [('allocation-projection', 'cone', 'allocationprojection', 'feasible'),
+                                      ('allocation-exact', 'exact', 'allocationexact', 'optimal')]:
+        path = tmp_path / f'report/data/discopt-{name}' / run
+        path.mkdir(parents=True)
+        (path / 'run.json').write_text(json.dumps({'feature': marker}))
+        (path / 'instances.csv').write_text('instance,cand_status,cand_feat_acted,cand_objective\n'
+                                            f'squfl010-080persp,{status},1,509.7\n')
+    monkeypatch.setattr(smoke, 'ROOT', tmp_path)
+    exception = smoke.discopt_preemptions(ledger, cases(ledger, 'discopt'))['allocation-projection']
+    assert exception['expected_objective'] == 509.7
+    assert exception['marker'] == 'allocationexact'
+
+
 @pytest.mark.parametrize('marker,status,objective,rc,passed', [
     ('dual-gap-budgets', 'optimal', -481.2, 0, True),
     ('dual-gap-budgets', 'optimal', -481.2000001, 0, True),

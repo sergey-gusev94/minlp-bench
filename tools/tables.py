@@ -224,16 +224,22 @@ def affected_of(row, sets_dir, runs_found=(), declared=None):
     return sorted({n for run in runs_found for n in ((run.get("affected") or {}).get("instances") or ())})
 
 
+def legacy_features(declared):
+    """The names a solver's declaration in meta.json gives as legacy_feature, one name or a list, as a set."""
+    value = declared.get("legacy_feature") or ()
+    return {value} if isinstance(value, str) else set(value)
+
+
 def affected_on(report_dir, ledger_text, metas, runs, sets_dir, until=None):
     """{solver: the union of the affected lists of the features that the latest ledger decisions turn on in the
     solver}, each list as `affected_of` finds it. With `until`, an ISO date, only decisions dated on or before it
     count, so that a run sees the features that were on when it started. Unlike `current_rows`, which shows one
-    decision per topic, this keeps a topic's legacy_feature while it is on. The topic's declared list belongs to its
-    newer feature, so the legacy feature's list is the one named after it."""
+    decision per topic, this keeps a topic's legacy features while they are on. The topic's declared list belongs to
+    its newer feature, so a legacy feature's list is the one named after it."""
     on = {solver: set() for solver in SOLVERS}
     for row in latest_decisions(ledger_text, ("on",), until):
         declared = metas.get(topic_of(row, report_dir), {}).get("solvers", {}).get(row["solver"], {})
-        listed = None if row["name"] == declared.get("legacy_feature") else declared.get("affected")
+        listed = None if row["name"] in legacy_features(declared) else declared.get("affected")
         on[row["solver"]] |= set(affected_of(row, sets_dir, [run for _, run, _ in current_runs(row, runs).values()], listed))
     return on
 
@@ -1054,9 +1060,10 @@ def current_rows(report_dir, ledger_text, metas):
         if (topic, row["solver"]) in found:
             declared = metas.get(topic, {}).get("solvers", {}).get(row["solver"], {})
             names = {found[topic, row["solver"]]["name"], row["name"]}
-            # An explicitly declared extension supersedes its inherited route
-            # in the chapter tables; both decisions stay in the ledger/history.
-            if declared.get("legacy_feature") and names == {declared.get("feature"), declared["legacy_feature"]}:
+            # An explicitly declared extension supersedes its inherited routes
+            # in the chapter tables; all decisions stay in the ledger/history.
+            legacy = legacy_features(declared)
+            if legacy and names <= {declared.get("feature"), *legacy}:
                 if row["name"] == declared["feature"]:
                     found[topic, row["solver"]] = row
                 continue

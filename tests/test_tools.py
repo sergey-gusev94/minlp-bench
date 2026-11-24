@@ -746,6 +746,27 @@ class TableDecisionTest(unittest.TestCase):
         self.assertEqual((generated / "summary-scip.tex").read_text().count("boolean-exact"), 1)
         self.assertIn(" 6 ", (generated / "boolean-exact-scip-history.tex").read_text())
 
+    def test_an_extension_of_two_legacy_routes_replaces_both_in_the_chapter_tables(self):
+        self.meta("G", topic="allocation")
+        meta = self.report / "topics/allocation/meta.json"
+        declaration = json.loads(meta.read_text())
+        declaration["solvers"]["scip"].update(feature="newest", legacy_feature=["oldest", "older"])
+        meta.write_text(json.dumps(declaration))
+        for name in ("oldest", "older", "newest"):
+            (self.lists / f"scip-{name}.txt").write_text(f"{name}-model\n")
+        self.ledger(self.row("6", "on", "oldest", "topics/allocation"), self.row("7", "off", "older", "topics/allocation"),
+                    self.row("8", "on", "newest", "topics/allocation"))
+        for run, name in (("6", "oldest"), ("7", "older"), ("8", "newest")):
+            self.write_run(run, 60, [row(f"{name}-model")], name=f"scip-{name}")
+        tables.generate(self.report, self.lists)
+        generated = self.report / "generated"
+        affected = (generated / "allocation-scip-affected.tex").read_text()
+        self.assertIn("newest-model", affected)
+        self.assertNotIn("older-model", affected)
+        self.assertEqual((generated / "summary-scip.tex").read_text().count("allocation"), 1)
+        history = (generated / "allocation-scip-history.tex").read_text()
+        self.assertTrue(all(f" {run} " in history for run in "678"), history)
+
     def test_the_summary_names_the_current_run_and_not_a_later_control(self):
         self.ledger(self.row("6 9"))
         self.write_run("6", 60, [row("a")])

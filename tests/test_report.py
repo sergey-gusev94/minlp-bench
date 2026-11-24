@@ -457,7 +457,7 @@ class CurrentReportTest(unittest.TestCase):
                 continue  # older not-merged rows have no chapter
             with self.subTest(topic=topic, solver=solver):
                 declared = self.metas.get(topic, {}).get("solvers", {}).get(solver, {})
-                if row["name"] == declared.get("legacy_feature"):
+                if row["name"] in tables.legacy_features(declared):
                     # Explicit extensions display the new decision and retain
                     # the inherited route's separate decision in history.
                     self.assertEqual(self.current[topic, solver]["name"], declared["feature"])
