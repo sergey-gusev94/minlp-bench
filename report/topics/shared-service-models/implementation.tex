@@ -12,13 +12,11 @@ the 26 \texttt{sssd} models and no other model, and these 26 form the affected s
 solvers. Both solvers share a cooperative deadline of 2~s for recognition and proof, capped by the
 remaining time limit, and the same work limits: 100\,000 expression visits and 200\,000
 operations for recognition, two million units each for setup and for search nodes, at most 128
-proposal rounds, at most 100\,000 retained patterns within a fixed storage envelope, and at most
-1024 items. Native calls and cleanup can overrun the
-deadline. After 128 proposal rounds, both continue to certification with the current prices. In
-SCIP every other exhausted limit refuses. In Discopt an interrupted pricing search still yields a
-paid bound, but the step adds its row only if every station is priced and the row is built before
-the deadline; every other exhausted limit refuses. Appendix~\ref{app:shared-service-models} has the
-full gates and the allowance derivations.
+proposal rounds, and at most 100\,000 retained patterns within a fixed storage envelope; SCIP
+accepts at most 1024 items and Discopt at most 128. Native calls and cleanup can overrun the
+deadline. After 128 proposal rounds, both continue to certification with the current prices.
+Every other exhausted limit refuses, and a refusal publishes nothing.
+Appendix~\ref{app:shared-service-models} has the full gates.
 
 \paragraph{SCIP.} A relaxator reads the original model when the solve is initialized, before
 presolve, and runs once at the root node before the first LP. It first builds a feasible choice
@@ -56,29 +54,29 @@ six plain models that both arms solve and the method closes, the baseline's repo
 0.004 to 0.121 below it, because SCIP accepts small violations. Sub-SCIPs and later nodes do not
 run the relaxator.
 
-\paragraph{Discopt.} The measured implementation is a preparation step in Discopt's dispatcher
-of solve features, which runs before the ordinary solve and before the existing shared-service
-perspective step. It acts only on the outermost solve with a finite positive time limit and with
-incumbent verification on, and not when the caller supplies a solver choice, callbacks, lazy
-constraints, streaming or debug mode. It builds the same greedy choice, checks its point with Discopt's verifier of
-the original model, and derives from $U$, the larger of the exact and the verified objective of that point plus one, a
-finite box for the service values
-of every point below it, and the allowances of the rows on that box, within 20\,000 expression
-visits (Appendix~\ref{app:shared-service-models}). It computes item prices with
-the same restricted master, solved by the HiGHS dual simplex through SciPy, and the paid bound
-of Section~\ref{sec:shared-service-models-method} by an exact-integer pricing search over the
-convex minorant of the relaxed service law, with 49 supports per mode. An interrupted pricing search
-returns the minimum of its checked leaves and open frontier bounds, which is still a paid
-bound, but the step must still price every station and build the row before its deadline;
-otherwise it adds nothing. The allowances cover both of Discopt's row checks, the ordinary
-absolute check during the search and the final scaled verifier. The bound subtracts the
-evaluation error of the objective, and the minimum of the bound with $U$ is reduced by this
-error again when it becomes the side of an affine row. The step appends one row, the objective scaled by an exact power of two at least the paid
-bound, with the side moved down by the evaluation error of the row and its conversion to binary64.
-Every route of the ordinary solve then sees this floor; the original objective and its checks are
-unchanged. The step submits no incumbent, substitutes no integer value and never claims an
-optimum. In the numerical screen of Appendix~\ref{app:shared-service-models}, the cheapest competitor of
-the exact winner is not separated from it under Discopt's allowances on any of the 26 models, and
-the paid relative gaps of that screen are $9.3\times10^{-4}$ to $1.3\times10^{-3}$, above Discopt's
-requested gap of $10^{-4}$, so the floor cannot end a solve by itself. A refusal returns the model unchanged; a refusal at the deadline
-adds up to 2~s before the ordinary solve.
+\paragraph{Discopt.} The proof is a step of Discopt's outermost solve, run before any step that
+changes the model; only the low-dimension engine and the wrappers of the chordal Shor bound and
+the facility Lagrangian come earlier. It acts only on a
+call with the default solver route and the options it honours (time limit, gap tolerances,
+threads, deterministic mode and node limit), with values that the ordinary route accepts. Any
+explicit start point defers to the ordinary route, and so does a recentred copy of the model.
+The proof follows the SCIP relaxator: the same greedy start, a restricted master solved by the
+HiGHS dual simplex through SciPy, floating proposals that stop when the pool stops growing or
+after three quarters of the node limit, and then the exact pricing, threshold and cover searches
+in exact integer and rational arithmetic, with the same 24 tangent supports per mode. The search
+loops run in native Rust code. In deterministic mode the step drops the 2-second wall deadline
+and keeps the work limits; each native call is then still capped at 10~s of wall time, which the
+work limits reach first on the benchmark models.
+
+The rational witness is checked exactly against every stored row, bound and integrality
+condition, and its objective against the proved optimum $v^*$. Before publication the step also
+evaluates the objective exactly at the binary64 rounding of the witness, the point Discopt
+stores, and refuses unless it lies within $\epsilon_{\mathrm{obj}}=\min\{\text{absolute gap
+tolerance},10^{-9}\}$ of $v^*$, because Discopt's binary64 sums can round such a difference away.
+It then publishes through Discopt's shared exact-optimum check
+(Section~\ref{sec:numerical-safety-publication}): the stored point must pass Discopt's check of
+the original model with an objective at most $\epsilon_{\mathrm{obj}}$ above the binary64 lower
+enclosure of $v^*$, the point of the model's previous solve must not price more than $\epsilon_{\mathrm{obj}}$ below
+it, and the gap must close. The solve then ends as optimal with no search nodes. A refusal leaves the model and
+the options unchanged and deducts the time of the attempt from the time limit of the ordinary
+solve; it adds no row and no bound.

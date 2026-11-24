@@ -99,7 +99,9 @@ DISCOPT_WITNESSES = {
     "pump-floors": ("waterno2_01", "pumpfloors"),
     "rectangle-layouts": ("slay05h", "rectanglelayouts"),
     "reflection-rescue": ("autocorr_bern25-19", "reflection-rescue"),
-    "shared-service-perspective": ("sssd08-04", "shared-service-perspective"),
+    # The station proof finishes sssd08-04 first; it refuses sssd25-04 on its node budget.
+    "shared-service-models": ("sssd12-05persp", "shared-service-models"),
+    "shared-service-perspective": ("sssd25-04", "shared-service-perspective"),
     "termwise-convexity": ("arki0019", "termwiseconvexity"),
     "trim-loss-cells": ("tln2", "trim-loss-cells"),
 }
