@@ -141,9 +141,11 @@ section. The run's artifact holds the full data:
 - `instances.csv`: one row per requested instance with both arms' class, status, time,
   objective, bound, final gap, nodes, LP iterations, root bound, primal-dual integral
   and the activity of the run's feature;
-- `results.jsonl`: every solve record, the raw data;
+- `results.jsonl`: every solve record, the raw data. A plugin's last
+  `[<name>] refused: <reason>` line is kept under `refusals`, for diagnosis only;
 - `report.md`, `summary.json`;
-- `run.json`: settings, commits, the requested instances and the affected list.
+- `run.json`: settings, commits, the requested instances, the affected list and the
+  package files of the resolved conda environment (`deps`).
 
 Copy the data with `tools/collect.py <run-id> <solver>-<feature>`; artifacts expire. The
 server also keeps every solver's full output under

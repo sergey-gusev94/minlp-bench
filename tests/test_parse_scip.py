@@ -2,7 +2,7 @@ import re
 import unittest
 from pathlib import Path
 
-from bench import classify, parse_features, parse_scip
+from bench import REFUSAL_CHARS, classify, parse_features, parse_refusals, parse_scip
 
 DATA = Path(__file__).parent / "data"
 # MINLPLib reference values; both instances maximize.
@@ -220,3 +220,20 @@ class FeatureMarkerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefusalLineTest(unittest.TestCase):
+    # Captured from a local chordalshor run on powerflow0057p.
+    LINE = "[chordalshor] refused: no positive accepted-point infeasibility margin"
+
+    def test_the_last_reason_per_name_is_kept(self):
+        text = f"[chordalshor] refused: budget\n{self.LINE}\n[other] refused: no model\r\n"
+        self.assertEqual(parse_refusals(text), {
+            "chordalshor": "no positive accepted-point infeasibility margin", "other": "no model"})
+
+    def test_a_cut_final_line_is_ignored(self):
+        self.assertEqual(parse_refusals("output\n" + self.LINE), {})
+
+    def test_a_long_reason_is_cut(self):
+        reason = parse_refusals(f"[gate] refused: {'x' * 500}\n")["gate"]
+        self.assertEqual(reason, "x" * REFUSAL_CHARS)

@@ -90,6 +90,9 @@ LOAD_INTERVAL = 30.0  # seconds between samples of the server load during a run
 SCIP_NAME_WIDTH = 17  # SCIP's statistics tables cut plugin names to this width
 FEATURE_LINE = re.compile(r"^\[feature\] name=(\S+) applicable=([01]) acted=([01]) "
                           r"seconds=((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)[ \t]*\r?$", re.M)
+# A plugin's reason for not acting, kept for diagnosis only.
+REFUSAL_LINE = re.compile(r"^\[(\S+)\] refused: (.*)$", re.M)
+REFUSAL_CHARS = 200
 
 
 # ---------------------------------------------------------------- data
@@ -168,18 +171,28 @@ def resolve(solver, ref):
     return git("-C", str(mirror(solver)), "rev-parse", "--verify", f"{ref}^{{commit}}")
 
 
+def lock_packages(solver):
+    """The package lines of the resolved conda environment of `solver`, as bytes with their newlines."""
+    lock = DISCOPT_DEPS_LOCK if solver == "discopt" else DEPS_LOCK
+    if not lock.exists():
+        sys.exit(f"{lock} is missing; run env/setup.sh (the Setup workflow)")
+    # Only the package lines: the header names the conda version.
+    return [line for line in lock.read_bytes().splitlines(keepends=True) if not line.startswith((b"#", b"@"))]
+
+
 def recipe(solver):
     """Short hash of the build recipe of `solver`."""
     h = hashlib.sha256(f"{SOPLEX_REF} {PAPILO_REF}".encode() if solver == "scip" else b"")
     for f in RECIPES[solver]:
         h.update(f.encode() + b"\0" + (ROOT / f).read_bytes())
-    lock = DISCOPT_DEPS_LOCK if solver == "discopt" else DEPS_LOCK
-    if not lock.exists():
-        sys.exit(f"{lock} is missing; run env/setup.sh (the Setup workflow)")
-    # Only the package lines: the header names the conda version.
-    h.update(b"".join(line for line in lock.read_bytes().splitlines(keepends=True)
-                      if not line.startswith((b"#", b"@"))))
+    h.update(b"".join(lock_packages(solver)))
     return h.hexdigest()[:12]
+
+
+def deps(solver):
+    """The package file names hashed into the recipe, so that a change of the environment can be read."""
+    return [line.decode().strip().rpartition("/")[2].partition("#")[0]
+            for line in lock_packages(solver) if line.strip()]
 
 
 def build(solver, sha):
@@ -264,6 +277,9 @@ def solve(task, run):
     else:
         rec.update(parse_scip(text))
     rec["features"] = parse_features(text)
+    refusals = parse_refusals(text)
+    if refusals:
+        rec["refusals"] = refusals
     rec["wrong_result"] = any(f.get("below_bound_incumbents", 0) > 0 for f in rec["features"].values())
     if rec["status"] is None or rec["status"] == "error":
         rec["output_tail"] = text[-3000:]
@@ -289,6 +305,16 @@ def parse_features(text):
             f = features.setdefault("onehotfloor", {"applicable": 0, "acted": 0, "seconds": 0.0})
             f["below_bound_incumbents"] = max(f.get("below_bound_incumbents", 0), int(count))
     return features
+
+
+def parse_refusals(text):
+    """The last `[<name>] refused: <reason>` line per name, the reason cut to REFUSAL_CHARS.
+
+    Reporting only: no measured value depends on it. As in parse_features, the text after
+    the last newline is skipped.
+    """
+    return {name: reason.rstrip("\r")[:REFUSAL_CHARS]
+            for name, reason in REFUSAL_LINE.findall(text.rpartition("\n")[0])}
 
 
 def scip_table(text, title):
@@ -451,7 +477,7 @@ def run_bench(a):
         "feature": a.feature, "affected": {"name": a.affected, "instances": affected} if a.affected else None,
         "arms": {arm: {"ref": ref, "sha": shas[arm], "opts": opts[arm]}
                  for arm, ref in (("base", a.base), ("cand", a.cand))},
-        "recipe": recipe(a.solver),
+        "recipe": recipe(a.solver), "deps": deps(a.solver),
         "scip_deps": str(HOME / "conda/scip-deps"), "host": socket.gethostname(),
         "platform": platform.platform(), "bench_commit": git("-C", str(ROOT), "rev-parse", "HEAD"),
         "started": datetime.datetime.now().isoformat(),
