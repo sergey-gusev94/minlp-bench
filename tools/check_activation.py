@@ -46,6 +46,7 @@ WITNESSES = {
     "log-space-monomials": ("cvxnonsep_nsig20", "logspace"),
     "location-allocation": ("sfacloc2_4_80", "location-allocation"),
     "low-dimension-engine": ("kriging_peaks-red010", "low-dimension-engine"),
+    "mixfix": ("blend718", "mixfix"),
     "neighborhood-tours": ("tspn10", "neighborhoodtours"),
     "nuclear-root-bounds": ("nuclearva", "nuclear"),
     "onehot-rlt": ("color_lab3_3x0", "onehot-rlt"),

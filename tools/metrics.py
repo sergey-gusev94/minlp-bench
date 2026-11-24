@@ -118,15 +118,16 @@ def read_rows(text):
     return list(csv.DictReader(io.StringIO(text)))
 
 
-def latest_decisions(ledger_text, outcomes):
+def latest_decisions(ledger_text, outcomes, until=None):
     """The latest ledger row per (solver, feature), kept if its outcome is in `outcomes`.
 
     A later row replaces the earlier decision whatever it says, so a feature whose latest
-    row is, for example, not-merged has no current decision.
+    row is, for example, not-merged has no current decision. With `until`, an ISO date, only
+    rows dated on or before it count.
     """
     latest = {}
     for row in csv.DictReader(io.StringIO(ledger_text)):
-        if row["kind"] == "feature":
+        if row["kind"] == "feature" and (until is None or row["date"] <= until):
             latest[row["solver"], row["name"]] = row
     return [row for row in latest.values() if row["outcome"] in outcomes]
 
