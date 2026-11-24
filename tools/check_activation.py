@@ -72,6 +72,7 @@ DISCOPT_WITNESSES = {
     "low-dimension-engine": ("kriging_peaks-red010", "low-dimension-engine"),
     "exclusive-region-points": ("p_ball_10b_5p_2d_h", "exclusive-region-points"),
     "allocation-projection": ("squfl010-080persp", "allocationprojection"),
+    "allocation-exact": ("squfl010-025", "allocationexact"),
     "binary-aliases": ("toroidal2g20_5555", "binary-aliases"),
     "boolean-exact": ("autocorr_bern20-03", "boolean-exact"),
     "boolean-levels": ("sporttournament18", "boolean-levels"),
@@ -104,8 +105,14 @@ DISCOPT_WITNESSES = {
 }
 
 # Exceptions remain checked solves, never skipped features. The expected
-# objective comes from the feature's latest decision runs, not a second table.
+# objective comes from the feature's latest decision runs, or from the
+# pre-emptor's when the feature never finished the witness, not a second table.
 DISCOPT_PREEMPTIONS = {
+    "allocation-projection": {
+        "by": "allocation-exact",
+        "date": "2026-11-24",
+        "reason": "Solves all 14 perspective models of the cone route's affected set first, with the proved optimum.",
+    },
     "integer-quadratic": {
         "by": "dual-gap-budgets",
         "date": "2026-11-14",
@@ -124,6 +131,22 @@ def cases(ledger, solver="scip"):
     return [(name, *witnesses[name]) for name in names]
 
 
+def recorded_objectives(decision, instance, marker):
+    """The objectives of the decision's runs of this marker where the feature acted and finished the instance."""
+    objectives = []
+    for run in decision["runs"].split():
+        path = ROOT / "report/data" / f"discopt-{decision['name']}" / run / "instances.csv"
+        if not path.is_file() or json.loads(path.with_name("run.json").read_text()).get("feature") != marker:
+            continue
+        with path.open() as stream:
+            for row in csv.DictReader(stream):
+                objective = fnum(row.get("cand_objective"))
+                if (row["instance"] == instance and row.get("cand_status") == "optimal"
+                        and fnum(row.get("cand_feat_acted")) == 1 and objective is not None):
+                    objectives.append(objective)
+    return objectives
+
+
 def discopt_preemptions(ledger, selected):
     decisions = {r["name"]: r for r in latest_decisions(ledger, ("on",)) if r["solver"] == "discopt"}
     exceptions = {}
@@ -134,17 +157,8 @@ def discopt_preemptions(ledger, selected):
         other = exception["by"]
         if other == name or other not in decisions:
             raise ValueError(f"{name}: pre-emption requires another current on feature: {other}")
-        objectives = []
-        for run in decisions[name]["runs"].split():
-            path = ROOT / "report/data" / f"discopt-{name}" / run / "instances.csv"
-            if not path.is_file() or json.loads(path.with_name("run.json").read_text()).get("feature") != marker:
-                continue
-            with path.open() as stream:
-                for row in csv.DictReader(stream):
-                    objective = fnum(row.get("cand_objective"))
-                    if (row["instance"] == instance and row.get("cand_status") == "optimal"
-                            and fnum(row.get("cand_feat_acted")) == 1 and objective is not None):
-                        objectives.append(objective)
+        objectives = (recorded_objectives(decisions[name], instance, marker)
+                      or recorded_objectives(decisions[other], instance, DISCOPT_WITNESSES[other][1]))
         if not objectives or any(abs(v - objectives[0]) > tol(objectives[0]) for v in objectives):
             raise ValueError(f"{name}: missing or inconsistent recorded objective for {instance}")
         exceptions[name] = dict(exception, marker=DISCOPT_WITNESSES[other][1],
