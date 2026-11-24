@@ -2,8 +2,8 @@ Both solvers run the same certificate before their ordinary solve: they recogniz
 structures of Section~\ref{sec:onehot-transport-floor-method} on the original model, compute
 the bounds in exact arithmetic, and on a directed acyclic graph run the path search of
 Theorem~\ref{onehot-transport-floor:path-v2}. They differ in what they publish. SCIP
-publishes only a completed path search, as a proved optimum. Discopt also publishes the
-grid bound and the root bound of an interrupted search as dual bounds.
+publishes a completed path search as a proved optimum and the grid bound as a paid dual
+bound. Discopt also publishes the root bound of an interrupted search as a dual bound.
 
 \paragraph{Recognition.} The model minimizes the quadratic
 \eqref{onehot-transport-floor:objective-v2} with integer coefficients, and every variable is
@@ -48,11 +48,39 @@ $z$. Every row must be a checked, global and unmodifiable linear constraint, and
 \eqref{onehot-transport-floor:round-v2} is SCIP's relative allowance, including the noise
 rule of \texttt{checkrelmaxabs} when it is on.
 
-SCIP refuses every grid immediately after recognition, before reading the objective, and
-publishes nothing from an interrupted path search. A grid bound or a root bound would be a
-paid bound with allowances for the rows of the original model, and it would be used during a
-continuing search of the presolved model, whose accepted points these allowances do not
-cover (Section~\ref{sec:numerical-safety-guard}, model space). A completed path search is
+On a grid, SCIP computes the paid bound $\lceil L\rceil-E$ in the first presolving
+round and installs it at the root of the presolved search. The allowance $E$
+(Appendix~\ref{app:onehot-transport-floor}) covers the points that pass SCIP's checks of the
+original model, so the bound is in use only together with the common adoption check of
+Section~\ref{sec:numerical-safety-guard}: SCIP then stores a solution only if it passes the
+original checks under the tolerances that the bound paid for. In the premise test
+\eqref{onehot-transport-floor:round-v2} for grids, $\iota=\epsilon(1+2u)+2u$ with
+$u=2^{-53}$ and the feasibility tolerance $\epsilon$, because SCIP's integrality test accepts
+binary64 values whose distance to an integer exceeds $\epsilon$ by a rounding error, for
+example $0.999999$ at $\epsilon=10^{-6}$. A grid row whose activity can reach
+\texttt{numerics/infinity} is refused, because SCIP clips activities at that value before
+it checks a row. Immediately before installation, the feature checks that the feasibility
+tolerance, the relative row check and \texttt{numerics/infinity} are as paid for, that every
+stored solution passes the adoption check, and, with SCIP's shared paid-bound guard
+(Section~\ref{sec:numerical-safety-shared}), that none lies below the bound. It requires
+objective scale one and offset zero in the original and the transformed problem, because SCIP
+reports bounds through a round-to-nearest conversion that only the identity map leaves
+exact. While the bound is in use, SCIP makes no restart and does not carry the bound into a
+later solve, and the feature compares every newly stored solution with the bound; a
+solution below it stops the solve with an error. The adoption check stays registered until
+SCIP frees the transformed problem. Sub-SCIPs publish no grid bound, and SCIP publishes
+nothing from an interrupted path search.
+
+The bound relies on one premise of the baseline. On these models SCIP finds that the
+transformed objective is always integral, and it then prunes every node whose bound is
+within 1 of the incumbent, so a paid bound within 1 of an incumbent ends the solve as
+optimal. The rule is SCIP's own and applies to its own bounds in the same way; at the end
+of the decision runs the installed bounds lie at least 932 below the incumbents. The objective
+that SCIP reports for a stored solution is a binary64 value computed from the stored point
+and can differ from the carrier value by rounding; the guard and the audit compare the
+bound with the values that SCIP reports.
+
+A completed path search is
 published under the exact-optimum exception of Section~\ref{sec:numerical-safety-publication}.
 The absolute values of all terms of the objective row plus the absolute optimum must
 sum to less than $2^{53}$, so that the binary64 evaluation at the path is exact, and the

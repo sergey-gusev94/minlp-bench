@@ -52,6 +52,8 @@ WITNESSES = {
     "nuclear-root-bounds": ("nuclearva", "nuclear"),
     "onehot-rlt": ("color_lab3_3x0", "onehot-rlt"),
     "onehot-transport-floor": ("qspp_0_10_0_1_10_1", "onehotfloor"),
+    # The grid bound is the only route that acts on qap.
+    "onehot-transport-floor-gridbound": ("qap", "onehotfloor"),
     "option-zonotopes": ("rsyn0805m", "option-zonotopes"),
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
     "pedigree-deep": ("pedigree_sim400", "pedigreedeep"),
