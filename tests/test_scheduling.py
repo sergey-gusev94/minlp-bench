@@ -34,6 +34,31 @@ class LaunchTest(unittest.TestCase):
         self.assertLess(cmd.index("optimize"), cmd.index("display statistics"))
         self.assertLess(cmd.index("display statistics"), cmd.index("quit"))
 
+    def test_refusal_lines_add_a_refusals_key_and_change_nothing_else(self):
+        data = Path(__file__).parent / "data"
+        markers = (data / "termwise_scip_markers.txt").read_text()
+        statistics = (data / "scip_statistics_tspn05.txt").read_text()
+        log = markers + statistics
+        refused = markers + "[chordalshor] refused: no positive accepted-point infeasibility margin\n" + statistics
+
+        def record(text):
+            with tempfile.TemporaryDirectory() as d:
+                run = {"solver": "scip", "time_limit": 60, "memory_mb": 16000, "dir": d, "scip_deps": "/deps",
+                       "arms": {"cand": {"build": "/build", "opts": {}}}}
+                with mock.patch.object(bench.subprocess, "Popen") as popen:
+                    popen.side_effect = lambda *args, **kw: kw["stdout"].write(text) and popen.return_value
+                    popen.return_value.wait.return_value = 0
+                    rec = bench.solve({"name": "case", "arm": "cand"}, run)
+            del rec["wall"]
+            return rec
+
+        plain, with_refusal = record(log), record(refused)
+        self.assertNotIn("refusals", plain)
+        self.assertEqual(with_refusal.pop("refusals"),
+                         {"chordalshor": "no positive accepted-point infeasibility margin"})
+        self.assertEqual(with_refusal, plain)
+        self.assertEqual((plain["status"], set(plain["features"])), ("time_limit", {"termwiseconvexity"}))
+
     def test_discopt_command_environment_and_hard_limit_are_unchanged(self):
         with tempfile.TemporaryDirectory() as d:
             options = {"DISCOPT_TEST_OPTION": "1"}
@@ -48,6 +73,21 @@ class LaunchTest(unittest.TestCase):
                 str(bench.DATA / "nl/case.nl"), "12.5", str(work / "result.json")])
             self.assertEqual(popen.call_args.kwargs["env"], bench.clean_env(options))
             popen.return_value.wait.assert_called_once_with(timeout=48.75)
+
+
+class DepsTest(unittest.TestCase):
+    def test_deps_names_the_package_lines_the_recipe_hashes(self):
+        with tempfile.TemporaryDirectory() as d:
+            lock = Path(d) / "scip-deps.lock"
+            lock.write_text("# platform: linux-64\n@EXPLICIT\n"
+                            "https://conda.anaconda.org/conda-forge/linux-64/libblas-3.9.0-20_linux64_blis.conda#0a1b\n"
+                            "https://conda.anaconda.org/conda-forge/linux-64/mumps-seq-5.8.2-h1.conda#2c3d\n")
+            with mock.patch.object(bench, "DEPS_LOCK", lock):
+                self.assertEqual(bench.deps("scip"),
+                                 ["libblas-3.9.0-20_linux64_blis.conda", "mumps-seq-5.8.2-h1.conda"])
+                first = bench.recipe("scip")
+                lock.write_text(lock.read_text().replace("5.8.2", "5.8.1"))
+                self.assertNotEqual(bench.recipe("scip"), first)
 
 
 class SetNameTest(unittest.TestCase):
@@ -78,6 +118,7 @@ class SideBySideRunTest(unittest.TestCase):
             "load_set": mock.Mock(side_effect=lists.__getitem__),
             "resolve": mock.Mock(return_value="a" * 40),
             "recipe": mock.Mock(return_value="recipe-1"),
+            "deps": mock.Mock(return_value=["libblas-3.9.0-20_linux64_blis.conda"]),
             "build": mock.Mock(return_value=Path("/build")),
             "git": mock.Mock(return_value="harness-commit"),
             "solve": mock.Mock(side_effect=lambda task, run: {**task, "wall": 0.0, "status": "optimal"}),
@@ -117,6 +158,9 @@ class SideBySideRunTest(unittest.TestCase):
         run, _ = self.run_harness(self.home / "a", affected="scip-x", feature="gate")
         self.assertEqual(run["affected"], {"name": "scip-x", "instances": ["case"]})
         self.assertEqual(run["feature"], "gate")
+
+    def test_the_package_files_are_recorded(self):
+        self.assertEqual(self.run_harness(self.home / "a")[0]["deps"], ["libblas-3.9.0-20_linux64_blis.conda"])
 
     def test_an_affected_instance_without_a_model_stops_before_any_build(self):
         with self.assertRaisesRegex(SystemExit, "absent"):
