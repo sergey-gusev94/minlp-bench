@@ -224,13 +224,14 @@ def affected_of(row, sets_dir, runs_found=(), declared=None):
     return sorted({n for run in runs_found for n in ((run.get("affected") or {}).get("instances") or ())})
 
 
-def affected_on(report_dir, ledger_text, metas, runs, sets_dir):
+def affected_on(report_dir, ledger_text, metas, runs, sets_dir, until=None):
     """{solver: the union of the affected lists of the features that the latest ledger decisions turn on in the
-    solver}, each list as `affected_of` finds it. Unlike `current_rows`, which shows one decision per topic, this keeps
-    a topic's legacy_feature while it is on. The topic's declared list belongs to its newer feature, so the legacy
-    feature's list is the one named after it."""
+    solver}, each list as `affected_of` finds it. With `until`, an ISO date, only decisions dated on or before it
+    count, so that a run sees the features that were on when it started. Unlike `current_rows`, which shows one
+    decision per topic, this keeps a topic's legacy_feature while it is on. The topic's declared list belongs to its
+    newer feature, so the legacy feature's list is the one named after it."""
     on = {solver: set() for solver in SOLVERS}
-    for row in latest_decisions(ledger_text, ("on",)):
+    for row in latest_decisions(ledger_text, ("on",), until):
         declared = metas.get(topic_of(row, report_dir), {}).get("solvers", {}).get(row["solver"], {})
         listed = None if row["name"] == declared.get("legacy_feature") else declared.get("affected")
         on[row["solver"]] |= set(affected_of(row, sets_dir, [run for _, run, _ in current_runs(row, runs).values()], listed))
@@ -1150,7 +1151,9 @@ def generate(report_dir, sets_dir):
     parts = chapter_order(metas, outcomes, read_order(report_dir / "topics" / "legacy-order.txt"))
     (out / "topics.tex").write_text(chapter_list(parts))
     (out / "summary-topics.tex").write_text(topic_summary(parts, metas, outcomes))
-    affected = affected_on(report_dir, ledger_text, metas, runs, sets_dir)
+    # Each final run counts the features that were on by the decisions recorded up to the day it started.
+    affected = {s: affected_on(report_dir, ledger_text, metas, runs, sets_dir, run["started"][:10])[s]
+                for s, _, run, _ in final_runs(runs)}
     final_table, final_counts = final_comparison(report_dir, runs, affected)
     (out / "final-comparison.tex").write_text(final_table)
     plots.final_figures(out, [(SOLVER_NAMES[s], float(run["time_limit"]), rows, affected[s])

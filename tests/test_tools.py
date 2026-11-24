@@ -1067,9 +1067,13 @@ class AffectedListTest(unittest.TestCase):
             runs = {("scip-v", "9"): ({"time_limit": 60, "arms": {"base": {"sha": "b" * 40}, "cand": {"sha": "c" * 40}},
                                        "affected": {"instances": ["h"]}}, [{"instance": "h"}])}
             ledger = ("date,solver,kind,name,pr,commit,baseline,runs,recommended,outcome,chapter,note\n"
-                      + "".join(f"d,{solver},feature,{name},,c,b,{'9' if name == 'v' else ''},,{outcome},{chapter},\n" for solver, name, outcome, chapter in (
+                      + "".join(f"2026-11-23,{solver},feature,{name},,c,b,{'9' if name == 'v' else ''},,{outcome},{chapter},\n" for solver, name, outcome, chapter in (
                           ("scip", "x", "on", ""), ("scip", "y", "on", ""), ("scip", "v", "on", ""), ("scip", "old", "on", "topics/t"),
                           ("scip", "new", "on", "topics/t"), ("scip", "w", "off", ""), ("scip", "x", "off", ""),
                           ("discopt", "y", "not-merged", ""))))
             self.assertEqual(tables.affected_on(report, ledger, metas, runs, sets), {"scip": {"b", "c", "d", "h"},
                                                                                    "discopt": set()})
+            # w is turned on the next day: a run that started before that does not count its list.
+            ledger += "2026-11-24,scip,feature,w,,c,b,,,on,,\n"
+            self.assertEqual(tables.affected_on(report, ledger, metas, runs, sets)["scip"], {"b", "c", "d", "f", "h"})
+            self.assertEqual(tables.affected_on(report, ledger, metas, runs, sets, "2026-11-23")["scip"], {"b", "c", "d", "h"})

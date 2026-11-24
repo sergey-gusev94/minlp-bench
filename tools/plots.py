@@ -5,8 +5,8 @@ conventions of the report's tables: an instance is finished when it is solved or
 wall-clock time including model loading. Time ratios use times raised to at least TIME_FLOOR, because shorter
 times are too coarse to compare (tools/metrics.py leaves them out of the fairness check for the same reason).
 
-The affected instances of a solver are the union of the affected lists of the features on in it (tables.affected_on);
-the other instances are the rest.
+The affected instances of a solver are the union of the affected lists of the features on in it when the run started
+(tables.affected_on); the other instances are the rest.
 
 - final-solved-over-time.pdf: the number of instances finished by each time, per solver and arm;
 - final-solved-split.pdf: the same on the affected and the other instances separately;
