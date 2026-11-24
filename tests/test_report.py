@@ -274,7 +274,8 @@ class ChapterTest(ReportCase):
             path = self.report / f"data/scip-final/{run_id}"
             path.mkdir(parents=True)
             arms = {"base": {"sha": "b" * 40, "opts": {}}, "cand": {"sha": "c" * 40, "opts": {}}}
-            (path / "run.json").write_text(json.dumps({"time_limit": 600, "shift": 10, "set": "full", "arms": arms}))
+            (path / "run.json").write_text(json.dumps({"time_limit": 600, "shift": 10, "set": "full", "arms": arms,
+                                                           "started": "2026-10-15T08:00:00"}))
             (path / "summary.json").write_text(json.dumps(summary))
             with open(path / "instances.csv", "w", newline="") as f:
                 w = csv.DictWriter(f, fieldnames=sorted(run_row("a")))

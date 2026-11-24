@@ -254,8 +254,9 @@ MINLPLib reference data (from the September 2026 bound audit in
 - The SCIP baseline has wrong flags on emfl050_5_5, ex7_3_5, hybriddynamic_fixedcc and
   hybriddynamic_varcc in each arm of its self-comparison. The audit attributed emfl050_5_5 to a
   listed feasible value below the exact optimum, and the other three to points accepted within
-  SCIP's feasibility tolerance. At 600 s, p_ball_10b_5p_4d_h and p_ball_30b_7p_2d_h are also wrong
-  in each arm, because of a SCIP bug ([#278](https://github.com/scipopt/scip/issues/278)).
+  SCIP's feasibility tolerance. Before the baseline included the fix for a SCIP bug
+  ([#278](https://github.com/scipopt/scip/issues/278)), p_ball_10b_5p_4d_h and p_ball_30b_7p_2d_h
+  were also wrong at 600 s in each arm; with the current baseline neither is wrong.
 - The Discopt baseline is wrong on radar-2000-10-a-6_lat_7 in each arm of its 600 s
   self-comparison: its incumbent is feasible only within a tolerance of 1e-6 and lies 1.02 below
   the proven optimum.
