@@ -188,9 +188,23 @@ the live expression. The implementation instead uses the captured original
 expression throughout. Unknown aggregations, changed objective programs or lost
 source ownership refuse, and no restoration is written into the model.
 
-\subsection{Publication of the bound in SCIP}
+\subsection{Publication in SCIP}
 
-SCIP's conversion of an external objective value $v$ into its internal
+\paragraph{Exact optimum.} The witness carrier is the smallest binary64 number
+$z\ge m$, so the epigraph row holds exactly at the leaf's integer values. Before it
+stores the witness, SCIP refuses if the solve is stopping or if $z-m$, computed
+exactly, exceeds $\epsilon_{\mathrm{obj}}$; storage would otherwise make the
+attempt fail after the witness is kept. Because the objective is the carrier alone
+with unit scale and zero offsets in both units, the witness's objective value in
+either unit is $z$ itself, and the exact comparison of $z$ with $m$ is the test of
+the exception. The lower bound set at each focused node is the largest binary64
+number $\ell\le m$. Every node so cut off can contain only points with objective at
+least $m$ among the exactly feasible ones; accepted points below $m$ within the
+solver's tolerances are removed with it, which is why the attempt needs permission
+for weak dual reductions. The guard is evaluated again at every focused node, and
+reinstallation stops for good at its first failure.
+
+\paragraph{Paid bound.} SCIP's conversion of an external objective value $v$ into its internal
 objective is computed in binary64 with rounding to nearest:
 \[
  I(v)=\sigma(v-o_{\rm orig})/s_{\rm trans}-o_{\rm trans}.
@@ -249,6 +263,47 @@ keeps it or if SCIP's cutoff bound is already at most its value; otherwise the
 solve ends with an error. The deadline is tested before every probe and after
 the last one, and the exact enclosure of $f(x)$ stops on the same test.
 
+
+The paid bound is never raised to the incumbent: a completed proof can leave it
+below an optimal incumbent, so a gap-zero solve still needs the fixing or the
+ordinary search to close. The allowances follow SCIP's checks of the original
+model at the feasibility tolerance in force when the certificate is set up; a
+later change of that tolerance, or switching on the relative-to-maximum-activity
+rule for linear rows, causes a refusal. Bounds and fixings require the objective
+to be the carrier alone, with unit scale and zero offsets in both units, and a
+fixing requires the stored incumbent's value to be at most the final cutoff, no
+second tuple with value up to the final cutoff plus $\Delta$, and permission for
+dual reductions. An originally accepted stored solution below the installed bound
+contradicts the certificate: a warning reports a contract failure and the solve is
+interrupted. At a node with every integer variable fixed, any outcome of the
+carrier search other than those above, including the solve deadline passing during
+that search, leaves the node open and ends the solve with an error, as does a
+contract failure; SCIP then prints no final status, so the run is recorded as an
+error. Because the deadline test counts every stop SCIP records, reaching SCIP's
+gap, solution or memory limit during that search also ends the solve with an error
+rather than with the limit status, and so does a time limit; on the affected set
+the node enforcement never acts.
+
+Three limitations remain in this mode. First, the enforcement at a fixed node
+covers that node's exact integer tuple, not originally accepted points within the
+integrality allowance of it, such as $x=1-5\times10^{-7}$ at a node that fixes
+$x=1$; SCIP's own branching does not produce such points. Second, the presolve of
+a restart rewrites stored solutions in place and can change settings or finish
+the problem before these checks run; stored solutions are checked again only
+before the next installation. Third, a contradiction of a fixing made without an
+installed bound is detected only at the next installation attempt; this delays
+detection and does not publish a wrong bound.
+
+\paragraph{Cutoff and continuation.} In both modes, when a round shrinks its
+cutoff, SCIP takes the smaller of the old cutoff and the upper end of an interval
+enclosure of the leaf's value, so the cutoff never rises. The continuation is
+requested by the node-focus event handler and runs after all node-focus handlers
+and before native work on that node, outside SCIP's event dispatch, because it can
+store an incumbent. It runs only for the node that requested it, and only if the
+switch and its premises, including the acceptance settings, still hold at that
+point; a request it refuses is discarded and the continuation stays unspent. The
+exact-optimum mode makes its root call through the same hook at the root node.
+
 \subsection{Work limits}
 
 All proof quantities are exact rationals or outward enclosures of them.
@@ -266,8 +321,10 @@ bit lengths. The first exhausted allowance stops the call, and unused work is no
 moved between allowances. Neither solver uses elapsed feature time to decide;
 only the caller's solve deadline can interrupt.
 
-SCIP's root call defers the dense setup when $n^3>4096$, which excludes the
-portfolio models from the root call. Standalone measurements explain this
+In the paid mode, SCIP's root call defers the dense setup when $n^3>4096$, which
+excludes the portfolio models from the root call; the exact-optimum mode does not
+defer and takes the whole root allowance before the root LP, which on the affected
+models took up to 0.21~s. Standalone measurements explain this
 choice: the dense portfolio factorization and exact setup take about 5.82
 million exact units, and certifying one LP proposal for a portfolio model takes
 about 210000 exact units and 23000 binary64 operations, above the 50000-unit
