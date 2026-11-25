@@ -86,6 +86,7 @@ DISCOPT_WITNESSES = {
     "facility-lagrangian": ("supplychainp1_020306", "facility-lagrangian"),
     "finite-fibers": ("gear", "finite-fibers"),
     "fractional-homogenization": ("csched1a", "fractional-homogenization"),
+    "frustrated-cycles": ("sporttournament14", "frustrated-cycles"),
     "grid-counts": ("graphpart_clique-20", "grid-counts"),
     "integer-quadratic": ("nvs12", "integer-quadratic"),
     "log-space-monomials": ("cvxnonsep_nsig20", "logspace"),
