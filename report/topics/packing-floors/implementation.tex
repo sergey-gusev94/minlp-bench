@@ -1,9 +1,13 @@
 Both solvers compute the bounds of Section~\ref{sec:packing-floors-method} once, at the
-start of the search, and install them as global bounds on the existing carrier
+start of the search. SCIP installs them as global bounds on the existing carrier
 variable: the objective variable $z$ for the area action and the separation variable
 $t$ for the dispersion action. A bound on a variable enters the relaxation and the
-ordinary propagation through $A=XY$, as well as the dual bound. All original rows and
-the solvers' own checks of incumbents stay in the model, and the feature creates no
+ordinary propagation through $A=XY$, as well as the dual bound. Discopt has two modes.
+With \texttt{DISCOPT\_PACKING\_FLOORS=1} it installs the bound on the carrier as SCIP
+does. With \texttt{DISCOPT\_PACKING\_FLOORS=report}, the mode of the decision below,
+it leaves the carrier bound unchanged and publishes the bound only as the reported
+dual bound, so the relaxation and propagation never see it. All original rows and the
+solvers' own checks of incumbents stay in the model, and the feature creates no
 incumbent.
 
 \paragraph{Recognition.} The gate admits a complete block of planar pairwise
@@ -25,13 +29,16 @@ and in Discopt the verifier and the absolute row
 check of the search tree. The feature does not inspect SCIP's optional rule
 \texttt{constraints/linear/checkrelmaxabs}, which is off by default and would need a
 larger allowance. The implementation deviates from the common contract of
-Section~\ref{sec:numerical-safety} in four ways. Neither solver applies the incumbent
-guard of Section~\ref{sec:numerical-safety-guard}: the bound is installed without a
-comparison with incumbents that the solver already holds, and in Discopt no incumbent
-exists at that point. Neither checks the floating-point environment at run time
+Section~\ref{sec:numerical-safety} in up to four ways. When it installs the bound on
+the carrier, neither solver applies the incumbent guard of
+Section~\ref{sec:numerical-safety-guard}: the bound is installed without a comparison
+with incumbents that the solver already holds, and in Discopt no incumbent exists at
+that point. Discopt's report mode does apply the guard (paragraph \emph{Discopt}
+below). SCIP does not check the floating-point environment at run time
 (Section~\ref{sec:numerical-safety-arithmetic}); the outward step of one unit in the
 last place encloses the exact result under every IEEE rounding mode, but not under
-flush-to-zero. In SCIP, a bound installed before a restart stays on the carrier
+flush-to-zero. Discopt refuses in both modes when flush-to-zero or
+denormals-are-zero is set. In SCIP, a bound installed before a restart stays on the carrier
 variable afterwards; its allowances cover the original checks and the transformed rows
 of the first root attempt, and its transport to the model presolved again after the
 restart is not proved (Section~\ref{sec:numerical-safety-guard}, model space). Finally,
@@ -74,12 +81,43 @@ separately; the benchmark adds them.
 
 \paragraph{Discopt.} The method runs as a step in front of Discopt's tightening of the
 declared variable box, after the solve clock has started, so all preparation,
-including refused attempts, counts towards the solve time. It tightens the carrier
-bound of the working model in place, before the relaxation is built; Discopt restores
-the caller's bounds when the solve ends, and the bound reaches both the native and the
-Python relaxation paths. A failed installation restores the original bounds.
-Recognition and numeric work run once per solve, and nested calls on the same working
-model get no new budget. Discopt refuses every norm-row action
-(Appendix~\ref{app:packing-floors}), so \texttt{maxmin}, whose rows are norms, is
-recognized but never changed. The time it reports covers gate and certificate
-together; outside the affected set it is the gate alone.
+including refused attempts, counts towards the solve time. Recognition and numeric
+work run once per solve, and nested calls on the same working model get no new budget.
+Discopt refuses every norm-row action (Appendix~\ref{app:packing-floors}), so
+\texttt{maxmin}, whose rows are norms, is recognized but never changed. The time it
+reports covers gate and certificate together; outside the affected set it is the gate
+alone.
+
+With \texttt{=1}, the step tightens the carrier bound of the working model in place,
+before the relaxation is built; Discopt restores the caller's bounds when the solve
+ends, and the bound reaches both the native and the Python relaxation paths. A failed
+installation restores the original bounds.
+
+In report mode the step keeps the certified bound and changes no variable bound. The
+bound is published only when the stored objective is the carrier itself or its
+negation: \emph{minimize} $z$ for an area floor, and \emph{maximize} $t$, or the
+matching negation, for a dispersion cap. Discopt then prices the objective at every
+point exactly as the carrier value, so the carrier's certificate is a certificate of
+the objective. An objective that only normalizes to the carrier, for example through
+terms that cancel in exact arithmetic, can price differently in binary64 and is
+refused. The bound is published by one of two routes, and only in the solve that
+prepared it, with its objective unchanged:
+\begin{itemize}
+\item \emph{Python search tree.} The bound enters the tree as a seed of its global
+  lower bound, through Discopt's shared route for feature bounds. It is reported and
+  takes part in the gap test, but it never enters a relaxation. The route refuses
+  inside a lifted or recentred solve, and when a known start point or the tree's
+  incumbent prices past the bound. If the final incumbent crosses the bound, the bound
+  is withdrawn at exit.
+\item \emph{Native spatial kernel and pre-tree fallback exit.} The kernel runs its
+  whole search in Rust, used here by the dispersion models, and the fallback exit runs
+  no search. The bound raises the bound of their result at exit, with the same
+  refusals, and only inside an open solve route, after it has been recorded for the
+  exit's crossing check. The kernel does not stop early on it, and the status is never
+  upgraded.
+\end{itemize}
+The tree seed has side effects on the search, although it prunes no node whose
+relaxation bound lies above it. Every open node is floored at the seed, and children
+inherit it. Best-first selection then sees ties, which it breaks by depth, and while a
+node's relaxation bound lies below the floor its pseudocost gain is recorded as zero.
+Heuristics that read the tree's global bound see the seed as well.
