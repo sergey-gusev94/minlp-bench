@@ -147,11 +147,17 @@ the scan counts as applicable, which does not imply that rows were added.
 \paragraph{Admission and clock.} The switches are read when the solver module is imported, so
 they must be set before importing. With all of them off, the solve entry points are the
 unmodified original functions, and the call stack is that of the solver without the feature.
-With a switch on, refused and admitted solves carry three extra wrapper frames. On small
-NLP-heavy models the interpreter's frame layout can then change the solve time in either
-direction without any gate work, and the activity timer does not count this; a speed benefit on
-the affected set is therefore read against the time ratio of refused solves outside it in the
-same run. The raw scan refuses array forms (shaped operands, reductions, slices, registered
+With a switch on, refused and admitted solves carry extra wrapper frames: the admission
+wrappers at three solve entry points, and the wrappers that run the root-relaxation fallback and
+the native kernel's spec builds without the feature. The changed call stack alone can change
+the speed of unchanged Python code in either direction, without any gate work, and the activity
+timer does not count this. On \texttt{maxcsp-geo50-20-d4-75-36}, which the gate refuses, the
+same expression walks before the native spatial kernel take about 10~s longer with the switches
+on, so the kernel starts after its share of the limit has passed and returns no result; the
+model is solved in 41--47~s with the switches off and reaches the 60~s limit without a bound
+with them on. Removing either group of wrappers in a local experiment restored the
+completion. A speed benefit on the affected set is therefore read against the time ratio of
+refused solves outside it in the same run. The raw scan refuses array forms (shaped operands, reductions, slices, registered
 atoms and foreign or undeclared leaves); models read from \texttt{.nl} files are scalar, so this
 does not change the affected set. Exact rational operands are checked for size before each
 operation and refused above 16384 bits.
@@ -168,15 +174,27 @@ work outside a refused solve's ordinary budget, and the activity record reports 
 preprocessing keeps its existing budget. This accounting changes no admission decision, which
 depends only on operation counts.
 
-\paragraph{Safe trigonometric ranges.} Matched solves enter a scoped policy for sine and cosine
-at the public solve entry, before the convex probes and preprocessing, and the lower-level entry
-points have the same guard. In this scope the interval sine and cosine return $[-1,1]$, with no
-argument reduction and no curvature certificate from trigonometric functions. Interval and
-curvature caches are invalidated at entry and exit. Preprocessed copies and deep-expression
-contexts inherit the same policy, and a refused outer solve blocks nested activation on
-inherited bounds. The audit covers inherited auxiliary bounds, derivative intervals, parent
-intervals and refinement paths, because a safe new bound does not repair an unsafe input bound.
-Original rows and variables are still checked by the original evaluator.
+\paragraph{Time share and stop rule.} Row building and support separation share about a tenth
+of the solve's time limit. The share is checked before each build and between separation
+passes, so one build or pass can run past it, and it also caps the deadline of the support
+re-solves. Rows already added stay valid; past the share, only further strength is given up.
+A node LP that gained feature rows or supports and returns any status other than optimal or
+infeasible stops the feature for the rest of the solve, and that node is solved once more with
+the ordinary relaxation, only if its time limit has time left and none of its round, solve or
+abort deadlines has passed. A node that added no rows does not stop the feature. With the
+switches off, the node solve makes the single checked call of the solver without the feature.
+After a stop or once the share is used, later node builds lack the feature's columns, and
+Discopt's ordinary rules for the root cut pool inherit fewer root cuts there, or none in a
+cold build with a different column count. The root-relaxation fallback, which recovers a bound
+when the search has none, and the spec builds of the native spatial kernel, which declines sine
+and cosine, always run without the feature.
+
+\paragraph{Trigonometric ranges.} The rows use no range of sine or cosine, and admitted solves
+keep the baseline's interval sine and cosine, its curvature analysis, its native kernel routes
+and its LP paths. Those enclosures miss the true value after argument reduction by about
+$|x|\cdot10^{-16}$ (upstream issue 2190, fixed upstream in PR 2193 after the baseline); both arms
+run the same enclosure code, and no premise of a row depends on it. Original rows and variables
+are checked by the original evaluator.
 
 \paragraph{Plans and budgets.} The recognition of products and groups, which does not depend on
 the box, is cached per expression graph for the solve. The builder's flat variable list is
@@ -214,11 +232,12 @@ objective or bound, keeps the earlier certified result. The node relaxer's own c
 including its native safe bound, selects the strongest certificate with its complete point and
 multipliers, and on the native LP path a higher raw bound never replaces a lower or absent safe
 certificate. The support loop runs after the ordinary node separation and stops when the
-certified bound does not improve. Later LPs do not inherit these supports. Within the matched
-scope, native kernel and incremental paths that lack the new column metadata use the Python LP
-path instead. The activity record counts build rows, support rows and calls of the safe range
-separately; a group found during LP building, or a safe-range call inside an admitted scope,
-counts as applicable, which does not imply that rows were added.
+certified bound does not improve. Later LPs do not inherit these supports. The incremental LP
+path is validated row for row against cold builds that include the feature rows, so it either
+reproduces them or declines to the cold build. Besides the activity line, a diagnostic line
+reports build rows, support rows, the number of builds, and whether the share was used up or
+the feature stopped; a group found during LP building counts as applicable, which does not imply
+that rows were added.
 
 \subsection{Affected sets}\label{polar-pair-cones:app:affected}
 
