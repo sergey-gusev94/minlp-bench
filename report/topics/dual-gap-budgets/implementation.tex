@@ -17,84 +17,65 @@ feature are derived in Appendix~\ref{app:dual-gap-budgets}; the shared rules are
 those of Section~\ref{sec:numerical-safety}.
 
 \paragraph{SCIP.} SCIP~\cite{hojny2025scip} captures the original model before
-presolve and runs the certificate at the root, once, after the LP loop and the
-heuristics that follow it and before branching. When $n^3>4096$, as on the
-30-variable portfolio models, the root call defers the dense setup. One
-continuation runs after 4096 processed nodes, counted across restarts; this
-schedules the dense work and does not change which models are recognized. It may
-perform the deferred setup and resume an unfinished round. SCIP refuses in
+presolve and keeps its variable mapping across restarts. It refuses in
 sub-solvers, during probing, diving and repropagation, with pricers or Benders
-decomposition, with modifiable rows, and in its exact solving mode. The root call may
-test 1024 values and the continuation 200000. Multipliers come from the
-quadratic-programming proposal and, at the root, from at most one LP dual
-proposal whose rows match original rows exactly up to a positive scale.
+decomposition, with modifiable rows, and in its exact solving mode. It has two
+modes: one publishes only the exact optimum, the other installs the paid bound
+inside the search. The decision concerns the first.
 
-SCIP uses the certificate in three ways. It installs the paid bound $L_T$ of
-Theorem~\ref{dual-gap-budgets:publication}, the largest over the completed rounds,
-empty or not, as a dual bound, at the root before branching or after the
-continuation, and reinstalls the cached bound at each later focused node while
-the acceptance settings and the objective mapping are unchanged. Before each
-installation it compares the bound exactly with every stored solution, in both
-the original and the internal objective units, which is the incumbent guard of
-Section~\ref{sec:numerical-safety-guard}: a stored solution below the bound that
-is not shown to be originally accepted refuses the installation and the fixing. It offers an exactly
-feasible winner to its ordinary solution checks as an incumbent. When one tuple
-survives, it fixes the integer variables by
-Proposition~\ref{dual-gap-budgets:fixing}, if dual reductions are permitted, the
-stored incumbent's value is at most the final cutoff, and no second tuple
-survives with value up to the final cutoff plus $\Delta$. Bounds and fixings
-require the objective to be the carrier alone, with unit scale and zero offsets
-in both units. The allowances follow
-SCIP's checks of the original model at the feasibility tolerance in force when
-the certificate is set up, and a later change of that tolerance, or switching on the
-relative-to-maximum-activity rule for linear rows, causes a refusal. SCIP never raises the bound to the incumbent: a
-completed proof can leave the published bound below an optimal incumbent, so a
-gap-zero solve still needs the fixing or the ordinary search to close. When a
-round shrinks its cutoff, SCIP takes the smaller of the old cutoff and the upper
-end of an interval enclosure of the leaf's value, so the cutoff never rises.
+\emph{Exact optimum.} The root search runs once, at the start of the root node,
+before the root LP and the heuristics. It performs the dense setup at once,
+within the setup allowance, and its search may use 2 million exact units,
+8 million binary64 units and 50000 values. It
+runs that early because SCIP keeps an equal stored solution instead of a new
+one: a heuristic solution whose carrier is computed in binary64 can lie below the
+exact optimum and block the witness. The multipliers therefore come from the
+quadratic-programming proposal alone, since the LP dual proposal needs the root
+LP. If the root search does not finish, one continuation runs after 4096
+processed nodes, counted across restarts, with 200000 further values, 8 million
+exact and 32 million binary64 units.
 
-During its search SCIP also accepts points by the checks of the presolved model,
-which the allowances do not cover (Section~\ref{sec:numerical-safety-guard},
-paragraph on model space). Therefore, once a bound or a fixing is in use, SCIP
-stores only solutions that pass the original model's checks and the certificate's
-integrality radius. An originally accepted stored solution below the installed bound
-contradicts the certificate: a warning reports a contract failure and the solve is
-interrupted. The check, its enforcement and its final test are registered in SCIP's
-shared registry of adoption checks, as an entry with its own enforcement. The check sees
-every candidate that passes SCIP's objective, duplicate and solution-store rank filters,
-before SCIP's own feasibility check, and for a solution tried in original space after SCIP's
-check of the original model. Refusing a solution at storage must not close the node that produced it,
-so the check is also enforced at the node. While an integer variable is unfixed, the
-node's solution is declared infeasible and SCIP branches. When every integer variable is
-fixed, the node's points differ only in the carrier, and SCIP finds the smallest accepted
-carrier value by bisection; it stores that point and cuts the node off, cuts the node off
-without storing the point when the existing cutoff already prunes it, or cuts the node off
-when no value up to a certified margin above the objective is accepted
-(Appendix~\ref{app:dual-gap-budgets}). Any other
-outcome, including the solve deadline passing during that search, leaves the node
-open and ends the solve with an error, as does a contract failure; SCIP then
-prints no final status, so the run is recorded as an error.
-Because the deadline test counts every stop SCIP records, reaching SCIP's gap, solution or memory limit
-during that search also ends the solve with an error rather than with the limit
-status, and so does a time limit; on the affected set the node enforcement never
-acts.
+When a finished search has its smallest surviving value $V$ at an exactly
+feasible leaf with $V\le T$, that leaf is an optimal solution of the stored
+model, with optimum $m=V$ (Theorem~\ref{dual-gap-budgets:publication}). SCIP
+publishes $m$ under the exception for an optimum within objective-comparison
+precision (Section~\ref{sec:numerical-safety-publication}). The witness takes the
+leaf's integer values and, for the carrier, the smallest binary64 number at least
+$m$, so that the stored rows hold exactly; it must pass SCIP's check of the
+original model and be stored. If SCIP already holds an equal solution, that
+solution is the witness only if it has exactly the leaf's integer values and a
+carrier of at least $m$. The shared guard then checks the witness in both objective
+units, that no stored solution lies below $m-\epsilon_{\mathrm{obj}}$, and that
+SCIP closes the gap on it. The attempt also requires permission for weak dual
+reductions, the acceptance settings of the setup and an objective that is the
+carrier alone, with unit scale and zero offsets, so that $m$ is its own internal
+value. SCIP then sets the focused node's lower bound to the largest binary64
+number at most $m$, which cuts the node off, and cuts off every later focused
+node in the same way while the same guard holds for the kept witness; the solve
+therefore ends on the witness. If the guard stops holding, the cutoffs stop. A
+stored solution below $m-\epsilon_{\mathrm{obj}}$ then contradicts nodes already
+pruned on $m$: a warning reports a contract failure and the solve ends without a
+final status, and the final test of every solve loop checks the same condition.
+A refusal before the witness is stored leaves the solve unchanged. A refusal after
+it leaves only the witness, as an ordinary incumbent. This mode installs no paid
+bound, fixing or other incumbent.
 
-Three limitations remain. First, the enforcement at a fixed node covers that
-node's exact integer tuple, not originally accepted points within the integrality
-allowance of it, such as $x=1-5\times10^{-7}$ at a node that fixes $x=1$; SCIP's
-own branching does not produce such points. Second, the presolve of a restart
-rewrites stored solutions in place and can change settings or finish the problem
-before these checks run; stored solutions are checked again only before the next
-installation. Third, a contradiction of a fixing made without an installed bound
-is detected only at the next installation attempt; this delays detection and does
-not publish a wrong bound. The continuation is requested by the node-focus
-event handler and runs after all node-focus handlers and before native work on
-that node, outside SCIP's event dispatch, because it can store an incumbent. It
-runs only for the node that requested it, and only if the switch and its
-premises, including the acceptance settings, still hold at that point; a request
-it refuses is discarded and the continuation stays unspent. With settings that
-stay fixed during the event it does the same work as when it ran inside the
-event.
+\emph{Paid bound.} In the other mode the root call runs after the root LP loop and
+its heuristics. It defers the dense setup when $n^3>4096$, as on the 30-variable
+portfolio models, may test 1024 values and uses at most one LP dual proposal
+whose rows match original rows exactly up to a positive scale. SCIP installs
+the paid bound $L_T$ and reinstalls it at each later focused node, offers an
+exactly feasible winner as an incumbent, and fixes the integer variables by
+Proposition~\ref{dual-gap-budgets:fixing} when one tuple survives. While a bound
+or fixing is in use it stores only solutions that pass the original model's
+checks, through an adoption check with its own enforcement
+(Section~\ref{sec:numerical-safety-guard}, paragraph on model space); the
+appendix gives these safeguards and their limits. On the 44 affected models that
+both arms finished in a 60~s run, this mode had time ratio 1.035 and node ratio
+1.211, because the stronger bounds changed SCIP's search order and lengthened the
+search on several \texttt{nvs} and portfolio models; it is not the subject of the
+decision below and stays off.
+
 The implementation adds one event handler without a priority, so the order of
 the existing plugins is unchanged. Of the 1609 models of the full set, 47 pass
 the gate: 30 portfolio models, 11 models of the \texttt{nvs} family and six other
