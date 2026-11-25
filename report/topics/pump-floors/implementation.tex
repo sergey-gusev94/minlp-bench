@@ -1,7 +1,8 @@
 \subsection{Recognition and limits common to both solvers}
 
 Both solvers recognize the block of Section~\ref{sec:pump-floors-model} in stored
-rows, SCIP in those of its presolved model and Discopt in those of the original model:
+rows, SCIP in those of its presolved model and Discopt in those of the model that its
+search runs on:
 a positively priced homogeneous cubic in two continuous columns,
 a homogeneous quadratic head row on the same pair, the pump's own flow gate or
 unconditional flow bounds, a lower head link, and a head witness. Model names, source
@@ -79,26 +80,56 @@ no earlier rows, the feature only reads the switch.
 \subsection{Discopt}
 
 Discopt prepares the rows once per solve, as a finite step before the ordinary
-search. It captures rows, coefficient order and declared bounds from the same
-snapshot of the original model that its final verifier uses, before bound tightening
-and coefficient rewriting; tightened bounds and rewritten big-$M$ rows are not
-premises. If this snapshot is unavailable, the feature refuses. Before any constraint
-is parsed, a first screen rejects a model with a variable that is not scalar, with
-maximization, or with an objective that is not syntactically affine or has no positive
-coefficient. The relaxation builder adds the rows identically for its probe
-and real boxes, outside the envelope rows of individual terms; a row that the LP
-builder declines is dropped and the ordinary relaxation remains. The rows are carried
-only through copies that keep the original columns as a prefix. When Discopt
-recentres the model, as it does for all nine \texttt{waterno2} models, the feature
-certifies the original model and translates the rows by the shift, with an
-outward-rounded allowance for the mapped incumbent.
+search. It certifies them on the model that its search runs on: rows, coefficient
+order and declared bounds come from the verification snapshot of that model, taken
+before bound tightening and coefficient rewriting, so tightened bounds and rewritten
+big-$M$ rows are not premises. When Discopt recentres a model
+(Section~\ref{sec:numerical-safety-recentring}), as it does for all nine
+\texttt{waterno2} models, this is the recentred twin, which the search checks; the
+\texttt{waterno2} models shift no pump column, and a model whose recentring shifts a
+power, flow, speed or head column of a pump refuses in the twin. If the snapshot is
+unavailable, the feature refuses. Before any constraint is parsed, a first screen
+rejects a model with a variable that is not scalar, with maximization, or with an
+objective that is not syntactically affine or has no positive coefficient. A power is
+a premise only when its exponent is the literal constant 0, 1, 2 or 3: an exponent
+computed from constants can be exactly 3 in rational arithmetic and evaluate to
+another value in binary64, and the bands bound no error in an exponent.
 
-The allowances cover only the original-model verifier, Discopt's final check, whose
-row threshold is $10^{-6}$ times a row scale (Section~\ref{sec:numerical-safety-points};
-Appendix~\ref{app:pump-floors}). The row check of the search tree accepts an absolute
-violation of $10^{-4}$, and on nonconvex models such as \texttt{waterno2} it checks the
-rows of the factorable-lifted and recentred model, so that a point it keeps can violate
-an original row by more than $10^{-4}$ (Section~\ref{sec:numerical-safety-lifted}). The
-added rows, which are part of the relaxation, can exclude such a point and prune the
-nodes that contain it before the search finds it. The feature is
-therefore off by default.
+The allowances cover every check of the searched model during the search: its
+verifier, the row check of the search tree and the check of linear rows in matrix form
+(Section~\ref{sec:numerical-safety-points}). Each row band pays the largest of their
+thresholds, among them the tree's absolute $10^{-4}$, plus the evaluation error, the
+gradient term of the verifier and the movement caused by rounding integer variables
+(Appendix~\ref{app:pump-floors}). The feature refuses if the tree's integrality
+tolerance exceeds $10^{-5}$ or its bound tolerance exceeds $10^{-6}$. The verifier of
+the original model, which checks a recentred solve's result after it is mapped back,
+is not covered. It sees only points that the twin's checks accepted, which the rows
+cover; this matches SCIP, whose rows do not cover solutions checked in original space.
+
+The relaxation builder adds the rows identically for its probe and real boxes,
+outside the envelope rows of individual terms; a row that the LP builder declines is
+dropped and the ordinary relaxation remains. At every build it first checks that the
+searched model still checks what the certificate used: no tracked rewrite, such as a
+factorable lift, has been adopted on the solve's route; the certified columns are a
+prefix of the model's columns, each with its captured type and with bounds inside the
+captured box; and every captured row is still in the model as the same object, with
+the same body, sense and side. Added rows and columns and tightened bounds only remove
+accepted points and keep the rows. Otherwise the rows are withheld from that build.
+
+Two premises are argued from the code, not enforced. Root bound tightening uses
+relaxations that contain the rows and keeps its bounds, and two later routes inherit
+them: the multilinear split, which verifies every point it seeds or reports on the
+model it was given, and the native mixfix search copy, a clone with lowered upper
+bounds. Both report only points that the certified model's verifier accepts, so the
+inherited bounds exclude no accepted point. Second, the bands use the error model of
+Discopt's tape evaluator with the power routine of the C library; the verifier of the
+twin used this evaluator on all nine models, and the row check of the tree is taken to
+use the same tape. The bands do not depend on the order of evaluation.
+
+The marker line with \texttt{acted=1} means that a relaxation received rows, not that
+rows were certified. Certification prints the marker with \texttt{acted=0} and, if no
+row is certified, a \texttt{[pumpfloors] refused:} line with the reason. The first
+build that adds rows prints the marker with \texttt{acted=1}, once per solve. A build
+that withholds certified rows prints \texttt{[pumpfloors] refused: withheld} with the
+reason and whether rows were used earlier in the solve (\texttt{after\_use=1}), which
+makes a withholding after use visible in the run data.
