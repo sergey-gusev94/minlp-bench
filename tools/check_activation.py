@@ -58,6 +58,7 @@ WITNESSES = {
     # The grid bound is the only route that acts on qap.
     "onehot-transport-floor-gridbound": ("qap", "onehotfloor"),
     "option-zonotopes": ("rsyn0805m", "option-zonotopes"),
+    "packing-floors": ("kall_congruentcircles_c31", "packingfloors"),
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
     "pedigree-deep": ("pedigree_sim400", "pedigreedeep"),
     "pedigree-lifting": ("pedigree_ex485_2", "pedigreelift"),

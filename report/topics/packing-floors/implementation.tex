@@ -1,14 +1,17 @@
 Both solvers compute the bounds of Section~\ref{sec:packing-floors-method} once, at the
-start of the search. SCIP installs them as global bounds on the existing carrier
-variable: the objective variable $z$ for the area action and the separation variable
-$t$ for the dispersion action. A bound on a variable enters the relaxation and the
-ordinary propagation through $A=XY$, as well as the dual bound. Discopt has two modes.
-With \texttt{DISCOPT\_PACKING\_FLOORS=1} it installs the bound on the carrier as SCIP
-does. With \texttt{DISCOPT\_PACKING\_FLOORS=report}, the mode of the decision below,
-it leaves the carrier bound unchanged and publishes the bound only as the reported
-dual bound, so the relaxation and propagation never see it. All original rows and the
-solvers' own checks of incumbents stay in the model, and the feature creates no
-incumbent.
+start of the search, and each has two modes. The first installs a bound as a global
+bound on the existing carrier variable: the objective variable $z$ for the area action
+and the separation variable $t$ for the dispersion action. A bound on a variable enters
+the relaxation and the ordinary propagation through $A=XY$, as well as the dual bound.
+The second leaves the carrier bound unchanged and publishes the bound only as the
+reported dual bound, so the relaxation and propagation never see it. The second mode
+is the default in both solvers. In SCIP it is selected by
+\texttt{constraints/packingfloors/enabled} and
+\texttt{constraints/packingfloors/outsidetree}, both true by default; with
+\texttt{outsidetree} false SCIP installs the bound on the carrier. In Discopt
+\texttt{DISCOPT\_PACKING\_FLOORS=report} (the default) publishes the bound, and
+\texttt{=1} installs it on the carrier. All original rows and the solvers' own checks
+of incumbents stay in the model, and the feature creates no incumbent.
 
 \paragraph{Recognition.} The gate admits a complete block of planar pairwise
 separation rows on at least three objects, each row an exact unit quadratic
@@ -29,19 +32,22 @@ and in Discopt the verifier and the absolute row
 check of the search tree. The feature does not inspect SCIP's optional rule
 \texttt{constraints/linear/checkrelmaxabs}, which is off by default and would need a
 larger allowance. The implementation deviates from the common contract of
-Section~\ref{sec:numerical-safety} in up to four ways. When it installs the bound on
-the carrier, neither solver applies the incumbent guard of
-Section~\ref{sec:numerical-safety-guard}: the bound is installed without a comparison
-with incumbents that the solver already holds, and in Discopt no incumbent exists at
-that point. Discopt's report mode does apply the guard (paragraph \emph{Discopt}
-below). SCIP does not check the floating-point environment at run time
+Section~\ref{sec:numerical-safety} in up to four ways. Neither SCIP mode applies the
+incumbent guard of Section~\ref{sec:numerical-safety-guard}: the bound is installed or
+published without a comparison with incumbents that SCIP already holds, and SCIP caps
+the reported bound at its primal bound. Discopt's installation mode does not apply it
+either, because no incumbent exists at that point, and its report mode does
+(paragraph \emph{Discopt} below). SCIP does not check the floating-point environment at run time
 (Section~\ref{sec:numerical-safety-arithmetic}); the outward step of one unit in the
 last place encloses the exact result under every IEEE rounding mode, but not under
 flush-to-zero. Discopt refuses in both modes when flush-to-zero or
-denormals-are-zero is set. In SCIP, a bound installed before a restart stays on the carrier
-variable afterwards; its allowances cover the original checks and the transformed rows
-of the first root attempt, and its transport to the model presolved again after the
-restart is not proved (Section~\ref{sec:numerical-safety-guard}, model space). Finally,
+denormals-are-zero is set. In SCIP's installation mode, a bound installed before a
+restart stays on the carrier variable afterwards; its allowances cover the original
+checks and the transformed rows of the first root attempt, and its transport to the
+model presolved again after the restart is not proved
+(Section~\ref{sec:numerical-safety-guard}, model space). A published bound does not
+have this gap: the restart discards it, and the next root attempt maps and publishes
+it again for the new model. Finally,
 SCIP uses a relative allowance for every premise, also for nonlinear rows that SCIP
 checks with an absolute tolerance, which is safe but can weaken a floor. A bound is installed only if it tightens the existing
 carrier bound.
@@ -79,6 +85,30 @@ registers no separator or propagator, and with the switch off it subscribes to n
 event and changes nothing. The gate and the certificate report their times
 separately; the benchmark adds them.
 
+\paragraph{SCIP, publication outside the tree.} With \texttt{outsidetree}, the
+default, the handler computes the carrier bound as above, mapping and outward rounding
+included, but changes no variable bound. It converts the carrier bound into a bound on
+the objective and publishes that with SCIP's core function
+\texttt{SCIPpublishLowerbound} (Section~\ref{sec:numerical-safety-shared}, paragraph
+\emph{SCIP, reported bound}). The conversion requires that the mapped carrier be the
+only active variable with a nonzero objective coefficient $c$; then the transformed
+objective equals $c$ times the carrier at every point, and the floor is $c$ times the
+carrier's lower bound for $c>0$, or times its upper bound for $c<0$, rounded downward
+with the interval arithmetic of the certificate. Area floors give $c>0$, and dispersion
+caps, which SCIP maximizes through a negated objective, give $c<0$. Nothing is
+published when another variable has an objective coefficient, when a pricer is active,
+because a column it has not yet priced may have one, or when the floor is infinite or
+not above SCIP's current lower bound. The search is then that of SCIP without the
+feature: node bounds, the LP, propagation and the values that heuristics and node
+selection read are unchanged, and only the reported dual bound, the gap, the
+primal--dual integral and the test that closes the search when an incumbent meets the
+floor see it. A restart discards the published floor; the handler runs again at the
+root of the next run, with fresh conversion and numeric budgets, and publishes again.
+The marker reports \texttt{acted=1} when a floor was published. At the root focus
+SCIP's lower bound is still $-\infty$, so every computed floor is published and counts
+as acted, also where it later stays below SCIP's own bound, as on
+\texttt{kall\_circles\_c6b} and \texttt{c6c}.
+
 \paragraph{Discopt.} The method runs as a step in front of Discopt's tightening of the
 declared variable box, after the solve clock has started, so all preparation,
 including refused attempts, counts towards the solve time. Recognition and numeric
@@ -94,7 +124,8 @@ variables, and its result or exception is returned to the caller. CPython~3.12 k
 each thread's Python frames on a stack of 16~KiB chunks and frees a chunk as soon as
 the frame at its bottom returns. At some call depths inside a solve, every short call
 of the certificate therefore mapped and unmapped a chunk, which made it about ten
-times slower than its work needs (Appendix~ef{packing-floors:report}). A new
+times slower than its work needs (Appendix~
+ef{packing-floors:report}). A new
 thread's frames start at the bottom of its first chunk, which is never freed, so the
 certificate's time no longer depends on where the solve calls the step. The thread
 only reads the model; the caller makes every change after the join, so an interrupt
