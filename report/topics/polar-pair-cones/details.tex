@@ -145,26 +145,40 @@ the scan counts as applicable, which does not imply that rows were added.
 \subsection{Discopt}\label{polar-pair-cones:app:discopt}
 
 \paragraph{Admission and clock.} The switches are read when the solver module is imported, so
-they must be set before importing. With all of them off, the solve entry points are the
-unmodified original functions, and the call stack is that of the solver without the feature.
-With a switch on, refused and admitted solves carry extra wrapper frames: the admission
-wrappers at three solve entry points, and the wrappers that run the root-relaxation fallback and
-the native kernel's spec builds without the feature. The changed call stack alone can change
-the speed of unchanged Python code in either direction, without any gate work, and the activity
-timer does not count this. On \texttt{maxcsp-geo50-20-d4-75-36}, which the gate refuses, the
-same expression walks before the native spatial kernel take about 10~s longer with the switches
-on, so the kernel starts after its share of the limit has passed and returns no result; the
-model is solved in 41--47~s with the switches off and reaches the 60~s limit without a bound
-with them on. Removing either group of wrappers in a local experiment restored the
-completion. A speed benefit on the affected set is therefore read against the time ratio of
-refused solves outside it in the same run. The raw scan refuses array forms (shaped operands, reductions, slices, registered
+they must be set before importing; unset means on, and \texttt{=0} switches each off. Admission
+is decided only for a public \texttt{Model.solve}, in two hooks of its existing outermost frame:
+the frame that counts the solve depth, or the prepared-solve frame of Discopt's facility
+Lagrangian, which replaces it in the default configuration. The first hook runs the gate and
+sets the feature's state; the second closes it after the solve, also after an interrupt in the
+gate or a failed write of the activity line. Both hooks return before the solve runs, so no
+frame is added: a refused solve runs in exactly the frames of a solve with the switches off,
+and the frame sizes of the solve entry points are those of the solver without the feature.
+The root-relaxation fallback and the spec builds of the native kernel check the feature's state
+inside the function and, only in an admitted solve, call themselves once more without the
+feature. Direct calls of \texttt{solve\_model} or \texttt{build\_uniform\_relaxation} outside a
+public solve do not admit; inside a solve nothing changes, because only the outermost solve
+decided before as well. The raw scan refuses array forms (shaped operands, reductions, slices, registered
 atoms and foreign or undeclared leaves); models read from \texttt{.nl} files are scalar, so this
 does not change the affected set. Exact rational operands are checked for size before each
 operation and refused above 16384 bits.
 
-For an admitted solve, the outer admission wrapper starts the owner's solve clock before the
-gate. The requested time limit stays intact, and the ordinary accounting of earlier work
-forwards the remaining budget to nested calls, without charging the gate twice. A refused solve
+The earlier revision scoped the gate by wrappers at three solve entry points and around the
+fallback and the spec builds, so with a switch on, refused solves carried extra frames. The
+speed of unchanged Python code in CPython 3.12 depends on the stack position at which it runs,
+because at some depths the interpreter maps and unmaps a chunk of its frame stack on every
+call. On \texttt{maxcsp-geo50-20-d4-75-36}, which the gate refuses, the expression walks before
+the native spatial kernel took about 10~s longer with the wrappers, so the kernel started after
+its share of the limit and returned no result; the model finished in 41--47~s with the switches
+off and reached the 60~s limit with them on. Minor page faults show the signature of this mechanism: a solve of
+this model has about 868000 with the wrappers and the switches on, about 297000 with the
+switches off, and about 294000 with the entry hooks, switches on or off. In the decision run of
+the revision with entry hooks the model finishes in 46.4~s with the switches off and 46.7~s with them on.
+Admitted solves now run at another stack position than with the wrappers (on
+\texttt{polygon25} about 425000 page faults against 118000), so their speed can move in either
+direction relative to the earlier measurements; the gains are bound changes at the limit.
+
+For an admitted solve, the entry hook starts the owner's solve clock before the gate. The
+requested time limit stays intact, and the ordinary accounting of earlier work forwards the remaining budget to nested calls, without charging the gate twice. A refused solve
 runs the ordinary solver with its ordinary budget, exactly as with the switch off: recognition
 works on a private copy of the model with private caches, unsupported constraint kinds refuse
 before canonicalization, and an error inside the gate refuses. Models backed by bulk linear
