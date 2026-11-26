@@ -501,13 +501,16 @@ substitutions until their accepted bound excursions are paid for; exact
 substitution on the declared box alone does not establish that contract.
 
 The stored certificate is in original minimization objective space. The
-following SCIP publication rules apply to the optional diagnostic parameter
-of Section~\ref{sec:frustrated-cycles-implementation}, which is off by default.
-The default feature adds cuts without this independent floor. In the
-diagnostic mode SCIP publishes only during solving, at the first root focus before its first
-LP. Enclose the conversion with the final objective sense, positive scale
+following SCIP publication rules apply to the two optional publication modes
+of Section~\ref{sec:frustrated-cycles-implementation}, in the tree and outside it,
+both off by default.
+The default feature adds cuts without this independent floor. In the tree,
+SCIP publishes only during solving, at the first root focus before its first
+LP; outside the tree, the deferred long packing may publish once more, later in the
+solve. Enclose the conversion with the final objective sense, positive scale
 and original/transformed offsets after presolve, and pass its transformed
-minimization lower endpoint to SCIP's local lower-bound update. For
+minimization lower endpoint to SCIP's local lower-bound update, or outside the tree
+to the published bound. For
 maximization first form an outward original-space upper endpoint. Neither
 SCIP's round-to-nearest objective transformation nor a fixed relative
 margin proves outwardness. Nothing is published in presolve, because SCIP's
@@ -519,9 +522,12 @@ If SCIP marks the current objective integral, round the submitted internal
 floor down to an integer before calling the bound API. This avoids its native
 upward integrality adjustment recovering a unit that was already spent in the
 accepted-point allowance. Require the declared improvement margin after this
-weakening too. Revalidate a retained floor against a new restart witness before
+weakening too. In the tree, revalidate a retained floor against a new restart witness before
 applying the usefulness test; a weaker or unsupported restart witness ends the
 solve with a numerical refusal because the stored floor cannot be withdrawn.
+Outside the tree, a restart discards the floor, so nothing is retained or revalidated,
+and the new run converts its own floor with its own offsets. The restart limitations
+below therefore concern only publication in the tree.
 
 
 \paragraph{Restarts.}
@@ -599,6 +605,41 @@ otherwise reorder old separators of equal priority. The separator runs only at d
 zero. Fresh evaluation of the price of a candidate solution and the evaluator for
 powers zero, one and two are used only by the optional bound publisher; default
 operation, which only adds cuts, leaves those native behaviours unchanged.
+
+\paragraph{SCIP, publication outside the tree.}
+In this mode the root focus handler computes the short packing and publishes its
+bound. Under a finite \texttt{limits/time} $T$, the long packing is marked as pending
+until SCIP's solving time reaches $T/2$. Each later node focus, at any depth, and each
+root separation call, which runs before the separator returns for \texttt{cuts=FALSE},
+checks the pending packing; the first check after $T/2$ runs it once, publishes the
+stronger bound and logs the line \texttt{frustratedcycles long packing}. The long
+packing reads only the captured original model, and the conversion of its bound reads
+only global variable bounds and the global constraint list, so the bound holds at every
+node. Local overlays with the measured short-packing and long-packing seconds estimated
+the finished-pair time ratio on the affected models at 1.012 with the packing at $T/2$,
+1.010 at $0.75T$ and 1.009 with no long packing on finished models, against 1.108 with
+the long packing at the root; repeated measurements of the same code differed by about
+0.002. The decision run measured 1.026 instead (Section~\ref{sec:frustrated-cycles-decision}); its
+largest single cost is \texttt{ising2\_5-300\_5555}, below.
+
+Publication refuses a floor whose conversion allowance
+$\gamma_{16}\,(|o_{\rm orig}|+s\,|o_{\rm trans}|+|e|+s\,|\ell|)$ exceeds the cutoff
+epsilon $\varepsilon s$, where $\gamma_{16}$ is the rounding factor of 16 operations,
+$o_{\rm orig}$ and $o_{\rm trans}$ are the objective offsets, $s$ is the objective
+scale, $e$ is the safe original endpoint and $\ell$ its internal value; and it refuses
+a floor below the threshold $T_H=H+0.005\max(1,|H|)$. A publishable floor therefore has
+$|e|\ge\max(0,T_H)$. When, with outward rounding,
+$\gamma_{16}\,(|o_{\rm orig}|+s\,|o_{\rm trans}|+\max(0,T_H))>\varepsilon s$, every floor
+of the run is refused, and in this mode, which uses the packings only for the floor,
+both packings are skipped. The test uses only quantities known at the root focus, so it
+is decided again after a restart. It fires on none of the 77 affected models. On
+\texttt{ising2\_5-300\_5555} the offsets are zero and $H\approx-1.1\cdot10^7$, so the
+test cannot predict the refusal, which comes from the floor's own magnitude of about
+$8.7\cdot10^6$. Predicting it before the packing would need an incumbent below about
+$-2.8\cdot10^5$ in the model's sense, which SCIP finds only later in the root, and even
+then an incumbent feasible only within tolerance does not prove it. The two toroidal
+models show the same pattern. In the decision run this model spent 2.13~s in the
+feature and published nothing.
 
 \paragraph{Discopt.}
 An exception during preparation, during construction of the certificate or
