@@ -97,6 +97,7 @@ DISCOPT_WITNESSES = {
     "nuclear-root-bounds": ("nuclearvd", "nuclear-root-bounds"),
     "option-zonotopes": ("rsyn0805m", "option-zonotopes"),
     "onehot-transport-floor": ("qspp_0_10_0_1_10_1", "onehotfloor"),
+    "packing-floors": ("kall_congruentcircles_c31", "packingfloors"),
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
     "pedigree-deep": ("pedigree_sim400", "pedigree-deep"),
     "pedigree-lifting": ("pedigree_ex485", "pedigree-lifting"),
