@@ -34,6 +34,12 @@ A feature may also rely on a premise that the baseline itself relies on in the s
 example the MILP dual bound of the pinned HiGHS version, if the topic chapter states the premise
 and the version, the feature checks the version at run time and refuses on any other, and the
 feature still pays its allowance for everything outside the premise.
+An exact-optimum certificate may rest on such a premise as its only unchecked step, if the topic
+chapter states the premise and the version, the feature checks the version at run time and
+refuses on any other, every other step is exact, the gap the proof takes from the premise is at
+most 1% of the largest gap at which the proof still holds (for an objective grid of step 1/q, at
+most 1% of 1/q), and the feature publishes its paid result unchanged whenever the certificate
+refuses.
 
 ## 1. Where things live
 
