@@ -101,6 +101,7 @@ DISCOPT_WITNESSES = {
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
     "pedigree-deep": ("pedigree_sim400", "pedigree-deep"),
     "pedigree-lifting": ("pedigree_ex485", "pedigree-lifting"),
+    "polar-pair-cones": ("transswitch0039p", "polarpair"),
     "pump-floors": ("waterno2_01", "pumpfloors"),
     "rectangle-layouts": ("slay05h", "rectanglelayouts"),
     "reflection-rescue": ("autocorr_bern25-19", "reflection-rescue"),
