@@ -35,6 +35,73 @@ node two successful passes and four attempts, and the whole solve 200000 rows. A
 restart rebuilds the candidates and resets the root and node budgets; the row cap
 persists. The affected set is the 14 plain \texttt{squfl} models.
 
+\subsection{SCIP: exact search over the openings}
+
+The search of Section~\ref{allocation-projection:sec-exact} is ported to SCIP as a
+plugin that is on by default, behind the switch
+\texttt{constraints/allocationexact/enabled}. The search itself is a header without
+SCIP types and repeats Discopt's: the two node bounds of
+Proposition~\ref{allocation-projection:prop-exact-node}, computed in binary64 and
+lowered by the a priori margin, exact fixed-point pricing, and the published bound
+$m$. SCIP's shared check of the binary64 environment
+(Section~\ref{sec:numerical-safety-limitations}) must pass. Its tests compare the
+search with exact enumeration on 300 random masters.
+
+\paragraph{Recognition.} SCIP's perspective handler recognizes its structure in the
+presolved model during separation, but the certificate needs the stored rows, so a
+small recognizer reads the stored original model instead, taking every binary64
+coefficient as a rational number. It accepts a minimization with one cost epigraph
+$\sum_eq_ex_e^2-kt+c\le r$, flows that each lie in one demand balance and one link
+to an opening, other rows that contain only openings, and fixed unused variables,
+which become objective constants (Appendix~\ref{app:allocation-projection}). Two
+conditions keep the premises of the certificate within what SCIP's checks enforce.
+Every row must be checked and not modifiable, because SCIP's check of a solution
+skips unchecked rows: a model with an unchecked row $x=1$ would otherwise let the
+search publish a bound above a point that SCIP accepts. Each opening must have
+binary or integer type, not implied integrality, because SCIP does not enforce the
+integrality of a continuous variable marked implied integral, and the search splits
+on exact binary labels. Rows with openings only are checked at the witness; the
+search covers the whole box of openings, which is a valid relaxation of them.
+
+\paragraph{Placement.} The attempt runs once per solve, at the start of the root
+node, after presolve and before the root LP and the root heuristics. Root heuristics
+store points that SCIP accepts within its tolerance and that lie below the optimum;
+once stored, such a point makes the guard refuse. A point that a presolve
+heuristic stores below $m-\epsilon_{\mathrm{obj}}$ also gives a refusal; none
+occurred on the 14 models. The attempt does not run in sub-SCIPs, in exact mode,
+with reoptimization, pricers or Benders decomposition, or during probing or diving.
+
+\paragraph{Witness and publication.} The witness is built as in Discopt; the single
+carrier $t$ takes the smallest binary64 number at least its least value, so the
+epigraph holds exactly. Every original bound, integrality requirement and stored row
+is checked in rational arithmetic, the exact objective $v$ must satisfy
+$m\le v\le m+\min(\epsilon_{\mathrm{obj}},10^{-9})$, and the binary64 point must
+pass SCIP's check of the original model before it is stored. SCIP's shared optimum
+guard (Section~\ref{sec:numerical-safety-shared}) then checks the stored solutions,
+the transport of $m$ into transformed units and the cutoff test. Before the bound is
+installed, the plugin checks the precision of the numbers that SCIP will report
+(Appendix~\ref{app:allocation-projection}). The installed bound is the largest
+binary64 number at most $m$ in transformed units; it cuts off the root, and the
+solve ends optimal after one node with the witness as its only solution.
+
+\paragraph{Limits.} The search may use half of the remaining time limit and two
+million nodes, and checks the deadline at every node and before every greedy trial.
+More than 1024 openings, more than $2^{20}$ opening-customer entries, expression
+nesting deeper than 64 levels, an arc that cannot carry its whole demand, and data
+outside $[2^{-200},2^{200}]$ refuse. A refusal publishes nothing, and the ordinary
+solve continues on the unchanged model.
+
+\paragraph{Reflection rescue.} Reflection rescue (Chapter~\ref{ch:reflection-rescue})
+refuses when an unknown or active domain-changing event handler is registered,
+because such a handler could change domains outside its closed source model. The
+plugin registers an event handler that catches no event, so an earlier revision made
+reflection rescue refuse every model. Reflection rescue now admits the built-in
+handler, identified by its callback rather than its name, whenever the plugin's
+capture refuses the original model. The answer does not read the switch, because the
+switch can be turned on after presolve and before the root. Reflection's sources have
+one row, and the capture refuses a model with fewer than three rows or variables
+before it reads any expression, so the test costs a count comparison there.
+
 \subsection{Discopt: rotated-cone route}
 
 Discopt's baseline treats $ax^2-htz\le0$ as a nonconvex quadratic row and relaxes
