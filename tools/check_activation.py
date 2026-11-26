@@ -38,6 +38,7 @@ WITNESSES = {
     "binary-aliases": ("ising2_5-300_5555", "binaryaliases"),
     "boolean-lowreach": ("autocorr_bern20-03", "booleanlowreach"),
     "boolean-levels": ("sporttournament18", "booleanlowreachlevels"),
+    "dual-gap-budgets": ("smallinvDAXr1b010-011", "dual-gap-budgets"),
     "facility-lagrangian": ("supplychainr1_020306", "facility-lagrangian"),
     "finite-fibers": ("gear", "finitefibers"),
     "fractional-homogenization": ("csched1", "fractional-homogenization"),
