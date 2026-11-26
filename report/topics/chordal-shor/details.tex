@@ -254,24 +254,25 @@ exclusion from the recognized class was checked separately. Import time is
 excluded from these measurements.
 
 \paragraph{SCIP feature time.}
-In the 60-second decision run with both producers, SCIP's feature time on
-the affected set includes capture, recognition, the barrier, the nonlinear
-solve if one runs, construction of the accepted domain and exact checking.
-It is 0.0064--0.16~s on the polygon models, which stop at an existing
-incumbent, and 0.036--1.02~s on both forms of the 9-, 14-, 30- and 39-bus
-power-flow models, where the barrier runs all 50 steps and refuses and the
-nonlinear solver then finds a point that SCIP accepts. The two 57-bus models,
-on which the barrier proves infeasibility, take 2.28 and 2.31~s. The 118-bus
-models take 0.37--0.54~s, with the barrier refused on size. The 300-bus models
-use the whole grant of about 5.004~s and refuse, and the four larger models
-take 0.47--1.19~s and refuse during recognition. A comparison of the same
-version on the affected set at 60~s, with the nonlinear producer alone and
-with both producers, isolates the barrier's time on the feasible models:
-it adds 0.015~s on 0009r, 0.077~s on 0014r, 0.076~s on 0014p, 0.461~s on
-0030r, 0.465~s on 0030p, 0.725~s on 0039r and 0.759~s on 0039p. Outside the
-affected set the feature recognizes nothing; its time totals 11.411~s, or
-0.0216\% of solve time, with at most 0.689~s on one model, measured on 1577
-of 1587 models.
+In the 60-second decision run, SCIP's feature time on the affected set
+includes capture, recognition, the barrier, the nonlinear solve if one runs,
+construction of the accepted domain and exact checking. It is
+0.0061--0.16~s on the polygon models, which stop at an existing incumbent,
+and 0.0015--0.012~s on both forms of the 9-, 30- and 39-bus power-flow models
+and on \texttt{powerflow0014p}, where an incumbent from the heuristics after
+the first root LP stops the attempt. On \texttt{powerflow0014r}, whose first
+incumbent comes later, the barrier runs all 50 steps and refuses, and the
+nonlinear solver then finds a point that SCIP accepts, in 0.115~s. The two
+57-bus models, on which the barrier proves infeasibility, take 2.27 and
+2.32~s. The 118-bus models take 0.41--0.56~s, with the barrier refused on
+size. The 300-bus models use the whole grant of about 5.004~s and refuse, and
+the four larger models take 0.48--1.16~s and refuse during recognition. When
+the barrier runs all 50 steps on the feasible 9- to 39-bus models, a
+comparison with the nonlinear producer alone puts its time at 0.015~s on
+0009r, 0.076--0.077~s on 0014p and 0014r, 0.46--0.47~s on both forms of 0030
+and 0.73--0.76~s on both forms of 0039. Outside the affected set the feature
+recognizes nothing; its time totals 11.303~s, or 0.0244\% of solve time,
+with at most 0.703~s on one model, measured on 1577 of 1587 models.
 
 \subsection{Discopt integration}
 \label{chordal-shor:det-discopt}
@@ -400,9 +401,18 @@ order.
 \subsection{SCIP integration}
 \label{chordal-shor:det-scip}
 
-The feature is a root relaxator at priority zero that runs once, before the
-root LP. Its only output is an infeasibility certificate for accepted points:
-it adds no LP row and declares no enforcement method of a nonlinear handler.
+The attempt is made once, by a root-only separator of the highest priority
+that never adds a cut. It is therefore the first call of the first root
+separation round, which follows the first root LP and the heuristics that
+SCIP runs right after it; a separator of lower priority can be skipped in a
+round once others have found enough cuts. A relaxator at priority zero,
+called at every node, holds the feature's state. It makes the attempt only
+when the separator is disabled, or at the first node after the root when the
+separator did not run there, and after a certificate it cuts off every node
+at which it is called. A negative relaxator frequency turns the whole feature
+off. The only output is an infeasibility certificate for accepted points: the
+feature adds no LP row and declares no enforcement method of a nonlinear
+handler.
 Supported original nonlinear and linear rows and original bounds are captured
 in the initialization callback, before presolve, so no presolve tightening or
 substitution needs a map. Magnitude--angle incidence is captured from the
@@ -414,8 +424,10 @@ Boost.Multiprecision integers and rationals, because the benchmark build has
 no GMP or MPFR and SCIP's own rational type is a stub there. No conic optimizer is added to SCIP.
 
 An existing native incumbent or a finite objective limit ends the attempt
-before either producer runs. The producers and the checker share the grant
-$\min(5\,\mathrm{s},0.1T)$ and the remaining two million work units, and
+before either producer runs. The grant $\min(5\,\mathrm{s},0.1T)$ is fixed at
+initialization; the attempt receives what recognition left of it, capped at
+one tenth of the time left when the attempt starts. The producers and the
+checker share this time and the remaining two million work units, and
 recognition keeps its own work cap. Every proposal is decoded into row
 multipliers and diagonal shifts, the accepted domain is built and the
 checker runs with $f=0$. The sole supported objective auxiliary is projected
@@ -423,12 +435,17 @@ out with its row multiplier forced to zero. Missing multipliers, negative
 curvature, an unsupported acceptance adapter, an unbounded uncancelled
 coordinate or exhausted work refuses. No event is registered, no proposal is
 kept for another node, no schedule is changed, and the captured state is
-released at the end of the root attempt. A strictly positive margin
+released at the end of the attempt. A strictly positive margin
 in~\eqref{chordal-shor:farkas-acceptance}, with no existing or newly found
-feasible point and no objective limit, returns a cutoff from the root
-relaxator, which the relaxator interface supports before the LP. Ordinary
-cutoff processing then reports infeasibility with no incumbent and no finite
-bound. Certificates on restricted subdomains cannot authorize this outcome.
+feasible point and no objective limit, returns a cutoff from the separator,
+or from the relaxator on its fallback route. Ordinary cutoff processing then
+reports infeasibility with no incumbent and no finite bound. Every node's
+subproblem restricts the original model, so cutting off the nodes still open
+after a certificate applies the same claim. The state is reset at every
+initialization, also with the switch off, and the certificate is cleared at
+the end of the solve. At a restart before the attempt, the attempt and the
+feature's single marker move to the next run; a certificate found before a
+restart is kept, because a restart does not change the original model. Certificates on restricted subdomains cannot authorize this outcome.
 A positive exact margin from either producer that meets a feasible point is
 logged as a conflict and does not act.
 
@@ -465,7 +482,7 @@ $\log A+\log B$, and the normalization enters by the Sherman--Morrison
 formula, so the dense Newton system has only the multipliers and the shifts:
 637 unknowns on the 57-bus models. Subtracting these complements numerically
 loses positive definiteness near the boundary. The Cholesky factorizations
-and triangular solves are written out in the relaxator, so the iterates do
+and triangular solves are written out in the feature, so the iterates do
 not depend on the BLAS kernel. The nonlinear producer uses the linear algebra
 of the nonlinear solver, and its result on 0057p differs between local solves
 and the benchmark host. Above 1000 multipliers and shifts the stage refuses at once.
@@ -486,7 +503,7 @@ between $-7.4\times10^{-4}$ and $-3\times10^{-6}$ and refuses without an exact
 check.
 
 \paragraph{Nonlinear producer.}
-The relaxator solves a private nonlinear problem built from the captured
+The feature solves a private nonlinear problem built from the captured
 original variables, rows and bounds. The native local nonlinear solver runs
 once within the feature grant; its original objective is only a source of
 untrusted multipliers. It is asked to stop at the first feasible iterate,
