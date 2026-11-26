@@ -211,15 +211,15 @@ bound, as with \texttt{=1}. On \texttt{pointpack04}, \texttt{06} and \texttt{08}
 native kernel's own bound is already below the cap. These three finish with the base's
 node counts.
 
-\paragraph{Certificate time inside a solve.} In the report-mode runs the certificate
-takes 3 to 10 times longer than on the same models in the earlier \texttt{=1} runs,
-which measured an older baseline: on \texttt{kall\_congruentcircles\_c31} 4.26~s at
-600~s against 0.377~s, and on \texttt{kall\_diffcircles\_6} 21.74~s against 2.13~s.
-The certificate code is the same in both, and its work is a fixed operation budget,
-not a time budget. Local profiles show the same work, 70\,070 budget units and equal
-call counts, inside and outside a solve; the extra time is self time in the
-innermost geometric routine. It depends on the call depth at which the step runs
-inside the solve:
+\paragraph{Certificate time inside a solve.} In the first report-mode runs the
+certificate ran in place, inside the solve, and took 3 to 10 times longer than on the
+same models in the earlier \texttt{=1} runs, which measured an older baseline: on
+\texttt{kall\_congruentcircles\_c31} 4.26~s at 600~s against 0.377~s, and on
+\texttt{kall\_diffcircles\_6} 21.74~s against 2.13~s. The certificate code is the
+same in both, and its work is a fixed operation budget, not a time budget. Local
+profiles show the same work, 70\,070 budget units and equal call counts, inside and
+outside a solve; the extra time is self time in the innermost geometric routine. It
+depended on the call depth at which the step ran inside the solve:
 
 \begin{center}
 \begin{tabular}{lrrrr}
@@ -235,20 +235,36 @@ Model & outside a solve & in the solve & one more frame & page faults, solve / o
 
 The last column counts minor page faults in the solve and with one more frame. On
 \texttt{kall\_congruentcircles\_c31}, seven other depths are all fast (0.25 to
-0.35~s). The second agent reproduced the effect on this model: 3.49~s and about
-415\,000 minor page faults, against 0.36~s and about 3\,500 faults with one extra frame.
-The likely mechanism is CPython~3.12's frame stack, which is allocated in chunks: at
-this depth, every call the certificate makes allocates and frees a chunk, and the time
-is charged to the caller. This is inferred from the page faults and the dependence on
-depth; it was not traced in CPython. The \texttt{=1} mode on the same \texttt{main} has
-the same inflation, 4.12~s locally on \texttt{kall\_congruentcircles\_c31}. Scaling
-each measured certificate time by the local ratio of fast to slow time gives an
-estimated time ratio of 0.996 at 600~s and 1.001 at 60~s on the models that both arms
-finish. This is an estimate, not a measurement.
+0.35~s), and the second agent reproduced the effect: 3.49~s and about 415\,000 minor
+page faults, against 0.36~s and about 3\,500 faults with one extra frame. The
+\texttt{=1} mode on the same \texttt{main} has the same inflation, 4.12~s locally on
+\texttt{kall\_congruentcircles\_c31}.
+
+The cause is CPython~3.12's frame stack, which each thread keeps in chunks of 16~KiB
+and which frees a chunk as soon as the frame at its bottom returns. When the frames
+of a loop of short calls straddle a chunk boundary, every call maps and unmaps a
+chunk. A count of system calls confirms this directly. On
+\texttt{kall\_congruentcircles\_c31} with 20 nodes, the certificate in place took 4.9
+to 5.8~s with about 539\,000 minor page faults, and the whole process made 542\,874
+\texttt{mmap} and 542\,441 \texttt{munmap} calls, about one pair per fault. Run in a
+fresh thread, the same certificate took 0.31 to 0.39~s with 5 faults, and the process
+made 56\,205 and 56\,229 such calls. Both runs gave the same bound and node count.
+One more frame in place gave 3.55~s, because the chunk boundary moves with the depth;
+only a fresh thread removes the dependence.
+
+On the server the fresh thread restores the certificate's speed. In the 60~s run of
+the revision, the certificate takes 0.41~s on \texttt{kall\_congruentcircles\_c31},
+0.29~s on \texttt{c32}, 0.35~s on \texttt{c41} and 2.16~s on
+\texttt{kall\_diffcircles\_6}, against 3.10, 2.49, 3.29 and 12.08~s in the earlier
+60~s run with the certificate in place, and it publishes the same bounds on all 33
+affected models. Before this revision, scaling each measured certificate time by the
+local ratio of fast to slow time had estimated finished-pair time ratios of 0.996 at
+600~s and 1.001 at 60~s; the measured ratio at 60~s is now 1.012.
 
 \paragraph{Superseded run.} A first full 60~s run left the switch unset in its base
-arm. Discopt's dual-gap-budgets entry step switches itself off when a
-\texttt{DISCOPT\_*} variable outside its neutral list is set, so in that run the step
-ran in the base only. The decision runs set the switch in both arms, to \texttt{0} and
-to \texttt{report}. On the affected models the two 60~s runs agree on every finished
+arm. Discopt's dual-gap-budgets entry step then switched itself off when a
+\texttt{DISCOPT\_*} variable outside its neutral list was set, so in that run the step
+ran in the base only. The later runs set the switch in both arms, to \texttt{0} and
+to \texttt{report}; the revision's commit also contains the fix that keeps the step
+active. On the affected models the first two 60~s runs agree on every finished
 row. Node counts differ on nine base rows and eight candidate rows, all unfinished.
