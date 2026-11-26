@@ -100,6 +100,7 @@ DISCOPT_WITNESSES = {
     "packing-floors": ("kall_congruentcircles_c31", "packingfloors"),
     "partition-patterns": ("sonetgr17", "partitionpatterns"),
     "pedigree-deep": ("pedigree_sim400", "pedigree-deep"),
+    "pedigree-grid": ("pedigree_sp_top5_200", "pedigree-grid"),
     "pedigree-lifting": ("pedigree_ex485", "pedigree-lifting"),
     "polar-pair-cones": ("transswitch0039p", "polarpair"),
     "pump-floors": ("waterno2_01", "pumpfloors"),
