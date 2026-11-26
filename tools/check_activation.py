@@ -38,6 +38,7 @@ WITNESSES = {
     "binary-aliases": ("ising2_5-300_5555", "binaryaliases"),
     "boolean-lowreach": ("autocorr_bern20-03", "booleanlowreach"),
     "boolean-levels": ("sporttournament18", "booleanlowreachlevels"),
+    "chordal-shor": ("powerflow0057p", "chordalshor"),
     "dual-gap-budgets": ("smallinvDAXr1b010-011", "dual-gap-budgets"),
     "facility-lagrangian": ("supplychainr1_020306", "facility-lagrangian"),
     "finite-fibers": ("gear", "finitefibers"),
@@ -194,9 +195,10 @@ def solve_scip(case, args):
     name, instance, marker = case
     log = args.out / (name + ".log")
     settings = args.out / (name + ".set")
-    settings.write_text(f"limits/time = {args.time_limit}\nlimits/nodes = {args.node_limit}\n"
+    limit = max(args.time_limit, MIN_TIME_LIMITS.get(name, 0))
+    settings.write_text(f"limits/time = {limit}\nlimits/nodes = {args.node_limit}\n"
                         "limits/memory = 4096\nlp/threads = 1\nparallel/maxnthreads = 1\n")
-    command = [str(Path.home() / "agent-tools/solver.sh"), str(math.ceil(args.time_limit) + 15),
+    command = [str(Path.home() / "agent-tools/solver.sh"), str(math.ceil(limit) + 15),
                str(args.binary), "-s", str(settings)]
     for action in [f"read {args.nl_dir / (instance + '.nl')}", "optimize", "display statistics", "quit"]:
         command += ["-c", action]
@@ -204,7 +206,7 @@ def solve_scip(case, args):
     try:
         with log.open("w") as out:
             result = subprocess.run(command, stdout=out, stderr=subprocess.STDOUT, env=env,
-                                    timeout=math.ceil(args.time_limit) + 25)
+                                    timeout=math.ceil(limit) + 25)
         text = log.read_text()
         applicable, acted, seconds = activity(text, marker)
         status = parse_scip(text)["status"]
