@@ -83,6 +83,8 @@ class ChapterTest(ReportCase):
         chapter = (self.generate() / "topic-legacy.tex").read_text()
         self.assertEqual(chapter.splitlines(), [
             r"\chapter{A legacy topic}", r"\label{ch:legacy}", r"\input{topics/legacy/method}", r"\section{Results}",
+            r"\noindent Section~\ref{sec:methods-reading} explains the rows and columns of the tables below, "
+            r"and Section~\ref{sec:methods-metrics} the metrics.", "",
             r"\subsection{SCIP}", r"\input{generated/legacy-scip-meta}", r"\subsubsection*{Results}",
             r"\input{generated/legacy-scip-results}", r"\subsubsection*{Affected instances}",
             r"\input{generated/legacy-scip-affected}", r"\input{topics/legacy/decision}", r"\section{History}",
@@ -92,6 +94,13 @@ class ChapterTest(ReportCase):
         (self.report / "topics/new-layout-topic/priorwork.tex").unlink()
         with self.assertRaisesRegex(SystemExit, "needs priorwork.tex"):
             self.generate()
+
+    def test_the_affected_table_shows_each_arm_s_result_and_whole_node_counts(self):
+        row = {**run_row("a"), "cand_class": "limit", "cand_time": 61.0, "cand_gap": 0.5,
+               "base_nodes": "257151.0", "cand_nodes": "300839.0"}
+        text = tables.affected_table({60.0: ("6", {}, [row])}, ["a"])
+        self.assertIn("Base result & Time & Gap & Nodes & Cand. result", text)
+        self.assertIn(r"a & 60 & solved & 10.0 & -- & 257151 & limit & $\geq$ 60 & 0.5 & 300839 \\", text)
 
     def test_the_appendix_holds_the_details_and_the_gate_of_new_layout_topics_only(self):
         details = (self.generate() / "details.tex").read_text()

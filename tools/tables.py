@@ -350,7 +350,7 @@ def results_table(found, affected, solver, noise, feature_class):
     for repeat in combined["repeats"]:
         note += (f" A repeat run at {repeat['time_limit']:g} s on {repeat['instances']} instances is not part of these numbers: "
                  f"{len(repeat['clear_gains'])} clear gains, {len(repeat['clear_losses'])} clear losses, "
-                 f"SGM ratio {ratio_text(repeat['sgm_finished'])}, {len(repeat['class_changes'])} instances with another class.")
+                 f"SGM ratio {ratio_text(repeat['sgm_finished'])}, {len(repeat['class_changes'])} instances with another result.")
     pdi = combined["pdi"]
     note += (f" Primal-dual integral ratio on all of A: {ratio_text(pdi['ratio'])} on {pdi['instances']} instances "
              f"(band {pdi['band']:.3f}).")
@@ -359,7 +359,7 @@ def results_table(found, affected, solver, noise, feature_class):
 
 
 def change_size(row):
-    """How much an instance moved: a changed class first, then the time difference."""
+    """How much an instance moved: a changed result first, then the time difference."""
     times = [value(row, arm, "time") for arm in ("base", "cand")]
     return row.get("base_class") != row.get("cand_class"), abs(times[0] - times[1]) if None not in times else 0.0
 
@@ -381,10 +381,14 @@ def affected_table(found, affected):
     def time_of(r, arm, tl):
         return f"≥ {time_at_least(r, arm, tl):g}" if r.get(f"{arm}_class") == "limit" else r.get(f"{arm}_time")
 
+    def nodes_of(r, arm):
+        nodes = value(r, arm, "nodes")
+        return None if nodes is None else f"{nodes:.0f}"
+
     rows = [[r["instance"], f"{tl:g}"] + [item for arm in ("base", "cand") for item in (
-                r.get(f"{arm}_class"), time_of(r, arm, tl), r.get(f"{arm}_gap"), r.get(f"{arm}_nodes"))]
+                r.get(f"{arm}_class"), time_of(r, arm, tl), r.get(f"{arm}_gap"), nodes_of(r, arm))]
             for tl, r in kept]
-    columns = ["Instance", "Limit", "Base class", "Time", "Gap", "Nodes", "Cand. class", "Time", "Gap", "Nodes"]
+    columns = ["Instance", "Limit", "Base result", "Time", "Gap", "Nodes", "Cand. result", "Time", "Gap", "Nodes"]
     note = (f"\n\\noindent Showing {AFFECTED_ROWS} of {len(paired)} instances: those that changed most.\n"
             if len(paired) > AFFECTED_ROWS else "")
     return small_long_table(columns, rows, "ll" + "lrrr" * 2) + note
@@ -406,7 +410,7 @@ def history_table(rows, dates):
         return "\\noindent No decisions yet.\n"
     cells = [[r["date"], dates.get((r["solver"], r["baseline"])), " ".join(r["runs"].split()), r.get("recommended"), r["outcome"]]
              for r in rows]
-    return table(["Date", "Baseline of", "Runs", "Recommended", "Outcome"], cells, "llp{6cm}ll")
+    return table(["Date", "Baseline of", "Runs", "Recommended", "Final"], cells, "llp{6cm}ll")
 
 
 def meta_table(topic_meta, solver):
@@ -580,13 +584,18 @@ def section_inputs(folder, name, sections):
             for line in (f"\\section{{{heading}}}", f"\\label{{sec:{name}-{file}}}", f"\\input{{{folder}/{name}/{file}}}")]
 
 
+# The first line of a chapter's results section.
+RESULTS_GUIDE = ("\\noindent Section~\\ref{sec:methods-reading} explains the rows and columns of the tables below, "
+                 "and Section~\\ref{sec:methods-metrics} the metrics.\n")
+
+
 def topic_chapter(topic, topic_meta, topic_dir=None, outcomes=None):
     """The chapter of a topic. A topic in the new layout gets the box, the generated section headings
     and a reference to its appendix section; the others keep the old structure."""
     solvers = solvers_of(topic_meta)
     lines = [f"\\chapter{{{tex(topic_meta.get('title', topic))}}}", f"\\label{{ch:{topic}}}"]
     if topic_dir is None or not new_layout(topic_dir):
-        lines += [f"\\input{{topics/{topic}/method}}", "\\section{Results}"]
+        lines += [f"\\input{{topics/{topic}/method}}", "\\section{Results}", RESULTS_GUIDE]
         for solver in solvers:
             stem = f"generated/{topic}-{solver}"
             lines += [f"\\subsection{{{SOLVER_NAMES[solver]}}}", f"\\input{{{stem}-meta}}",
@@ -598,8 +607,9 @@ def topic_chapter(topic, topic_meta, topic_dir=None, outcomes=None):
         lines += section_inputs("topics", topic, NEW_LAYOUT_SECTIONS)
         details = "the longer derivations, " if (Path(topic_dir) / "details.tex").exists() else ""
         lines += ["", "\\noindent The table below gives, for each solver, the feature, its pull request, its switch and its "
-                  f"protocol class. Appendix~\\ref{{app:{topic}}} gives {details}the full gate and its cost.", "",
-                  "\\medskip", declaration_table(topic_meta), "\\section{Results}"]
+                  "protocol class (Section~\\ref{sec:methods-classes}). "
+                  f"Appendix~\\ref{{app:{topic}}} gives {details}the full gate and its cost.", "",
+                  "\\medskip", declaration_table(topic_meta), "\\section{Results}", RESULTS_GUIDE]
         for solver in solvers:
             stem = f"generated/{topic}-{solver}"
             lines += [f"\\subsection{{{SOLVER_NAMES[solver]}}}", f"\\input{{{stem}-results}}",
