@@ -3,17 +3,19 @@
 The report shows the current state of the campaign. [../PROTOCOL.md](../PROTOCOL.md), section 8, gives the
 rules for what it contains; this file gives the rules for writing it.
 
-Build it with `make report` in this directory. It generates the tables and writes `build/main.pdf` and
-`build/roadmap.pdf`, which are not committed. It needs Python with matplotlib, `latexmk`, BibTeX and a TeX distribution with the
-`adjustbox`, `natbib` and `xltabular` packages. The build fails on a problem with the bibliography or the classification,
+Build it with `make report` in this directory. It generates the tables and writes `build/main.pdf`,
+`build/theory.pdf` (the unmeasured theory, section *Unmeasured theory* below) and `build/roadmap.pdf`, which are not
+committed. It needs Python with matplotlib, `latexmk`, BibTeX and a TeX distribution with the
+`adjustbox`, `natbib`, `xltabular` and `xr` packages. The build fails on a problem with the bibliography or the classification,
 and on an undefined citation or reference.
 
 - **Generated:** everything in `generated/` comes from `tools/tables.py`, which reads `decisions.csv`, `data/`,
-  `noise/`, `topics/`, `references-common.bib` and `../sets/affected/`. This includes the list of chapters
+  `noise/`, `topics/`, `theory/`, `references-common.bib` and `../sets/affected/`. This includes the list of chapters
   (`generated/topics.tex`), the bibliography, the appendix of implementation details and the figures of the
   final comparison, which `tools/plots.py` draws with matplotlib. Never edit these files or type a table by hand.
-- **Written:** `main.tex`, `chapters/`, `roadmap.tex`, `references-common.bib` (references cited by the
-  chapters in `chapters/`) and the topic files below.
+- **Written:** `main.tex`, `theory.tex`, `preamble.tex` (shared by both), `chapters/`, `roadmap.tex`,
+  `references-common.bib` (references cited by the chapters in `chapters/`), the topic files below and the
+  entries of unmeasured theory.
 - **Run data:** `data/<solver>-<feature>/<run-id>/` holds the four core files of each run, and nothing else.
 
 Chapters are rewritten to their final state and never appended to. History goes in the ledger and the
@@ -228,11 +230,102 @@ unknown name stops the build.
 
 ## Prose checks
 
-`tools/check_repo.py` fails a topic in the new layout whose `.tex` files, or the text fields
+`tools/check_repo.py` fails a topic in the new layout or an entry of unmeasured theory whose `.tex` files, or the text fields
 of whose classification, contain, outside comments: hexadecimal commit-like strings of 7 or more characters, `PR #` or `pull/`, file paths with a slash
 and an extension, `Phase` followed by a digit, em dashes, or the phrases "this is a new topic", "first
 version" and "does not claim", or a `\section` heading. The arguments of `\url`, `\href`, `\includegraphics`, `\input` and `\include` are exempt. Topics in
 the old layout are not checked. The check reads files known to git, so stage new files before running it.
+
+## Unmeasured theory
+
+`theory.tex` builds `build/theory.pdf`, a separate document of new solver theory that the campaign has not
+measured. It will replace `roadmap.tex`. It has the class, preamble and theorem environments of the report
+(`preamble.tex`), a hand-written opening chapter, one Part per mechanism with one chapter per entry, a
+bibliography and an appendix for long proofs. It builds with no entries.
+
+**What goes in.** An entry presents a new result from the research notes, re-derived in the entry: a theorem,
+valid inequality, bound, exact reformulation or algorithm, with its proof, that the literature search did not
+find published. Published methods that SCIP and Discopt do not use yet, and open problems without a result,
+stay out. Nothing in an entry is measured.
+
+**Lifecycle.** When an idea becomes a measured topic, the pull request that creates `topics/<topic>/` deletes
+`theory/<name>/` and the references to its labels from other entries. The topic chapter takes over the
+mathematics. The build fails while both exist under the same name.
+
+### Files of an entry
+
+Each entry lives only in its own folder, `theory/<name>/`, and its pull request adds or changes files only
+there. `<name>` is lowercase words and digits joined by hyphens (for example `pair-cuts`) and differs from every
+folder in `topics/`. The generator finds the folders itself; there is no list to edit.
+
+| File | Content | Heading |
+|---|---|---|
+| `meta.json` | `{"title": "...", "mechanism": "..."}`, exactly these two fields | none |
+| `contribution.tex` | Contribution section body | generated `\section{Contribution}` |
+| `priorwork.tex` | Prior work section body | generated `\section{Prior work}` |
+| `method.tex` | Method section body | generated `\section{Method}` |
+| `open.tex` | Open question section body | generated `\section{Open question}` |
+| `details.tex` | optional: long proofs and derivations | generated appendix `\section{<title>}` |
+| `references.bib` | the entry's cited entries only | none |
+
+- `title` is plain text in sentence case, like the titles of topics. The generator escapes it, so it holds no
+  LaTeX commands or mathematics.
+- `mechanism` is one value of the mechanism table above (`reformulation`, `domain-reduction`, `relaxation`,
+  `cuts`, `certified-bound`, `exact-algorithm`, `branching`), chosen by what a solver would receive. It sets the
+  entry's Part. The Parts follow the order of that table, and the entries in a Part are ordered by title.
+- The files begin without their own `\section` and contain none; they may use `\subsection` and below. Further
+  files are included with report-relative paths and no extension, for example `\input{theory/<name>/proof}` or
+  `\includegraphics{theory/<name>/figure}`. Every `.tex` file in the folder is held to the prose checks above.
+- The generator labels the chapter `ch:<name>`, its sections `sec:<name>-contribution`, `sec:<name>-priorwork`,
+  `sec:<name>-method` and `sec:<name>-open`, and its appendix section `app:<name>`. Every label the entry defines
+  itself contains its name, for example `thm:<name>-bound` or `eq:<name>-cut`, so that entries written in
+  parallel cannot collide.
+- An entry may refer to any label of the campaign report, for example `Chapter~\ref{ch:<topic>}` or
+  `Section~\ref{sec:<topic>-method}`, and the reference links into `main.pdf`. Name the document in the
+  sentence ("Chapter~\ref{ch:boolean-exact} of the campaign report"), because the numbers are those of the
+  other document. The campaign report cannot refer to entries.
+- The citation rules of section *Citations* apply. All `references.bib` files of topics and entries are
+  merged into one checked bibliography, so a key used elsewhere must have an identical entry; the document
+  prints only what it cites.
+- The theorem environments are those of the report: `theorem`, `lemma`, `proposition`, `corollary`,
+  `definition` and `remark`, numbered by chapter.
+
+The build fails on a folder without `meta.json`, a missing section file, other fields in `meta.json`, an
+unknown mechanism, a name that is not lowercase words joined by hyphens, a name used by a topic, a
+`references.bib` entry that the entry does not cite, a cited key that is in no `references.bib`, and on an
+undefined citation or reference or a multiply defined label in either document. `make report` builds both
+documents; `theory.tex` reads the labels of `build/main.aux`, so `main.tex` is built first. There is no
+command that builds only `theory.tex`.
+
+### Sections of an entry and length guides
+
+Lengths are guides toward brevity, not caps; never drop a condition that decides correctness. The writing
+standard is the same as for chapters.
+
+- **Contribution** (aim 100–200 words). The structure; why an ordinary solve is weak on it; the central claim
+  with its conditions; and one sentence on what differs from the closest prior work. If the literature search
+  found no source for the central result, say so in one narrow sentence: "To the best of our knowledge, [exact
+  property] for [exact class] has not been published." Use the phrase once per claim, and only when the search
+  backs it.
+- **Prior work** (length follows the number of relevant works). Cite every work the entry builds on or is close
+  to, compare directly with the closest works (what each did and how the entry differs), and state which parts
+  are standard and which are new. State what SCIP, Discopt and other solvers already do for this structure.
+  Mention related campaign topics in at most one sentence with `\ref`.
+- **Method** (as long as correctness needs). The model class and assumptions, the exact statement as a theorem,
+  proposition or algorithm with its guarantee, a small example when it helps, and the proof, or a citation for a
+  standard result. Distinguish exact optimum, valid bound, feasible point and inconclusive attempt. A proof longer
+  than about a page goes to `details.tex`, and the Method says so with `Appendix~\ref{app:<name>}`.
+- **Open question** (aim 80–150 words). What a measurement would need to show, as questions about the models
+  and the solvers: the reach of the structure (whether it occurs in MINLPLib models after presolve, with every
+  row and variable it needs); the remaining solver work (whether SCIP or Discopt still spend time or leave a gap
+  there); the existing solver strength (whether they already obtain the same consequence by cheaper means); and
+  the cost of recognition (whether recognizing the structure and computing safely cost less than they could
+  save).
+
+**Not in an entry:** sections or text on implementation, results, decisions or history; ratings, scores and
+priorities; predicted gains or speedups; implementation plans; numbers from prototypes in the notes; paths or
+file names in the notes or elsewhere; the notes' idea codes; and process narrative (how the idea was found,
+revised or reviewed). The list *Leaves the report* above applies as well.
 
 ## Reviews of chapter pull requests
 
