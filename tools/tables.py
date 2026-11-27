@@ -111,6 +111,11 @@ def tex(value):
     return re.sub(r"[&%$#_{}\\^~≥]", lambda m: special.get(m.group(), "\\" + m.group()), text)
 
 
+def breakable(value):
+    """A name that may break after a hyphen or slash, for narrow table columns."""
+    return Raw("\\hspace{0pt}" + re.sub(r"([-/])", r"\1\\allowbreak{}", tex(value))) if value else value
+
+
 def table(columns, rows, spec=None):
     """A table no wider than the page. Without columns it has no header."""
     head = " & ".join(columns) + " \\\\\n\\midrule\n" if columns else ""
@@ -328,7 +333,8 @@ def results_table(found, affected, solver, noise, feature_class):
             outside_count("better"), outside_count("worse"),
             len(out["identity_differs"]) if deterministic else None,  # the rule uses no identity check for Discopt
             number(out["sgm_finished"]), number(out["sgm_all"]) if on_full else None,
-            number(result["full"][key]["sgm_all"]) if on_full else None, number(out["gate_fraction"], 5),
+            number(result["full"][key]["sgm_all"]) if on_full else None,
+            None if out["gate_fraction"] is None else f"{out['gate_fraction']:.3%}",
             len(result["correctness"]["new_wrong"]) + len(result["correctness"]["new_errors"])
             + len(result["correctness"]["disagreements"]),
         ])
@@ -350,12 +356,13 @@ def results_table(found, affected, solver, noise, feature_class):
     for repeat in combined["repeats"]:
         note += (f" A repeat run at {repeat['time_limit']:g} s on {repeat['instances']} instances is not part of these numbers: "
                  f"{len(repeat['clear_gains'])} clear gains, {len(repeat['clear_losses'])} clear losses, "
-                 f"SGM ratio {ratio_text(repeat['sgm_finished'])}, {len(repeat['class_changes'])} instances with another result.")
+                 f"SGM ratio {ratio_text(repeat['sgm_finished'])}, {len(repeat['class_changes'])} instances whose result differs between the arms.")
     pdi = combined["pdi"]
     note += (f" Primal-dual integral ratio on all of A: {ratio_text(pdi['ratio'])} on {pdi['instances']} instances "
              f"(band {pdi['band']:.3f}).")
     return (table(["Metric"] + [f"{tl:g} s" for tl in limits], rows, "l" + "r" * len(limits))
-            + f"\n\\noindent Recommended outcome for class {tex(feature_class)}, from all limits: {tex(combined['recommended'])}.{note}\n")
+            + f"\n\\noindent Recommended outcome for class {tex(feature_class)}, from all limits: "
+            f"{tex(shown_outcome(combined['recommended']))}.{note}\n")
 
 
 def change_size(row):
@@ -408,8 +415,8 @@ def history_table(rows, dates):
     by date: commit IDs stay in the run index."""
     if not rows:
         return "\\noindent No decisions yet.\n"
-    cells = [[r["date"], dates.get((r["solver"], r["baseline"])), " ".join(r["runs"].split()), r.get("recommended"), r["outcome"]]
-             for r in rows]
+    cells = [[r["date"], dates.get((r["solver"], r["baseline"])), " ".join(r["runs"].split()),
+              *(shown_outcome(r.get(key)) for key in ("recommended", "outcome"))] for r in rows]
     return table(["Date", "Baseline of", "Runs", "Recommended", "Final"], cells, "llp{6cm}ll")
 
 
@@ -514,9 +521,14 @@ def partial_text(topic_meta):
     return "both" if set(partial) == set(SOLVERS) else ", ".join(SOLVER_NAMES[s] for s in partial) or "none"
 
 
+def shown_outcome(value):
+    """An outcome as the report writes it: not-merged as two words."""
+    return value.replace("not-merged", "not merged") if value else value
+
+
 def outcome_shown(topic, solver, outcomes):
     """A solver's current outcome as the overview and the chapter box show it."""
-    return outcomes.get((topic, solver), "no decision").replace("not-merged", "not merged")
+    return shown_outcome(outcomes.get((topic, solver), "no decision"))
 
 
 def outcome_text(topic, topic_meta, outcomes):
@@ -1210,7 +1222,7 @@ def generate(report_dir, sets_dir):
                                   "gains": {n for m in result["affected"].values() for n in m["clear_gains"]["counted"]},
                                   "losses": {n for m in result["affected"].values() for n in m["clear_losses"]["counted"]},
                                   "losses_outside": {n for m in result["outside"].values() for n in m["clear_losses"]}})
-                summary.append([topic, feature_class, result["recommended"], final,
+                summary.append([topic, feature_class, shown_outcome(result["recommended"]), shown_outcome(final),
                                 result["totals"]["clear_gains"] if result["affected"] else None,
                                 result["totals"]["clear_losses"] if result["affected"] else None,
                                 sum(len(m["clear_gains"]) for m in outside), sum(len(m["clear_losses"]) for m in outside),
@@ -1219,7 +1231,8 @@ def generate(report_dir, sets_dir):
                 text = "\\noindent No run data for the current decision.\n"
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
-                summary.append([topic, None, None, row["outcome"], None, None, None, None, dates.get((s, row["baseline"])), None])
+                summary.append([topic, None, None, shown_outcome(row["outcome"]), None, None, None, None,
+                                dates.get((s, row["baseline"])), None])
                 decisions.append({"solver": s, "mechanism": None, "final": row["outcome"], "recommended": None, "stored": False,
                                   "workers": set(), "limits": set(), "baseline": row["baseline"], "slowdown": None,
                                   "gains": (), "losses": (), "losses_outside": ()})
@@ -1272,11 +1285,12 @@ def generate(report_dir, sets_dir):
     index = []
     for (name, run_id), (run, _) in sorted(runs.items(), key=lambda item: item[0][1]):
         arms = run.get("arms") or {}
-        index.append([run_id, name, run.get("set"), f"{run.get('time_limit'):g}", run.get("workers"),
+        index.append([run_id, breakable(name), breakable(run.get("set")), f"{run.get('time_limit'):g}", run.get("workers"),
                       "stored" if run.get("base_reused_from") else "same run",
                       (arms.get("base") or {}).get("sha", "")[:8], (arms.get("cand") or {}).get("sha", "")[:8]])
     (out / "run-index.tex").write_text(small_long_table(
-        ["Run", "Name", "Set", "Limit (s)", "Workers", "Base arm", "Base", "Candidate"], index))
+        ["Run", "Name", "Set", "Limit (s)", "Workers", "Base arm", "Base", "Candidate"], index,
+        "l" + ">{\\raggedright\\arraybackslash}p{3.6cm}" * 2 + "rrlll"))
 
 
 if __name__ == "__main__":

@@ -159,7 +159,7 @@ class ChapterTest(ReportCase):
     def test_a_ledger_row_reaches_the_topic_its_chapter_column_names(self):
         generated = self.generate()
         self.assertNotIn("No decision yet", (generated / "new-layout-topic-scip-results.tex").read_text())
-        self.assertIn("new-layout-topic & G & not-merged & on * & -- & -- & 0 & 0 & -- & 6", (generated / "summary-scip.tex").read_text())
+        self.assertIn("new-layout-topic & G & not merged & on * & -- & -- & 0 & 0 & -- & 6", (generated / "summary-scip.tex").read_text())
         self.assertFalse((generated / "binary-products-scip-results.tex").exists())
 
     def test_two_current_features_in_one_topic_and_solver_stop_the_build(self):

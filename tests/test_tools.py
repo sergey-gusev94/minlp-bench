@@ -958,8 +958,8 @@ class TableDecisionTest(unittest.TestCase):
         (self.lists / "scip-x.txt").write_text("a\n")
         self.ledger(self.row("6", "not-merged"))
         self.write_run("6", 60, [row("a")])
-        self.assertIn("not-merged", self.results())
-        self.assertIn("not-merged", (self.report / "generated/summary-scip.tex").read_text())
+        self.assertIn("not merged", self.results())
+        self.assertIn("not merged", (self.report / "generated/summary-scip.tex").read_text())
 
     def test_the_summary_shows_recommended_and_final_and_stars_a_difference(self):
         (self.lists / "scip-x.txt").write_text("a\n")
@@ -1018,7 +1018,7 @@ class TableDecisionTest(unittest.TestCase):
             f"d,scip,feature,x,,{'c' * 40},{'b' * 40},5,not-merged,off,,\n"
             f"d,scip,feature,x,,{'a' * 40},{'b' * 40},6,on,on,,\n")
         tables.generate(self.report, self.lists)
-        self.assertIn("5 & not-merged & off", (self.report / "generated/x-scip-history.tex").read_text())
+        self.assertIn("5 & not merged & off", (self.report / "generated/x-scip-history.tex").read_text())
 
     def test_a_current_fail_correctness_row_is_shown(self):
         self.ledger(self.row("6", "fail-correctness"))
