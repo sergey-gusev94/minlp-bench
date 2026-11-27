@@ -1013,12 +1013,18 @@ class TableDecisionTest(unittest.TestCase):
     def test_the_history_table_dates_a_row_by_the_baseline_its_runs_used(self):
         # A decision carried over to a newer baseline without a new run keeps the date of the run's base.
         dates = {("scip", "old"): "2026-10-31", ("scip", "new"): "2026-11-14"}
-        runs = {("scip-x", "5"): ({"arms": {"base": {"sha": "old"}}}, [])}
+        runs = {("scip-x", "5"): ({"arms": {"base": {"sha": "old"}, "cand": {"sha": "f"}}}, []),
+                ("scip-x", "6"): ({"arms": {"base": {"sha": "f"}, "cand": {"sha": "f"}}}, []),
+                ("scip-x", "7"): ({"arms": {"base": {"sha": "main"}, "cand": {"sha": "f"}}}, [])}
         rows = [{"date": "d", "solver": "scip", "baseline": "new", "runs": "5", "recommended": "on", "outcome": "on"},
-                {"date": "e", "solver": "scip", "baseline": "new", "runs": "9", "recommended": "on", "outcome": "on"}]
+                {"date": "e", "solver": "scip", "baseline": "new", "runs": "9", "recommended": "on", "outcome": "on"},
+                {"date": "f", "solver": "scip", "baseline": "new", "runs": "6", "recommended": "on", "outcome": "on"},
+                {"date": "g", "solver": "scip", "baseline": "new", "runs": "7", "recommended": "on", "outcome": "on"}]
         text = tables.history_table(rows, dates, runs)
         self.assertIn("d & 2026-10-31 & 5 & on & on", text)
         self.assertIn("e & 2026-11-14 & 9 & on & on", text)  # no run data: the row's baseline column
+        self.assertIn("f & 2026-11-14 & 6 & on & on", text)  # the feature's build, switch off and on
+        self.assertIn("g & -- & 7 & on & on", text)  # a base that is not a baseline
 
     def test_the_history_table_reads_the_recommended_column_and_old_rows_without_it(self):
         self.ledger(self.row("5"), self.row("6"))
