@@ -3,9 +3,8 @@
 The report shows the current state of the campaign. [../PROTOCOL.md](../PROTOCOL.md), section 8, gives the
 rules for what it contains; this file gives the rules for writing it.
 
-Build it with `make report` in this directory. It generates the tables and writes `build/main.pdf`,
-`build/theory.pdf` (the unmeasured theory, section *Unmeasured theory* below) and `build/roadmap.pdf`, which are not
-committed. It needs Python with matplotlib, `latexmk`, BibTeX and a TeX distribution with the
+Build it with `make report` in this directory. It generates the tables and writes `build/main.pdf` and
+`build/theory.pdf` (the unmeasured theory, section *Unmeasured theory* below), which are not committed. It needs Python with matplotlib, `latexmk`, BibTeX and a TeX distribution with the
 `adjustbox`, `natbib`, `xltabular` and `xr` packages. The build fails on a problem with the bibliography or the classification,
 and on an undefined citation or reference.
 
@@ -13,7 +12,7 @@ and on an undefined citation or reference.
   `noise/`, `topics/`, `theory/`, `references-common.bib` and `../sets/affected/`. This includes the list of chapters
   (`generated/topics.tex`), the bibliography, the appendix of implementation details and the figures of the
   final comparison, which `tools/plots.py` draws with matplotlib. Never edit these files or type a table by hand.
-- **Written:** `main.tex`, `theory.tex`, `preamble.tex` (shared by both), `chapters/`, `roadmap.tex`,
+- **Written:** `main.tex`, `theory.tex`, `preamble.tex` (shared by both), `chapters/`,
   `references-common.bib` (references cited by the chapters in `chapters/`), the topic files below and the
   entries of unmeasured theory.
 - **Run data:** `data/<solver>-<feature>/<run-id>/` holds the four core files of each run, and nothing else.
@@ -239,7 +238,7 @@ the old layout are not checked. The check reads files known to git, so stage new
 ## Unmeasured theory
 
 `theory.tex` builds `build/theory.pdf`, a separate document of new solver theory that the campaign has not
-measured. It will replace `roadmap.tex`. It has the class, preamble and theorem environments of the report
+measured. It has the class, preamble and theorem environments of the report
 (`preamble.tex`), a hand-written opening chapter, one Part per mechanism with one chapter per entry, a
 bibliography and an appendix for long proofs. It builds with no entries.
 
