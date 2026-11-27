@@ -411,12 +411,14 @@ def baseline_dates(ledger):
     return dates
 
 
-def measured_base(row, runs):
-    """The base commit that a ledger row's runs measured: the one base of its runs, else the row's baseline column.
-    A row can name a newer baseline than its runs, when a decision is carried over to it without a new run."""
+def measured_base(row, runs, dates):
+    """The baseline a ledger row was measured on. A row can name a newer baseline than its runs used, when a decision
+    is carried over to it without a new run, so a base commit of its runs that is itself a baseline wins. Otherwise,
+    as when both arms run the feature's build with the switch off and on, the row's baseline column says it."""
     ids = set(row["runs"].split())
     bases = {run["arms"]["base"]["sha"] for (_, run_id), (run, _) in runs.items() if run_id in ids}
-    return bases.pop() if len(bases) == 1 else row["baseline"]
+    baselines = {sha for sha in bases if (row["solver"], sha) in dates}
+    return baselines.pop() if len(baselines) == 1 else row["baseline"]
 
 
 def history_table(rows, dates, runs):
@@ -424,7 +426,7 @@ def history_table(rows, dates, runs):
     by date: commit IDs stay in the run index."""
     if not rows:
         return "\\noindent No decisions yet.\n"
-    cells = [[r["date"], dates.get((r["solver"], measured_base(r, runs))), " ".join(r["runs"].split()),
+    cells = [[r["date"], dates.get((r["solver"], measured_base(r, runs, dates))), " ".join(r["runs"].split()),
               *(shown_outcome(r.get(key)) for key in ("recommended", "outcome"))] for r in rows]
     return table(["Date", "Baseline of", "Runs", "Recommended", "Final"], cells, "llp{6cm}ll")
 
@@ -1228,7 +1230,7 @@ def generate(report_dir, sets_dir):
                                   "final": row["outcome"], "recommended": result["recommended"],
                                   "stored": any(run.get("base_reused_from") for run in measured),
                                   "workers": {run.get("workers") for run in measured}, "limits": set(found),
-                                  "baseline": measured_base(row, runs),
+                                  "baseline": measured_base(row, runs, dates),
                                   "slowdown": result["cost"]["outside_slowdown"],
                                   "gains": {n for m in result["affected"].values() for n in m["clear_gains"]["counted"]},
                                   "losses": {n for m in result["affected"].values() for n in m["clear_losses"]["counted"]},
@@ -1238,7 +1240,7 @@ def generate(report_dir, sets_dir):
                                 result["totals"]["clear_losses"] if result["affected"] else None,
                                 *((sum(len(m[key]) for m in outside) if any(m["instances"] for m in outside) else None)
                                   for key in ("clear_gains", "clear_losses")),
-                                dates.get((s, measured_base(row, runs))), found[max(found)][0]])
+                                dates.get((s, measured_base(row, runs, dates))), found[max(found)][0]])
             else:
                 text = "\\noindent No run data for the current decision.\n"
                 Path(f"{stem}-results.tex").write_text(text)
