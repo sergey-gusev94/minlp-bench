@@ -16,12 +16,15 @@ From report/decisions.csv and the runs in report/data/<solver>-<feature>/<run-id
 - baseline-<solver>.tex: the runs of the solver's baseline rows;
 - noise.tex: the measured noise of each solver;
 - run-index.tex: every run with its commits, the only table with commit IDs;
+- theory-entries.tex, theory-details.tex and theory-bibliography.tex: the chapters, the appendix and the
+  bibliography of theory.tex, the document of unmeasured theory, from the entries in report/theory/<name>/;
 - final-comparison.tex: the final comparison of each solver's main against its baseline, from the latest run of
   the collection <solver>-final;
 - final-solved-over-time.pdf, final-profile.pdf, final-scatter.pdf and final-dual-gap.pdf: its figures, drawn by
   tools/plots.py.
 
-A topic is in the new layout when its folder has contribution.tex (report/README.md has the rules).
+A topic is in the new layout when its folder has contribution.tex. report/README.md has the rules for topics and for
+the entries of unmeasured theory.
 The tables need the LaTeX packages adjustbox, array, booktabs, longtable and xltabular.
 """
 import csv
@@ -83,6 +86,11 @@ GROUP_KEYS = ("on-all", "on-one", "off", "not-merged")
 # The hand-written sections of a topic in the new layout, in chapter order.
 NEW_LAYOUT_SECTIONS = (("contribution", "Contribution"), ("priorwork", "Prior work"), ("method", "Method"),
                        ("implementation", "Implementation"))
+# The hand-written sections of an entry of unmeasured theory, in chapter order, and the fields of its meta.json.
+THEORY_SECTIONS = (("contribution", "Contribution"), ("priorwork", "Prior work"), ("method", "Method"),
+                   ("open", "Open question"))
+THEORY_FIELDS = ("title", "mechanism")
+ENTRY_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 UNCLASSIFIED = "?"
 TOPIC_CHARS = 26  # the longest topic name the overview prints on one line
 OTHER_TOPICS = "Other topics"  # the Part and the count-table row of topics without a mechanism
@@ -558,6 +566,13 @@ def declaration_table(topic_meta):
                  "l" + f">{{\\raggedright\\arraybackslash}}p{{{width}}}" * len(solvers))
 
 
+def section_inputs(folder, name, sections):
+    """The generated heading, label sec:<name>-<file> and \\input of each hand-written section file of
+    report/<folder>/<name>/."""
+    return [line for file, heading in sections
+            for line in (f"\\section{{{heading}}}", f"\\label{{sec:{name}-{file}}}", f"\\input{{{folder}/{name}/{file}}}")]
+
+
 def topic_chapter(topic, topic_meta, topic_dir=None, outcomes=None):
     """The chapter of a topic. A topic in the new layout gets the box, the generated section headings
     and a reference to its appendix section; the others keep the old structure."""
@@ -573,8 +588,7 @@ def topic_chapter(topic, topic_meta, topic_dir=None, outcomes=None):
         lines += [f"\\input{{topics/{topic}/decision}}"]
     else:
         lines.append(glance_box(topic, topic_meta, outcomes or {}))
-        for name, heading in NEW_LAYOUT_SECTIONS:
-            lines += [f"\\section{{{heading}}}", f"\\label{{sec:{topic}-{name}}}", f"\\input{{topics/{topic}/{name}}}"]
+        lines += section_inputs("topics", topic, NEW_LAYOUT_SECTIONS)
         details = "the longer derivations, " if (Path(topic_dir) / "details.tex").exists() else ""
         lines += ["", "\\noindent The table below gives, for each solver, the feature, its pull request, its switch and its "
                   f"protocol class. Appendix~\\ref{{app:{topic}}} gives {details}the full gate and its cost.", "",
@@ -635,6 +649,51 @@ def chapter_list(parts):
     for title, topics in parts:
         lines += [f"\\part{{{title}}}"] + [f"\\input{{generated/topic-{topic}}}" for topic in topics]
     return "\n".join(lines) + "\n"
+
+
+def theory_entries(report_dir, topics):
+    """{name: meta.json} of the entries of unmeasured theory, one per folder of report/theory/; exits on a
+    problem. An entry may not share its name with a topic, because both documents use the labels ch:<name>."""
+    folders = sorted(p for p in (Path(report_dir) / "theory").glob("*") if p.is_dir())
+    entries, problems = {}, []
+    for folder in folders:
+        name, where = folder.name, f"report/theory/{folder.name}"
+        if not (folder / "meta.json").exists():
+            problems.append(f"{where}: no meta.json")
+            continue
+        meta = entries[name] = json.loads((folder / "meta.json").read_text())
+        if name in topics:
+            problems.append(f"{where}: report/topics/ has a topic of the same name")
+        if not ENTRY_NAME.fullmatch(name):
+            problems.append(f"{where}: the name is not lowercase words joined by hyphens")
+        if sorted(meta) != sorted(THEORY_FIELDS) or not isinstance(meta["title"], str):
+            problems.append(f"{where}/meta.json: needs exactly the fields {' and '.join(THEORY_FIELDS)}")
+        elif meta["mechanism"] not in MECHANISMS:
+            problems.append(f"{where}/meta.json: mechanism {meta['mechanism']} is not one of {', '.join(MECHANISMS)}")
+        problems += [f"{where}: no {file}.tex" for file, _ in THEORY_SECTIONS if not (folder / f"{file}.tex").exists()]
+    if problems:
+        sys.exit("\n".join(problems))
+    return entries
+
+
+def theory_document(report_dir, entries):
+    """(chapters, appendix) of theory.tex: one Part per mechanism in the order of MECHANISMS, and within a Part
+    one chapter per entry, ordered by title; then an appendix section per entry with details.tex."""
+    order = [(MECHANISMS[value], sorted((n for n, m in entries.items() if m["mechanism"] == value),
+                                        key=lambda n: (entries[n]["title"].lower(), n))) for value in MECHANISMS]
+    order = [(title, names) for title, names in order if names]
+    chapters = ["% Generated by tools/tables.py from report/theory/<name>/meta.json."]
+    for part, names in order:
+        chapters.append(f"\\part{{{part}}}")
+        for name in names:
+            chapters += [f"\\chapter{{{tex(entries[name]['title'])}}}", f"\\label{{ch:{name}}}",
+                         *section_inputs("theory", name, THEORY_SECTIONS)]
+    detailed = [n for _, names in order for n in names if (Path(report_dir) / "theory" / n / "details.tex").exists()]
+    appendix = ["\\chapter{Proofs and derivations}"] if detailed else []
+    for name in detailed:
+        appendix += [f"\\section{{{tex(entries[name]['title'])}}}", f"\\label{{app:{name}}}",
+                     f"This section completes Chapter~\\ref{{ch:{name}}}.", "", f"\\input{{theory/{name}/details}}"]
+    return "\n".join(chapters) + "\n", "\n".join(appendix) + "\n" if appendix else ""
 
 
 def topic_summary(parts, metas, outcomes):
@@ -969,10 +1028,12 @@ def citations(path):
     return {key.strip() for group in CITE.findall(text) for key in group.split(",") if key.strip()}
 
 
-def bibliography(report_dir, topics):
-    """The merged bibliography as .bib text, after the checks of report/README.md; exits on a problem."""
+def bibliography(report_dir, folders):
+    """The merged bibliography of both documents as .bib text, after the checks of report/README.md; exits on a
+    problem. The folders are those of the topics and of the entries of unmeasured theory; each may have a
+    references.bib, whose entries its own .tex files must cite."""
     report_dir = Path(report_dir)
-    sources = [report_dir / "references-common.bib"] + [report_dir / "topics" / t / "references.bib" for t in topics]
+    sources = [report_dir / "references-common.bib"] + [Path(folder) / "references.bib" for folder in folders]
     merged, problems = {}, []
     for path in sources:
         if not path.exists():
@@ -988,10 +1049,10 @@ def bibliography(report_dir, topics):
                 problems.append(f"{path}: {key} has no doi or url, and no arXiv eprint")
             problems += [f"{path}: {key} has an empty {name}" for name in ("doi", "eprint", "url")
                          if name in fields and not fields[name][1]]
-        if path.parent.parent.name == "topics":
+        if path != sources[0]:
             cited = set().union(*(citations(tex_path) for tex_path in path.parent.rglob("*.tex")))
-            problems += [f"{path}: {key} is not cited by the topic" for key in sorted(set(entries) - cited)]
-    for tex_path in sorted([*report_dir.glob("chapters/*.tex"), *(p for t in topics for p in (report_dir / "topics" / t).rglob("*.tex"))]):
+            problems += [f"{path}: {key} is not cited by its folder's .tex files" for key in sorted(set(entries) - cited)]
+    for tex_path in sorted([*report_dir.glob("chapters/*.tex"), *(p for folder in folders for p in Path(folder).rglob("*.tex"))]):
         problems += [f"{tex_path}: \\cite{{{key}}} is in no references.bib" for key in sorted(citations(tex_path) - set(merged))]
     if problems:
         sys.exit("\n".join(problems))
@@ -1171,10 +1232,16 @@ def generate(report_dir, sets_dir):
     (out / "details.tex").write_text(
         "\\chapter{Implementation details}\n\\label{ch:details}\n\n"
         + "\n".join(details_section(t, metas[t], report_dir / "topics" / t) for t in in_new_layout) if in_new_layout else "")
-    references = bibliography(report_dir, list(metas))
+    entries = theory_entries(report_dir, metas)
+    references = bibliography(report_dir, [report_dir / "topics" / t for t in metas] + [report_dir / "theory" / n for n in entries])
     (out / "references.bib").write_text(references)
-    (out / "bibliography.tex").write_text(
-        "\\bibliographystyle{unsrturl}\n\\bibliography{generated/references}\n" if references else "")
+    cite = "\\bibliographystyle{unsrturl}\n\\bibliography{generated/references}\n"
+    (out / "bibliography.tex").write_text(cite if references else "")
+    theory_cites = any(citations(p) for n in entries for p in (report_dir / "theory" / n).rglob("*.tex"))
+    (out / "theory-bibliography.tex").write_text(cite if theory_cites else "")
+    chapters, appendix = theory_document(report_dir, entries)
+    (out / "theory-entries.tex").write_text(chapters)
+    (out / "theory-details.tex").write_text(appendix)
     (out / "noise.tex").write_text(noise_table(report_dir))
     index = []
     for (name, run_id), (run, _) in sorted(runs.items(), key=lambda item: item[0][1]):

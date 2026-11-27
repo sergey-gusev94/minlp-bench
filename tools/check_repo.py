@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check the tracked files: size, what is under report/data/, no build products, and the prose of
-topic chapters in the new layout.
+topic chapters in the new layout and of the entries of unmeasured theory.
 
     check_repo.py [--warn-only]
 """
@@ -19,8 +19,8 @@ from tools.tables import CLASSIFICATION_TEXT, new_layout, strip_comments  # noqa
 MAX_BYTES = 5 * 1024 * 1024
 RUN_FILE = re.compile(r"report/data/[^/]+/\d+/(summary\.json|instances\.csv|run\.json|report\.md)")
 BUILD_PRODUCTS = ("*.aux", "*.log", "*.toc", "*.out", "*.fls", "*.fdb_latexmk", "*.synctex.gz")
-TOPIC_FILE = re.compile(r"report/topics/([^/]+)/(meta\.json|.+\.tex)")
-# What the hand-written files of a topic in the new layout must not contain (report/README.md).
+ENTRY_FILE = re.compile(r"report/(topics|theory)/([^/]+)/(meta\.json|.+\.tex)")
+# What the hand-written files of a topic in the new layout or of a theory entry must not contain (report/README.md).
 PROSE = ((re.compile(r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{7,}\b"), "a commit-like hexadecimal string"),
          (re.compile(r"PR[\s~]*\\?#|pull/"), "a pull request reference"),
          (re.compile(r"[\w.-]+/[\w./-]*\.[A-Za-z][A-Za-z0-9]{0,7}\b"), "a file path"),
@@ -65,9 +65,9 @@ def problems(root=ROOT):
         if any(fnmatch.fnmatch(os.path.basename(path), pattern) for pattern in BUILD_PRODUCTS) \
                 or path.startswith("report/build/") or (path.startswith("report/") and path.endswith(".pdf")):
             found.append(f"{path}: build product")
-        topic_file = TOPIC_FILE.fullmatch(path)
-        if topic_file and new_layout(Path(root, "report/topics", topic_file.group(1))):
-            check = meta_problems if topic_file.group(2) == "meta.json" else prose_problems
+        entry = ENTRY_FILE.fullmatch(path)
+        if entry and (entry.group(1) == "theory" or new_layout(Path(root, "report/topics", entry.group(2)))):
+            check = meta_problems if entry.group(3) == "meta.json" else prose_problems
             found += check(path, Path(full).read_text())
     return found
 

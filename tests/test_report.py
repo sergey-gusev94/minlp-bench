@@ -367,7 +367,7 @@ class BibliographyTest(ReportCase):
 
     def test_an_uncited_entry_stops_the_build(self):
         self.references().write_text(self.references().read_text() + "\n@misc{scip2025manual, url = {https://scipopt.org}}\n")
-        with self.assertRaisesRegex(SystemExit, "scip2025manual is not cited by the topic"):
+        with self.assertRaisesRegex(SystemExit, "scip2025manual is not cited by its folder"):
             self.generate()
 
     def test_a_citation_without_an_entry_stops_the_build(self):
@@ -384,12 +384,79 @@ class BibliographyTest(ReportCase):
             self.generate()
 
 
+class TheoryTest(ReportCase):
+    """The document of unmeasured theory, from the entries in report/theory/<name>/."""
+
+    def entry(self, name, title, mechanism="cuts", **files):
+        path = self.report / "theory" / name
+        path.mkdir(parents=True)
+        (path / "meta.json").write_text(json.dumps({"title": title, "mechanism": mechanism}))
+        for file, _ in tables.THEORY_SECTIONS:
+            (path / f"{file}.tex").write_text("Text.\n")
+        for file, text in files.items():
+            (path / file).write_text(text)
+        return path
+
+    def test_entries_are_found_and_ordered_by_mechanism_then_title(self):
+        self.entry("zeta-cuts", "A cut")
+        self.entry("alpha-cuts", "B cut")
+        self.entry("hull", "Z hull", "relaxation", **{"details.tex": "Proof.\n"})
+        out = self.generate()
+        chapters = (out / "theory-entries.tex").read_text()
+        order = [r"\part{Relaxation strengthening}", r"\chapter{Z hull}", r"\label{ch:hull}", r"\part{Cutting planes}",
+                 r"\chapter{A cut}", r"\label{ch:zeta-cuts}", r"\section{Contribution}", r"\label{sec:zeta-cuts-contribution}",
+                 r"\input{theory/zeta-cuts/contribution}", r"\section{Prior work}", r"\section{Method}",
+                 r"\section{Open question}", r"\input{theory/zeta-cuts/open}", r"\chapter{B cut}"]
+        position = 0
+        for text in order:
+            position = chapters.find(text, position)
+            self.assertNotEqual(position, -1, f"{text} is missing or out of order")
+        details = (out / "theory-details.tex").read_text()
+        self.assertIn(r"\label{app:hull}", details)
+        self.assertIn(r"\input{theory/hull/details}", details)
+        self.assertNotIn("cuts", details)
+        self.assertNotIn("theory", (out / "topics.tex").read_text())
+
+    def test_without_entries_the_document_has_no_parts_appendix_or_bibliography(self):
+        out = self.generate()
+        self.assertNotIn(r"\part", (out / "theory-entries.tex").read_text())
+        self.assertEqual((out / "theory-details.tex").read_text(), "")
+        self.assertEqual((out / "theory-bibliography.tex").read_text(), "")
+
+    def test_an_entry_named_like_a_topic_stops_the_build(self):
+        self.entry("legacy", "A cut")
+        with self.assertRaisesRegex(SystemExit, "report/theory/legacy: report/topics/ has a topic of the same name"):
+            self.generate()
+
+    def test_a_malformed_entry_stops_the_build(self):
+        cases = {"no meta.json": lambda p: (p / "meta.json").unlink(),
+                 "no open.tex": lambda p: (p / "open.tex").unlink(),
+                 "exactly the fields title and mechanism": lambda p: (p / "meta.json").write_text('{"title": "A"}'),
+                 "mechanism heuristics": lambda p: (p / "meta.json").write_text('{"title": "A", "mechanism": "heuristics"}')}
+        for message, damage in cases.items():
+            with self.subTest(message=message):
+                shutil.rmtree(self.report / "theory", ignore_errors=True)
+                damage(self.entry("a-cut", "A cut"))
+                with self.assertRaisesRegex(SystemExit, message):
+                    self.generate()
+
+    def test_entry_citations_join_the_checked_bibliography(self):
+        glover = (FIXTURE / "references.bib").read_text().split("@article{mccormick")[0]
+        self.entry("a-cut", "A cut", **{"priorwork.tex": r"See \cite{glover1975improved}." + "\n", "references.bib": glover})
+        out = self.generate()
+        self.assertIn(r"\bibliography{generated/references}", (out / "theory-bibliography.tex").read_text())
+        self.assertEqual((out / "references.bib").read_text().count("@article{glover1975improved,"), 1)
+        (self.report / "theory/a-cut/priorwork.tex").write_text("No citation.\n")
+        with self.assertRaisesRegex(SystemExit, "glover1975improved is not cited by its folder"):
+            self.generate()
+
+
 class ProseCheckTest(unittest.TestCase):
-    def repo(self, topic_files):
+    def repo(self, topic_files, folder="report/topics"):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         for name, text in topic_files.items():
-            path = Path(d.name, "report/topics", name)
+            path = Path(d.name, folder, name)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
         subprocess.run(["git", "-C", d.name, "init", "-q"], check=True)
@@ -419,6 +486,11 @@ class ProseCheckTest(unittest.TestCase):
         found = check_repo.problems(self.repo({"new/contribution.tex": "x\n", "new/sections/proof.tex": "\\section{Proof}\n"}))
         self.assertEqual(len(found), 1, found)
         self.assertIn("report/topics/new/sections/proof.tex:1:", found[0])
+
+    def test_every_tex_file_of_a_theory_entry_is_checked(self):
+        found = check_repo.problems(self.repo({"a-cut/method.tex": "fast---and exact\n", "a-cut/meta.json": "{}"},
+                                              "report/theory"))
+        self.assertEqual(found, ["report/theory/a-cut/method.tex:1: an em dash"])
 
     def test_the_classification_text_is_checked(self):
         meta = json.loads((FIXTURE / "meta.json").read_text())
