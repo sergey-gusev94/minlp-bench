@@ -802,7 +802,7 @@ def topic_summary(parts, metas, outcomes):
             "it declares at least one solver and is on in each, and \\emph{on in one} when it is on in one of two. It is "
             "\\emph{off} when it is on in no solver and off in at least one. The remaining topics count as \\emph{not merged}: "
             "those not merged, those that failed a correctness check and those not yet decided. Table~\\ref{tab:summary-contributions} counts "
-            "the topics by kind of contribution and outcome in the same way.\n\n"
+            "the topics by novelty and outcome in the same way.\n\n"
             + float_table("Topics by primary mechanism and outcome. A topic is on in all when it is on in every solver "
                           "it declares, and on in one when it is on in one of two.", "tab:summary-mechanisms",
                           count_table("Mechanism", MECHANISMS, counts["mechanism"], OTHER_TOPICS))
@@ -840,7 +840,7 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
     slowdown-known:on, the decisions on features that are on whose outside slowdown is known, and slowdown-max:on,
     the largest of these slowdowns to three decimals.
     decisions:<solver>:base:<kind>[:<outcome>]: decisions by their base, kind current-baseline (the solver's latest
-    baseline in the ledger), earlier-baseline or other; decisions:<solver>:baseline:<commit>[:<outcome>]: those
+    baseline in the ledger), earlier-baseline, other or no-run (no run data); decisions:<solver>:baseline:<commit>[:<outcome>]: those
     measured on the solver's baseline whose commit starts with these eight characters.
     main:<run id>:topics-on, for each run of the collection <solver>-main: the topics on in the run's solver by the
     decisions dated on or before the day the run started; main:<run id>:topics-on-since: the topics on now that were
@@ -862,7 +862,7 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
 
     dates = baseline_dates(ledger)
     current = {row["solver"]: row["commit"] for row in ledger if row["kind"] == "baseline"}
-    kinds = ("current-baseline", "earlier-baseline", "other")
+    kinds = ("current-baseline", "earlier-baseline", "other", "no-run")
     counts |= {f"decisions:{s}:{key}{outcome}": 0 for s in SOLVERS
                for key in [*(f"base:{k}" for k in kinds), *(f"baseline:{commit[:8]}" for solver, commit in dates if solver == s)]
                for outcome in ("", *(f":{o}" for o in CURRENT_OUTCOMES))}
@@ -893,12 +893,14 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
         add("decisions:differs", d["recommended"] is not None and d["recommended"] != d["final"])
         add("decisions:recommended-fail-correctness", d["recommended"] == "fail-correctness")
         add("decisions:600s", 600.0 in d["limits"])
-        date = dates.get((d["solver"], d["baseline"]))
-        keys = [f"base:{'other' if date is None else 'current-baseline' if d['baseline'] == current.get(d['solver']) else 'earlier-baseline'}"]
+        date = dates.get((d["solver"], d["baseline"])) if d["limits"] else None
+        kind = ("no-run" if not d["limits"] else "other" if date is None
+                else "current-baseline" if d["baseline"] == current.get(d["solver"]) else "earlier-baseline")
+        keys = [f"base:{kind}"]
         for key in keys + ([f"baseline:{d['baseline'][:8]}"] if date else []):
             add(f"decisions:{d['solver']}:{key}")
             add(f"decisions:{d['solver']}:{key}:{d['final']}")
-        for flag, name in ((d["stored"], "stored-base"), (48 in d["workers"], "48-workers"), (date is None, "other-base")):
+        for flag, name in ((d["stored"], "stored-base"), (48 in d["workers"], "48-workers"), (kind == "other", "other-base")):
             add(f"decisions:{name}", bool(flag))
             add(f"decisions:{name}:on", bool(flag) and d["final"] == "on")
     slowdowns = [d["slowdown"] for d in decisions if d["final"] == "on" and d["slowdown"] is not None]
@@ -1234,14 +1236,14 @@ def generate(report_dir, sets_dir):
                 summary.append([topic, feature_class, shown_outcome(result["recommended"]), shown_outcome(final),
                                 result["totals"]["clear_gains"] if result["affected"] else None,
                                 result["totals"]["clear_losses"] if result["affected"] else None,
-                                sum(len(m["clear_gains"]) for m in outside), sum(len(m["clear_losses"]) for m in outside),
+                                *((sum(len(m[key]) for m in outside) if any(m["instances"] for m in outside) else None)
+                                  for key in ("clear_gains", "clear_losses")),
                                 dates.get((s, measured_base(row, runs))), found[max(found)][0]])
             else:
                 text = "\\noindent No run data for the current decision.\n"
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
-                summary.append([topic, None, None, shown_outcome(row["outcome"]), None, None, None, None,
-                                dates.get((s, row["baseline"])), None])
+                summary.append([topic, None, None, shown_outcome(row["outcome"]), None, None, None, None, None, None])
                 decisions.append({"solver": s, "mechanism": None, "final": row["outcome"], "recommended": None, "stored": False,
                                   "workers": set(), "limits": set(), "baseline": row["baseline"], "slowdown": None,
                                   "gains": (), "losses": (), "losses_outside": ()})

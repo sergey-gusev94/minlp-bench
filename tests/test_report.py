@@ -246,16 +246,24 @@ class ChapterTest(ReportCase):
         # Baseline b, then c, and d, which is no baseline. The combined check started on 2026-10-15: w is decided on
         # that day and counts as on at the check, y is on at the check and not merged later, z is on only later.
         b, c, d = "b" * 40, "c" * 40, "d" * 40
-        for topic in ("cut", "w", "y", "z"):
+        for topic in ("cut", "w", "y", "z", "v"):
             self.topic(topic, topic.upper())
+        # A decision is counted by the base commit of its runs; w's row names baseline c, but its run used b.
+        for run_id, topic, base in (("10", "cut", c), ("11", "w", b), ("12", "y", c), ("13", "z", d)):
+            run = self.report / f"data/scip-{topic}/{run_id}"
+            run.mkdir(parents=True)
+            (run / "run.json").write_text(json.dumps({"time_limit": 60, "set": "full", "arms": {
+                "base": {"sha": base, "opts": {}}, "cand": {"sha": "e" * 40, "opts": {}}}}))
+            (run / "instances.csv").write_text((self.report / "data/scip-binary-products/6/instances.csv").read_text())
         self.ledger(f"2026-10-01,scip,baseline,scip-baseline,,{b},,1,,frozen,chapters/baselines.tex,",
                     f"2026-10-02,scip,feature,y,,{'e' * 40},{b},,on,on,topics/y,",
                     f"2026-10-05,scip,feature,binary-products,,{'a' * 40},{b},6,on,on,topics/new-layout-topic,",
                     f"2026-10-10,scip,baseline,scip-baseline,,{c},{b},2,,moved,chapters/baselines.tex,",
-                    f"2026-10-12,scip,feature,cut,,{'e' * 40},{c},,not-merged,not-merged,topics/cut,",
-                    f"2026-10-15,scip,feature,w,,{'e' * 40},{b},,on,on,topics/w,",
-                    f"2026-10-16,scip,feature,y,,{'e' * 40},{c},,not-merged,not-merged,topics/y,",
-                    f"2026-10-20,scip,feature,z,,{'f' * 40},{d},,on,on,topics/z,")
+                    f"2026-10-12,scip,feature,cut,,{'e' * 40},{c},10,not-merged,not-merged,topics/cut,",
+                    f"2026-10-15,scip,feature,w,,{'e' * 40},{c},11,on,on,topics/w,",
+                    f"2026-10-16,scip,feature,y,,{'e' * 40},{c},12,not-merged,not-merged,topics/y,",
+                    f"2026-10-20,scip,feature,z,,{'f' * 40},{d},13,on,on,topics/z,",
+                    f"2026-10-21,scip,feature,v,,{'f' * 40},{c},,not-merged,not-merged,topics/v,")
         path = self.report / "data/scip-main/9"
         path.mkdir(parents=True)
         arms = {"base": {"sha": b, "opts": {}}, "cand": {"sha": d, "opts": {}}}
@@ -267,6 +275,7 @@ class ChapterTest(ReportCase):
                     "decisions:scip:base:current-baseline": "2", "decisions:scip:base:current-baseline:not-merged": "2",
                     "decisions:scip:base:other": "1", "decisions:scip:baseline:bbbbbbbb:on": "2",
                     "decisions:scip:baseline:cccccccc": "2", "decisions:other-base": "1", "decisions:scip:on": "3",
+                    "decisions:scip:base:no-run": "1",
                     "main:9:topics-on": "3", "main:9:topics-on-since": "1", "main:9:topics-off-since": "1"}
         self.assertEqual({k: counts.get(k) for k in expected}, expected)
 
