@@ -72,8 +72,8 @@ class ChapterTest(ReportCase):
         positions = [chapter.find(text) for text in order]
         self.assertNotIn(-1, positions, dict(zip(order, positions)))
         self.assertEqual(positions, sorted(positions))
-        for text in ("Known method, already in another general solver",
-                     "SCIP: Weaker form in the baseline solver. SCIP's product detection",
+        for text in ("Novelty & Known method", "Prior implementation & General solver", "Partial in baseline & SCIP",
+                     "Search notes & SCIP's product detection",
                      "Reformulation", "Part of model", "SCIP: presolve", "Decision & SCIP: on",
                      r"\texttt{presolving/\allowbreak{}binaryproducts/\allowbreak{}enabled=\allowbreak{}TRUE}", r"scip-dev \#1"):
             self.assertIn(text, chapter)
@@ -107,33 +107,35 @@ class ChapterTest(ReportCase):
 
     def test_missing_classification_fields_show_question_marks(self):
         meta = json.loads((self.report / "topics/new-layout-topic/meta.json").read_text())
-        del meta["classification"]["mechanism"], meta["classification"]["precedent"]
+        del meta["classification"]["mechanism"], meta["classification"]["partial_in_baseline"]
         (self.report / "topics/new-layout-topic/meta.json").write_text(json.dumps(meta))
         chapter = (self.generate() / "topic-new-layout-topic.tex").read_text()
         self.assertIn("Mechanism & ?", chapter)
-        self.assertIn("Precedent & ?; SCIP's product", chapter)
+        self.assertIn("Partial in baseline & ?", chapter)
 
     def test_invalid_classification_values_are_reported(self):
         meta = {"solvers": {"scip": {}}, "classification": {
             "contribution": "new", "contribution_secondary": ["bogus"], "mechanism": "cuts",
-            "mechanism_secondary": "cuts", "precedent": {"discopt": "none-found"},
+            "mechanism_secondary": "cuts", "prior_implementation": "nowhere", "partial_in_baseline": ["discopt"],
             "stage": {"scip": "later"}, "written_against": {"scip": "\u00b2"}, "extra": 1}}
         problems = "\n".join(tables.classification_problems(meta))
-        for text in ("contribution 'new'", "precedent needs a precedent_note", "contribution_secondary", "mechanism_secondary repeats",
-                     "precedent names 'discopt'", "stage for scip 'later'", "written_against for scip", "unknown field 'extra'"):
+        for text in ("contribution 'new'", "prior_implementation 'nowhere'", "need a search_note", "contribution_secondary",
+                     "mechanism_secondary repeats", "partial_in_baseline must list", "stage for scip 'later'", "written_against for scip", "unknown field 'extra'"):
             self.assertIn(text, problems)
         self.assertEqual(tables.classification_problems(json.loads((FIXTURE / "meta.json").read_text())), [])
         two = {"scip": {}, "discopt": {}}
-        for contribution, precedent, problem in (
-                ("combination", {"scip": "specialist", "discopt": "none-found"}, "differ between solvers"),
-                ("combination", {"scip": "narrower-here", "discopt": "none-found"}, None),
-                ("implementation", {"scip": "narrower-here", "discopt": "specialist"}, "implementation needs"),
-                ("implementation", {"scip": "narrower-here", "discopt": "other-solver"}, None),
-                ("integration", {"scip": "narrower-here", "discopt": "other-solver"}, "integration contradicts"),
-                ("combination", {"scip": "other-solver", "discopt": "narrower-here"}, "combination contradicts")):
+        for contribution, prior, problem in (
+                ("known-method", "general-solver", None),
+                ("combination", "general-solver", "combination contradicts"),
+                ("application", "paper-only", None),
+                ("new-result", "paper-only", "paper-only needs"),
+                ("generalization", "none-found", None),
+                ("known-method", "none-found", "cannot be none-found"),
+                ("new-result", "specialized-code", None)):
             found = tables.classification_problems({"solvers": two, "classification": {
-                "contribution": contribution, "precedent": precedent, "precedent_note": "x"}})
-            self.assertEqual(found, [found[0]] if problem else [], precedent)
+                "contribution": contribution, "prior_implementation": prior, "partial_in_baseline": ["scip", "discopt"],
+                "search_note": "x"}})
+            self.assertEqual(found, [found[0]] if problem else [], (contribution, prior))
             if problem:
                 self.assertIn(problem, found[0])
         self.topic("bad", "Bad", classification={"scope": "everything"})
@@ -184,20 +186,21 @@ class ChapterTest(ReportCase):
 
     def test_the_summary_tables_classify_and_count_the_topics(self):
         two = ("scip", "discopt")
-        self.topic("same", "Same", two, {"precedent": {"scip": "specialist", "discopt": "specialist"}, "precedent_note": "x"})
-        self.topic("mixed", "Mixed", two, {"precedent": {"scip": "narrower-here", "discopt": "none-found"}, "precedent_note": "x"})
+        self.topic("same", "Same", two, {"prior_implementation": "specialized-code", "partial_in_baseline": [],
+                                         "search_note": "x"})
+        self.topic("mixed", "Mixed", two, {"prior_implementation": "none-found",
+                                           "partial_in_baseline": ["discopt", "scip"], "search_note": "x"})
         summary = (self.generate() / "summary-topics.tex").read_text()
-        self.assertIn(r"\textbf{\textit{Reformulation}}} \\*" + "\nnew-layout-topic & Known method, already in another general "
-                      r"solver & Weaker form in the baseline solver & Part of model & on & -- & \ref{ch:new-layout-topic}",
-                      summary)
-        self.assertIn("same & ? & Only problem-specific research code & ?", summary)
-        self.assertIn("mixed & ? & SCIP: Weaker form in the baseline solver; Discopt: Nobody we found & ?", summary)
-        self.assertIn("legacy & ? & ? & ? & no decision & -- &", summary)
-        self.assertIn(r"\textit{Nobody we found}: our search", summary)
+        self.assertIn(r"\textbf{\textit{Reformulation}}} \\*" + "\nnew-layout-topic & Known method & General solver & SCIP & "
+                      r"Part of model & on & -- & \ref{ch:new-layout-topic}", summary)
+        self.assertIn("same & ? & Specialized code & none & ?", summary)
+        self.assertIn("mixed & ? & None found & both & ?", summary)
+        self.assertIn("legacy & ? & ? & ? & ? & no decision & -- &", summary)
+        self.assertIn(r"\textit{None found}: our search", summary)
         self.assertIn("Reformulation & 1 & 0 & 0 & 0 & 1", summary)
         self.assertIn("Other topics & 0 & 0 & 0 & 3 & 3", summary)
         self.assertIn("All topics & 1 & 0 & 0 & 3 & 4", summary)
-        self.assertIn("Known method, already in another general solver & 1 & 0 & 0 & 0 & 1", summary)
+        self.assertIn("Known method & 1 & 0 & 0 & 0 & 1", summary)
         self.assertIn("Not classified & 0 & 0 & 0 & 3 & 3", summary)
 
     def test_the_counts_for_the_prose_come_from_the_topics_the_ledger_and_the_runs(self):
@@ -222,7 +225,7 @@ class ChapterTest(ReportCase):
         self.topic("cut", "Cut", classification={"mechanism": "cuts", "contribution": "new-result"})
         counts = dict(re.findall(r"\\csname count:(\S+)\\endcsname\{([^}]*)\}", (self.generate() / "counts.tex").read_text()))
         expected = {"topics": "3", "topics:on-all": "1", "topics:not-merged": "2", "topics:on-any": "1",
-                    "topics:reformulation:on-any": "1", "topics:implementation": "1", "topics:new-result": "1",
+                    "topics:reformulation:on-any": "1", "topics:known-method": "1", "topics:new-result": "1",
                     "topics:cuts:on-any": "0", "topics:branching": "0", "decisions": "1", "decisions:scip:on": "1",
                     "decisions:discopt": "0", "decisions:stored-base": "0", "decisions:600s": "1", "runs": "2",
                     "gains:scip": "2", "gain-families:scip": "2", "gains:scip:reformulation": "2", "gains:scip:cuts": "0",
@@ -494,11 +497,11 @@ class ProseCheckTest(unittest.TestCase):
 
     def test_the_classification_text_is_checked(self):
         meta = json.loads((FIXTURE / "meta.json").read_text())
-        meta["classification"]["precedent_note"] = "On 30% of instances; added in PR #4."
+        meta["classification"]["search_note"] = "On 30% of instances; added in PR #4."
         found = check_repo.problems(self.repo({"new/contribution.tex": "x\n", "new/meta.json": json.dumps(meta),
                                                "old/meta.json": json.dumps(meta)}))
         self.assertEqual(len(found), 1, found)
-        self.assertIn("report/topics/new/meta.json, precedent_note", found[0])
+        self.assertIn("report/topics/new/meta.json, search_note", found[0])
 
     def test_plain_numbers_comments_and_dashes_in_ranges_pass(self):
         text = ("In 1609 instances, 10--20 s, and 1234567 nodes, on 2026-11-17. % Phase 2, 1a2b3c4d5e\n"

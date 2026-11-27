@@ -118,11 +118,12 @@ the pull request description, not in the report.
 
 ```json
 "classification": {
-  "contribution": "new-result | generalization | combination | application | integration | implementation",
+  "contribution": "new-result | generalization | combination | application | known-method",
   "contribution_secondary": ["..."],
   "statement": "One sentence: the closest prior work and the exact difference.",
-  "precedent": {"scip": "narrower-here | other-solver | specialist | none-found", "discopt": "..."},
-  "precedent_note": "Names: which component, solver or code; search date for none-found.",
+  "prior_implementation": "general-solver | specialized-code | paper-only | none-found",
+  "partial_in_baseline": ["scip", "discopt"],
+  "search_note": "Names: which components, solvers or codes; the search date.",
   "mechanism": "reformulation | domain-reduction | relaxation | cuts | certified-bound | exact-algorithm | branching",
   "mechanism_secondary": "optional, one of the same values",
   "scope": "whole-model | part-of-model",
@@ -132,30 +133,30 @@ the pull request description, not in the report.
 }
 ```
 
-Per-solver keys appear only for solvers the topic declares. `statement`, `precedent_note` and `structure`
+Per-solver keys, and the entries of `partial_in_baseline`, appear only for solvers the topic declares;
+`partial_in_baseline` is `[]` when neither baseline has a partial form. `statement`, `search_note` and `structure`
 are plain text: the generator escapes them, so they hold no LaTeX commands or mathematics. A missing field is shown as `?`; omit a field
 whose search or decision is not finished. The build fails on an unknown field or value. The names shown in
 the report come from `tools/tables.py`, and Methods, section "Classification of topics", defines them for
-the reader. The topic table in the Introduction heads the contribution, precedent and scope columns *What is new*,
-*Already done by* and *Acts on*, shows the precedent once when it is the same in every declared solver, and
-groups its rows by mechanism. Its legend takes one-line meanings from `MEANINGS` in `tools/tables.py`; keep
-them in line with Methods. Scope is shown as Whole model or Part of model.
+the reader. The topic table in the Introduction heads the contribution column *Novelty*, shows the other
+three fields as *Prior implementation*, *Partial in baseline* and *Acts on*, and groups its rows by mechanism.
+Its legend takes one-line meanings from `MEANINGS` in `tools/tables.py`; keep them in line with Methods. Scope
+is shown as Whole model or Part of model.
 
-### Contribution: what kind of thing is new (one primary label)
+### Contribution: what is new compared with the literature (one primary label)
 
 | Label | Shown as | Rule |
 |---|---|---|
-| `new-result` | New theorem or algorithm | A theorem, valid inequality, bound, exact reformulation, or algorithm with a proved guarantee that the search did not find published, even if built from known tools |
-| `generalization` | Extends a published result | A published result is a special case of ours (larger class, weaker assumptions, tighter bound), proved along the same lines |
-| `combination` | New combination of published results | Each piece is published; the combined method is not |
-| `application` | Known method, new problem class | The method is published, but not for this kind of model |
-| `integration` | Known method, first automated in a general solver | The method is published for this kind of model, but no general solver applied it automatically; here a general solver recognizes and applies it |
-| `implementation` | Known method, already in another general solver | Another general MINLP or MIP solver already does it automatically; the topic adds it to SCIP or Discopt and measures it |
+| `new-result` | New result | A theorem, valid inequality, bound, exact reformulation, or algorithm with a proved guarantee that the search did not find published, even if built from known tools |
+| `generalization` | Extension | A published result is a special case of ours (larger class, weaker assumptions, tighter bound), proved along the same lines |
+| `combination` | New combination | Each piece is published; the combined method is not |
+| `application` | Known method, new model class | The method is published, but not for this kind of model |
+| `known-method` | Known method | The method is published for this kind of model; the topic recognizes and applies it automatically. `prior_implementation` says whether another general solver already does |
 
 Decision questions, in order:
 
-1. Is the central statement published, as stated or in a stronger form? Then `application`, `integration` or
-   `implementation`, by where it already exists.
+1. Is the central statement published, as stated or in a stronger form? Then `known-method`, or `application` when
+   it was published only for another kind of model.
 2. If not: is a published result a special case of ours, proved the same way? Then `generalization`.
 3. If not: is our statement published results chained directly? Then `combination`.
 4. Otherwise `new-result`.
@@ -164,21 +165,21 @@ Classify by the result that produces the measured effect. Recognition and numeri
 makes a topic `new-result`. The merge outcome never affects the label. A topic whose search is not finished
 shows `?` (omit the field).
 
-### Precedent (per solver)
+### Prior implementation (one per topic) and partial in baseline (per solver)
 
-| Value | Shown as | Meaning |
+| `prior_implementation` | Shown as | Meaning |
 |---|---|---|
-| `narrower-here` | Weaker form in the baseline solver | This solver's baseline already has the capability in a narrower or weaker form (name the component) |
-| `other-solver` | Another general solver | Another general MINLP or MIP solver has it (name it; closed solvers only from public documentation, phrased "documented in") |
-| `specialist` | Only problem-specific research code | Only problem-specific or research code has it (name it) |
-| `none-found` | Nobody we found | The search found no implementation (give the search date) |
+| `general-solver` | General solver | Another general MINLP or MIP solver, including the other studied solver's baseline, applies the method automatically (name it; closed solvers only from public documentation, phrased "documented in") |
+| `specialized-code` | Specialized code | No general solver does, but specialized code does the same or a closely related job: a solver for one problem class, or research code reported in a paper, public or not (name it) |
+| `paper-only` | Paper only | The method is published, but no implementation was found; papers state it or apply it by hand to particular models |
+| `none-found` | None found | Neither an implementation nor a publication of the method was found |
 
-`narrower-here` concerns one solver's own baseline. The other values describe other solvers and codes, so they
-are the same for every declared solver: `other-solver` if any other general MINLP or MIP solver has
-the method, else `specialist`, else `none-found`. `implementation` needs `other-solver` (or `narrower-here`)
-in every solver, and only `implementation` has `other-solver`; when another solver has only a related
-component, name it in `precedent_note` and choose the value for the method itself. The build fails on a
-violation.
+`general-solver` needs `known-method`. `paper-only` needs a published method (`known-method` or
+`application`), and `none-found` excludes them. When another solver has only a related component, name it in
+`search_note` and choose the value for the method itself. The build fails on a violation.
+
+`partial_in_baseline` lists the declared solvers whose baseline already has the capability in a narrower or
+weaker form (name the component in `search_note`). It is independent of `prior_implementation`.
 
 ### Mechanism (one primary, at most one secondary)
 
@@ -206,8 +207,8 @@ leaves that Part when its `meta.json` gets a mechanism. Nothing else sets the or
 A ledger row reaches the topic whose folder its `chapter` column names; without one, the topic named like
 the feature.
 
-The Introduction ends with generated tables: a topic overview (topic, contribution, precedent, mechanism,
-scope, structure, outcome per solver, chapter) and the counts of topics by mechanism or contribution and
+The Introduction ends with generated tables: a topic overview (topic, novelty, prior implementation, partial in
+baseline, scope, outcome per solver, chapter, with rows grouped by mechanism) and the counts of topics by mechanism or contribution and
 outcome. Numbers in the prose that come from the ledger or the runs are written as `\Count{name}`;
 `report_counts` in `tools/tables.py` lists the names and writes them to `generated/counts.tex`, and an
 unknown name stops the build.
