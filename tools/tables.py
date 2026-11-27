@@ -47,14 +47,13 @@ AFFECTED_ROWS = 40
 CURRENT_OUTCOMES = ("on", "off", "not-merged", "fail-correctness")
 
 # The classification of topics (report/README.md), as {value: name shown}. The mechanisms are in Part order.
-CONTRIBUTIONS = {"new-result": "New theorem or algorithm", "generalization": "Extends a published result",
-                 "combination": "New combination of published results",
-                 "application": "Known method, new problem class",
-                 "integration": "Known method, first automated in a general solver",
-                 "implementation": "Known method, already in another general solver"}
-PRECEDENTS = {"narrower-here": "Weaker form in the baseline solver", "other-solver": "Another general solver",
-              "specialist": "Only problem-specific research code", "none-found": "Nobody we found"}
-# The meaning of each contribution and precedent, for the legend of the topic overview. Methods, section
+CONTRIBUTIONS = {"new-result": "New result", "generalization": "Extension", "combination": "New combination",
+                 "application": "Known method, new model class", "known-method": "Known method"}
+PRIOR_IMPLEMENTATIONS = {"general-solver": "General solver", "specialized-code": "Specialized code",
+                         "paper-only": "Paper only", "none-found": "None found"}
+# The contributions whose method is published: paper-only needs one of them, and none-found excludes them.
+PUBLISHED = ("application", "known-method")
+# The meaning of each contribution and prior implementation, for the legend of the topic overview. Methods, section
 # "Classification of topics", gives the full definitions.
 MEANINGS = {
     "new-result": "a theorem, valid inequality, bound, exact reformulation or algorithm with a proved guarantee "
@@ -63,14 +62,17 @@ MEANINGS = {
                       "assumptions or with a tighter bound, and is proved along the same lines.",
     "combination": "the method joins published pieces and is not published as a whole.",
     "application": "the method is published, but not for this kind of model.",
-    "integration": "the method is published for this kind of model, but no general solver applied it automatically; "
-                   "here a general solver recognizes and applies it.",
-    "implementation": "another general MINLP or MIP solver already does it automatically; the topic adds it to SCIP "
-                      "or Discopt and measures it.",
-    "narrower-here": "the solver's baseline already has the capability in a narrower or weaker form.",
-    "other-solver": "another general MINLP or MIP solver has it; for closed-source solvers this rests on their public documentation.",
-    "specialist": "only problem-specific or research code has it.",
-    "none-found": "our search, on the date the chapter gives, found no implementation.",
+    "known-method": "the method is published for this kind of model; the topic recognizes it and applies it "
+                    "automatically in SCIP or Discopt.",
+    "general-solver": "another general MINLP or MIP solver, possibly the baseline of the other solver studied here, "
+                      "already applies the method automatically; for closed-source solvers this rests on their "
+                      "public documentation.",
+    "specialized-code": "no general solver applies it, but specialized code does the same or a closely related job: "
+                        "a solver for one problem class, or research code reported in a paper, public or not.",
+    "paper-only": "the method is published, but our search found no implementation; papers state it or apply it "
+                  "by hand to particular models.",
+    "none-found": "our search, on the date the chapter gives, found neither an implementation nor a publication "
+                  "of the method.",
 }
 MECHANISMS = {"reformulation": "Reformulation", "domain-reduction": "Domain reduction",
               "relaxation": "Relaxation strengthening", "cuts": "Cutting planes", "certified-bound": "Certified bound",
@@ -78,7 +80,7 @@ MECHANISMS = {"reformulation": "Reformulation", "domain-reduction": "Domain redu
 SCOPES = {"whole-model": "Whole model", "part-of-model": "Part of model"}
 STAGES = {"presolve": "presolve", "root": "root", "separation": "separation", "propagation": "propagation",
           "tree": "tree", "separate-solve": "separate solve"}
-CLASSIFICATION_TEXT = ("statement", "precedent_note", "structure")
+CLASSIFICATION_TEXT = ("statement", "search_note", "structure")
 # Topics by outcome, in chapter order within a Part.
 OUTCOME_GROUPS = ("On in all", "On in one", "Off", "Not merged")
 # The names of OUTCOME_GROUPS in counts.tex; on-any counts the first two together.
@@ -432,10 +434,11 @@ def classification_problems(topic_meta):
     if not isinstance(c, dict):
         return ["classification is not an object"]
     solvers = set(solvers_of(topic_meta))
-    allowed = {"contribution": CONTRIBUTIONS, "mechanism": MECHANISMS, "mechanism_secondary": MECHANISMS, "scope": SCOPES}
-    per_solver = {"precedent": PRECEDENTS, "stage": STAGES, "written_against": None}
+    allowed = {"contribution": CONTRIBUTIONS, "prior_implementation": PRIOR_IMPLEMENTATIONS, "mechanism": MECHANISMS,
+               "mechanism_secondary": MECHANISMS, "scope": SCOPES}
+    per_solver = {"stage": STAGES, "written_against": None}
     found = [f"unknown field {key!r}" for key in c
-             if key not in (*allowed, *per_solver, *CLASSIFICATION_TEXT, "contribution_secondary")]
+             if key not in (*allowed, *per_solver, *CLASSIFICATION_TEXT, "contribution_secondary", "partial_in_baseline")]
     for key, values in allowed.items():
         if key in c and (not isinstance(c[key], str) or c[key] not in values):
             found.append(f"{key} {c[key]!r} is not one of {', '.join(values)}")
@@ -446,8 +449,13 @@ def classification_problems(topic_meta):
     if "mechanism_secondary" in c and c["mechanism_secondary"] == c.get("mechanism"):
         found.append("mechanism_secondary repeats the mechanism")
     found += [f"{key} must be text" for key in CLASSIFICATION_TEXT if key in c and not isinstance(c[key], str)]
-    if c.get("precedent") and not str(c.get("precedent_note") or "").strip():
-        found.append("precedent needs a precedent_note: the component, solver or code, or the search date")
+    partial = c.get("partial_in_baseline", [])
+    if (not isinstance(partial, list) or len(set(map(str, partial))) < len(partial)
+            or any(s not in solvers for s in partial)):
+        found.append("partial_in_baseline must list distinct solvers that the topic declares")
+    if (c.get("prior_implementation") or partial) and not str(c.get("search_note") or "").strip():
+        found.append("prior_implementation and partial_in_baseline need a search_note: the components, solvers "
+                     "or codes, and the search date")
     for key, values in per_solver.items():
         if key not in c:
             continue
@@ -461,22 +469,23 @@ def classification_problems(topic_meta):
                 found.append(f"{key} for {solver} must be a run ID")
             elif values is not None and (not isinstance(v, str) or v not in values):
                 found.append(f"{key} for {solver} {v!r} is not one of {', '.join(values)}")
-    found += precedent_problems(c)
+    found += prior_problems(c)
     return found
 
 
-def precedent_problems(c):
-    """Precedents that contradict each other or the contribution. narrower-here concerns one solver's baseline; every
-    other value describes the world outside, so it is the same in every solver. An implementation needs another
-    general solver that does the method, and no other contribution has one."""
-    precedents = c.get("precedent")
-    world = set(precedents.values()) - {"narrower-here"} if isinstance(precedents, dict) else set()
-    found = ["precedent values other than narrower-here differ between solvers"] if len(world) > 1 else []
-    if c.get("contribution") == "implementation" and world - {"other-solver"}:
-        found.append("contribution implementation needs precedent other-solver or narrower-here")
-    if c.get("contribution") not in (None, "implementation") and "other-solver" in world:
-        found.append(f"contribution {c['contribution']} contradicts precedent other-solver, which only implementation has")
-    return found
+def prior_problems(c):
+    """A prior implementation that contradicts the contribution. Only a known method can already run in a general
+    solver; a published method is at least in a paper, and an unpublished one is in none."""
+    prior, contribution = c.get("prior_implementation"), c.get("contribution")
+    if prior is None or contribution is None:
+        return []
+    if prior == "general-solver" and contribution != "known-method":
+        return [f"contribution {contribution} contradicts prior_implementation general-solver, which only known-method has"]
+    if prior == "paper-only" and contribution not in PUBLISHED:
+        return [f"prior_implementation paper-only needs a published method: contribution {' or '.join(PUBLISHED)}"]
+    if prior == "none-found" and contribution in PUBLISHED:
+        return [f"contribution {contribution} is a published method, so prior_implementation cannot be none-found"]
+    return []
 
 
 def classified(topic_meta, key, names=None):
@@ -493,13 +502,12 @@ def per_solver_text(topic_meta, key, names):
     return "; ".join(f"{SOLVER_NAMES[s]}: {names[values[s]] if s in values else UNCLASSIFIED}" for s in solvers_of(topic_meta))
 
 
-def precedent_text(topic_meta):
-    """The precedent as one name when it is the same in every declared solver, else as per_solver_text gives it."""
-    values = (topic_meta.get("classification") or {}).get("precedent") or {}
-    shown = {values.get(s) for s in solvers_of(topic_meta)}
-    if len(shown) == 1 and None not in shown:
-        return PRECEDENTS[shown.pop()]
-    return per_solver_text(topic_meta, "precedent", PRECEDENTS)
+def partial_text(topic_meta):
+    """The solvers whose baseline has a partial form: SCIP, Discopt, both or none, or ? when not classified."""
+    partial = (topic_meta.get("classification") or {}).get("partial_in_baseline")
+    if partial is None:
+        return UNCLASSIFIED
+    return "both" if set(partial) == set(SOLVERS) else ", ".join(SOLVER_NAMES[s] for s in partial) or "none"
 
 
 def outcome_shown(topic, solver, outcomes):
@@ -521,23 +529,22 @@ def outcome_group(topic, topic_meta, outcomes):
 def glance_box(topic, topic_meta, outcomes):
     """The box at the head of a chapter in the new layout: the classification and the decisions."""
     c = topic_meta.get("classification") or {}
-    contribution = classified(topic_meta, "contribution", CONTRIBUTIONS)
+    novelty = classified(topic_meta, "contribution", CONTRIBUTIONS)
     if c.get("contribution_secondary"):
-        contribution += "".join("; also " + CONTRIBUTIONS[v].lower() for v in c["contribution_secondary"])
+        novelty += "".join("; also " + CONTRIBUTIONS[v].lower() for v in c["contribution_secondary"])
     mechanism = classified(topic_meta, "mechanism", MECHANISMS)
     if c.get("mechanism_secondary"):
         mechanism += "; also " + MECHANISMS[c["mechanism_secondary"]].lower()
-    precedent = per_solver_text(topic_meta, "precedent", PRECEDENTS)
-    if c.get("precedent_note"):
-        precedent += ("; " if precedent == UNCLASSIFIED else ". ") + c["precedent_note"]
-    rows = [["Contribution", contribution], ["Closest prior work", classified(topic_meta, "statement")],
-            ["Precedent", precedent], ["Mechanism", mechanism], ["Scope", classified(topic_meta, "scope", SCOPES)],
+    rows = [["Novelty", novelty], ["Closest prior work", classified(topic_meta, "statement")],
+            ["Prior implementation", classified(topic_meta, "prior_implementation", PRIOR_IMPLEMENTATIONS)],
+            ["Partial in baseline", partial_text(topic_meta)], ["Search notes", classified(topic_meta, "search_note")],
+            ["Mechanism", mechanism], ["Scope", classified(topic_meta, "scope", SCOPES)],
             ["Structure", classified(topic_meta, "structure")], ["Stage", per_solver_text(topic_meta, "stage", STAGES)],
             ["Decision", outcome_text(topic, topic_meta, outcomes)]]
     body = "\n".join(f"{tex(label)} & {tex(v)} \\\\" for label, v in rows)
     return ("\\begin{center}\\fbox{\\begin{minipage}{0.95\\textwidth}\\small\n"
-            "\\begin{tabular}{@{}>{\\bfseries}l>{\\raggedright\\arraybackslash}p{0.75\\textwidth}@{}}\n"
-            f"{body}\n\\end{{tabular}}\n\\end{{minipage}}}}\\end{{center}}\n")
+            "\\begin{tabularx}{\\linewidth}{@{}>{\\bfseries}l>{\\raggedright\\arraybackslash}X@{}}\n"
+            f"{body}\n\\end{{tabularx}}\n\\end{{minipage}}}}\\end{{center}}\n")
 
 
 def switch_cell(opts):
@@ -698,7 +705,10 @@ def theory_document(report_dir, entries):
 
 def topic_summary(parts, metas, outcomes):
     """The topic overview with its legend, and the counts of topics by mechanism or contribution and outcome."""
-    columns = ["Topic", "What is new", "Already done by", "Acts on", "SCIP", "Discopt", "Ch."]
+    # Two-line headers keep the label columns no wider than their values.
+    columns = ["Topic", "Novelty", *(f"\\begin{{tabular}}[b]{{@{{}}l@{{}}}}{a}\\\\{b}\\end{{tabular}}"
+                                     for a, b in (("Prior", "implementation"), ("Partial in", "baseline"))),
+               "Acts on", "SCIP", "Discopt", "Ch."]
     lines, counts = [], {"mechanism": {}, "contribution": {}}
     for title, topics in parts:
         lines.append(("\\addlinespace[4pt]\n" if lines else "")
@@ -706,23 +716,28 @@ def topic_summary(parts, metas, outcomes):
         for topic in topics:
             m = metas[topic]
             outcome = [outcome_shown(topic, s, outcomes) if s in solvers_of(m) else None for s in SOLVERS]
-            row = [topic, classified(m, "contribution", CONTRIBUTIONS), precedent_text(m), classified(m, "scope", SCOPES),
-                   *outcome, Raw(f"\\ref{{ch:{topic}}}")]
+            row = [topic, classified(m, "contribution", CONTRIBUTIONS),
+                   classified(m, "prior_implementation", PRIOR_IMPLEMENTATIONS), partial_text(m),
+                   classified(m, "scope", SCOPES), *outcome, Raw(f"\\ref{{ch:{topic}}}")]
             lines.append(" & ".join(tex(c) for c in row) + " \\\\[2pt]")
             for key, names in (("mechanism", MECHANISMS), ("contribution", CONTRIBUTIONS)):
                 counts[key].setdefault(classified(m, key, names), [0] * len(OUTCOME_GROUPS))[outcome_group(topic, m, outcomes)] += 1
     text = "\\raggedright\\arraybackslash\\hspace{0pt}"  # \hspace{0pt} lets TeX hyphenate a cell's first word
     # The topic column fits every name of at most TOPIC_CHARS characters on one line; longer names break at a hyphen.
     names = "\\\\".join(tex(t) for _, topics in parts for t in topics if len(t) <= TOPIC_CHARS) or "Topic"
-    spec = (f"@{{}}>{{{text}}}p{{\\topicwidth}}>{{{text}\\hsize=0.85\\hsize}}X>{{{text}\\hsize=1.15\\hsize}}X"
-            "@{\\hspace{10pt}}l@{\\hspace{10pt}}l@{\\hspace{10pt}}l@{\\hspace{6pt}}r@{}")
+    spec = (f"@{{}}>{{{text}}}p{{\\topicwidth}}>{{{text}}}X"
+            + "@{\\hspace{6pt}}l" * 5 + "@{\\hspace{6pt}}r@{}")
     overview = (f"\\newlength{{\\topicwidth}}\n{{\\scriptsize\\setlength{{\\tabcolsep}}{{3pt}}\\settowidth{{\\topicwidth}}{{\\begin{{tabular}}{{@{{}}l@{{}}}}{names}\\end{{tabular}}}}\n"
                 f"\\begin{{xltabular}}{{\\textwidth}}{{{spec}}}\n\\toprule\n{' & '.join(columns)} \\\\\n\\midrule\n"
                 "\\endhead\n" + "\n".join(lines) + "\n\\bottomrule\n\\end{xltabular}}\n")
 
     scopes = " or ".join(f"\\textit{{{name}}}" for name in SCOPES.values())
-    legend = [("What is new", [(f"\\textit{{{tex(name)}}}", MEANINGS[v]) for v, name in CONTRIBUTIONS.items()]),
-              ("Already done by", [(f"\\textit{{{tex(name)}}}", MEANINGS[v]) for v, name in PRECEDENTS.items()]),
+    legend = [("Novelty", [(f"\\textit{{{tex(name)}}}", MEANINGS[v]) for v, name in CONTRIBUTIONS.items()]),
+              ("Prior implementation", [(f"\\textit{{{tex(name)}}}", MEANINGS[v])
+                                        for v, name in PRIOR_IMPLEMENTATIONS.items()]),
+              ("Partial in baseline", [("\\textit{SCIP}, \\textit{Discopt}, \\textit{both} or \\textit{none}",
+                                        "the solvers whose baseline already has the capability in a narrower or weaker "
+                                        "form.")]),
               ("Acts on", [(scopes, "whether the feature works on the whole model or only on a part of it, such as a "
                                     "block of rows or a set of variables.")])]
     legend = ("{\\small\\setlength{\\parindent}{0pt}\\setlength{\\parskip}{0pt}\n"
@@ -743,9 +758,10 @@ def topic_summary(parts, metas, outcomes):
 
     return ("\\section{Topics}\n\\label{sec:summary-topics}\n"
             "The first table classifies each topic as Section~\\ref{sec:classification} defines, with one block of rows "
-            "for each primary mechanism, in the order of the Parts. \\emph{What is new} is the kind of contribution. "
-            "\\emph{Already done by} is the precedent: where the capability already exists. It is given once when it is "
-            "the same in every solver the topic declares, and for each solver otherwise. \\emph{Acts on} is the scope. "
+            "for each primary mechanism, in the order of the Parts. \\emph{Novelty} says what is new compared with the "
+            "literature, and \\emph{Prior implementation} whether other software already runs the method. "
+            "\\emph{Partial in baseline} names the solvers whose baseline already has a narrower or weaker form. "
+            "\\emph{Acts on} is the scope. "
             "The legend below gives the meaning of each label. "
             "The columns SCIP and Discopt give the current outcome in each solver, and Ch.\\ the chapter. "
             "The box at the head of each chapter also gives the recognized structure and the stage of the solve. "
@@ -759,9 +775,9 @@ def topic_summary(parts, metas, outcomes):
             + float_table("Topics by primary mechanism and outcome. A topic is on in all when it is on in every solver "
                           "it declares, and on in one when it is on in one of two.", "tab:summary-mechanisms",
                           count_table("Mechanism", MECHANISMS, counts["mechanism"], OTHER_TOPICS))
-            + float_table("Topics by kind of contribution, the column What is new of the topic table, and outcome.",
+            + float_table("Topics by novelty, as the topic table gives it, and outcome.",
                           "tab:summary-contributions",
-                          count_table("What is new", CONTRIBUTIONS, counts["contribution"], "Not classified")))
+                          count_table("Novelty", CONTRIBUTIONS, counts["contribution"], "Not classified")))
 
 
 def topics_on(ledger, report_dir, metas, solver, until=None):
