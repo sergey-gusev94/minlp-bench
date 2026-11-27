@@ -331,8 +331,8 @@ def results_table(found, affected, solver, noise, feature_class):
             on_a(lambda m: len(m["better"])), on_a(lambda m: len(m["worse"])), on_a(lambda m: number(m["pdi_ratio"])),
             out["instances"], outside_count("clear_gains"), outside_count("clear_losses"),
             outside_count("better"), outside_count("worse"),
-            # the rule uses no identity check for Discopt, and there is nothing to compare without outside instances
-            len(out["identity_differs"]) if deterministic and out["instances"] else None,
+            # the rule uses no identity check for Discopt; a dash also when no instance was compared
+            len(out["identity_differs"]) if deterministic and out["identity_compared"] else None,
             number(out["sgm_finished"]), number(out["sgm_all"]) if on_full else None,
             number(result["full"][key]["sgm_all"]) if on_full else None,
             None if out["gate_fraction"] is None else f"{out['gate_fraction']:.3%}",
@@ -347,7 +347,7 @@ def results_table(found, affected, solver, noise, feature_class):
               "Materially better on A", "Materially worse on A", "Primal-dual integral ratio on A",
               "Instances outside A", "Clear gains outside A", "Clear losses outside A",
               "Materially better outside A", "Materially worse outside A",
-              "Identity differences outside A", "SGM ratio outside A, finished by both",
+              "Identity differences", "SGM ratio outside A, finished by both",
               "Outside slowdown (unfinished at the limit)", "Full ratio (unfinished at the limit)",
               "Recognition share of solve time", "Correctness problems"]
     rows = [[label] + [col[i] for col in per_limit] for i, label in enumerate(labels)]
@@ -1303,7 +1303,7 @@ def generate(report_dir, sets_dir):
                       "stored" if run.get("base_reused_from") else "same run",
                       (arms.get("base") or {}).get("sha", "")[:8], (arms.get("cand") or {}).get("sha", "")[:8]])
     (out / "run-index.tex").write_text(small_long_table(
-        ["Run", "Name", "Set", "Limit (s)", "Workers", "Base results", "Base", "Candidate"], index,
+        ["Run", "Name", "Set", "Limit (s)", "Workers", "Base from", "Base", "Candidate"], index,
         "l" + ">{\\raggedright\\arraybackslash}p{2.8cm}" * 2 + "rrlll"))
 
 
