@@ -111,6 +111,11 @@ def tex(value):
     return re.sub(r"[&%$#_{}\\^~≥]", lambda m: special.get(m.group(), "\\" + m.group()), text)
 
 
+def breakable(value):
+    """A name that may break after a hyphen or slash, for narrow table columns."""
+    return Raw("\\hspace{0pt}" + re.sub(r"([-/])", r"\1\\allowbreak{}", tex(value))) if value else value
+
+
 def table(columns, rows, spec=None):
     """A table no wider than the page. Without columns it has no header."""
     head = " & ".join(columns) + " \\\\\n\\midrule\n" if columns else ""
@@ -326,9 +331,11 @@ def results_table(found, affected, solver, noise, feature_class):
             on_a(lambda m: len(m["better"])), on_a(lambda m: len(m["worse"])), on_a(lambda m: number(m["pdi_ratio"])),
             out["instances"], outside_count("clear_gains"), outside_count("clear_losses"),
             outside_count("better"), outside_count("worse"),
-            len(out["identity_differs"]) if deterministic else None,  # the rule uses no identity check for Discopt
+            # the rule uses no identity check for Discopt, and there is nothing to compare without outside instances
+            len(out["identity_differs"]) if deterministic and out["instances"] else None,
             number(out["sgm_finished"]), number(out["sgm_all"]) if on_full else None,
-            number(result["full"][key]["sgm_all"]) if on_full else None, number(out["gate_fraction"], 5),
+            number(result["full"][key]["sgm_all"]) if on_full else None,
+            None if out["gate_fraction"] is None else f"{out['gate_fraction']:.3%}",
             len(result["correctness"]["new_wrong"]) + len(result["correctness"]["new_errors"])
             + len(result["correctness"]["disagreements"]),
         ])
@@ -350,16 +357,17 @@ def results_table(found, affected, solver, noise, feature_class):
     for repeat in combined["repeats"]:
         note += (f" A repeat run at {repeat['time_limit']:g} s on {repeat['instances']} instances is not part of these numbers: "
                  f"{len(repeat['clear_gains'])} clear gains, {len(repeat['clear_losses'])} clear losses, "
-                 f"SGM ratio {ratio_text(repeat['sgm_finished'])}, {len(repeat['class_changes'])} instances with another class.")
+                 f"SGM ratio {ratio_text(repeat['sgm_finished'])}, {len(repeat['class_changes'])} instances whose result differs between the arms.")
     pdi = combined["pdi"]
     note += (f" Primal-dual integral ratio on all of A: {ratio_text(pdi['ratio'])} on {pdi['instances']} instances "
              f"(band {pdi['band']:.3f}).")
     return (table(["Metric"] + [f"{tl:g} s" for tl in limits], rows, "l" + "r" * len(limits))
-            + f"\n\\noindent Recommended outcome for class {tex(feature_class)}, from all limits: {tex(combined['recommended'])}.{note}\n")
+            + f"\n\\noindent Recommended outcome for class {tex(feature_class)}, from all limits: "
+            f"{tex(shown_outcome(combined['recommended']))}.{note}\n")
 
 
 def change_size(row):
-    """How much an instance moved: a changed class first, then the time difference."""
+    """How much an instance moved: a changed result first, then the time difference."""
     times = [value(row, arm, "time") for arm in ("base", "cand")]
     return row.get("base_class") != row.get("cand_class"), abs(times[0] - times[1]) if None not in times else 0.0
 
@@ -381,10 +389,14 @@ def affected_table(found, affected):
     def time_of(r, arm, tl):
         return f"≥ {time_at_least(r, arm, tl):g}" if r.get(f"{arm}_class") == "limit" else r.get(f"{arm}_time")
 
+    def nodes_of(r, arm):
+        nodes = value(r, arm, "nodes")
+        return None if nodes is None else f"{nodes:.0f}"
+
     rows = [[r["instance"], f"{tl:g}"] + [item for arm in ("base", "cand") for item in (
-                r.get(f"{arm}_class"), time_of(r, arm, tl), r.get(f"{arm}_gap"), r.get(f"{arm}_nodes"))]
+                r.get(f"{arm}_class"), time_of(r, arm, tl), r.get(f"{arm}_gap"), nodes_of(r, arm))]
             for tl, r in kept]
-    columns = ["Instance", "Limit", "Base class", "Time", "Gap", "Nodes", "Cand. class", "Time", "Gap", "Nodes"]
+    columns = ["Instance", "Limit", "Base result", "Time", "Gap", "Nodes", "Cand. result", "Time", "Gap", "Nodes"]
     note = (f"\n\\noindent Showing {AFFECTED_ROWS} of {len(paired)} instances: those that changed most.\n"
             if len(paired) > AFFECTED_ROWS else "")
     return small_long_table(columns, rows, "ll" + "lrrr" * 2) + note
@@ -399,14 +411,25 @@ def baseline_dates(ledger):
     return dates
 
 
-def history_table(rows, dates):
+def measured_base(row, runs):
+    """The base a ledger row was measured on. A run whose arms are the same commit, the feature's build with the
+    switch off and on, was measured on the baseline that build starts from, which the row's baseline column gives;
+    any other run, on its base commit. A row can name a newer baseline than its runs used, when a decision is
+    carried over to it without a new run, so the runs decide. If they disagree, the row's baseline column does."""
+    ids = set(row["runs"].split())
+    bases = {row["baseline"] if run["arms"]["base"]["sha"] == run["arms"]["cand"]["sha"] else run["arms"]["base"]["sha"]
+             for (_, run_id), (run, _) in runs.items() if run_id in ids}
+    return bases.pop() if len(bases) == 1 else row["baseline"]
+
+
+def history_table(rows, dates, runs):
     """One row per ledger row of the topic and solver, the current decision included. Baselines are named
     by date: commit IDs stay in the run index."""
     if not rows:
         return "\\noindent No decisions yet.\n"
-    cells = [[r["date"], dates.get((r["solver"], r["baseline"])), " ".join(r["runs"].split()), r.get("recommended"), r["outcome"]]
-             for r in rows]
-    return table(["Date", "Baseline of", "Runs", "Recommended", "Outcome"], cells, "llp{6cm}ll")
+    cells = [[r["date"], dates.get((r["solver"], measured_base(r, runs))), " ".join(r["runs"].split()),
+              *(shown_outcome(r.get(key)) for key in ("recommended", "outcome"))] for r in rows]
+    return table(["Date", "Baseline of", "Runs", "Recommended", "Final"], cells, "llp{6cm}ll")
 
 
 def meta_table(topic_meta, solver):
@@ -510,9 +533,14 @@ def partial_text(topic_meta):
     return "both" if set(partial) == set(SOLVERS) else ", ".join(SOLVER_NAMES[s] for s in partial) or "none"
 
 
+def shown_outcome(value):
+    """An outcome as the report writes it: not-merged as two words."""
+    return value.replace("not-merged", "not merged") if value else value
+
+
 def outcome_shown(topic, solver, outcomes):
     """A solver's current outcome as the overview and the chapter box show it."""
-    return outcomes.get((topic, solver), "no decision").replace("not-merged", "not merged")
+    return shown_outcome(outcomes.get((topic, solver), "no decision"))
 
 
 def outcome_text(topic, topic_meta, outcomes):
@@ -580,13 +608,18 @@ def section_inputs(folder, name, sections):
             for line in (f"\\section{{{heading}}}", f"\\label{{sec:{name}-{file}}}", f"\\input{{{folder}/{name}/{file}}}")]
 
 
+# The first line of a chapter's results section.
+RESULTS_GUIDE = ("\\noindent Section~\\ref{sec:methods-reading} explains the rows and columns of the tables below, "
+                 "and Section~\\ref{sec:methods-metrics} the metrics.\n")
+
+
 def topic_chapter(topic, topic_meta, topic_dir=None, outcomes=None):
     """The chapter of a topic. A topic in the new layout gets the box, the generated section headings
     and a reference to its appendix section; the others keep the old structure."""
     solvers = solvers_of(topic_meta)
     lines = [f"\\chapter{{{tex(topic_meta.get('title', topic))}}}", f"\\label{{ch:{topic}}}"]
     if topic_dir is None or not new_layout(topic_dir):
-        lines += [f"\\input{{topics/{topic}/method}}", "\\section{Results}"]
+        lines += [f"\\input{{topics/{topic}/method}}", "\\section{Results}", RESULTS_GUIDE]
         for solver in solvers:
             stem = f"generated/{topic}-{solver}"
             lines += [f"\\subsection{{{SOLVER_NAMES[solver]}}}", f"\\input{{{stem}-meta}}",
@@ -598,8 +631,9 @@ def topic_chapter(topic, topic_meta, topic_dir=None, outcomes=None):
         lines += section_inputs("topics", topic, NEW_LAYOUT_SECTIONS)
         details = "the longer derivations, " if (Path(topic_dir) / "details.tex").exists() else ""
         lines += ["", "\\noindent The table below gives, for each solver, the feature, its pull request, its switch and its "
-                  f"protocol class. Appendix~\\ref{{app:{topic}}} gives {details}the full gate and its cost.", "",
-                  "\\medskip", declaration_table(topic_meta), "\\section{Results}"]
+                  "protocol class (Section~\\ref{sec:methods-classes}). "
+                  f"Appendix~\\ref{{app:{topic}}} gives {details}the full gate and its cost.", "",
+                  "\\medskip", declaration_table(topic_meta), "\\section{Results}", RESULTS_GUIDE]
         for solver in solvers:
             stem = f"generated/{topic}-{solver}"
             lines += [f"\\subsection{{{SOLVER_NAMES[solver]}}}", f"\\input{{{stem}-results}}",
@@ -771,7 +805,7 @@ def topic_summary(parts, metas, outcomes):
             "it declares at least one solver and is on in each, and \\emph{on in one} when it is on in one of two. It is "
             "\\emph{off} when it is on in no solver and off in at least one. The remaining topics count as \\emph{not merged}: "
             "those not merged, those that failed a correctness check and those not yet decided. Table~\\ref{tab:summary-contributions} counts "
-            "the topics by kind of contribution and outcome in the same way.\n\n"
+            "the topics by novelty and outcome in the same way.\n\n"
             + float_table("Topics by primary mechanism and outcome. A topic is on in all when it is on in every solver "
                           "it declares, and on in one when it is on in one of two.", "tab:summary-mechanisms",
                           count_table("Mechanism", MECHANISMS, counts["mechanism"], OTHER_TOPICS))
@@ -809,7 +843,7 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
     slowdown-known:on, the decisions on features that are on whose outside slowdown is known, and slowdown-max:on,
     the largest of these slowdowns to three decimals.
     decisions:<solver>:base:<kind>[:<outcome>]: decisions by their base, kind current-baseline (the solver's latest
-    baseline in the ledger), earlier-baseline or other; decisions:<solver>:baseline:<commit>[:<outcome>]: those
+    baseline in the ledger), earlier-baseline, other or no-run (no run data); decisions:<solver>:baseline:<commit>[:<outcome>]: those
     measured on the solver's baseline whose commit starts with these eight characters.
     main:<run id>:topics-on, for each run of the collection <solver>-main: the topics on in the run's solver by the
     decisions dated on or before the day the run started; main:<run id>:topics-on-since: the topics on now that were
@@ -831,7 +865,7 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
 
     dates = baseline_dates(ledger)
     current = {row["solver"]: row["commit"] for row in ledger if row["kind"] == "baseline"}
-    kinds = ("current-baseline", "earlier-baseline", "other")
+    kinds = ("current-baseline", "earlier-baseline", "other", "no-run")
     counts |= {f"decisions:{s}:{key}{outcome}": 0 for s in SOLVERS
                for key in [*(f"base:{k}" for k in kinds), *(f"baseline:{commit[:8]}" for solver, commit in dates if solver == s)]
                for outcome in ("", *(f":{o}" for o in CURRENT_OUTCOMES))}
@@ -862,12 +896,14 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
         add("decisions:differs", d["recommended"] is not None and d["recommended"] != d["final"])
         add("decisions:recommended-fail-correctness", d["recommended"] == "fail-correctness")
         add("decisions:600s", 600.0 in d["limits"])
-        date = dates.get((d["solver"], d["baseline"]))
-        keys = [f"base:{'other' if date is None else 'current-baseline' if d['baseline'] == current.get(d['solver']) else 'earlier-baseline'}"]
+        date = dates.get((d["solver"], d["baseline"])) if d["limits"] else None
+        kind = ("no-run" if not d["limits"] else "other" if date is None
+                else "current-baseline" if d["baseline"] == current.get(d["solver"]) else "earlier-baseline")
+        keys = [f"base:{kind}"]
         for key in keys + ([f"baseline:{d['baseline'][:8]}"] if date else []):
             add(f"decisions:{d['solver']}:{key}")
             add(f"decisions:{d['solver']}:{key}:{d['final']}")
-        for flag, name in ((d["stored"], "stored-base"), (48 in d["workers"], "48-workers"), (date is None, "other-base")):
+        for flag, name in ((d["stored"], "stored-base"), (48 in d["workers"], "48-workers"), (kind == "other", "other-base")):
             add(f"decisions:{name}", bool(flag))
             add(f"decisions:{name}:on", bool(flag) and d["final"] == "on")
     slowdowns = [d["slowdown"] for d in decisions if d["final"] == "on" and d["slowdown"] is not None]
@@ -1195,26 +1231,27 @@ def generate(report_dir, sets_dir):
                                   "final": row["outcome"], "recommended": result["recommended"],
                                   "stored": any(run.get("base_reused_from") for run in measured),
                                   "workers": {run.get("workers") for run in measured}, "limits": set(found),
-                                  "baseline": row["baseline"],
+                                  "baseline": measured_base(row, runs),
                                   "slowdown": result["cost"]["outside_slowdown"],
                                   "gains": {n for m in result["affected"].values() for n in m["clear_gains"]["counted"]},
                                   "losses": {n for m in result["affected"].values() for n in m["clear_losses"]["counted"]},
                                   "losses_outside": {n for m in result["outside"].values() for n in m["clear_losses"]}})
-                summary.append([topic, feature_class, result["recommended"], final,
+                summary.append([topic, feature_class, shown_outcome(result["recommended"]), shown_outcome(final),
                                 result["totals"]["clear_gains"] if result["affected"] else None,
                                 result["totals"]["clear_losses"] if result["affected"] else None,
-                                sum(len(m["clear_gains"]) for m in outside), sum(len(m["clear_losses"]) for m in outside),
-                                dates.get((s, row["baseline"])), found[max(found)][0]])
+                                *((sum(len(m[key]) for m in outside) if any(m["instances"] for m in outside) else None)
+                                  for key in ("clear_gains", "clear_losses")),
+                                dates.get((s, measured_base(row, runs))), found[max(found)][0]])
             else:
                 text = "\\noindent No run data for the current decision.\n"
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
-                summary.append([topic, None, None, row["outcome"], None, None, None, None, dates.get((s, row["baseline"])), None])
+                summary.append([topic, None, None, shown_outcome(row["outcome"]), None, None, None, None, None, None])
                 decisions.append({"solver": s, "mechanism": None, "final": row["outcome"], "recommended": None, "stored": False,
                                   "workers": set(), "limits": set(), "baseline": row["baseline"], "slowdown": None,
                                   "gains": (), "losses": (), "losses_outside": ()})
             topic_rows = [r for r in ledger if r["solver"] == s and topic_of(r, report_dir) == topic]
-            Path(f"{stem}-history.tex").write_text(history_table(topic_rows, dates))
+            Path(f"{stem}-history.tex").write_text(history_table(topic_rows, dates, runs))
         (out / f"summary-{solver}.tex").write_text(small_long_table(
             ["Topic", "\\shortstack{Protocol\\\\class}", "\\shortstack{Recom-\\\\mended}", "Final"]
             + [f"\\shortstack{{Clear\\\\{kind}\\\\{where}}}" for where in ("on A", "outside A") for kind in ("gains", "losses")]
@@ -1231,7 +1268,7 @@ def generate(report_dir, sets_dir):
             if (topic, solver) not in outcomes:  # declared before its first decision
                 for part in ("results", "affected"):
                     Path(f"{stem}-{part}.tex").write_text("\\noindent No decision yet.\n")
-                Path(f"{stem}-history.tex").write_text(history_table([], dates))
+                Path(f"{stem}-history.tex").write_text(history_table([], dates, runs))
     parts = chapter_order(metas, outcomes, read_order(report_dir / "topics" / "legacy-order.txt"))
     (out / "topics.tex").write_text(chapter_list(parts))
     (out / "summary-topics.tex").write_text(topic_summary(parts, metas, outcomes))
@@ -1262,11 +1299,12 @@ def generate(report_dir, sets_dir):
     index = []
     for (name, run_id), (run, _) in sorted(runs.items(), key=lambda item: item[0][1]):
         arms = run.get("arms") or {}
-        index.append([run_id, name, run.get("set"), f"{run.get('time_limit'):g}", run.get("workers"),
+        index.append([run_id, breakable(name), breakable(run.get("set")), f"{run.get('time_limit'):g}", run.get("workers"),
                       "stored" if run.get("base_reused_from") else "same run",
                       (arms.get("base") or {}).get("sha", "")[:8], (arms.get("cand") or {}).get("sha", "")[:8]])
     (out / "run-index.tex").write_text(small_long_table(
-        ["Run", "Name", "Set", "Limit (s)", "Workers", "Base arm", "Base", "Candidate"], index))
+        ["Run", "Name", "Set", "Limit (s)", "Workers", "Base arm", "Base", "Candidate"], index,
+        "l" + ">{\\raggedright\\arraybackslash}p{2.8cm}" * 2 + "rrlll"))
 
 
 if __name__ == "__main__":

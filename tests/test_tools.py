@@ -958,8 +958,8 @@ class TableDecisionTest(unittest.TestCase):
         (self.lists / "scip-x.txt").write_text("a\n")
         self.ledger(self.row("6", "not-merged"))
         self.write_run("6", 60, [row("a")])
-        self.assertIn("not-merged", self.results())
-        self.assertIn("not-merged", (self.report / "generated/summary-scip.tex").read_text())
+        self.assertIn("not merged", self.results())
+        self.assertIn("not merged", (self.report / "generated/summary-scip.tex").read_text())
 
     def test_the_summary_shows_recommended_and_final_and_stars_a_difference(self):
         (self.lists / "scip-x.txt").write_text("a\n")
@@ -1010,6 +1010,22 @@ class TableDecisionTest(unittest.TestCase):
         self.assertIn("Full ratio (unfinished at the limit) & ", results)
         self.assertIn(r"limit & $\geq$ 60 & ", (self.report / "generated/x-scip-affected.tex").read_text())
 
+    def test_the_history_table_dates_a_row_by_the_baseline_its_runs_used(self):
+        # A decision carried over to a newer baseline without a new run keeps the date of the run's base.
+        dates = {("scip", "old"): "2026-10-31", ("scip", "new"): "2026-11-14"}
+        runs = {("scip-x", "5"): ({"arms": {"base": {"sha": "old"}, "cand": {"sha": "f"}}}, []),
+                ("scip-x", "6"): ({"arms": {"base": {"sha": "f"}, "cand": {"sha": "f"}}}, []),
+                ("scip-x", "7"): ({"arms": {"base": {"sha": "main"}, "cand": {"sha": "f"}}}, [])}
+        rows = [{"date": "d", "solver": "scip", "baseline": "new", "runs": "5", "recommended": "on", "outcome": "on"},
+                {"date": "e", "solver": "scip", "baseline": "new", "runs": "9", "recommended": "on", "outcome": "on"},
+                {"date": "f", "solver": "scip", "baseline": "new", "runs": "6", "recommended": "on", "outcome": "on"},
+                {"date": "g", "solver": "scip", "baseline": "new", "runs": "7", "recommended": "on", "outcome": "on"}]
+        text = tables.history_table(rows, dates, runs)
+        self.assertIn("d & 2026-10-31 & 5 & on & on", text)
+        self.assertIn("e & 2026-11-14 & 9 & on & on", text)  # no run data: the row's baseline column
+        self.assertIn("f & 2026-11-14 & 6 & on & on", text)  # the feature's build, switch off and on
+        self.assertIn("g & -- & 7 & on & on", text)  # a base that is not a baseline
+
     def test_the_history_table_reads_the_recommended_column_and_old_rows_without_it(self):
         self.ledger(self.row("5"), self.row("6"))
         self.write_run("6", 60, [row("a")])
@@ -1018,7 +1034,7 @@ class TableDecisionTest(unittest.TestCase):
             f"d,scip,feature,x,,{'c' * 40},{'b' * 40},5,not-merged,off,,\n"
             f"d,scip,feature,x,,{'a' * 40},{'b' * 40},6,on,on,,\n")
         tables.generate(self.report, self.lists)
-        self.assertIn("5 & not-merged & off", (self.report / "generated/x-scip-history.tex").read_text())
+        self.assertIn("5 & not merged & off", (self.report / "generated/x-scip-history.tex").read_text())
 
     def test_a_current_fail_correctness_row_is_shown(self):
         self.ledger(self.row("6", "fail-correctness"))
