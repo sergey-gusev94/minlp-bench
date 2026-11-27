@@ -95,6 +95,13 @@ that decides correctness.
 - **Decision** (aim 150–500 words per solver). Organized by finding: finding, evidence, meaning. Why there
   was no gain, or when to switch an `off` feature on. Adverse results, the comparator used, controls that
   explain a result, and zero-activation findings stay. Limitations are discussed once, here.
+- **Open extensions** (optional, aim 40–120 words). The last paragraph of `decision.tex`, headed
+  `\paragraph{Open extensions}`, after the per-solver parts. It names results that could improve the measured
+  feature but are not implemented: parts of the chapter's own mathematics that the implementation leaves out,
+  with a reference to where the chapter proves them, and results outside the chapter, stated as open and not
+  proved in this report unless a cited source proves them. Each item says which limitation of the Decision it
+  addresses. No plans, schedules, predicted gains, ratings, notes paths or idea codes. Refer to an entry of the
+  unmeasured-theory document by its title. Omit the paragraph when there is nothing to name.
 
 **Leaves the report** (git and pull requests keep it): implementation plans, test lists, local-check
 accounts, review accounts, forecasts made before a decision, file paths, function names, commit IDs, pull
