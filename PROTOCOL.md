@@ -600,8 +600,7 @@ current state:
 
 Unmeasured theory is in a separate document, [report/theory.tex](report/theory.tex), built by the same
 `make report`: one chapter per new result in `report/theory/<name>/`, in Parts by mechanism. Nothing in it is
-measured. An entry is deleted in the pull request that makes its idea a measured topic. The older roadmap,
-[report/roadmap.tex](report/roadmap.tex), stays until it is removed.
+measured. An entry is deleted in the pull request that makes its idea a measured topic.
 
 Each topic lives in `report/topics/<topic>/` and has the same structure:
 
