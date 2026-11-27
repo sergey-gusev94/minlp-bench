@@ -553,7 +553,7 @@ class CurrentReportTest(unittest.TestCase):
                 self.assertIn(solver, self.metas[topic]["solvers"])
                 heads = re.findall(r"\\decisionfor\{([^}]*)\}\{[^}]*\}\{([^}]*)\}",
                                    (self.report / "topics" / topic / "decision.tex").read_text())
-                self.assertTrue(any(name == tables.SOLVER_NAMES[solver] and decision.startswith(row["outcome"])
+                self.assertTrue(any(name == tables.SOLVER_NAMES[solver] and decision.startswith(tables.shown_outcome(row["outcome"]))
                                     for name, decision in heads), heads)
 
     def test_every_classification_is_valid(self):

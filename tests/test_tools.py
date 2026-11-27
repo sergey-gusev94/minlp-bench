@@ -1010,6 +1010,16 @@ class TableDecisionTest(unittest.TestCase):
         self.assertIn("Full ratio (unfinished at the limit) & ", results)
         self.assertIn(r"limit & $\geq$ 60 & ", (self.report / "generated/x-scip-affected.tex").read_text())
 
+    def test_the_history_table_dates_a_row_by_the_baseline_its_runs_used(self):
+        # A decision carried over to a newer baseline without a new run keeps the date of the run's base.
+        dates = {("scip", "old"): "2026-10-31", ("scip", "new"): "2026-11-14"}
+        runs = {("scip-x", "5"): ({"arms": {"base": {"sha": "old"}}}, [])}
+        rows = [{"date": "d", "solver": "scip", "baseline": "new", "runs": "5", "recommended": "on", "outcome": "on"},
+                {"date": "e", "solver": "scip", "baseline": "new", "runs": "9", "recommended": "on", "outcome": "on"}]
+        text = tables.history_table(rows, dates, runs)
+        self.assertIn("d & 2026-10-31 & 5 & on & on", text)
+        self.assertIn("e & 2026-11-14 & 9 & on & on", text)  # no run data: the row's baseline column
+
     def test_the_history_table_reads_the_recommended_column_and_old_rows_without_it(self):
         self.ledger(self.row("5"), self.row("6"))
         self.write_run("6", 60, [row("a")])
