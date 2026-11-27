@@ -349,15 +349,15 @@ def results_table(found, affected, solver, noise, feature_class):
               "Materially better outside A", "Materially worse outside A",
               "Identity differences outside A", "SGM ratio outside A, finished by both",
               "Outside slowdown (unfinished at the limit)", "Full ratio (unfinished at the limit)",
-              "Gate share of solve time", "Correctness problems"]
+              "Recognition share of solve time", "Correctness problems"]
     rows = [[label] + [col[i] for col in per_limit] for i, label in enumerate(labels)]
     combined = judge(found, affected, solver, noise, feature_class)
     stored = [f"{tl:g} s" for tl in limits if found[tl][1].get("base_reused_from")]
-    note = f" The base arm at {', '.join(stored)} comes from stored results of an earlier run." if stored else ""
+    note = f" The base at {', '.join(stored)} comes from stored results of an earlier run." if stored else ""
     for repeat in combined["repeats"]:
         note += (f" A repeat run at {repeat['time_limit']:g} s on {repeat['instances']} instances is not part of these numbers: "
                  f"{len(repeat['clear_gains'])} clear gains, {len(repeat['clear_losses'])} clear losses, "
-                 f"SGM ratio {ratio_text(repeat['sgm_finished'])}, {len(repeat['class_changes'])} instances whose result differs between the arms.")
+                 f"SGM ratio {ratio_text(repeat['sgm_finished'])}, {len(repeat['class_changes'])} instances whose result differs between base and candidate.")
     pdi = combined["pdi"]
     note += (f" Primal-dual integral ratio on all of A: {ratio_text(pdi['ratio'])} on {pdi['instances']} instances "
              f"(band {pdi['band']:.3f}).")
@@ -436,7 +436,7 @@ def meta_table(topic_meta, solver):
     """The declaration of one solver's feature: a key-value table, as the values are long sentences."""
     m = topic_meta["solvers"][solver]
     rows = [["Feature", m.get("feature")], ["Pull request", f"{solver}-dev #{m.get('pr')}"],
-            ["Switch", m.get("cand_opts")], ["Class", m.get("class")], ["Gate", m.get("gate")]]
+            ["Switch", m.get("cand_opts")], ["Class", m.get("class")], ["Recognition test", m.get("gate")]]
     return table(None, rows, "lp{0.78\\textwidth}")
 
 
@@ -589,7 +589,7 @@ def switch_cell(opts):
 
 
 def declaration_table(topic_meta):
-    """The declaration of a topic's features in the new layout, one column per solver, without the gate."""
+    """The declaration of a topic's features in the new layout, one column per solver, without the recognition test."""
     solvers = solvers_of(topic_meta)
     declared = [topic_meta["solvers"][s] for s in solvers]
     rows = [["Feature"] + [m.get("feature") for m in declared],
@@ -632,7 +632,7 @@ def topic_chapter(topic, topic_meta, topic_dir=None, outcomes=None):
         details = "the longer derivations, " if (Path(topic_dir) / "details.tex").exists() else ""
         lines += ["", "\\noindent The table below gives, for each solver, the feature, its pull request, its switch and its "
                   "protocol class (Section~\\ref{sec:methods-classes}). "
-                  f"Appendix~\\ref{{app:{topic}}} gives {details}the full gate and its cost.", "",
+                  f"Appendix~\\ref{{app:{topic}}} gives {details}the full recognition test and its cost.", "",
                   "\\medskip", declaration_table(topic_meta), "\\section{Results}", RESULTS_GUIDE]
         for solver in solvers:
             stem = f"generated/{topic}-{solver}"
@@ -646,15 +646,15 @@ def topic_chapter(topic, topic_meta, topic_dir=None, outcomes=None):
 
 
 def details_section(topic, topic_meta, topic_dir):
-    """A topic's section of the appendix: its details.tex, if any, then each solver's gate and gate cost."""
+    """A topic's section of the appendix: its details.tex, if any, then each solver's recognition test and its cost."""
     lines = [f"\\section{{{tex(topic_meta.get('title', topic))}}}", f"\\label{{app:{topic}}}",
              f"This section completes Chapter~\\ref{{ch:{topic}}}.", ""]
     if (Path(topic_dir) / "details.tex").exists():
         lines.append(f"\\input{{topics/{topic}/details}}")
     for solver in solvers_of(topic_meta):
         m = topic_meta["solvers"][solver]
-        lines += [f"\\subsection*{{Gate in {SOLVER_NAMES[solver]}}}",
-                  table(None, [["Gate", m.get("gate")], ["Gate cost", m.get("gate_cost")]], "lp{0.8\\textwidth}")]
+        lines += [f"\\subsection*{{Recognition test in {SOLVER_NAMES[solver]}}}",
+                  table(None, [["Recognition test", m.get("gate")], ["Recognition cost", m.get("gate_cost")]], "lp{0.8\\textwidth}")]
     return "\n".join(lines) + "\n"
 
 
@@ -990,7 +990,7 @@ def final_comparison(report_dir, runs, affected):
 
     indent = Raw("\\quad ")
     rows = ([[label, *both_arms(name)] for name, label in FINAL_CLASSES]
-            + [["Finished by this arm only", *cells(lambda c, _: c["only-base"], lambda c, _: c["only-main"])],
+            + [["Finished by this configuration only", *cells(lambda c, _: c["only-base"], lambda c, _: c["only-main"])],
                ["SGM time ratio, all instances", *cells(lambda c, _: None, lambda c, _: c["sgm-all"])],
                ["Finished by both", *cells(lambda c, _: c["both"], lambda c, _: None)],
                ["SGM time ratio, finished by both", *cells(lambda c, _: None, lambda c, _: c["sgm-both"])],
@@ -1135,7 +1135,7 @@ def baseline_table(solver, ledger, data):
                          "/".join(map(str, both("limit"))), "/".join(map(str, both("wrong"))), "/".join(map(str, both("error"))),
                          len(summary.get("gained") or []), len(summary.get("lost") or []),
                          f"{sgm[1] / sgm[0]:.3f}" if sgm[0] else None])
-    return table(["Date", "Event", "Arms", "Run", "Limit", "Workers", "Finished", "At limit", "Wrong", "Errors", "Gained", "Lost",
+    return table(["Date", "Event", "Compared", "Run", "Limit", "Workers", "Finished", "At limit", "Wrong", "Errors", "Gained", "Lost",
                   "SGM ratio"], rows, "lllllrrrrrrrr")
 
 
@@ -1303,7 +1303,7 @@ def generate(report_dir, sets_dir):
                       "stored" if run.get("base_reused_from") else "same run",
                       (arms.get("base") or {}).get("sha", "")[:8], (arms.get("cand") or {}).get("sha", "")[:8]])
     (out / "run-index.tex").write_text(small_long_table(
-        ["Run", "Name", "Set", "Limit (s)", "Workers", "Base arm", "Base", "Candidate"], index,
+        ["Run", "Name", "Set", "Limit (s)", "Workers", "Base results", "Base", "Candidate"], index,
         "l" + ">{\\raggedright\\arraybackslash}p{2.8cm}" * 2 + "rrlll"))
 
 
