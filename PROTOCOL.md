@@ -432,8 +432,8 @@ times in a decision, and they only decide whether a loss is excused.
 decides as if the loss were absent, gives both arms' times, system times and node counts from all
 three tests in the decision paragraph, and the ledger note says `frame-layout loss on <instance>`.
 The second agent of "Who decides" rechecks these numbers for every frame-layout loss, whether or
-not the decision differs from the recommendation. The report's final comparison lists every frame-layout loss of `main`, because a
-user of `main` still pays it.
+not the decision differs from the recommendation. The report's final comparison lists every
+frame-layout loss of `main`, because a user of `main` still pays it.
 
 ### Who decides
 
