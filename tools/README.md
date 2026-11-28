@@ -96,6 +96,36 @@ During a run, `bench.py` samples `/proc/loadavg` every 30 s and stores the 1-min
 the number of runnable processes, as min, median and max, in `run.json["load"]`. A resumed run records
 the load of its latest session that solved anything.
 
+## Frame-layout check (Discopt)
+
+The three tests of [PROTOCOL.md](../PROTOCOL.md#frame-layout-losses-discopt) use local solves of one
+instance, both arms, with the run's builds, options and time limit. Run them from a checkout of `main`,
+single-threaded, with a memory limit. Set the variables once per arm and run both commands; the output
+files carry the arm's name, so the two arms can share a folder.
+
+```sh
+ARM=base                                   # or cand
+BUILD=~/agent-work/minlp/builds/discopt/SHA  # the arm's build folder
+OPTS=""                                    # the arm's options, as KEY=VALUE words
+MODEL=~/minlp-bench-data/minlplib/nl/NAME.nl
+TL=600                                     # the run's time limit
+ENV="env -i HOME=$HOME PATH=/usr/bin:/bin OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  RAYON_NUM_THREADS=1 DISCOPT_MILP_CONCURRENT_CROSS=0 DISCOPT_FEATURE_MARKERS=1 $OPTS"
+# Tests 1 and 3: the default layout, through the unchanged worker.
+/usr/bin/time -f "%e %U %S %R" -o $ARM-default.time $ENV $BUILD/venv/bin/python solvers/discopt_worker.py \
+  $MODEL $TL $ARM-default.json > $ARM-default.log 2>&1
+# Test 2: the solve on Discopt's worker thread, which starts it on a fresh thread without the caller's frames.
+/usr/bin/time -f "%e %U %S %R" -o $ARM-thread.time $ENV $BUILD/venv/bin/python -c 'import runpy, sys, discopt.solver as s
+s._DEEP_SOLVE_DEPTH_GATE = -1; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")' \
+  solvers/discopt_worker.py $MODEL $TL $ARM-thread.json > $ARM-thread.log 2>&1
+```
+
+The `.time` files hold elapsed, user and system seconds and minor page faults of the whole process; the
+`.json` files hold the status and node count; the `[feature]` lines in the `.log` files show which
+features acted. The environment sets the two variables the worker would otherwise set after
+`discopt.solver` is imported. For a run that records system time, test 1 reads `time` and
+`system_time` from `instances.csv` instead; both cover the whole process.
+
 ## Discopt test environment
 
 Discopt's full suite runs in `~/agent-work/minlp/builds/discopt-test/venv`, which is separate from the

@@ -1,7 +1,12 @@
 import argparse
+import csv
 import json
 import os
+import resource
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -11,13 +16,25 @@ from unittest import mock
 import bench
 
 
+USAGE = resource.struct_rusage((12.5, 0.75) + (0,) * 4 + (321,) + (0,) * 9)
+
+
+def no_wait(test):
+    """Popen is mocked, so there is no process to wait for: return a fixed exit and usage."""
+    patch = mock.patch.object(bench, "wait_with_usage", return_value=(0, False, USAGE))
+    test.addCleanup(patch.stop)
+    return patch.start()
+
+
 class LaunchTest(unittest.TestCase):
+    def setUp(self):
+        self.wait = no_wait(self)
+
     def launch(self, solver):
         with tempfile.TemporaryDirectory() as d:
             run = {"solver": solver, "time_limit": 60, "memory_mb": 16000, "dir": d, "scip_deps": "/deps",
                    "arms": {"cand": {"build": "/build", "opts": {}}}}
             with mock.patch.object(bench.subprocess, "Popen") as popen:
-                popen.return_value.wait.return_value = 0
                 bench.solve({"name": "case", "arm": "cand"}, run)
             return popen.call_args
 
@@ -47,7 +64,6 @@ class LaunchTest(unittest.TestCase):
                        "arms": {"cand": {"build": "/build", "opts": {}}}}
                 with mock.patch.object(bench.subprocess, "Popen") as popen:
                     popen.side_effect = lambda *args, **kw: kw["stdout"].write(text) and popen.return_value
-                    popen.return_value.wait.return_value = 0
                     rec = bench.solve({"name": "case", "arm": "cand"}, run)
             del rec["wall"]
             return rec
@@ -65,14 +81,47 @@ class LaunchTest(unittest.TestCase):
             run = {"solver": "discopt", "time_limit": 12.5, "dir": d,
                    "arms": {"cand": {"build": "/build", "opts": options}}}
             with mock.patch.object(bench.subprocess, "Popen") as popen:
-                popen.return_value.wait.return_value = 0
-                bench.solve({"name": "case", "arm": "cand"}, run)
+                rec = bench.solve({"name": "case", "arm": "cand"}, run)
             work = Path(d) / "work/case.cand"
             self.assertEqual(popen.call_args.args[0], [
                 "/build/venv/bin/python", str(bench.ROOT / "solvers/discopt_worker.py"),
                 str(bench.DATA / "nl/case.nl"), "12.5", str(work / "result.json")])
             self.assertEqual(popen.call_args.kwargs["env"], bench.clean_env(options))
-            popen.return_value.wait.assert_called_once_with(timeout=48.75)
+            self.wait.assert_called_once_with(popen.return_value, 48.75)
+        self.assertEqual((rec["user_time"], rec["system_time"], rec["minor_faults"]), (12.5, 0.75, 321))
+
+
+class WaitTest(unittest.TestCase):
+    def start(self, code, **kw):
+        return subprocess.Popen([sys.executable, "-c", code], start_new_session=True, **kw)
+
+    def test_a_finished_solve_reports_its_exit_code_and_resource_usage(self):
+        # Touching 50 MB of new memory needs thousands of minor page faults.
+        rc, killed, usage = bench.wait_with_usage(self.start("import sys; b = bytearray(50 << 20); sys.exit(3)"), 30)
+        self.assertEqual((rc, killed), (3, False))
+        self.assertGreater(usage.ru_minflt, 5000)
+        self.assertGreater(usage.ru_utime + usage.ru_stime, 0)
+
+    def test_a_solve_past_the_limit_is_killed_with_its_process_group_and_keeps_its_usage(self):
+        p = self.start("import subprocess, time; print(subprocess.Popen(['sleep', '30']).pid, flush=True); time.sleep(30)",
+                       stdout=subprocess.PIPE, text=True)
+        grandchild = int(p.stdout.readline())  # it runs before the limit starts
+        p.stdout.close()
+        t0 = time.monotonic()
+        rc, killed, usage = bench.wait_with_usage(p, 0.5)
+        self.assertEqual((rc, killed), (-9, True))
+        self.assertLess(time.monotonic() - t0, 10)
+        self.assertGreater(usage.ru_utime + usage.ru_stime, 0)  # the kernel reports a killed solve's usage too
+
+        def running():  # a killed process may stay a zombie until its new parent reaps it
+            try:
+                return Path(f"/proc/{grandchild}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+            except FileNotFoundError:
+                return False
+        deadline = time.monotonic() + 5
+        while running() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertFalse(running(), "the solve's process group outlived the kill")
 
 
 class DepsTest(unittest.TestCase):
@@ -339,6 +388,14 @@ class ReportTest(unittest.TestCase):
         self.assertIn("same search: unknown: 1 instances with an identical search", text)
         _, text, _ = self.report(records, affected={"name": "x", "instances": ["both"]})  # a self-comparison
         self.assertIn("same search: unknown: candidate over base time on 2 instances", text)
+
+    def test_instances_csv_holds_the_resource_usage_and_leaves_it_empty_for_older_records(self):
+        usage = {"user_time": 9.876, "system_time": 0.123, "minor_faults": 4567}
+        _, _, table = self.report([self.rec("both", "base", **usage), self.rec("both", "cand")])
+        row = next(csv.DictReader(table.splitlines()))
+        self.assertEqual((row["base_user_time"], row["base_system_time"], row["base_minor_faults"]),
+                         ("9.88", "0.12", "4567"))
+        self.assertEqual((row["cand_user_time"], row["cand_system_time"], row["cand_minor_faults"]), ("", "", ""))
 
     def test_a_report_with_no_paired_instance_says_n_a(self):
         summary, text, _ = self.report([self.rec("both", "base")], instances=["both"])
