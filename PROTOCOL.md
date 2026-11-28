@@ -320,9 +320,9 @@ A, an instance is judged at the longest limit it ran.
 2. **Completions on A.** Clear gains and clear losses. Clear means finished within 11/12
    of the time limit (55 s at 60 s, 550 s at 600 s) and the instance is not on the flaky
    list. When activity is known, a gain counts only if the feature acted on the instance
-   in the candidate; a loss counts either way. A gain needs a base stopped by a limit: an
-   instance the base fails with an error is no gain. Gains are counted by family as well as
-   by instance; a family is the instance name up to the first digit, `_` or `-`. A gain's
+   in the candidate; a loss counts either way, except a frame-layout loss (below). A gain
+   needs a base stopped by a limit: an instance the base fails with an error is no gain.
+   Gains are counted by family as well as by instance; a family is the instance name up to the first digit, `_` or `-`. A gain's
    base time is capped, so report tables show it as a minimum: the nominal limit if the base
    ran that long, otherwise its observed time, because some solves stop early, for example
    "≥ 60" or "≥ 39.73". They show the seconds saved on gains (that minimum less the candidate
@@ -384,6 +384,31 @@ runs disturbed)", the decision uses both runs and the chapter says so; the ledge
 `reconsider: <what an undisturbed run could change>`. A fairness repeat is not a seed repeat and does
 not end step 4.
 
+### Frame-layout losses (Discopt)
+
+Discopt runs on CPython 3.12, which keeps Python call frames in 16 KB blocks and frees a block as
+soon as the call stack falls below it. When the frame of a frequently called function starts a
+new block, every call allocates the block and every return frees it, which costs system time and
+minor page faults rather than computation. A change in the depth of the calls around the solve,
+such as a feature's wrapper, moves frames onto or off such boundaries, so a single instance can
+become much slower or faster with the same search. A self-comparison cannot show this, since both
+arms share one layout.
+
+A Discopt clear loss on an instance where the feature is known not to have acted is a
+**frame-layout loss** when both of these hold:
+
+- The candidate's extra time is mostly system time: its system time exceeds the base's by at least
+  half the difference in time. For a run that does not record system time, a local run of both
+  arms through `solvers/discopt_worker.py`, with the run's time limit, supplies these numbers.
+- A local check removes the loss. Both arms solve the instance on Discopt's worker thread, whose
+  call chain is fixed (`discopt.solver._DEEP_SOLVE_DEPTH_GATE = -1` before the solve), with the
+  run's time limit, and the candidate finishes whenever the base does.
+
+`tools/decide.py` cannot run the check, so its recommendation still counts the loss. The agent
+decides as if the loss were absent, writes both arms' times and system times from the run and from
+the check into the decision paragraph, and the ledger note says `frame-layout loss on <instance>`.
+A loss that fails either test counts as a loss.
+
 ### Who decides
 
 `tools/decide.py` gives the numbers, flags, a **recommended outcome** and a **next action**.
@@ -411,7 +436,7 @@ and post upstream under these rules.
 
 **Safe.** A failure means the recommendation is not `on`.
 - No new wrong result or error. A failure here gives `fail-correctness`.
-- No clear loss outside A, flaky instances aside.
+- No clear loss outside A, flaky instances and frame-layout losses aside.
 - SCIP identity outside A and on A rows known not to have acted, in every class. A run that
   declares a feature name which matches no solve also fails class G, since activity and gate
   seconds are then unmeasured.
@@ -661,7 +686,9 @@ condition changes, a row is appended that repeats its current outcome with `reco
     decide.
 - **Regression in the periodic `main` comparison:** stop merging, find the feature
   responsible, and turn its default off or remove it, with a ledger row saying why. Then
-  resume.
+  resume. A clear loss of `main` on an instance where no merged feature acted, that meets both
+  tests for a frame-layout loss (section 5), is not a regression: the report states it and its
+  check, and merging goes on.
 - Agents merge on their own once the decision is written and, where section 5 asks for it, checked.
 
 ### Running tests
@@ -778,6 +805,9 @@ until a new decision.
 - Each arm is solved once per run; replicates are made only for close calls.
 - Interactions between features are measured only by the periodic and final
   comparisons of `main` with `baseline`.
+- Discopt's times depend on where Python's call frames fall in memory (section 5): a change in
+  call depth can make single instances slower or faster with the same search, in the baseline
+  too, and self-comparisons do not show it.
 - Other users' jobs can run on the server and affect wall-clock times. This load is outside our
   control. Side-by-side runs share it between the arms, every run records the server load in
   `run.json`, and the fairness check sends a run whose arms were timed unequally back for a repeat.
