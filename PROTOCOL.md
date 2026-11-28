@@ -77,7 +77,8 @@ is not rerun for it.
 
 Each solver repository has two tags. `official` is a pinned upstream commit.
 `baseline` is `official` plus one commit per fix, the reference every feature is
-measured against. `main` is `baseline` plus the merged features, `on` and `off`. The current
+measured against. `main` is `baseline` plus the merged features, `on` and `off`, and the
+result-neutral fixes to base code that wait for the next move (section 6). The current
 commits are in the table in [README.md](README.md).
 
 A baseline is **frozen** by a ledger row (`kind=baseline`, `outcome=frozen`) that
@@ -93,10 +94,12 @@ Only for:
    run is investigated, and a wrong result of the base is a trigger), or
 2. a bug in a code path a feature needs.
 
-Other fixes, such as bugs seen only on constructed models or robustness
-fixes that change no result, are collected and applied together at the next
-move. Performance-only upstream bugs do not justify a move. Tracking upstream is
-not a reason to move; a planned move to a new upstream commit needs a stated
+Other fixes, such as bugs seen only on constructed models, are collected and
+applied together at the next move, even when they change benchmark results.
+Until then a fix that changes no result may go to `main`; one that changes
+results waits on its reviewed branch (section 6, *Fixing merged code*).
+Performance-only upstream bugs do not justify a move. Tracking upstream is not a
+reason to move; a planned move to a new upstream commit needs a stated
 reason. Agents follow this rule and record the reason in the ledger note.
 
 ### How a baseline moves
@@ -159,16 +162,17 @@ need no new run.
 Every solver bug found during the work (wrong answer, crash, hang) is reported to
 the upstream project, whether or not it affects the benchmark.
 
-- Before reporting, reproduce it on current upstream `main` and search existing
-  issues. One bug per issue.
+- Before reporting, reproduce it on the latest upstream release or `main` and search
+  existing issues. One bug per issue.
 - A report contains a minimal reproducer (a small model or a public MINLPLib
   instance, and the exact command), the expected and actual results, the upstream
   commit and platform, and optionally the likely cause and a suggested fix.
 - Reports are neutral. They do not mention this repository, the solver forks,
   branches, pull requests, run IDs, feature names, internal paths or this
   campaign.
-- Posting is already approved. A patch is offered upstream only if it is small. If an
-  upstream maintainer objects or asks for a change in how we report, stop and tell the user.
+- Agents prepare each report as a draft, and the user approves each draft before it is
+  posted. A patch is offered upstream only if it is small. If an upstream maintainer objects
+  or asks for a change in how we report, stop and tell the user.
 - The issue link is recorded next to the fix in [README.md](README.md) and in the
   report's baseline section.
 
@@ -277,8 +281,14 @@ iterations identical.
 | `full`, 60 s | every baseline (self-comparison) and every feature: a screen for correctness, errors, activation, identity and overhead |
 | `full`, 600 s | once per baseline (self-comparison), in idle time: the dispatcher submits it only when no other run is pending |
 | Investigation steps, up to 600 s | when the next action asks for them |
-| `main` vs `baseline`, `full`, 60 s | after every 5 `on` merges; catches interactions |
-| `baseline` vs `main`, `full`, 600 s | at the end of the campaign |
+| `main` vs `baseline`, `full`, 60 s | after every 5 `on` merges, and once per batch of fixes merged to `main`, to features or to base code (section 6); catches interactions |
+| `baseline` vs `main`, `full`, 600 s | at the end of the campaign, after the gate below |
+
+**Gate for the final 600 s comparisons.** They run only when no bug in our code is open
+(section 7) and the reviews section 7 requires are done. They run after the last change to
+`main`. After a later change to `main` they run again, unless every later commit is a fix whose
+equivalence check (section 6) found identical results; then the report names the commits they
+measured and lists the later fixes.
 
 **No run has a time limit above 600 s.** When 600 s data leave the question open, the
 ledger note says `reconsider: <what could change it>`, the chapter says what a longer run
@@ -455,8 +465,9 @@ decision differs from the recommendation or the case is a close call. `tools/dec
 close calls. If the two agents disagree, the result is `off` if both accept a measured benefit,
 and `not-merged` otherwise, with a `reconsider` note in both cases.
 
-**Nothing in the normal process waits for the user.** Agents decide, merge, move baselines
-and post upstream under these rules.
+**Nothing in the normal process waits for the user** except upstream bug reports, which the
+user approves before they are posted (section 3). Agents decide, merge and move baselines
+under these rules.
 
 ### Recommendation
 
@@ -717,6 +728,39 @@ condition changes, a row is appended that repeats its current outcome with `reco
   its tests, and merging goes on.
 - Agents merge on their own once the decision is written and, where section 5 asks for it, checked.
 
+### Fixing merged code
+
+A bug in a merged feature is fixed on `main`. The fix gets reviews (section 7), a regression
+test that fails before it, and an equivalence check. The check compares `main` before the fix
+(the base) with `main` with the fix, in the timing-independent setting of section 4, on the
+instances the fix can touch and a few controls. It compares status, objective, bound and nodes,
+and LP iterations for SCIP; any difference in these counts as changed.
+
+- A feature that is `off` is compared with its switch on in both arms, because the defaults never
+  reach its code.
+- Each feature whose code the fix changes needs at least one instance on which it acts.
+- An instance on which `main` does not reproduce its own result is replaced by another, not
+  dropped.
+
+The outcome:
+
+- Identical results: the decision carries over. One ledger row per feature whose code the fix
+  changed repeats the outcome, names the fix's pull request, keeps the decision's run IDs in
+  `runs`, and its note says that the decision carries over and why.
+- Changed results: the decision is taken again on the fixed `main`, with the feature's switch
+  off against on, and the normal process decides.
+
+A fix to base code (a baseline fix or upstream code) that changes no result goes to `main`
+under the same checks. One that changes results moves the baseline at once if it meets a trigger
+of section 3; otherwise it waits on its reviewed branch, off `main`, for the next move, and counts
+as fixed under section 7. Both kinds are listed for the next move in README.md, below the
+baseline table.
+
+Fixes to features and to base code are collected and merged in batches. Each batch is followed
+by one periodic `main` comparison (section 5), in addition to the one after every 5 `on` merges.
+A difference beyond noise in that comparison is investigated as a wrong result or a regression
+before the batch closes.
+
 ### Running tests
 
 Before running anything, check whether an existing result already answers the question. Upstream's
@@ -743,6 +787,17 @@ Reviews are proportional and independent.
 - A reviewer sees the diff and what it affects. There are no whole-report reviews. Results
   get no review before a decision, apart from the second agent of section 5.
 - Cleanups and mechanical reruns need no review.
+- **The measured commit is the reviewed commit.** A commit added after a review, such as a
+  fix for a finding or a follow-up, gets its own Opus and GPT review before the decision run
+  it enters. A default flip (section 6) and commits that only add tests need none. A commit
+  that changes or removes an assertion or a skip, or changes the test build, gets its reviews.
+- **Every finding gets a disposition** before the run it could affect: fixed, shown not
+  to be a bug, or, for the exceptions below, deferred and listed. A bug in our code (baseline
+  fixes, features, the harness) is never deferred because the benchmark does not reach it. A failing or order-dependent test of our code is a
+  bug in our code. Only these may be deferred: upstream bugs (reported under section 3, or
+  drafted and awaiting the user's approval), failures of upstream's own tests kept on the saved
+  list (`solvers/known-test-failures/`) with their cause, and cleanups. A deferred finding is
+  listed in the PR or the report.
 
 ## 8. Report
 
