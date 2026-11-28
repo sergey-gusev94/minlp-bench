@@ -400,17 +400,24 @@ commands.
 
 1. **The loss comes with extra system time.** In a pair of solves with the default layout, the
    candidate's time exceeds the base's, and its system time exceeds the base's by at least half
-   that difference. Times are the recorded times, with an unfinished candidate's time capped at
-   the limit. A run that records system time is such a pair. For one that does not, a local pair
-   with the run's builds, options and time limit, solved through the unchanged
-   `solvers/discopt_worker.py`, must reproduce the loss.
-2. **Another layout removes it with the same search.** Both arms solve the instance locally on
-   Discopt's worker thread, which starts the solve on a fresh thread without the caller's frames,
-   with the run's builds, options and time limit. Both finish clearly, with node counts within 10%
-   of each other, and the candidate's time is at most 1.1 times the base's. Discopt's search length
-   varies between runs of one commit, and the node condition keeps a shorter search from passing
-   the test. If only the node condition fails, the pair is solved once more; if it fails again, so
-   does the test.
+   that difference. Times here are observed elapsed times from the start to the end of each
+   process, not capped at the limit, so that they cover the same span as the system time. A run
+   that records system time is such a pair. For one that does not, a local pair with the run's
+   builds, options and time limit, solved through the unchanged `solvers/discopt_worker.py`, must
+   reproduce the loss.
+2. **Another layout removes it.** Both arms solve the instance locally on Discopt's worker thread,
+   which starts the solve on a fresh thread without the caller's frames, with the run's builds,
+   options and time limit. All of these hold:
+   - both finish clearly, and the candidate's time is at most 1.1 times the base's;
+   - the extra system time is gone: the candidate's system time exceeds the base's by less than a
+     tenth of its excess in test 1. A solve that already ran on the worker thread by default keeps
+     its excess, so this also shows that the layout changed;
+   - the search covers the slow part: both node counts are at least the candidate's node count in
+     test 1, and within 10% of each other. Discopt's search length varies between runs of one
+     commit, and this keeps a shorter search from passing the test.
+
+   If only the node condition fails, the pair is solved once more; if it fails again, so does the
+   test.
 3. **The feature did not act.** For a feature decision, its activity in the run says so. For a
    comparison of `main`, the marker lines of the default-layout pair show that no merged feature
    acted.
@@ -424,8 +431,8 @@ times in a decision, and they only decide whether a loss is excused.
 `tools/decide.py` cannot run the checks, so its recommendation still counts the loss. The agent
 decides as if the loss were absent, gives both arms' times, system times and node counts from all
 three tests in the decision paragraph, and the ledger note says `frame-layout loss on <instance>`.
-The decision then differs from the recommendation, so the second agent of "Who decides" rechecks
-these numbers. The report's final comparison lists every frame-layout loss of `main`, because a
+The second agent of "Who decides" rechecks these numbers for every frame-layout loss, whether or
+not the decision differs from the recommendation. The report's final comparison lists every frame-layout loss of `main`, because a
 user of `main` still pays it.
 
 ### Who decides
