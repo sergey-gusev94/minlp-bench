@@ -667,18 +667,21 @@ then are ordinary development (section 4), not rounds.
   `benefit_routes` of both readings; a fix dropped by this rule alone is not a departure
   from the recommendation. If a run of the second reading stays disturbed after its
   fairness repeat, the benefit is not confirmed and the fix is not kept; the ledger note
-  says `reconsider: an undisturbed second reading`. A new wrong result or error in either
-  reading falls under the bug rule and gives `fail-correctness`, with the reading that
-  shows it listed under `runs`.
+  says `reconsider: an undisturbed second reading`. Evidence of a bug in either reading (a
+  wrong result, error, crash, hang or leaking gate) is handled under the bug rule before
+  the fix can be kept. For an unmerged feature a new wrong result gives `fail-correctness`,
+  with the reading that shows it under `runs`; for a merged feature the fix is not kept,
+  the row follows the next bullet, and a bug that also affects the merged code is fixed on
+  `main`.
 - For a merged feature, a fix is also kept only if its outcome is at least as favourable as
   the current one (`on` before `off`), so a weaker fix never turns the feature down.
-- A fix that is not kept leaves the feature as it was: merged code stays on `main`
-  unchanged and an unmerged feature stays unmerged. In both cases the new ledger row
-  repeats the earlier row's commit, runs, `recommended` and outcome, and its note names the
-  rejected commit and both of its readings. When the fix is kept, the row lists the first
-  reading under `runs` and its `recommended`, and names the second reading in its note, so
-  the report's tables and recount show the first reading. A later round reruns only the
-  runs of the current decision listed under `runs`.
+- A fix that is not kept leaves the feature as it was: merged code stays on `main` unchanged
+  and an unmerged feature stays unmerged. In both cases the new ledger row repeats the
+  earlier row's commit, runs, `recommended` and outcome, and its note names the rejected
+  commit and each of its readings that ran. When the fix is kept, the row lists the first
+  reading under `runs` and its `recommended`, and names any second reading in its note, so
+  the report's tables and recount show the first reading. A later round reruns only the runs
+  of the current decision listed under `runs`.
 
 Bugs use no round and are fixed under the existing rules whenever they are found. A bug is
 exactly one of: a demonstrated wrong result, crash or hang; a leaking gate as defined in
