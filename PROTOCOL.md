@@ -259,7 +259,7 @@ headroom screen → theory → (SCIP ∥ discopt implementation) → local check
 
 Fix concrete bugs and repeat the run; do not force a gain through speculative
 variants. Section 5, *When the solvers differ*, says when a later fix is not a bug fix but
-the topic's one round. Changes meant to leave the search unchanged (refactors, data
+one of the topic's rounds. Changes meant to leave the search unchanged (refactors, data
 structures) with no possible switch follow the same steps. The off-check compares the branch
 as is, and the run uses no options; they are class B, and SCIP must also keep nodes and LP
 iterations identical.
@@ -640,18 +640,30 @@ The cause is stated with the data that show it, as one of:
 - **Not established.** The data do not separate the two. The chapter says so and names the
   measurement that would.
 
-**Fix an implementation problem once.** Each topic gets one round per solver, across all
-feature names, modes and pull requests: the problem is fixed and the feature measured again.
-Once every declared solver has a decision and the solvers differ, fixing any shortfall of the
-kinds listed above counts as the round, whatever it is called. Fixes made before then are
-ordinary development (section 4), not rounds.
+**Fix rounds.** A round fixes an implementation problem and measures the feature again.
+Rounds count per topic and solver, across all feature names, modes and pull requests. Once
+every declared solver has a decision and the solvers differ, fixing any shortfall of the
+kinds listed above is a round, whatever it is called. Fixes made before then are ordinary
+development (section 4), not rounds.
+
+- The first round needs an implementation problem shown as above.
+- A later round needs a new one: a problem different from those earlier rounds addressed,
+  shown by their runs or by local checks made after them, with its place in the code. The
+  same change retuned, or a result on the wrong side of a limit, is not a new problem.
+- A topic has at most three rounds per solver.
+- When a decision follows a second or later round, each run whose result meets a benefit
+  route is repeated with the same commit, set, limit and options before the decision.
+  `tools/decide.py` is then also run with each repeat in place of its original, and a
+  benefit counts only if both readings meet the same route. A repeat that fails it gives
+  `not-merged` or keeps the earlier outcome, as for no benefit. This keeps the chance that
+  noise alone decides close to that of a single round.
 
 Bugs use no round and are fixed under the existing rules whenever they are found. A bug is
 exactly one of: a demonstrated wrong result, crash or hang; a leaking gate as defined in
 *Metrics* (item 6); or a violation of the method's numerical contract. A clear loss
 alone triggers this investigation, not the bug rule.
 
-The round is spent when the first decision rerun of the reviewed fix is queued, even if the
+A round is spent when the first decision rerun of its reviewed fix is queued, even if the
 rerun does not keep the fix. One round may fix several problems that the same runs show.
 Before the run, the pull request states the problem and the data that show it, the change,
 the effect expected on the named instances, and the rule for reading the outcome.
@@ -685,13 +697,14 @@ the effect expected on the named instances, and the rule for reading the outcome
   Earlier runs and diagnostic runs stay as history and explanation. The new ledger row's
   note names the problem that was fixed.
 
-A rule written before an earlier run says how that run is read; it does not bar the round.
-The round is available whether or not step 1 ran. A difference that remains after the round
+A rule written before an earlier run says how that run is read; it does not bar a round.
+A round is available whether or not step 1 ran. A difference that remains after a round
 is reported as solver-dependent, as not established, or as an **implementation
-limitation**: a shortfall shown and located but not removed by the round, stated with its
-measured effect. Any of these closes the round. For each feature whose `reconsider`
-condition changes, a row is appended that repeats its current outcome with `reconsider:
-<what could change it>`.
+limitation**: a shortfall shown and located but not removed, stated with its measured
+effect. A limitation that is a new problem in the sense above may get a later round while
+rounds remain; the chapter says whether one is planned. Any of these closes the round. For
+each feature whose `reconsider` condition changes, a row is appended that repeats its
+current outcome with `reconsider: <what could change it>`.
 
 ## 6. Merging
 
