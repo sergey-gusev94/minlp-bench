@@ -155,9 +155,10 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 RAYON_NUM_THREADS=1 ~/agent-tools/slot.
 ```
 
 The venv imports the discopt wheel it was built with, not the worktree, unless the worktree comes first on
-the path. To test a commit without building its wheel, such as a pull request's head, link a compiled
-extension into the worktree (`python/discopt/_rust.abi3.so` pointing to the `_rust.abi3.so` of a build under
-`~/agent-work/minlp/builds/discopt/` whose Rust sources match the commit's) and export `PYTHONPATH` as the
+the path. To test a commit without building its wheel, such as a pull request's head, copy a compiled
+extension into the worktree (the `_rust.abi3.so` of a build under `~/agent-work/minlp/builds/discopt/` whose
+Rust sources match the commit's, as `python/discopt/_rust.abi3.so`; a symbolic link fails
+`test_rust_extension_not_shadowed.py`, which resolves the path) and export `PYTHONPATH` as the
 worktree's absolute `python/` directory before running pytest. It must be absolute and exported, because
 subprocess tests inherit it and may run from another directory. Check first: run from outside the worktree,
 with the same environment, `"$P/venv/bin/python" -c 'import discopt, discopt._rust as r; print(discopt.__file__, r.__file__)'`
