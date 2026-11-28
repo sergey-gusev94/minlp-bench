@@ -676,12 +676,12 @@ then are ordinary development (section 4), not rounds.
 - For a merged feature, a fix is also kept only if its outcome is at least as favourable as
   the current one (`on` before `off`), so a weaker fix never turns the feature down.
 - A fix that is not kept leaves the feature as it was: merged code stays on `main` unchanged
-  and an unmerged feature stays unmerged. In both cases the new ledger row repeats the
-  earlier row's commit, runs, `recommended` and outcome, and its note names the rejected
-  commit and each of its readings that ran. When the fix is kept, the row lists the first
-  reading under `runs` and its `recommended`, and names any second reading in its note, so
-  the report's tables and recount show the first reading. A later round reruns only the runs
-  of the current decision listed under `runs`.
+  and an unmerged feature stays unmerged. Except for `fail-correctness` above, the new
+  ledger row repeats the earlier row's commit, runs, `recommended` and outcome, and its note
+  names the rejected commit and each of its readings that ran. When the fix is kept, the row
+  lists the first reading under `runs` and its `recommended`, and names any second reading
+  in its note, so the report's tables and recount show the first reading. A later round
+  reruns only the runs of the current decision listed under `runs`.
 
 Bugs use no round and are fixed under the existing rules whenever they are found. A bug is
 exactly one of: a demonstrated wrong result, crash or hang; a leaking gate as defined in
