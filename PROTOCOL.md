@@ -668,15 +668,16 @@ then are ordinary development (section 4), not rounds.
   investigated as for any run before the fix can be kept.
 - After a second or later round, the benefit must be seen twice. The round's rerun is
   decided as usual, and that first reading gives the recommendation, every other condition
-  and the next action. Once its next action is to decide and it recommends `on` or `off`,
-  each run it measured, one per set and limit, is queued once more with the same commits,
-  set, limit and options, before the ledger row is written. This second reading is given to
-  `tools/decide.py` alone, with the same flags; it gets at most one fairness repeat per run,
-  its runs are collected like any other, and it is read only for its benefit routes and for
-  correctness. The fix is kept only if at least one route appears in the `benefit_routes` of
-  both readings. If a run of the second reading stays disturbed after its fairness repeat,
-  the benefit is not confirmed and the fix is not kept; the note says so, and the fix can
-  return only within a later round.
+  and the next action. Once it recommends `on` or `off` and no fairness repeat or permitted
+  investigation step remains for it (step 1 is not run after a round), each run it measured,
+  one per set and limit, is queued once more with the same commits, set, limit and options,
+  before the ledger row is written. This second reading is given to `tools/decide.py` alone,
+  with the same flags; it gets at most one fairness repeat per run, its runs are collected
+  like any other, and it is read only for its benefit routes and for correctness. The fix is
+  kept only if at least one route appears in the `benefit_routes` of both readings. If a run
+  of the second reading stays disturbed after its fairness repeat, the benefit is not
+  confirmed and the fix is not kept; the note says so, and the fix can return only within a
+  later round.
 - For a merged feature, a fix is also kept only if its outcome is at least as favourable as
   the current one (`on` before `off`), so a weaker fix never turns the feature down.
 - A fix that is not kept leaves the feature as it was: merged code stays on `main` unchanged
@@ -716,9 +717,7 @@ the effect expected on the named instances, and the rule for reading the outcome
 - The rerun compares one build with the switch off and on. For a change with no switch
   (class B), it compares the fixed build against the same revision with only this feature
   removed, all other code and options identical, so its outcome is that of the whole feature,
-  subject to the rules for a fix that is not kept. If the
-  rerun does not keep the fix, the feature stays on `main` as it was, and the ledger row
-  says so.
+  subject to the rules for a fix that is not kept.
 - Before queueing, the pull request lists the runs and repeats it will rerun, each by set,
   limit and options: the full 60 s screen, plus every run and repeat whose evidence the
   feature's current decision relies on. A fairness repeat is not queued in advance; it is
