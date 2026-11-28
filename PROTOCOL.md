@@ -196,7 +196,12 @@ headroom screen → theory → (SCIP ∥ discopt implementation) → local check
    for each: a measured benefit in either solver, or target instances that time out or are
    slow in that solver's baseline. It is left out of a solver only for a reason from data,
    recorded in the chapter: the method was tried there and doesn't apply (for example, it
-   finds nothing to act on), or that solver already solves the targets quickly.
+   finds nothing to act on); that solver already solves the targets quickly; a comparison on
+   the targets, of the method's result in the other solver with this solver's own results,
+   leaves too little room for a benefit (section 5); or a feature merged there already
+   applies the method to the targets, and the chapter names that feature and its measured
+   activity on them. A topic left out of a solver is a case of section 5, *When the solvers
+   differ*.
 3. **Implementation.** Branch `feat/<name>` from the `baseline` tag. Code is written
    cleanly, not copied from prototypes. The behaviour
    sits behind a switch, default off: a SCIP parameter, or a discopt environment
@@ -238,8 +243,8 @@ headroom screen → theory → (SCIP ∥ discopt implementation) → local check
    chapter** (section 8) and **merge or tag** (section 6).
 
 Fix concrete bugs and repeat the run; do not force a gain through speculative
-variants. Changes meant to leave the search unchanged (refactors, data structures) with no
-possible switch follow the same steps. The off-check compares the branch as is, and
+variants; section 5, *When the solvers differ*, says which later fix is not one. Changes
+meant to leave the search unchanged (refactors, data structures) with no possible switch follow the same steps. The off-check compares the branch as is, and
 the run uses no options; they are class B, and SCIP must also keep nodes and LP
 iterations identical.
 
@@ -519,6 +524,57 @@ kept in one place at the top of `tools/metrics.py`.
 
 An implementation bug is fixed and the run repeated; it is not a reason to withdraw.
 
+### When the solvers differ
+
+The solvers **differ** on a topic when their current outcomes are not the same, or when the
+topic is declared for one solver only. Once every declared solver has a decision, the
+difference is investigated and explained before the chapter is final.
+
+**Find the cause.** Compare the two features on the instances of both affected sets: where
+each recognizes the structure and acts, what each baseline already achieves there, and where
+the gain or the cost arises. Use the existing runs, the solvers' statistics and marker
+lines, the code and local checks first; a server run for this question is an investigation
+step (*Investigation*). The cause is stated with the data that show it, as one of:
+
+- **Implementation problem.** One feature falls short of the chapter's method, the runs show
+  it on named instances, and the code shows where: the feature refuses or never acts where
+  the structure is present; the solver never receives a result the method produces; or the
+  feature spends its own seconds on work it could know in advance to be unused, or that the
+  other solver's feature avoids. A result on the wrong side of a limit is not by itself a
+  problem. Nor is a slower search that the feature's own seconds do not account for, unless
+  a specific cause in the code is shown.
+- **Solver-dependent.** Both features do what the method says and the solvers still differ:
+  for example, one baseline already solves the targets or reaches the same consequence by
+  other means, its tolerances allow only a weaker form of the result, or the action slows
+  its search.
+- **Not established.** The data do not separate the two. The chapter says so and names the
+  measurement that would, and the ledger note says `reconsider:`.
+
+**Fix an implementation problem once.** The problem is fixed and the feature measured again.
+Each feature gets one such round, counting all its modes and pull requests; a round may fix
+several problems that the same runs show. Before the run, the pull request states the
+problem and the data that show it, the change, the effect expected on the named instances,
+and the rule for reading the outcome.
+
+- The fix changes the implementation, not the method. The affected set, the options and the
+  limits in `tools/metrics.py` stay, and no constant is chosen from benchmark results. A
+  problem that needs new mathematics is named as an open extension instead.
+- A fix that only removes cost must reproduce the unfixed feature's status, objective, bound
+  and nodes (and LP iterations for SCIP) on a sample of A, in the timing-independent setting
+  of section 4. A fix meant to change results says which, and why, before the run.
+- The fix is reviewed as feature code (section 7) before its run. A merged feature is fixed
+  on `main` and measured on one build, switch off against switch on.
+- The decision run that the problem affected is repeated on the same set at the same limit,
+  and the normal process decides from the runs of the fixed commit. This run is needed even
+  when the search is unchanged: identical results in a timing-independent check say nothing
+  about cost, so the earlier decision does not carry over. The new ledger row's note names
+  the problem that was fixed.
+
+A rule written before an earlier run says how that run is read; it does not bar the round.
+The round renews no investigation step, and step 1 is not run after it. A difference that
+remains is reported as solver-dependent or not established. A wrong result, crash or hang
+is a bug: it is fixed under the existing rules whenever it is found, and uses no round.
+
 
 ## 6. Merging
 
@@ -616,7 +672,8 @@ Each topic lives in `report/topics/<topic>/` and has the same structure:
 5. **Results:** the generated results table and affected-instance table per solver.
 6. **Decision:** the recommended outcome, the decision and the reasons, including possible
    reasons when there was no gain. An `off` chapter names which problems to switch the
-   feature on for.
+   feature on for. When the solvers differ (section 5), a paragraph *Why the solvers differ*
+   gives the cause with its data, and says when the method can help and when it may not.
 7. **History:** a generated table with every ledger row of the topic's features, the current one included.
 
 [report/README.md](report/README.md) gives the files of a topic, the section contents, the

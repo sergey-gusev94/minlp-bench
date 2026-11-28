@@ -95,6 +95,16 @@ that decides correctness.
 - **Decision** (aim 150–500 words per solver). Organized by finding: finding, evidence, meaning. Why there
   was no gain, or when to switch an `off` feature on. Adverse results, the comparator used, controls that
   explain a result, and zero-activation findings stay. Limitations are discussed once, here.
+- **Why the solvers differ** (aim 60–150 words). Required when the topic's current outcomes differ between
+  the solvers or the topic declares one solver (PROTOCOL.md, section 5, *When the solvers differ*). One
+  paragraph of `decision.tex`, headed `\paragraph{Why the solvers differ}`, after the per-solver parts and
+  before *Open extensions*. It states the cause with the numbers from both solvers that show it, and whether
+  it is a property of the solvers or not established; if not established, it names the measurement that
+  would settle it. It then says when the method can help and when it may not, as properties of the model
+  and the solver (time the baseline leaves to save, what the solver already does, tolerances, the effect on
+  the search), not as a list of instance names. For a topic with one solver, it gives the reason from data
+  for leaving the other out (PROTOCOL.md, section 4). It refers to the per-solver findings instead of
+  repeating them.
 - **Open extensions** (optional, aim 40–120 words). The last paragraph of `decision.tex`, headed
   `\paragraph{Open extensions}`, after the per-solver parts. It names results that could improve the measured
   feature but are not implemented: parts of the chapter's own mathematics that the implementation leaves out,
