@@ -159,16 +159,17 @@ need no new run.
 Every solver bug found during the work (wrong answer, crash, hang) is reported to
 the upstream project, whether or not it affects the benchmark.
 
-- Before reporting, reproduce it on current upstream `main` and search existing
-  issues. One bug per issue.
+- Before reporting, reproduce it on the latest upstream release or `main` and search
+  existing issues. One bug per issue.
 - A report contains a minimal reproducer (a small model or a public MINLPLib
   instance, and the exact command), the expected and actual results, the upstream
   commit and platform, and optionally the likely cause and a suggested fix.
 - Reports are neutral. They do not mention this repository, the solver forks,
   branches, pull requests, run IDs, feature names, internal paths or this
   campaign.
-- Posting is already approved. A patch is offered upstream only if it is small. If an
-  upstream maintainer objects or asks for a change in how we report, stop and tell the user.
+- Agents prepare each report as a draft, and the user approves each draft before it is
+  posted. A patch is offered upstream only if it is small. If an upstream maintainer objects
+  or asks for a change in how we report, stop and tell the user.
 - The issue link is recorded next to the fix in [README.md](README.md) and in the
   report's baseline section.
 
@@ -260,8 +261,13 @@ iterations identical.
 | `full`, 60 s | every baseline (self-comparison) and every feature: a screen for correctness, errors, activation, identity and overhead |
 | `full`, 600 s | once per baseline (self-comparison), in idle time: the dispatcher submits it only when no other run is pending |
 | Investigation steps, up to 600 s | when the next action asks for them |
-| `main` vs `baseline`, `full`, 60 s | after every 5 `on` merges; catches interactions |
-| `baseline` vs `main`, `full`, 600 s | at the end of the campaign |
+| `main` vs `baseline`, `full`, 60 s | after every 5 `on` merges, and once per batch of fixes to merged features (section 6); catches interactions |
+| `baseline` vs `main`, `full`, 600 s | at the end of the campaign, after the gate below |
+
+**Gate for the final 600 s comparisons.** They run only when no bug in our code is open
+(section 7) and every commit on `main` has had its reviews. They run after the last change to
+`main`. A later change to `main` requires running them again; otherwise the report names the
+commits they measured.
 
 **No run has a time limit above 600 s.** When 600 s data leave the question open, the
 ledger note says `reconsider: <what could change it>`, the chapter says what a longer run
@@ -387,8 +393,9 @@ decision differs from the recommendation or the case is a close call. `tools/dec
 close calls. If the two agents disagree, the result is `off` if both accept a measured benefit,
 and `not-merged` otherwise, with a `reconsider` note in both cases.
 
-**Nothing in the normal process waits for the user.** Agents decide, merge, move baselines
-and post upstream under these rules.
+**Nothing in the normal process waits for the user** except upstream bug reports, which the
+user approves before they are posted (section 3). Agents decide, merge and move baselines
+under these rules.
 
 ### Recommendation
 
@@ -554,6 +561,21 @@ An implementation bug is fixed and the run repeated; it is not a reason to withd
   resume.
 - Agents merge on their own once the decision is written and, where section 5 asks for it, checked.
 
+### Fixing a merged feature
+
+A bug in a merged feature is fixed on `main`. The fix gets reviews (section 7), a regression
+test that fails before it, and an equivalence check: on the instances the fix can touch and a
+few controls, `main` and `main` with the fix must give the same status, objective, bound and
+nodes (and LP iterations for SCIP) in the timing-independent setting of section 4.
+
+- Identical results: the decision carries over. A ledger row repeats the outcome, names the
+  fix's pull request, and its note says that the decision carries over and why.
+- Changed results: the feature's decision runs are repeated with `main` as base, and the normal
+  process decides.
+
+Fixes are collected and merged in batches. Each batch is followed by one periodic `main`
+comparison (section 5), in addition to the one after every 5 `on` merges.
+
 ### Running tests
 
 Before running anything, check whether an existing result already answers the question. Upstream's
@@ -580,6 +602,13 @@ Reviews are proportional and independent.
 - A reviewer sees the diff and what it affects. There are no whole-report reviews. Results
   get no review before a decision, apart from the second agent of section 5.
 - Cleanups and mechanical reruns need no review.
+- **The measured commit is the reviewed commit.** A commit added after a review, such as a
+  fix for a finding or a follow-up, gets its own Opus and GPT review before the decision run
+  it enters. A default flip (section 6) and commits that change only tests need none.
+- **Every finding gets a disposition** before the run it could affect: fixed, or shown not
+  to be a bug. A bug in our code (baseline fixes, features, the harness) is never deferred
+  because the benchmark does not reach it. Only upstream bugs, reported under section 3,
+  cleanups and test hygiene may wait, and they are listed in the PR or the report.
 
 ## 8. Report
 
