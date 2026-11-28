@@ -649,29 +649,30 @@ every declared solver has a decision and the solvers differ, fixing any shortfal
 kinds listed above is a round, whatever it is called. Fixes made before then are ordinary
 development (section 4), not rounds.
 
-- The first round needs an implementation problem shown as above. It fixes every problem
-  known when its rerun is queued that a fix of the implementation can remove; the pull
-  request names each one.
-- A later round needs a new problem: one first shown by an earlier round's runs or by local
-  checks made after that round's rerun was queued, with its place in the code, and with a
+- Every round fixes each problem known when its rerun is queued that a fix of the
+  implementation can remove, and its pull request names each one. The first round needs at
+  least one implementation problem shown as above.
+- A later round needs a new problem: one first shown by the previous round's runs or by
+  local checks made after that round's rerun was queued, with its place in the code and a
   cause different from every problem an earlier round named. A problem that an earlier
   round named but did not remove is not new, nor is the same change retuned or a result on
   the wrong side of a limit.
-- A decision after a second or later round needs its benefit seen twice. When the round's
-  decision runs and their fairness repeats are done, each decision run is queued again
-  with the same commit, set, limit and options. These runs form the second reading:
-  `tools/decide.py` is run on them alone, with the same flags, and its own fairness check
-  applies to them, with at most one fairness repeat each. If a run of the second reading
-  stays disturbed, its benefit is not confirmed, and the ledger note says `reconsider: an
-  undisturbed second reading`.
-  The fix is kept only if both readings meet a benefit route. The outcome is then the less
-  favourable of the two recommendations, which is also the one *Who decides* compares the
-  decision with; a fix dropped by this rule alone is not a departure from the
-  recommendation. Correctness and Safe findings of either reading count, and correctness
-  comes first. A fix that is not kept leaves the feature as it was: a merged feature keeps
-  its earlier code and outcome, and an unmerged one stays unmerged. The ledger row lists
-  the first reading's runs under `runs` and names the second reading's runs in its note,
-  so the report's tables and recount use the first reading.
+- After a second or later round, the benefit must be seen twice. The round's rerun is
+  decided as usual, and that first reading gives the recommendation, every other
+  condition and the next action. If it recommends `on` or `off`, each run that reading
+  measured, one per set and limit, is queued once more with the same commits, set, limit
+  and options. This second reading is given to `tools/decide.py` alone, with the same flags;
+  it gets at most one fairness repeat per run and is read only for its benefit routes and
+  for correctness. The fix is kept only if at least one route appears in the
+  `benefit_routes` of both readings; a fix dropped by this rule alone is not a departure from
+  the recommendation. A run of the second reading that stays disturbed confirms nothing,
+  and the ledger note then says `reconsider: an undisturbed second reading`.
+- A fix that is not kept leaves the feature as it was: a merged feature keeps its earlier
+  code, outcome, commit and runs, and an unmerged one stays unmerged. The new ledger row
+  then repeats those, and its note names the rejected commit and both of its readings. When
+  the fix is kept, the row lists the first reading under `runs` and names the second in its
+  note, so the report's tables and recount show the first reading. A later round reruns
+  only the runs of the current decision listed under `runs`.
 
 Bugs use no round and are fixed under the existing rules whenever they are found. A bug is
 exactly one of: a demonstrated wrong result, crash or hang; a leaking gate as defined in
@@ -911,8 +912,8 @@ until a new decision.
 ### Limitations stated in the report
 
 - `full` has been seen during development, so there is no held-out set.
-- Each arm is solved once per run; replicates are made only for close calls and for a
-  decision after a second or later fix round (section 5).
+- Each arm is solved once per run; replicates are made only for disturbed runs, close calls
+  and a decision after a second or later fix round (section 5).
 - Interactions between features are measured only by the periodic and final
   comparisons of `main` with `baseline`.
 - Discopt's times depend on where Python's call frames fall in memory (section 5): a change in
