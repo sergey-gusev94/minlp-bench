@@ -644,10 +644,9 @@ The cause is stated with the data that show it, as one of:
 
 **Fix rounds.** A round fixes an implementation problem and measures the feature again.
 A topic has at most three rounds per solver, counted across all feature names, modes and
-pull requests. Once
-every declared solver has a decision and the solvers differ, fixing any shortfall of the
-kinds listed above is a round, whatever it is called. Fixes made before then are ordinary
-development (section 4), not rounds.
+pull requests. Once every declared solver has a decision and the solvers differ, fixing any
+shortfall of the kinds listed above is a round, whatever it is called. Fixes made before
+then are ordinary development (section 4), not rounds.
 
 - Every round fixes each problem known when its rerun is queued that a fix of the
   implementation can remove, and its pull request names each one. The first round needs at
@@ -662,17 +661,24 @@ development (section 4), not rounds.
   condition and the next action. If it recommends `on` or `off`, each run that reading
   measured, one per set and limit, is queued once more with the same commits, set, limit
   and options. This second reading is given to `tools/decide.py` alone, with the same flags;
-  it gets at most one fairness repeat per run and is read only for its benefit routes and
-  for correctness. The fix is kept only if at least one route appears in the
-  `benefit_routes` of both readings; a fix dropped by this rule alone is not a departure from
-  the recommendation. A run of the second reading that stays disturbed confirms nothing,
-  and the ledger note then says `reconsider: an undisturbed second reading`.
-- A fix that is not kept leaves the feature as it was: a merged feature keeps its earlier
-  code, outcome, commit and runs, and an unmerged one stays unmerged. The new ledger row
-  then repeats those, and its note names the rejected commit and both of its readings. When
-  the fix is kept, the row lists the first reading under `runs` and names the second in its
-  note, so the report's tables and recount show the first reading. A later round reruns
-  only the runs of the current decision listed under `runs`.
+  it gets at most one fairness repeat per run, its runs are collected like any other, and
+  it is read only for its benefit routes and for correctness. It is queued before the
+  ledger row is written. The fix is kept only if at least one route appears in the
+  `benefit_routes` of both readings; a fix dropped by this rule alone is not a departure
+  from the recommendation. If a run of the second reading stays disturbed after its
+  fairness repeat, the benefit is not confirmed and the fix is not kept; the ledger note
+  says `reconsider: an undisturbed second reading`. A new wrong result or error in either
+  reading falls under the bug rule and gives `fail-correctness`, with the reading that
+  shows it listed under `runs`.
+- For a merged feature, a fix is also kept only if its outcome is at least as favourable as
+  the current one (`on` before `off`), so a weaker fix never turns the feature down.
+- A fix that is not kept leaves the feature as it was: merged code stays on `main`
+  unchanged and an unmerged feature stays unmerged. In both cases the new ledger row
+  repeats the earlier row's commit, runs, `recommended` and outcome, and its note names the
+  rejected commit and both of its readings. When the fix is kept, the row lists the first
+  reading under `runs` and its `recommended`, and names the second reading in its note, so
+  the report's tables and recount show the first reading. A later round reruns only the
+  runs of the current decision listed under `runs`.
 
 Bugs use no round and are fixed under the existing rules whenever they are found. A bug is
 exactly one of: a demonstrated wrong result, crash or hang; a leaking gate as defined in
@@ -697,7 +703,8 @@ the effect expected on the named instances, and the rule for reading the outcome
   where it changes behaviour. A merged feature is fixed on `main`, and the fix also passes
   the check on the merge result of section 6 (the equivalence check for an `on` feature),
   with every other feature set on both sides as in the measured candidate.
-  No earlier decision carries over: the round's rerun decides.
+  No earlier decision carries over: the round's rerun decides, with the confirmation and
+  the rules for a fix that is not kept above.
 - The rerun compares one build with the switch off and on. For a change with no switch
   (class B), it compares the fixed build against the same revision with only this feature
   removed, all other code and options identical, so it decides the whole feature. If the
@@ -718,7 +725,7 @@ A round is available whether or not step 1 ran. A difference that remains after 
 is reported as solver-dependent, as not established, or as an **implementation
 limitation**: a shortfall shown and located but not removed, stated with its measured
 effect. A limitation that is a new problem in the sense above may get a later round while
-rounds remain; the ledger row's `reconsider` note names it. Any of these closes the round. For
+rounds remain; the ledger row's `reconsider` note names it. Any of these ends the round. For
 each feature whose `reconsider` condition changes, a row is appended that repeats its
 current outcome with `reconsider: <what could change it>`.
 
