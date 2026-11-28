@@ -25,8 +25,10 @@ repositories (minlp-bench, scip-dev, discopt-dev).
   most 4 workers. Check room first with `slot.sh --free`.
 - Run solver binaries directly only through `~/agent-tools/solver.sh`, which caps memory and
   time.
-- Give experiments a memory limit and a time limit, and set `OPENBLAS_NUM_THREADS=1` and
-  `OMP_NUM_THREADS=1`.
+- Give experiments a memory limit and a time limit, and set `OPENBLAS_NUM_THREADS=1`,
+  `OMP_NUM_THREADS=1` and `RAYON_NUM_THREADS=1`, as the harness does. Discopt's NLP solver
+  uses a Rayon pool, and a local solve with the default pool can deadlock where a benchmark
+  solve cannot.
 - A background command ends after 2 hours.
 - Don't end your turn while work you started is running, because no notification reaches you
   after that. Run in the foreground or use `t3_background_wait`.
