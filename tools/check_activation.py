@@ -109,6 +109,7 @@ DISCOPT_WITNESSES = {
     "pedigree-grid": ("pedigree_sp_top5_200", "pedigree-grid"),
     "pedigree-lifting": ("pedigree_ex485", "pedigree-lifting"),
     "polar-pair-cones": ("transswitch0039p", "polarpair"),
+    "potts-elimination": ("graphpart_2g-0044-1601", "potts-elimination"),
     "pump-floors": ("waterno2_01", "pumpfloors"),
     "rectangle-layouts": ("slay05h", "rectanglelayouts"),
     "reflection-rescue": ("autocorr_bern25-19", "reflection-rescue"),
