@@ -314,7 +314,7 @@ class ChapterTest(ReportCase):
         self.assertNotIn("final:discopt:", " ".join(counts))
         table = (generated / "final-comparison.tex").read_text()
         self.assertIn(r"\multicolumn{2}{c}{SCIP}", table)
-        self.assertIn("Finished by this arm only & 0 & 2", table)
+        self.assertIn("Finished by this configuration only & 0 & 2", table)
 
 
 class BibliographyTest(ReportCase):

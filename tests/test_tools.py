@@ -902,7 +902,7 @@ class TableDecisionTest(unittest.TestCase):
         self.write_run("6", 60, [row("a", nodes=(1, 2))], name="discopt-x")
         tables.generate(self.report, self.lists)
         results = (self.report / "generated/x-discopt-results.tex").read_text()
-        self.assertIn("Identity differences outside A & -- ", results)
+        self.assertIn("Identity differences & -- ", results)
 
     def test_the_class_comes_from_meta_json(self):
         self.ledger(self.row("6"))
