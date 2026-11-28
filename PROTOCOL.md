@@ -195,8 +195,24 @@ headroom screen → theory → (SCIP ∥ discopt implementation) → local check
    **Both solvers.** A topic is implemented in both solvers when there is a justification
    for each: a measured benefit in either solver, or target instances that time out or are
    slow in that solver's baseline. It is left out of a solver only for a reason from data,
-   recorded in the chapter: the method was tried there and doesn't apply (for example, it
-   finds nothing to act on), or that solver already solves the targets quickly.
+   recorded in the chapter:
+   - The method was tried there and doesn't apply, for example because it finds nothing to
+     act on.
+   - That solver already solves the targets quickly.
+   - Too little room for a benefit: a comparison on the targets shows that the method's
+     result, as measured in the other solver, could change too few of this solver's own
+     results at the same limit to meet any route of section 5, *A benefit*. For example, a
+     bound reported at return cannot speed up targets this solver finishes, and on the
+     targets it leaves unfinished it does not exceed this solver's own bound by the material
+     threshold of section 5, *Metrics*. The comparison is an estimate.
+   - A feature merged there already applies the method to the targets, and the chapter
+     names that feature and its measured activity on them.
+
+   If the data show that no reason holds, the topic is implemented in that solver too. If
+   the available data cannot show whether a reason holds (for example, the other solver has
+   no usable results on the targets), the chapter reports the reason as not established and
+   names the measurement that would settle it. A topic left out of a solver is a case of
+   section 5, *When the solvers differ*.
 3. **Implementation.** Branch `feat/<name>` from the `baseline` tag. Code is written
    cleanly, not copied from prototypes. The behaviour
    sits behind a switch, default off: a SCIP parameter, or a discopt environment
@@ -238,9 +254,10 @@ headroom screen → theory → (SCIP ∥ discopt implementation) → local check
    chapter** (section 8) and **merge or tag** (section 6).
 
 Fix concrete bugs and repeat the run; do not force a gain through speculative
-variants. Changes meant to leave the search unchanged (refactors, data structures) with no
-possible switch follow the same steps. The off-check compares the branch as is, and
-the run uses no options; they are class B, and SCIP must also keep nodes and LP
+variants. Section 5, *When the solvers differ*, says when a later fix is not a bug fix but
+the topic's one round. Changes meant to leave the search unchanged (refactors, data
+structures) with no possible switch follow the same steps. The off-check compares the branch
+as is, and the run uses no options; they are class B, and SCIP must also keep nodes and LP
 iterations identical.
 
 ## 5. Measuring and deciding
@@ -488,11 +505,13 @@ step 2 or 3 when they all ran at 600 s, step 4 when they all have a repeat run. 
 longer run ends nothing. If no step is left to run, the next action is "decide with reconsider
 note".
 
-Give `tools/decide.py` every run of the feature. Runs at one limit that share no instance are
-merged, as steps 2 and 3 can be. A run that shares an instance with a larger one is a repeat, as
-a seed repeat is: the larger run stays the measurement, so a smaller or repeat run never replaces
-`full`. A repeat is reported apart and counts only for correctness, and only its options may
-differ. The one exception is a fairness repeat that passes, which replaces a disturbed run (*Run fairness*).
+Give `tools/decide.py` every decision run of the commit being decided, with its repeats; runs
+of earlier commits and diagnostic runs (*When the solvers differ*) are not given. Runs at one
+limit that share no instance are merged, as steps 2 and 3 can be. A run that shares an instance
+with a larger one is a repeat, as a seed repeat is: the larger run stays the measurement, so a
+smaller or repeat run never replaces `full`. A repeat is reported apart and counts only for
+correctness, and only its options may differ. The one exception is a fairness repeat that
+passes, which replaces a disturbed run (*Run fairness*).
 
 ### Investigation
 
@@ -519,6 +538,97 @@ kept in one place at the top of `tools/metrics.py`.
 
 An implementation bug is fixed and the run repeated; it is not a reason to withdraw.
 
+### When the solvers differ
+
+The solvers **differ** on a topic when their current outcomes are not the same, or when the
+topic is declared for one solver only. Once every declared solver has a decision, the
+difference is investigated and explained before the chapter is final. A `withdrawn`
+feature has no chapter, so its ledger row gives the explanation.
+
+**Find the cause.** Compare the two features on the instances of both affected sets: where
+each recognizes the structure and acts, what each baseline already achieves there, and where
+the gain or the cost arises. Use the existing runs, the solvers' statistics and marker lines,
+the code and local checks first.
+
+For a topic in one solver, compare the feature on its affected set with the other solver's
+baseline results there, or with the measured activity of an existing feature in the other
+solver. State which section 4 reason for leaving that solver out the evidence supports. A
+comparison across solvers is an estimate, not a measurement. If the data show that no reason
+holds, the other solver gets a feature through the normal lifecycle, which is not a round.
+Only if the available data cannot show whether a reason holds is the cause not established.
+
+A server run for this question is a **diagnostic run**. It follows *Investigation*: the
+question and the reading rule are written before it, and it runs at most 600 s. It runs at
+most once per feature, and it changes no decision.
+
+The cause is stated with the data that show it, as one of:
+
+- **Implementation problem.** One feature falls short of the chapter's method, the runs show
+  it on named instances, and the code shows where: the feature refuses or never acts where
+  the structure is present; the solver never receives a result the method produces; or the
+  feature spends its own seconds on work it could know in advance to be unused, or that the
+  other solver's feature avoids. A result on the wrong side of a limit is not by itself a
+  problem. Nor is a slower search that the feature's own seconds do not account for, unless
+  a specific cause in the code is shown.
+- **Solver-dependent.** Both features do what the method says and the solvers still differ:
+  for example, one baseline already solves the targets or reaches the same consequence by
+  other means, its tolerances allow only a weaker form of the result, or the action slows
+  its search.
+- **Not established.** The data do not separate the two. The chapter says so and names the
+  measurement that would.
+
+**Fix an implementation problem once.** Each topic gets one round per solver, across all
+feature names, modes and pull requests: the problem is fixed and the feature measured again.
+Once every declared solver has a decision and the solvers differ, fixing any shortfall of the
+kinds listed above counts as the round, whatever it is called. Fixes made before then are
+ordinary development (section 4), not rounds.
+
+Bugs use no round and are fixed under the existing rules whenever they are found. A bug is
+exactly one of: a demonstrated wrong result, crash or hang; a leaking gate as defined in
+*Metrics* (item 6); or a violation of the method's numerical contract. A clear loss
+alone triggers this investigation, not the bug rule.
+
+The round is spent when the first decision rerun of the reviewed fix is queued, even if the
+rerun does not keep the fix. One round may fix several problems that the same runs show.
+Before the run, the pull request states the problem and the data that show it, the change,
+the effect expected on the named instances, and the rule for reading the outcome.
+
+- The fix changes the implementation, not the method. The affected set, the options and the
+  limits in `tools/metrics.py` stay, and the pull request states the source of every new
+  constant, which is never a benchmark result. A problem that needs new mathematics is named
+  as an open extension instead.
+- A fix that only removes cost must reproduce the unfixed feature's status, objective, bound
+  and nodes (and LP iterations for SCIP) in the timing-independent setting of section 4, on
+  up to five reproducible instances. They are drawn first from the instances that show the
+  problem, including instances outside A for a fix to gate cost. A fix meant to change
+  results says which, and why, before the run.
+- The fix is reviewed as feature code (section 7) before its run, and adds a regression test
+  where it changes behaviour. A merged feature is fixed on `main`, and the fix also passes
+  the check on the merge result of section 6 (the equivalence check for an `on` feature),
+  with every other feature set on both sides as in the measured candidate.
+  No earlier decision carries over: the round's rerun decides.
+- The rerun compares one build with the switch off and on. For a change with no switch
+  (class B), it compares the fixed build against the same revision with only this feature
+  removed, all other code and options identical, so it decides the whole feature. If the
+  rerun does not keep the fix, the feature stays on `main` as it was, and the ledger row
+  says so.
+- Before queueing, the pull request lists the runs and repeats it will rerun, each by set,
+  limit and options: the full 60 s screen, plus every run and repeat whose evidence the
+  feature's current decision relies on. They run even when the search is unchanged, since
+  identical results in a timing-independent check say nothing about cost. Investigation
+  steps 2–4 that have not run may follow if the rerun's next action asks for them; step 1
+  is not run after the round.
+- Only the fixed commit's decision runs and their valid repeats go to `tools/decide.py`.
+  Earlier runs and diagnostic runs stay as history and explanation. The new ledger row's
+  note names the problem that was fixed.
+
+A rule written before an earlier run says how that run is read; it does not bar the round.
+The round is available whether or not step 1 ran. A difference that remains after the round
+is reported as solver-dependent, as not established, or as an **implementation
+limitation**: a shortfall shown and located but not removed by the round, stated with its
+measured effect. Any of these closes the round. For each feature whose `reconsider`
+condition changes, a row is appended that repeats its current outcome with `reconsider:
+<what could change it>`.
 
 ## 6. Merging
 
@@ -616,7 +726,8 @@ Each topic lives in `report/topics/<topic>/` and has the same structure:
 5. **Results:** the generated results table and affected-instance table per solver.
 6. **Decision:** the recommended outcome, the decision and the reasons, including possible
    reasons when there was no gain. An `off` chapter names which problems to switch the
-   feature on for.
+   feature on for. When the solvers differ (section 5), a paragraph *Why the solvers differ*
+   gives the cause with its data, and says when the method can help and when it may not.
 7. **History:** a generated table with every ledger row of the topic's features, the current one included.
 
 [report/README.md](report/README.md) gives the files of a topic, the section contents, the
