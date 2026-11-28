@@ -651,12 +651,16 @@ development (section 4), not rounds.
   shown by their runs or by local checks made after them, with its place in the code. The
   same change retuned, or a result on the wrong side of a limit, is not a new problem.
 - A topic has at most three rounds per solver.
-- When a decision follows a second or later round, each run whose result meets a benefit
-  route is repeated with the same commit, set, limit and options before the decision.
-  `tools/decide.py` is then also run with each repeat in place of its original, and a
-  benefit counts only if both readings meet the same route. A repeat that fails it gives
-  `not-merged` or keeps the earlier outcome, as for no benefit. This keeps the chance that
-  noise alone decides close to that of a single round.
+- A decision after a second or later round needs its benefit seen twice. Once the
+  round's decision runs, with any fairness repeats, are done, each is run again with the
+  same commit, set, limit and options. `tools/decide.py` reads the first runs and, separately,
+  the second runs alone; each reading applies its own fairness check. The fix is kept only
+  if both readings meet a benefit route, and the outcome is the less favourable of the two
+  recommendations, which is also the one *Who decides* compares the decision with.
+  Correctness and Safe findings of either reading count. A fix that is not kept leaves the
+  feature as it was: a merged feature keeps its earlier code and outcome, and an unmerged
+  one stays unmerged. The ledger row lists the first reading's runs under `runs` and names
+  the second reading's runs in its note, so the report's tables show the first reading.
 
 Bugs use no round and are fixed under the existing rules whenever they are found. A bug is
 exactly one of: a demonstrated wrong result, crash or hang; a leaking gate as defined in
@@ -702,7 +706,7 @@ A round is available whether or not step 1 ran. A difference that remains after 
 is reported as solver-dependent, as not established, or as an **implementation
 limitation**: a shortfall shown and located but not removed, stated with its measured
 effect. A limitation that is a new problem in the sense above may get a later round while
-rounds remain; the chapter says whether one is planned. Any of these closes the round. For
+rounds remain; the ledger row's `reconsider` note names it. Any of these closes the round. For
 each feature whose `reconsider` condition changes, a row is appended that repeats its
 current outcome with `reconsider: <what could change it>`.
 
@@ -896,7 +900,8 @@ until a new decision.
 ### Limitations stated in the report
 
 - `full` has been seen during development, so there is no held-out set.
-- Each arm is solved once per run; replicates are made only for close calls.
+- Each arm is solved once per run; replicates are made only for close calls and for a
+  decision after a second or later fix round (section 5).
 - Interactions between features are measured only by the periodic and final
   comparisons of `main` with `baseline`.
 - Discopt's times depend on where Python's call frames fall in memory (section 5): a change in
