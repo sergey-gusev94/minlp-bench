@@ -99,7 +99,7 @@ that decides correctness.
   solvers or the topic declares one solver (PROTOCOL.md, section 5, *When the solvers differ*). One paragraph of
   `decision.tex`, headed `\paragraph{Why the solvers differ}`, after the per-solver parts and before *Open
   extensions*. It states the cause with the available numbers from both solvers that show it, and whether it is
-  a property of the solvers, an implementation limitation left after the fix (with its measured effect) or not
+  a property of the solvers, an implementation limitation left after the fix rounds (with its measured effect) or not
   established; if not established, it names the measurement that would settle it. It then says when the method
   can help and when it may not, as properties of the model and the solver (time the baseline leaves to save,
   what the solver already does, tolerances, the effect on the search), not as a list of instance names. For a

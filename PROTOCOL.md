@@ -573,12 +573,14 @@ of earlier commits and diagnostic runs (*When the solvers differ*) are not given
 limit that share no instance are merged, as steps 2 and 3 can be. A run that shares an instance
 with a larger one is a repeat, as a seed repeat is: the larger run stays the measurement, so a
 smaller or repeat run never replaces `full`. A repeat is reported apart and counts only for
-correctness, and only its options may differ. The one exception is a fairness repeat that
-passes, which replaces a disturbed run (*Run fairness*).
+correctness, and only its options may differ. There are two exceptions: a fairness repeat
+that passes, which replaces a disturbed run (*Run fairness*), and the second reading after a
+later fix round, which is read on its own (*When the solvers differ*).
 
 ### Investigation
 
-Agents run each step at most once. The tool cannot see whether step 1 ran, so it may print that
+Agents run each step at most once; the second reading after a later fix round is not a step.
+The tool cannot see whether step 1 ran, so it may print that
 step again; the agent then does not repeat it. The question and the rule for reading the
 outcome are written before the run. The runs are normal queue entries, nothing waits on them,
 and they add no review layer. An investigation always ends with a decision. Nothing runs
@@ -641,26 +643,35 @@ The cause is stated with the data that show it, as one of:
   measurement that would.
 
 **Fix rounds.** A round fixes an implementation problem and measures the feature again.
-Rounds count per topic and solver, across all feature names, modes and pull requests. Once
+A topic has at most three rounds per solver, counted across all feature names, modes and
+pull requests. Once
 every declared solver has a decision and the solvers differ, fixing any shortfall of the
 kinds listed above is a round, whatever it is called. Fixes made before then are ordinary
 development (section 4), not rounds.
 
-- The first round needs an implementation problem shown as above.
-- A later round needs a new one: a problem different from those earlier rounds addressed,
-  shown by their runs or by local checks made after them, with its place in the code. The
-  same change retuned, or a result on the wrong side of a limit, is not a new problem.
-- A topic has at most three rounds per solver.
-- A decision after a second or later round needs its benefit seen twice. Once the
-  round's decision runs, with any fairness repeats, are done, each is run again with the
-  same commit, set, limit and options. `tools/decide.py` reads the first runs and, separately,
-  the second runs alone; each reading applies its own fairness check. The fix is kept only
-  if both readings meet a benefit route, and the outcome is the less favourable of the two
-  recommendations, which is also the one *Who decides* compares the decision with.
-  Correctness and Safe findings of either reading count. A fix that is not kept leaves the
-  feature as it was: a merged feature keeps its earlier code and outcome, and an unmerged
-  one stays unmerged. The ledger row lists the first reading's runs under `runs` and names
-  the second reading's runs in its note, so the report's tables show the first reading.
+- The first round needs an implementation problem shown as above. It fixes every problem
+  known when its rerun is queued that a fix of the implementation can remove; the pull
+  request names each one.
+- A later round needs a new problem: one first shown by an earlier round's runs or by local
+  checks made after that round's rerun was queued, with its place in the code, and with a
+  cause different from every problem an earlier round named. A problem that an earlier
+  round named but did not remove is not new, nor is the same change retuned or a result on
+  the wrong side of a limit.
+- A decision after a second or later round needs its benefit seen twice. When the round's
+  decision runs and their fairness repeats are done, each decision run is queued again
+  with the same commit, set, limit and options. These runs form the second reading:
+  `tools/decide.py` is run on them alone, with the same flags, and its own fairness check
+  applies to them, with at most one fairness repeat each. If a run of the second reading
+  stays disturbed, its benefit is not confirmed, and the ledger note says `reconsider: an
+  undisturbed second reading`.
+  The fix is kept only if both readings meet a benefit route. The outcome is then the less
+  favourable of the two recommendations, which is also the one *Who decides* compares the
+  decision with; a fix dropped by this rule alone is not a departure from the
+  recommendation. Correctness and Safe findings of either reading count, and correctness
+  comes first. A fix that is not kept leaves the feature as it was: a merged feature keeps
+  its earlier code and outcome, and an unmerged one stays unmerged. The ledger row lists
+  the first reading's runs under `runs` and names the second reading's runs in its note,
+  so the report's tables and recount use the first reading.
 
 Bugs use no round and are fixed under the existing rules whenever they are found. A bug is
 exactly one of: a demonstrated wrong result, crash or hang; a leaking gate as defined in
@@ -668,8 +679,8 @@ exactly one of: a demonstrated wrong result, crash or hang; a leaking gate as de
 alone triggers this investigation, not the bug rule.
 
 A round is spent when the first decision rerun of its reviewed fix is queued, even if the
-rerun does not keep the fix. One round may fix several problems that the same runs show.
-Before the run, the pull request states the problem and the data that show it, the change,
+rerun does not keep the fix. Before the run, the pull request states each problem and the
+data that show it, the change,
 the effect expected on the named instances, and the rule for reading the outcome.
 
 - The fix changes the implementation, not the method. The affected set, the options and the
