@@ -96,7 +96,7 @@ DISCOPT_WITNESSES = {
     "log-space-monomials": ("cvxnonsep_nsig20", "logspace"),
     # Its gate stops at 0.9 * min(5 s, limit/10) of wall-clock time, 4.5 s at 60 s, whatever the limit
     # above 50 s. On sfacloc2_4_80 it needed 3.3 s of that in its decision run and missed under load;
-    # on sfacloc2_2_90 it needed 0.20 s and publishes the same exact optimum.
+    # on sfacloc2_2_90 it needed 0.20 s and publishes its exact optimum through the same path.
     "location-allocation": ("sfacloc2_2_90", "location-allocation"),
     "mixfix": ("blend029", "mixfix"),
     "neighborhood-tours": ("tspn10", "neighborhoodtours"),

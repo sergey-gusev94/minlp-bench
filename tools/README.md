@@ -160,10 +160,10 @@ extension into the worktree (`python/discopt/_rust.abi3.so` pointing to the `_ru
 `~/agent-work/minlp/builds/discopt/` whose Rust sources match the commit's) and export `PYTHONPATH` as the
 worktree's absolute `python/` directory before running pytest. It must be absolute and exported, because
 subprocess tests inherit it and may run from another directory. Check first: run from outside the worktree,
-with the same environment, `python -c 'import discopt, discopt._rust as r; print(discopt.__file__, r.__file__)'`
+with the same environment, `"$P/venv/bin/python" -c 'import discopt, discopt._rust as r; print(discopt.__file__, r.__file__)'`
 must print two paths in the worktree. If the commit changes Rust code, build its wheel instead.
 
-Then list the failures that are not in the baseline's saved list. Any output is a new failure:
+Then list the failures that are not in the saved list. Any output is a new failure:
 
 ```sh
 comm -13 <(grep -Ev '^(#|$)' solvers/known-test-failures/discopt.txt | LC_ALL=C sort) \
