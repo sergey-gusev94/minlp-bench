@@ -94,7 +94,10 @@ DISCOPT_WITNESSES = {
     "grid-counts": ("graphpart_clique-20", "grid-counts"),
     "integer-quadratic": ("nvs12", "integer-quadratic"),
     "log-space-monomials": ("cvxnonsep_nsig20", "logspace"),
-    "location-allocation": ("sfacloc2_4_80", "location-allocation"),
+    # Its gate stops at 0.9 * min(5 s, limit/10) of wall-clock time, 4.5 s at 60 s, whatever the limit
+    # above 50 s. On sfacloc2_4_80 it needed 3.3 s of that in its decision run and missed under load;
+    # on sfacloc2_2_90 it needed 0.20 s and publishes its exact optimum through the same path.
+    "location-allocation": ("sfacloc2_2_90", "location-allocation"),
     "mixfix": ("blend029", "mixfix"),
     "neighborhood-tours": ("tspn10", "neighborhoodtours"),
     "nuclear-root-bounds": ("nuclearvd", "nuclear-root-bounds"),
@@ -197,7 +200,7 @@ def solve_scip(case, args):
     name, instance, marker = case
     log = args.out / (name + ".log")
     settings = args.out / (name + ".set")
-    limit = max(args.time_limit, MIN_TIME_LIMITS.get(name, 0))
+    limit = max(args.time_limit, MIN_TIME_LIMITS["scip"].get(name, 0))
     settings.write_text(f"limits/time = {limit}\nlimits/nodes = {args.node_limit}\n"
                         "limits/memory = 4096\nlp/threads = 1\nparallel/maxnthreads = 1\n")
     command = [str(Path.home() / "agent-tools/solver.sh"), str(math.ceil(limit) + 15),
@@ -222,8 +225,13 @@ def solve_scip(case, args):
 
 # Witnesses whose feature budget is a share of the solve's time limit: run them at this limit
 # at least, so the check sees the budget a benchmark run gives (chordal-shor uses 10% of the
-# limit, capped at 5 s).
-MIN_TIME_LIMITS = {"chordal-shor": 60, "location-allocation": 60}
+# limit, capped at 5 s). Discopt's polar pair builds its first relaxation in root OBBT, which runs
+# only if more than the root fallback's reserve, min(3 s, 0.3 * limit), is left after two convexity
+# classifications of up to 0.2 * limit each. At 10 s, OBBT starts after 5 to 6 s, so a machine at
+# about two-thirds speed left it under 3 s and polar pair never built; at 60 s, the limit of its
+# decision run, about 50 s are left.
+MIN_TIME_LIMITS = {"scip": {"chordal-shor": 60, "location-allocation": 60},
+                   "discopt": {"chordal-shor": 60, "location-allocation": 60, "polar-pair-cones": 60}}
 
 
 def solve_discopt(case, args):
@@ -231,7 +239,7 @@ def solve_discopt(case, args):
     log = args.out / (name + ".log")
     record = args.out / (name + ".json")
     record.unlink(missing_ok=True)
-    limit = max(args.time_limit, MIN_TIME_LIMITS.get(name, 0))
+    limit = max(args.time_limit, MIN_TIME_LIMITS["discopt"].get(name, 0))
     command, env, hard = discopt_invocation(args.binary, args.nl_dir / (instance + ".nl"),
                                             limit, record, {"PYTHONUNBUFFERED": "1"})
     command = [str(Path.home() / "agent-tools/solver.sh"), str(hard), *command]
