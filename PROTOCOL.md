@@ -248,7 +248,7 @@ headroom screen → theory → (SCIP ∥ discopt implementation) → local check
      because the benchmark's `full` run and the periodic `main` comparison cover real solves.
    - All of these pass before a decision run is queued, because a server run costs far
      more than they do.
-   - Local runs support no timing claims.
+   - Local runs support no timing claims, except the frame-layout tests of section 5.
 6. **Review** of the diff (section 7).
 7. **Decision runs** (section 5), then **decide** (section 5), **write the
    chapter** (section 8) and **merge or tag** (section 6).
@@ -386,28 +386,47 @@ not end step 4.
 
 ### Frame-layout losses (Discopt)
 
-Discopt runs on CPython 3.12, which keeps Python call frames in 16 KB blocks and frees a block as
-soon as the call stack falls below it. When the frame of a frequently called function starts a
-new block, every call allocates the block and every return frees it, which costs system time and
+Discopt runs on CPython 3.12, which keeps Python call frames in chunks of memory, 16 KB at first,
+and frees a chunk as soon as it empties. When the frame of a frequently called function starts a
+new chunk, every call allocates the chunk and every return frees it, which costs system time and
 minor page faults rather than computation. A change in the depth of the calls around the solve,
 such as a feature's wrapper, moves frames onto or off such boundaries, so a single instance can
 become much slower or faster with the same search. A self-comparison cannot show this, since both
 arms share one layout.
 
 A Discopt clear loss on an instance where the feature is known not to have acted is a
-**frame-layout loss** when both of these hold:
+**frame-layout loss** when all three tests hold. [tools/README.md](tools/README.md) gives the
+commands.
 
-- The candidate's extra time is mostly system time: its system time exceeds the base's by at least
-  half the difference in time. For a run that does not record system time, a local run of both
-  arms through `solvers/discopt_worker.py`, with the run's time limit, supplies these numbers.
-- A local check removes the loss. Both arms solve the instance on Discopt's worker thread, whose
-  call chain is fixed (`discopt.solver._DEEP_SOLVE_DEPTH_GATE = -1` before the solve), with the
-  run's time limit, and the candidate finishes whenever the base does.
+1. **The loss comes with extra system time.** In a pair of solves with the default layout, the
+   candidate's time exceeds the base's, and its system time exceeds the base's by at least half
+   that difference. Times are the recorded times, with an unfinished candidate's time capped at
+   the limit. A run that records system time is such a pair. For one that does not, a local pair
+   with the run's builds, options and time limit, solved through the unchanged
+   `solvers/discopt_worker.py`, must reproduce the loss.
+2. **Another layout removes it with the same search.** Both arms solve the instance locally on
+   Discopt's worker thread, which starts the solve on a fresh thread without the caller's frames,
+   with the run's builds, options and time limit. Both finish clearly, with node counts within 10%
+   of each other, and the candidate's time is at most 1.1 times the base's. Discopt's search length
+   varies between runs of one commit, and the node condition keeps a shorter search from passing
+   the test. If only the node condition fails, the pair is solved once more; if it fails again, so
+   does the test.
+3. **The feature did not act.** For a feature decision, its activity in the run says so. For a
+   comparison of `main`, the marker lines of the default-layout pair show that no merged feature
+   acted.
 
-`tools/decide.py` cannot run the check, so its recommendation still counts the loss. The agent
-decides as if the loss were absent, writes both arms' times and system times from the run and from
-the check into the decision paragraph, and the ledger note says `frame-layout loss on <instance>`.
-A loss that fails either test counts as a loss.
+A loss that fails any test counts as a loss. A frame-layout loss is left out of the clear-loss
+counts only: Completions on A, Safe, No harm on A, and the regression trigger of section 6. The
+instance stays in every other number (speed, cost, the time ratio outside A, run fairness), and
+correctness and the flaky list apply to it as usual. These local runs are the one use of local
+times in a decision, and they only decide whether a loss is excused.
+
+`tools/decide.py` cannot run the checks, so its recommendation still counts the loss. The agent
+decides as if the loss were absent, gives both arms' times, system times and node counts from all
+three tests in the decision paragraph, and the ledger note says `frame-layout loss on <instance>`.
+The decision then differs from the recommendation, so the second agent of "Who decides" rechecks
+these numbers. The report's final comparison lists every frame-layout loss of `main`, because a
+user of `main` still pays it.
 
 ### Who decides
 
@@ -466,6 +485,7 @@ when known.
 
 **No harm on A.**
 - Class G and C: no clear loss on A. Class B: clear losses at most a third of clear gains.
+  Frame-layout losses are not counted here.
 - SGM on finished-by-both A instances at most 1 + band.
 - A slowdown over 2× that costs more than 1/12 of the limit is listed and explained in the
   chapter. With a benefit it is a close call, not a harm by itself.
@@ -686,9 +706,8 @@ condition changes, a row is appended that repeats its current outcome with `reco
     decide.
 - **Regression in the periodic `main` comparison:** stop merging, find the feature
   responsible, and turn its default off or remove it, with a ledger row saying why. Then
-  resume. A clear loss of `main` on an instance where no merged feature acted, that meets both
-  tests for a frame-layout loss (section 5), is not a regression: the report states it and its
-  check, and merging goes on.
+  resume. A frame-layout loss of `main` (section 5) is not a regression: the report lists it with
+  its tests, and merging goes on.
 - Agents merge on their own once the decision is written and, where section 5 asks for it, checked.
 
 ### Running tests
