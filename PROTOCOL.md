@@ -542,7 +542,8 @@ An implementation bug is fixed and the run repeated; it is not a reason to withd
 
 The solvers **differ** on a topic when their current outcomes are not the same, or when the
 topic is declared for one solver only. Once every declared solver has a decision, the
-difference is investigated and explained before the chapter is final.
+difference is investigated and explained before the chapter is final. A `withdrawn`
+feature has no chapter, so its ledger row gives the explanation.
 
 **Find the cause.** Compare the two features on the instances of both affected sets: where
 each recognizes the structure and acts, what each baseline already achieves there, and where
@@ -583,8 +584,8 @@ kinds listed above counts as the round, whatever it is called. Fixes made before
 ordinary development (section 4), not rounds.
 
 Bugs use no round and are fixed under the existing rules whenever they are found. A bug is
-exactly one of: a demonstrated wrong result, crash or hang; an identity failure outside A (a
-gate that leaks, *Metrics*); or a violation of the method's numerical contract. A clear loss
+exactly one of: a demonstrated wrong result, crash or hang; a leaking gate as defined in
+*Metrics* (item 6); or a violation of the method's numerical contract. A clear loss
 alone triggers this investigation, not the bug rule.
 
 The round is spent when the first decision rerun of the reviewed fix is queued, even if the
@@ -603,13 +604,14 @@ the effect expected on the named instances, and the rule for reading the outcome
   results says which, and why, before the run.
 - The fix is reviewed as feature code (section 7) before its run, and adds a regression test
   where it changes behaviour. A merged feature is fixed on `main`, and the fix also passes
-  the check on the merge result of section 6 (the equivalence check for an `on` feature).
+  the check on the merge result of section 6 (the equivalence check for an `on` feature),
+  with every other feature set on both sides as in the measured candidate.
   No earlier decision carries over: the round's rerun decides.
 - The rerun compares one build with the switch off and on. For a change with no switch
-  (class B), it compares the fixed build, with identical options, against the base of the
-  feature's own decision run, the build without the feature, so it decides the whole
-  feature. If the rerun does not keep the fix, the feature stays on `main` as it was, and
-  the ledger row says so.
+  (class B), it compares the fixed build against the same revision with only this feature
+  removed, all other code and options identical, so it decides the whole feature. If the
+  rerun does not keep the fix, the feature stays on `main` as it was, and the ledger row
+  says so.
 - Before queueing, the pull request lists the runs and repeats it will rerun, each by set,
   limit and options: the full 60 s screen, plus every run and repeat whose evidence the
   feature's current decision relies on. They run even when the search is unchanged, since
