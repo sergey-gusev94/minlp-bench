@@ -94,9 +94,10 @@ Only for:
    run is investigated, and a wrong result of the base is a trigger), or
 2. a bug in a code path a feature needs.
 
-Other fixes, such as bugs seen only on constructed models or robustness
-fixes that change no result, are collected and applied together at the next
-move. Until then such a fix may go to `main` (section 6, *Fixing merged code*).
+Other fixes, such as bugs seen only on constructed models, are collected and
+applied together at the next move, even when they change benchmark results.
+Until then a fix that changes no result may go to `main`; one that changes
+results waits on its reviewed branch (section 6, *Fixing merged code*).
 Performance-only upstream bugs do not justify a move. Tracking upstream is not a
 reason to move; a planned move to a new upstream commit needs a stated
 reason. Agents follow this rule and record the reason in the ledger note.
@@ -280,7 +281,7 @@ iterations identical.
 | `full`, 60 s | every baseline (self-comparison) and every feature: a screen for correctness, errors, activation, identity and overhead |
 | `full`, 600 s | once per baseline (self-comparison), in idle time: the dispatcher submits it only when no other run is pending |
 | Investigation steps, up to 600 s | when the next action asks for them |
-| `main` vs `baseline`, `full`, 60 s | after every 5 `on` merges, and once per batch of fixes to merged features (section 6); catches interactions |
+| `main` vs `baseline`, `full`, 60 s | after every 5 `on` merges, and once per batch of fixes merged to `main`, to features or to base code (section 6); catches interactions |
 | `baseline` vs `main`, `full`, 600 s | at the end of the campaign, after the gate below |
 
 **Gate for the final 600 s comparisons.** They run only when no bug in our code is open
@@ -750,13 +751,15 @@ The outcome:
   off against on, and the normal process decides.
 
 A fix to base code (a baseline fix or upstream code) that changes no result goes to `main`
-under the same checks and is listed for the next baseline move. One that changes results is a
-baseline move (section 3).
+under the same checks. One that changes results moves the baseline at once if it meets a trigger
+of section 3; otherwise it waits on its reviewed branch, off `main`, for the next move, and counts
+as fixed under section 7. Both kinds are listed for the next move in README.md, below the
+baseline table.
 
-Fixes are collected and merged in batches. Each batch is followed by one periodic `main`
-comparison (section 5), in addition to the one after every 5 `on` merges. A difference beyond
-noise in that comparison is investigated as a wrong result or a regression before the batch
-closes.
+Fixes to features and to base code are collected and merged in batches. Each batch is followed
+by one periodic `main` comparison (section 5), in addition to the one after every 5 `on` merges.
+A difference beyond noise in that comparison is investigated as a wrong result or a regression
+before the batch closes.
 
 ### Running tests
 
@@ -788,13 +791,13 @@ Reviews are proportional and independent.
   fix for a finding or a follow-up, gets its own Opus and GPT review before the decision run
   it enters. A default flip (section 6) and commits that only add tests need none. A commit
   that changes or removes an assertion or a skip, or changes the test build, gets its reviews.
-- **Every finding gets a disposition** before the run it could affect: fixed, or shown not
-  to be a bug. A bug in our code (baseline fixes, features, the harness) is never deferred
-  because the benchmark does not reach it. A failing or order-dependent test of our code is a
-  bug in our code. Only upstream bugs (reported under section 3, or drafted and awaiting the
-  user's approval), failures of upstream's own tests kept on the saved list
-  (`solvers/known-test-failures/`) with their cause, and cleanups may wait. They are listed in
-  the PR or the report.
+- **Every finding gets a disposition** before the run it could affect: fixed, shown not
+  to be a bug, or, for the exceptions below, deferred and listed. A bug in our code (baseline
+  fixes, features, the harness) is never deferred because the benchmark does not reach it. A failing or order-dependent test of our code is a
+  bug in our code. Only these may be deferred: upstream bugs (reported under section 3, or
+  drafted and awaiting the user's approval), failures of upstream's own tests kept on the saved
+  list (`solvers/known-test-failures/`) with their cause, and cleanups. A deferred finding is
+  listed in the PR or the report.
 
 ## 8. Report
 
