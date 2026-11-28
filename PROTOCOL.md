@@ -675,9 +675,9 @@ then are ordinary development (section 4), not rounds.
   with the same flags; it gets at most one fairness repeat per run, its runs are collected
   like any other, and it is read only for its benefit routes and for correctness. The fix is
   kept only if at least one route appears in the `benefit_routes` of both readings. If a run
-  of the second reading stays disturbed after its fairness repeat, the benefit is not
-  confirmed and the fix is not kept; the note says so, and the fix can return only within a
-  later round.
+  of the second reading stays disturbed after its fairness repeat, or the repeat's fairness
+  is unknown, the benefit is not confirmed and the fix is not kept; the note says so, and
+  the fix can return only within a later round.
 - For a merged feature, a fix is also kept only if its outcome is at least as favourable as
   the current one (`on` before `off`), so a weaker fix never turns the feature down.
 - A fix that is not kept leaves the feature as it was: merged code stays on `main` unchanged
