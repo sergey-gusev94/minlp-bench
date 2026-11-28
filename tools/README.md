@@ -141,16 +141,27 @@ uv pip install --python "$P/venv/bin/python" -c solvers/discopt-constraints.txt 
 
 `mpmath` supplies the high-precision reference for
 `python/tests/test_chordal_shor.py::test_native_trig_premise`; it is a test dependency,
-not a benchmark solver dependency.
+not a benchmark solver dependency. `build_discopt.sh` also installs `clarabel`, pinned in
+`solvers/discopt-constraints.txt`, which some chordal Shor tests need and otherwise skip. A venv built before
+2026-11-12 lacks it; add it with `uv pip install --python "$P/venv/bin/python" -c solvers/discopt-constraints.txt clarabel`.
 
 Run the suite from a worktree of the commit under test, after installing that commit's wheel in a venv
 built the same way, and save the log:
 
 ```sh
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ~/agent-tools/slot.sh systemd-run --user --scope -q -p MemoryMax=16G \
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 RAYON_NUM_THREADS=1 ~/agent-tools/slot.sh systemd-run --user --scope -q -p MemoryMax=16G \
   -p MemorySwapMax=0 timeout 3000 "$P/venv/bin/python" -m pytest -n 4 -p no:cacheprovider -q -rfE --tb=line \
   python/tests > suite.log 2>&1
 ```
+
+The venv imports the discopt wheel it was built with, not the worktree, unless the worktree comes first on
+the path. To test a commit without building its wheel, such as a pull request's head, link a compiled
+extension into the worktree (`python/discopt/_rust.abi3.so` pointing to the `_rust.abi3.so` of a build under
+`~/agent-work/minlp/builds/discopt/` whose Rust sources match the commit's) and export `PYTHONPATH` as the
+worktree's absolute `python/` directory before running pytest. It must be absolute and exported, because
+subprocess tests inherit it and may run from another directory. Check first: run from outside the worktree,
+with the same environment, `python -c 'import discopt, discopt._rust as r; print(discopt.__file__, r.__file__)'`
+must print two paths in the worktree. If the commit changes Rust code, build its wheel instead.
 
 Then list the failures that are not in the baseline's saved list. Any output is a new failure:
 
