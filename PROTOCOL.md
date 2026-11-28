@@ -657,22 +657,22 @@ then are ordinary development (section 4), not rounds.
   round named but did not remove is not new, nor is the same change retuned or a result on
   the wrong side of a limit.
 - After a second or later round, the benefit must be seen twice. The round's rerun is
-  decided as usual, and that first reading gives the recommendation, every other
-  condition and the next action. If it recommends `on` or `off`, each run that reading
-  measured, one per set and limit, is queued once more with the same commits, set, limit
-  and options. This second reading is given to `tools/decide.py` alone, with the same flags;
-  it gets at most one fairness repeat per run, its runs are collected like any other, and
-  it is read only for its benefit routes and for correctness. It is queued before the
-  ledger row is written. The fix is kept only if at least one route appears in the
-  `benefit_routes` of both readings; a fix dropped by this rule alone is not a departure
-  from the recommendation. If a run of the second reading stays disturbed after its
-  fairness repeat, the benefit is not confirmed and the fix is not kept; the ledger note
-  says `reconsider: an undisturbed second reading`. Evidence of a bug in either reading (a
-  wrong result, error, crash, hang or leaking gate) is handled under the bug rule before
-  the fix can be kept. For an unmerged feature a new wrong result gives `fail-correctness`,
-  with the reading that shows it under `runs`; for a merged feature the fix is not kept,
-  the row follows the next bullet, and a bug that also affects the merged code is fixed on
-  `main`.
+  decided as usual, and that first reading gives the recommendation, every other condition
+  and the next action. If it recommends `on` or `off`, each run that reading measured, one
+  per set and limit, is queued once more with the same commits, set, limit and options. This
+  second reading is given to `tools/decide.py` alone, with the same flags; it gets at most
+  one fairness repeat per run, its runs are collected like any other, and it is read only
+  for its benefit routes and for correctness. It is queued before the ledger row is written.
+  The fix is kept only if at least one route appears in the `benefit_routes` of both
+  readings; a fix dropped by this rule alone is not a departure from the recommendation. If
+  a run of the second reading stays disturbed after its fairness repeat, the benefit is not
+  confirmed and the fix is not kept; the ledger note says `reconsider: an undisturbed second
+  reading`. Evidence of a bug in either reading (a wrong result, error, crash, hang or
+  leaking gate) is handled under the bug rule before the fix can be kept, and every other
+  correctness flag of either reading, such as an objective disagreement, is investigated as
+  for any run. For an unmerged feature a new wrong result gives `fail-correctness`, with the
+  reading that shows it under `runs`; for a merged feature the fix is not kept, the row
+  follows the next bullet, and a bug that also affects the merged code is fixed on `main`.
 - For a merged feature, a fix is also kept only if its outcome is at least as favourable as
   the current one (`on` before `off`), so a weaker fix never turns the feature down.
 - A fix that is not kept leaves the feature as it was: merged code stays on `main` unchanged
@@ -680,8 +680,8 @@ then are ordinary development (section 4), not rounds.
   ledger row repeats the earlier row's commit, runs, `recommended` and outcome, and its note
   names the rejected commit and each of its readings that ran. When the fix is kept, the row
   lists the first reading under `runs` and its `recommended`, and names any second reading
-  in its note, so the report's tables and recount show the first reading. A later round
-  reruns only the runs of the current decision listed under `runs`.
+  in its note, so the report's tables and recount show the first reading. A later round's
+  rerun list is the full 60 s screen plus the runs under the current row's `runs`.
 
 Bugs use no round and are fixed under the existing rules whenever they are found. A bug is
 exactly one of: a demonstrated wrong result, crash or hang; a leaking gate as defined in
@@ -715,10 +715,11 @@ the effect expected on the named instances, and the rule for reading the outcome
   says so.
 - Before queueing, the pull request lists the runs and repeats it will rerun, each by set,
   limit and options: the full 60 s screen, plus every run and repeat whose evidence the
-  feature's current decision relies on. They run even when the search is unchanged, since
-  identical results in a timing-independent check say nothing about cost. Investigation
-  steps 2–4 that have not run may follow if the rerun's next action asks for them; step 1
-  is not run after the round.
+  feature's current decision relies on. A fairness repeat is not queued in advance; it is
+  queued again only if the new run it would replace is disturbed. They run even when the
+  search is unchanged, since identical results in a timing-independent check say nothing
+  about cost. Investigation steps 2–4 that have not run may follow if the rerun's next
+  action asks for them; step 1 is not run after the round.
 - Only the fixed commit's decision runs and their valid repeats go to `tools/decide.py`.
   Earlier runs and diagnostic runs stay as history and explanation. The new ledger row's
   note names the problem that was fixed.
