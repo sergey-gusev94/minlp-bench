@@ -92,31 +92,36 @@ class LaunchTest(unittest.TestCase):
 
 
 class WaitTest(unittest.TestCase):
-    def start(self, code):
-        return subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+    def start(self, code, **kw):
+        return subprocess.Popen([sys.executable, "-c", code], start_new_session=True, **kw)
 
     def test_a_finished_solve_reports_its_exit_code_and_resource_usage(self):
         # Touching 50 MB of new memory needs thousands of minor page faults.
         rc, killed, usage = bench.wait_with_usage(self.start("import sys; b = bytearray(50 << 20); sys.exit(3)"), 30)
         self.assertEqual((rc, killed), (3, False))
         self.assertGreater(usage.ru_minflt, 5000)
-        self.assertGreaterEqual(usage.ru_utime + usage.ru_stime, 0.0)
+        self.assertGreater(usage.ru_utime + usage.ru_stime, 0)
 
-    def test_a_solve_past_the_limit_is_killed_with_its_process_group(self):
-        p = self.start("import subprocess, time; subprocess.Popen(['sleep', '30']); time.sleep(30)")
+    def test_a_solve_past_the_limit_is_killed_with_its_process_group_and_keeps_its_usage(self):
+        p = self.start("import subprocess, time; print(subprocess.Popen(['sleep', '30']).pid, flush=True); time.sleep(30)",
+                       stdout=subprocess.PIPE, text=True)
+        grandchild = int(p.stdout.readline())  # it runs before the limit starts
+        p.stdout.close()
         t0 = time.monotonic()
-        rc, killed, _ = bench.wait_with_usage(p, 0.5)
+        rc, killed, usage = bench.wait_with_usage(p, 0.5)
         self.assertEqual((rc, killed), (-9, True))
         self.assertLess(time.monotonic() - t0, 10)
-        deadline = time.monotonic() + 5  # the grandchild went with the group, once its parent reaps it
-        while time.monotonic() < deadline:
+        self.assertGreater(usage.ru_utime + usage.ru_stime, 0)  # the kernel reports a killed solve's usage too
+
+        def running():  # a killed process may stay a zombie until its new parent reaps it
             try:
-                os.killpg(p.pid, 0)
-            except ProcessLookupError:
-                break
+                return Path(f"/proc/{grandchild}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+            except FileNotFoundError:
+                return False
+        deadline = time.monotonic() + 5
+        while running() and time.monotonic() < deadline:
             time.sleep(0.05)
-        else:
-            self.fail("the solve's process group outlived the kill")
+        self.assertFalse(running(), "the solve's process group outlived the kill")
 
 
 class DepsTest(unittest.TestCase):

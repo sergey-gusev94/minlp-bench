@@ -242,17 +242,20 @@ def wait_with_usage(p, timeout):
     """Wait for p, killing its process group after timeout seconds. Return the exit code, whether it was
     killed, and the kernel's resource usage of the solve (CPU time in the solver's code and in the
     kernel, and minor page faults), which Popen.wait does not report."""
-    deadline, killed = time.monotonic() + timeout, False
+    # Polls like Popen.wait(timeout=): the sleep doubles from 0.5 ms up to 50 ms and never passes the deadline.
+    deadline, killed, delay = time.monotonic() + timeout, False, 0.0005
     while True:
         pid, status, usage = os.wait4(p.pid, 0 if killed else os.WNOHANG)
         if pid:
             p.returncode = os.waitstatus_to_exitcode(status)
             return p.returncode, killed, usage
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             os.killpg(p.pid, signal.SIGKILL)
             killed = True
         else:
-            time.sleep(0.02)
+            delay = min(delay * 2, remaining, 0.05)
+            time.sleep(delay)
 
 
 def solve(task, run):
