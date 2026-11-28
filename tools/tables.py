@@ -412,14 +412,16 @@ def baseline_dates(ledger):
 
 
 def measured_base(row, runs):
-    """The base a ledger row was measured on. A run whose arms are the same commit, the feature's build with the
-    switch off and on, was measured on the baseline that build starts from, which the row's baseline column gives;
-    any other run, on its base commit. A row can name a newer baseline than its runs used, when a decision is
-    carried over to it without a new run, so the runs decide. If they disagree, the row's baseline column does."""
-    ids = set(row["runs"].split())
-    bases = {row["baseline"] if run["arms"]["base"]["sha"] == run["arms"]["cand"]["sha"] else run["arms"]["base"]["sha"]
-             for (_, run_id), (run, _) in runs.items() if run_id in ids}
-    return bases.pop() if len(bases) == 1 else row["baseline"]
+    """The base commit a ledger row was measured on: the base arm, in run.json, of the runs that measured it
+    (`current_runs`). A run whose arms are one commit, the feature's build with the switch off and on, was measured
+    on that build, which is a baseline only if its commit is one. The row's baseline column can name a baseline the
+    runs did not use, for a decision carried over or a branch with `main` merged into it, so it counts only for a row
+    without run data. None if the runs used different bases."""
+    found = current_runs(row, runs)
+    if not found:
+        return row["baseline"]
+    bases = {run["arms"]["base"]["sha"] for _, measured, _ in found.values() for _, run, _ in measured["merged"]}
+    return bases.pop() if len(bases) == 1 else None
 
 
 def history_table(rows, dates, runs):
