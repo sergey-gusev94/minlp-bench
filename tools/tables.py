@@ -159,19 +159,8 @@ def current_runs(row, runs):
     Runs at one limit combine as `split_same_limit` says, and the run.json is that of the largest.
     It also holds `merged`, the runs combined, largest first, and `repeats`, both as (run id, run.json, rows).
     """
-    listed, missing = [], False
-    for run_id in row["runs"].split():
-        # Revisions may use a new collection directory while retaining their
-        # ledger feature name. Older metadata leaves the solver implicit in
-        # the collection prefix; newer metadata records it directly.
-        matches = [data for (collection, stored_id), data in runs.items()
-                   if stored_id == run_id
-                   and data[0].get("solver", collection.split("-", 1)[0]) == row["solver"]]
-        if len(matches) > 1:
-            raise ValueError(f"duplicate collected run: {row['solver']} {run_id}")
-        missing = missing or not matches
-        if matches and not self_comparison(matches[0][0]):
-            listed.append((run_id, *matches[0]))
+    collected, missing = collected_runs(row, runs)
+    listed = [item for item in collected if not self_comparison(item[1])]
     commit = next((run["arms"]["cand"]["sha"] for _, run, _ in listed if run["arms"]["cand"]["sha"].startswith(row["commit"])),
                   None if missing or not listed else max(listed, key=lambda item: int(item[0]))[1]["arms"]["cand"]["sha"])
     by_limit = {}
@@ -182,6 +171,25 @@ def current_runs(row, runs):
         merged, repeats = split_same_limit([rows for _, _, rows in items])
         found[limit] = assemble([items[i] for i in merged], [items[i] for i in repeats])
     return found
+
+
+def collected_runs(row, runs):
+    """The runs a ledger row lists that are in the data, as [(run id, run.json, rows)] in listed order, and
+    whether a listed run is missing."""
+    collected, missing = [], False
+    for run_id in row["runs"].split():
+        # Revisions may use a new collection directory while retaining their
+        # ledger feature name. Older metadata leaves the solver implicit in
+        # the collection prefix; newer metadata records it directly.
+        matches = [data for (collection, stored_id), data in runs.items()
+                   if stored_id == run_id
+                   and data[0].get("solver", collection.split("-", 1)[0]) == row["solver"]]
+        if len(matches) > 1:
+            raise ValueError(f"duplicate collected run: {row['solver']} {run_id}")
+        missing = missing or not matches
+        if matches:
+            collected.append((run_id, *matches[0]))
+    return collected, missing
 
 
 def self_comparison(run):
@@ -416,11 +424,19 @@ def measured_base(row, runs):
     (`current_runs`). A run whose arms are one commit, the feature's build with the switch off and on, was measured
     on that build, which is a baseline only if its commit is one. The row's baseline column can name a baseline the
     runs did not use, for a decision carried over or a branch with `main` merged into it, so it counts only for a row
-    without run data. None if the runs used different bases."""
+    none of whose listed runs is in the data. A row whose collected runs are all self-comparisons (a baseline freeze)
+    was measured on their base. None if the runs used different bases, or if collected runs measured something that
+    `current_runs` cannot attribute to the row."""
     found = current_runs(row, runs)
-    if not found:
-        return row["baseline"]
-    bases = {run["arms"]["base"]["sha"] for _, measured, _ in found.values() for _, run, _ in measured["merged"]}
+    if found:
+        measured = [run for _, merged, _ in found.values() for _, run, _ in merged["merged"]]
+    else:
+        measured = [run for _, run, _ in collected_runs(row, runs)[0]]
+        if not measured:
+            return row["baseline"]
+        if not all(self_comparison(run) for run in measured):
+            return None
+    bases = {run["arms"]["base"]["sha"] for run in measured}
     return bases.pop() if len(bases) == 1 else None
 
 
@@ -1250,7 +1266,7 @@ def generate(report_dir, sets_dir):
                 Path(f"{stem}-affected.tex").write_text(text)
                 summary.append([topic, None, None, shown_outcome(row["outcome"]), None, None, None, None, None, None])
                 decisions.append({"solver": s, "mechanism": None, "final": row["outcome"], "recommended": None, "stored": False,
-                                  "workers": set(), "limits": set(), "baseline": row["baseline"], "slowdown": None,
+                                  "workers": set(), "limits": set(), "baseline": measured_base(row, runs), "slowdown": None,
                                   "gains": (), "losses": (), "losses_outside": ()})
             topic_rows = [r for r in ledger if r["solver"] == s and topic_of(r, report_dir) == topic]
             Path(f"{stem}-history.tex").write_text(history_table(topic_rows, dates, runs))

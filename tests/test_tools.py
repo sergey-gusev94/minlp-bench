@@ -1015,17 +1015,26 @@ class TableDecisionTest(unittest.TestCase):
         # the runs did not use: a decision carried over, or a feature built on main and run with its switch off and on.
         dates = {("scip", "old"): "2026-10-31", ("scip", "new"): "2026-11-14"}
 
-        def run(base, opts=None):
-            return ({"time_limit": 60, "arms": {"base": {"sha": base, "opts": opts or {}}, "cand": {"sha": "f", "opts": {"k": "1"}}}}, [])
+        def run(base, opts=None, cand="f"):
+            return ({"time_limit": 60, "arms": {"base": {"sha": base, "opts": opts or {}}, "cand": {"sha": cand, "opts": {"k": "1"}}}}, [])
 
-        runs = {("scip-x", "4"): ({"time_limit": 60, "arms": {"base": {"sha": "new"}, "cand": {"sha": "new"}}}, []),
+        def self_run(sha):
+            return ({"time_limit": 60, "arms": {"base": {"sha": sha}, "cand": {"sha": sha}}}, [])
+
+        runs = {("scip-x", "4"): self_run("new"), ("scip-x", "10"): self_run("old"),
                 ("scip-x", "5"): run("old"), ("scip-x", "6"): run("f", {"k": "0"}), ("scip-x", "7"): run("main"),
-                ("scip-x", "8"): run("new")}
+                ("scip-x", "8"): run("new"), ("scip-x", "11"): run("old", cand="g")}
         rows = [{"date": d, "solver": "scip", "commit": "f", "baseline": "new", "runs": ids, "recommended": "on", "outcome": "on"}
-                for d, ids in (("d", "5"), ("e", "9"), ("f", "6"), ("g", "7"), ("h", "4 8"), ("i", "4 6"))]
+                for d, ids in (("d", "5"), ("e", "9"), ("f", "6"), ("g", "7"), ("h", "4 8"), ("i", "4 6"),
+                               ("j", "10 9"), ("k", "11 9"), ("l", "5 8"))]
         text = tables.history_table(rows, dates, runs)
         self.assertIn("d & 2026-10-31 & 5 & on & on", text)
-        self.assertIn("e & 2026-11-14 & 9 & on & on", text)  # no run data: the row's baseline column
+        self.assertIn("e & 2026-11-14 & 9 & on & on", text)  # no listed run collected: the row's baseline column
+        self.assertIn("j & 2026-10-31 & 10 9 & on & on", text)  # only a self-comparison collected: its base
+        # A collected run that measured another commit, beside a missing one: the data do not say which run
+        # measured the row, so the baseline column, which they may contradict, does not count either.
+        self.assertIn("k & -- & 11 9 & on & on", text)
+        self.assertIn("l & -- & 5 8 & on & on", text)  # measured on two bases
         self.assertIn("f & -- & 6 & on & on", text)  # the feature's build, switch off and on, is not a baseline
         self.assertIn("g & -- & 7 & on & on", text)  # a base that is not a baseline
         self.assertIn("h & 2026-11-14 & 4 8 & on & on", text)
