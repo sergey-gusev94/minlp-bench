@@ -164,6 +164,7 @@ wrong result or error on the arm it does have still counts.
 | `pdi` | "primal-dual" integral of the statistics, divided by 100: gap fraction × seconds | none: the result has no bound history, and the callbacks that could build one change the solve |
 | `plugins` | `{name: {time, calls, changes}}` from the presolver and separator tables | none |
 | `features` | marker lines | marker lines |
+| `user_time`, `system_time`, `minor_faults` | the kernel's resource usage of the solver process when it ends: CPU seconds in the solver's own code, CPU seconds in the kernel on its behalf, and minor page faults | the same |
 
 A solve that is killed has no statistics, so its fields are empty. A feature reports its
 activity by printing lines to the solver's output:

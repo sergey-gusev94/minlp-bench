@@ -238,6 +238,23 @@ def discopt_invocation(python, nl, time_limit, result, options):
     return command, clean_env(options), 1.5 * time_limit + 30
 
 
+def wait_with_usage(p, timeout):
+    """Wait for p, killing its process group after timeout seconds. Return the exit code, whether it was
+    killed, and the kernel's resource usage of the solve (CPU time in the solver's code and in the
+    kernel, and minor page faults), which Popen.wait does not report."""
+    deadline, killed = time.monotonic() + timeout, False
+    while True:
+        pid, status, usage = os.wait4(p.pid, 0 if killed else os.WNOHANG)
+        if pid:
+            p.returncode = os.waitstatus_to_exitcode(status)
+            return p.returncode, killed, usage
+        if time.monotonic() >= deadline:
+            os.killpg(p.pid, signal.SIGKILL)
+            killed = True
+        else:
+            time.sleep(0.02)
+
+
 def solve(task, run):
     """Run one solve and return its record."""
     solver, tl = run["solver"], run["time_limit"]
@@ -261,12 +278,9 @@ def solve(task, run):
     with open(work / "out.txt", "w") as out:
         p = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT,
                              env=env, cwd=work, start_new_session=True)
-        try:
-            rc, killed = p.wait(timeout=hard), False
-        except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGKILL)
-            rc, killed = p.wait(), True
+        rc, killed, usage = wait_with_usage(p, hard)
     rec = {"name": task["name"], "arm": task["arm"], "wall": time.monotonic() - t0,
+           "user_time": usage.ru_utime, "system_time": usage.ru_stime, "minor_faults": usage.ru_minflt,
            "rc": rc, "killed": killed, "status": None, "objective": None, "bound": None, "nodes": None,
            "lp_iterations": None, "root_bound": None, "pdi": None}
     text = (work / "out.txt").read_text(errors="replace")
@@ -653,7 +667,9 @@ def report(out):
                         f"{arm}_gap": round(gap(fnum(r["objective"]), fnum(r["bound"])), 6)
                         if r["class"] == "limit" else None,
                         f"{arm}_lp_iterations": r.get("lp_iterations"), f"{arm}_root_bound": r.get("root_bound"),
-                        f"{arm}_pdi": r.get("pdi"), f"{arm}_feat_applicable": applicable,
+                        f"{arm}_pdi": r.get("pdi"), **{f"{arm}_{k}": None if r.get(k) is None else round(r[k], 2)
+                           for k in ("user_time", "system_time")},
+                        f"{arm}_minor_faults": r.get("minor_faults"), f"{arm}_feat_applicable": applicable,
                         f"{arm}_feat_acted": did_act, f"{arm}_feat_seconds": seconds})
         rows.append(row)
     paired_rows = [r for r in rows if r["instance"] not in unpaired]
@@ -798,7 +814,7 @@ def report(out):
 
     # Every instance, as a CSV file and as a collapsed table in the report.
     columns = ("class", "status", "time", "objective", "bound", "gap", "nodes", "lp_iterations", "root_bound", "pdi",
-               "feat_applicable", "feat_acted", "feat_seconds")
+               "feat_applicable", "feat_acted", "feat_seconds", "user_time", "system_time", "minor_faults")
     cols = ["instance", "objsense", "ref_primal", "ref_dual"] + [f"{arm}_{k}" for arm in ("base", "cand") for k in columns]
     with open(out / "instances.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols)
