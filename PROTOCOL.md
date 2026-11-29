@@ -126,11 +126,11 @@ must give identical results.
   counts as equal. Otherwise solved comes before stopped at the node limit; when both solve,
   fewer nodes are better; when both stop at the node limit, the better dual bound is better, and a
   missing bound is worse than any bound. A relative difference |a - b| / max(|a|, |b|) of less
-  than 10% in nodes or of less than 1% in the bound counts as equal; two zero bounds, or two
-  missing ones, are equal.
-- A stop for another reason, such as a time or memory limit, is run again with a larger limit. If
-  the fix still stops this way on an instance that the base solves, it is rejected. If both arms
-  still stop this way, the instance gives no vote and is listed.
+  than 10% in nodes or of less than 1% in the bound counts as equal; two equal values, including
+  two zeros, and two missing bounds are equal.
+- A stop for another reason, such as a time or memory limit, is run again in both arms with the
+  same larger limit. If only the fix still stops this way, it is rejected; if only the base does,
+  the fix is better there; if both do, the instance gives no vote and is listed.
 - The fix is accepted if it loses no instance that the base solves and is better on more touched
   instances than it is worse. It may be worse on single instances, as `official` itself can be.
   When the baseline moves, the test is repeated on the touched instances, with the move's other
