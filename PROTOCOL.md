@@ -102,6 +102,49 @@ Performance-only upstream bugs do not justify a move. Tracking upstream is not a
 reason to move; a planned move to a new upstream commit needs a stated
 reason. Agents follow this rule and record the reason in the ledger note.
 
+### Regressions against upstream
+
+A baseline fix can break, as a side effect, something that `official` does correctly: it can give a
+wrong answer, crash or hang, or lose a capability, such as a structure that `official` recognises
+and the baseline no longer does. Such a regression is a bug in our code (section 7), even when no
+benchmark instance shows it. Only a change that the fix's pull request states as its purpose, such
+as the fix of an upstream bug, is intended; a side effect found later is a regression, not an
+intended difference.
+
+A wrong answer, crash or hang is fixed like any other bug in our code. A fix for a lost capability
+keeps the original fix's regression tests passing and passes upstream's tests of the code it
+touches. A screen of the whole benchmark set, for example of the presolved problems or of what the
+handlers detect, finds the instances it touches. The fix is compared, in the timing-independent
+setting of section 4, with the code it changes: `main` before the fix when it goes to `main`, the
+baseline when it waits for the next move. Instances outside the touched set, used as controls,
+must give identical results.
+
+- A fix meant to change no result is accepted only if the touched instances give identical status,
+  objective, bound and nodes, and LP iterations in SCIP, as in section 6.
+- A fix that changes results is judged instance by instance. A time or memory stop is first run
+  again in both arms with the same larger limit. Each result then falls in a class, from worst to
+  best: a wrong answer, an error or a crash; a time or memory stop; a stop at the node limit;
+  solved. The fix is rejected if its result is in one of the two worst classes while the base's
+  is in a better one. Otherwise the result in the better class is better; two results in the
+  worst class are equal, and two time or memory stops give no vote and are listed. Within a
+  class, fewer nodes are better when both solve, and the better dual bound is better when both
+  stop at the node limit, a missing bound being worse than any bound. A relative difference
+  |a - b| / max(|a|, |b|) of less than 10% in nodes or of less than 1% in the bound counts as
+  equal; two equal values, including two zeros, and two missing bounds are equal.
+- The fix is accepted if no instance rejects it, it loses no instance that the base solves, and it
+  is better on more touched instances than it is worse. It may be worse on single instances, as
+  `official` itself can be.
+  When the baseline moves, the test is repeated on the touched instances, with the move's other
+  fixes in both arms; if the fix fails it, it is left out of the move and the regression is open
+  again.
+
+An accepted fix is handled as any fix to base code (section 6, *Fixing merged code*): it moves the
+baseline only under the triggers above, and otherwise waits for the next move. Until a fix is
+accepted, README.md lists the regression as open, below the baseline table, and the report's
+baseline section states it and what it costs; neither calls it an intended difference. A lost
+capability does not make results wrong, so no run waits for its fix; if a feature needs it, the
+second trigger above moves the baseline.
+
 ### How a baseline moves
 
 1. Prepare the new `baseline`: one commit per fix, each with a regression test.
@@ -285,7 +328,8 @@ iterations identical.
 | `baseline` vs `main`, `full`, 600 s | at the end of the campaign, after the gate below |
 
 **Gate for the final 600 s comparisons.** They run only when no bug in our code is open
-(section 7) and the reviews section 7 requires are done. They run after the last change to
+(section 7), apart from lost capabilities that section 3 leaves open, and the reviews section 7
+requires are done. They run after the last change to
 `main`. After a later change to `main` they run again, unless every later commit is a fix whose
 equivalence check (section 6) found identical results; then the report names the commits they
 measured and lists the later fixes.
@@ -844,8 +888,10 @@ Reviews are proportional and independent.
   that changes or removes an assertion or a skip, or changes the test build, gets its reviews.
 - **Every finding gets a disposition** before the run it could affect: fixed, shown not
   to be a bug, or, for the exceptions below, deferred and listed. A bug in our code (baseline
-  fixes, features, the harness) is never deferred because the benchmark does not reach it. A failing or order-dependent test of our code is a
-  bug in our code. Only these may be deferred: upstream bugs (reported under section 3, or
+  fixes, including their regressions against upstream (section 3), features, the harness) is never
+  deferred because the benchmark does not reach it. A lost capability without an accepted fix stays
+  open as section 3 says; that is its disposition. A failing or order-dependent test of our code
+  is a bug in our code. Only these may be deferred: upstream bugs (reported under section 3, or
   drafted and awaiting the user's approval), failures of upstream's own tests kept on the saved
   list (`solvers/known-test-failures/`) with their cause, and cleanups. A deferred finding is
   listed in the PR or the report.
