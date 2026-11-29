@@ -44,6 +44,7 @@ WITNESSES = {
     "facility-lagrangian": ("supplychainr1_020306", "facility-lagrangian"),
     "finite-fibers": ("gear", "finitefibers"),
     "fractional-homogenization": ("csched1", "fractional-homogenization"),
+    "frustrated-cycles": ("sporttournament14", "frustrated-cycles"),
     "grid-counts": ("graphpart_clique-20", "gridcounts"),
     "integer-energy": ("ball_mk4_10", "integerenergy"),
     "integer-quadratic": ("nvs10", "integerquadratic"),
