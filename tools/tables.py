@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from tools import plots  # noqa: E402
 from tools.decide import mismatch, repeat_mismatch  # noqa: E402
-from tools.metrics import (clear, done, gained, load_noise, noise_at, family, family_text, sgm_ratio, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
+from tools.metrics import (clear_gain, clear_loss, done, load_noise, noise_at, family, family_text, sgm_ratio, is_paired, latest_decisions, ratio_text, read_list, read_rows, recommend,  # noqa: E402
                            run_options, split_same_limit, time_at_least, value)
 
 SOLVERS = ("scip", "discopt")
@@ -856,7 +856,8 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
     gains:<solver> and gain-families:<solver>: the instances, and their families, that at least one feature with
     final outcome gains clearly on its affected set, each feature measured alone against its base, and each instance
     judged at the longest time limit at which it ran, as the recommendation judges it;
-    gains:<solver>:<mechanism>, those that a feature of the topics with that primary mechanism gains.
+    gains:<solver>:<mechanism or contribution value>, those that a feature of the topics with that primary mechanism
+    or primary contribution gains.
     losses:<solver> and losses-outside:<solver>: the same for clear losses on the affected set and outside it.
     slowdown-known:on, the decisions on features that are on whose outside slowdown is known, and slowdown-max:on,
     the largest of these slowdowns to three decimals.
@@ -867,7 +868,7 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
     decisions dated on or before the day the run started; main:<run id>:topics-on-since: the topics on now that were
     not on then; main:<run id>:topics-off-since: the topics on then that are not on now.
     runs and runs:48-workers: the runs in the report's data.
-    `decisions` holds one dict per current decision: solver, mechanism, baseline (the base commit), final, recommended
+    `decisions` holds one dict per current decision: solver, mechanism, contribution, baseline (the base commit), final, recommended
     (None without run data), stored,
     workers (a set), limits (the time limits of its runs), slowdown (the outside slowdown or None),
     and gains, losses and losses_outside (instance names)."""
@@ -904,9 +905,9 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
         counts[f"gains:{solver}"], counts[f"gain-families:{solver}"] = len(gains), len({family(n) for n in gains})
         counts[f"losses:{solver}"] = len({n for d in on for n in d["losses"]})
         counts[f"losses-outside:{solver}"] = len({n for d in on for n in d["losses_outside"]})
-        for mechanism in MECHANISMS:
-            counts[f"gains:{solver}:{mechanism}"] = len({n for d in decisions if d["solver"] == solver and d["final"] == "on"
-                                                         and d["mechanism"] == mechanism for n in d["gains"]})
+        for key, values in (("mechanism", MECHANISMS), ("contribution", CONTRIBUTIONS)):
+            for value in values:
+                counts[f"gains:{solver}:{value}"] = len({n for d in on if d[key] == value for n in d["gains"]})
     for d in decisions:
         for name in ("decisions", f"decisions:{d['final']}", f"decisions:{d['solver']}", f"decisions:{d['solver']}:{d['final']}"):
             add(name)
@@ -960,9 +961,9 @@ def final_comparison(report_dir, runs, affected):
     the instances finished by one arm only and the statistics of the instances that both arms stop at the limit,
     as the harness reports them; its rows give the shifted-geometric-mean ratios. The counts are
     final:<solver>:<name>: <class>:base and <class>:main for each class of FINAL_CLASSES, finished:base and
-    finished:main, only-main and only-base, clear-gain (instances finished by main only that are clear gains: main
-    finishes within 11/12 of the limit, the baseline stops at the limit, and the instance is not on the flaky list
-    of the baseline's self-comparisons at that limit), new-unverified (unverified in main and not in the baseline), sgm-all and
+    finished:main, only-main and only-base, clear-gain and clear-loss (clear gains and clear losses of main, as
+    `metrics.clear_gain` and `metrics.clear_loss` define them, on instances not on the flaky list of the baseline's
+    self-comparisons at that limit), clear-gain:only-main (the clear gains that the baseline does not finish), new-unverified (unverified in main and not in the baseline), sgm-all and
     sgm-both (ratios of main to the baseline, to three decimals), both (instances that both arms finish),
     limit-both, limit-reference (those of them with a reference feasible value), incumbent-better,
     incumbent-worse, bound-better and bound-worse (main against the baseline on those), and dual-gap:base and
@@ -981,7 +982,9 @@ def final_comparison(report_dir, runs, affected):
         c |= {f"finished:{arm}": classes["solved"][i] + classes["unverified"][i] for i, arm in enumerate(arms)}
         c |= {f"dual-gap:{arm}": f"{lim['dual_gap'][i]:.3f}" for i, arm in enumerate(arms)}
         c |= {"only-main": len(summary["gained"]), "only-base": len(summary["lost"]),
-              "clear-gain": sum(gained(r) and clear(r, "cand", limit) and r["instance"] not in flaky for r in rows),
+              "clear-gain": sum(clear_gain(r, limit) and r["instance"] not in flaky for r in rows),
+              "clear-gain:only-main": sum(clear_gain(r, limit) and not done(r, "base") and r["instance"] not in flaky for r in rows),
+              "clear-loss": sum(clear_loss(r, limit) and r["instance"] not in flaky for r in rows),
               "new-unverified": sum(r["cand_class"] == "unverified" and r["base_class"] != "unverified" for r in rows),
               "sgm-all": f"{sgm_ratio([(time(r, 'base'), time(r, 'cand')) for r in rows], shift):.3f}",
               "sgm-both": f"{sgm_ratio([(value(r, 'base', 'time'), value(r, 'cand', 'time')) for r in both], shift):.3f}",
@@ -1245,7 +1248,8 @@ def generate(report_dir, sets_dir):
                 outside = result["outside"].values()
                 final = row["outcome"] + (" *" if row["outcome"] != result["recommended"] else "")
                 measured = [run for tl in found for _, run, _ in found[tl][1]["merged"]]
-                decisions.append({"solver": s, "mechanism": (metas.get(topic, {}).get("classification") or {}).get("mechanism"),
+                c = metas.get(topic, {}).get("classification") or {}
+                decisions.append({"solver": s, "mechanism": c.get("mechanism"), "contribution": c.get("contribution"),
                                   "final": row["outcome"], "recommended": result["recommended"],
                                   "stored": any(run.get("base_reused_from") for run in measured),
                                   "workers": {run.get("workers") for run in measured}, "limits": set(found),
@@ -1265,7 +1269,7 @@ def generate(report_dir, sets_dir):
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
                 summary.append([topic, None, None, shown_outcome(row["outcome"]), None, None, None, None, None, None])
-                decisions.append({"solver": s, "mechanism": None, "final": row["outcome"], "recommended": None, "stored": False,
+                decisions.append({"solver": s, "mechanism": None, "contribution": None, "final": row["outcome"], "recommended": None, "stored": False,
                                   "workers": set(), "limits": set(), "baseline": measured_base(row, runs), "slowdown": None,
                                   "gains": (), "losses": (), "losses_outside": ()})
             topic_rows = [r for r in ledger if r["solver"] == s and topic_of(r, report_dir) == topic]

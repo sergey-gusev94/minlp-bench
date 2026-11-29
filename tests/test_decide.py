@@ -83,9 +83,37 @@ class ClearCompletionTest(unittest.TestCase):
         self.assertEqual(m["clear_gains"]["counted"], ["gain"])
         self.assertEqual(run([fixed, SAME], ("fixed", "same"))["recommended"], "not-merged")
         late = row("fixed", {"cls": "error"}, {"time": 58.0})
-        self.assertEqual(run([late], ("fixed",))["affected"]["60"]["borderline_gains"], [])
+        self.assertEqual(run([late], ("fixed",))["affected"]["60"]["unproven_gains"], [])
         outside = run([GAIN, fixed], ("gain",))["outside"]["60"]
         self.assertEqual(outside["clear_gains"], [])
+
+    def test_a_gain_needs_twice_the_speed_with_a_base_at_the_limit_counted_at_the_limit(self):
+        for cand, counted in ((29.5, True), (30.5, False)):  # (29.5 + 1) / (60 + 1) = 0.5
+            with self.subTest(cand=cand):
+                m = run([row("g", limit(9.0), {"time": cand})], ("g",))["affected"]["60"]
+                self.assertEqual(m["clear_gains"]["counted"], ["g"] if counted else [])
+                self.assertEqual(m["unproven_gains"], [] if counted else ["g"])
+
+    def test_a_base_that_stopped_early_at_a_limit_counts_at_the_limit(self):
+        # Discopt's sub-budgets stop some solves early with a limit status; the base still did not finish.
+        early = row("early", limit(9.0, time=8.0), {"time": 9.0})
+        self.assertEqual(run([early], ("early",))["affected"]["60"]["clear_gains"]["counted"], ["early"])
+
+    def test_a_gain_where_both_finish_needs_twice_the_speed_and_five_seconds(self):
+        cases = ((50.0, 5.0, True), (50.0, 30.0, False), (6.0, 0.5, True), (4.0, 0.1, False))
+        for base, cand, counted in cases:
+            with self.subTest(base=base, cand=cand):
+                m = run([row("g", {"time": base}, {"time": cand})], ("g",))["affected"]["60"]
+                self.assertEqual(m["clear_gains"]["counted"], ["g"] if counted else [])
+
+    def test_the_rule_is_the_same_at_every_limit(self):
+        for time_limit in (60.0, 600.0):
+            with self.subTest(time_limit=time_limit):
+                rows = [row("g", {"time": 30.0}, {"time": 3.0}), row("s", {"time": 10.0}, {"time": 30.0})]
+                result = recommend([(rows, time_limit)], ["g", "s"], "G", noise(at=f"{time_limit:g}"), True)
+                m = result["affected"][f"{time_limit:g}"]
+                self.assertEqual(m["clear_gains"]["counted"], ["g"])
+                self.assertEqual(m["clear_losses"]["counted"], ["s"])
 
     def test_completions_count_only_where_the_feature_acted_when_that_is_known(self):
         idle = row("idle", limit(9.0), {"time": 20.0, "acted": 0})
@@ -496,7 +524,14 @@ class NextActionTest(unittest.TestCase):
         late = row("late", limit(80.0, time=60.0), {"time": 58.0})
         result = run([late, SAME], ("late", "same"))
         self.assertEqual(result["recommended"], "not-merged")
-        self.assertIn("finished after 11/12 of the limit at 60 s: late -> step 2", result["next_action"])
+        self.assertIn("finished after 11/12 of the limit at 60 s: late", result["next_action"])
+
+    def test_an_unproven_gain_when_the_recommendation_is_not_on(self):
+        slow_gain = row("slow_gain", limit(80.0), {"time": 40.0})
+        result = run([slow_gain, SAME], ("slow_gain", "same"))
+        self.assertEqual(result["recommended"], "not-merged")
+        self.assertIn("finished where the base stopped at the limit, but not a clear gain at 60 s: slow_gain -> step 2",
+                      result["next_action"])
 
     def test_a_loss_that_could_be_noise_points_to_a_new_seed_in_scip_and_600_s_otherwise(self):
         near = row("near", {"time": 52.0}, limit(9.0))
@@ -720,10 +755,10 @@ class FamilyTest(unittest.TestCase):
         self.assertEqual(family("4stufen"), "4stufen")
 
     def test_gains_are_counted_by_family_with_at_least_the_seconds_saved(self):
-        rows = [row("tln2", limit(9.0), {"time": 20.0}), row("tln4", limit(9.0), {"time": 50.0}), row("nvs01", limit(9.0), {"time": 10.0})]
+        rows = [row("tln2", limit(9.0), {"time": 20.0}), row("tln4", limit(9.0), {"time": 25.0}), row("nvs01", limit(9.0), {"time": 10.0})]
         m = run(rows, ("tln2", "tln4", "nvs01"))["affected"]["60"]
         self.assertEqual(m["gains_by_family"], {"nvs": 1, "tln": 2})
-        self.assertEqual(m["gains_min_seconds"], 40.0 + 10.0 + 50.0)
+        self.assertEqual(m["gains_min_seconds"], 40.0 + 35.0 + 50.0)
 
     def test_a_base_that_stopped_early_counts_its_observed_time(self):
         for status in ("feasible", "time_limit"):  # discopt reports time_limit on some early stops too
@@ -778,16 +813,18 @@ class SlowdownTest(unittest.TestCase):
     def slowed(self, base, cand, time_limit):
         rows = [GAIN, row("slow", {"time": base}, {"time": cand})]
         result = recommend([(rows, time_limit)], ["gain", "slow"], "G", None, True)
-        return result["affected"][f"{time_limit:g}"]["slowdowns"]
+        return result["affected"][f"{time_limit:g}"]["clear_losses"]["counted"]
 
-    def test_the_cost_threshold_is_a_twelfth_of_the_limit(self):
+    def test_twice_as_slow_losing_five_seconds_is_a_clear_loss_at_every_limit(self):
         self.assertEqual(self.slowed(1.0, 7.0, 60.0), ["slow"])
-        self.assertEqual(self.slowed(1.0, 5.5, 60.0), [])
-        self.assertEqual(self.slowed(30.0, 70.0, 600.0), [])  # 40 s
-        self.assertEqual(self.slowed(30.0, 90.0, 600.0), ["slow"])  # 60 s
+        self.assertEqual(self.slowed(1.0, 5.5, 60.0), [])  # 4.5 s
+        self.assertEqual(self.slowed(30.0, 70.0, 600.0), ["slow"])
 
-    def test_it_must_also_exceed_twice_the_time(self):
+    def test_it_must_be_twice_as_slow(self):
         self.assertEqual(self.slowed(40.0, 50.0, 60.0), [])
+
+    def test_a_clear_slowdown_blocks_on(self):
+        self.assertEqual(run([GAIN, row("slow", {"time": 10.0}, {"time": 30.0})], ("gain", "slow"))["recommended"], "off")
 
 
 class MaterialChangeTest(unittest.TestCase):
@@ -930,14 +967,12 @@ class ClassPopulationTest(unittest.TestCase):
         rows = [row(f"s{i}", {"time": 99.0}, {"time": 89.0}) for i in range(5)]
         self.assertEqual(run(rows, (), "B")["recommended"], "on")
 
-    def test_a_slowdown_is_a_close_call_and_does_not_block(self):
+    def test_a_clear_slowdown_counts_against_the_gains(self):
         rows = [row(f"s{i}", {"time": 99.0}, {"time": 89.0}) for i in range(30)]
         rows.append(row("slow", {"time": 1.0}, {"time": 7.0}))
         result = run(rows, (), "B")
-        self.assertEqual(result["affected"]["60"]["slowdowns"], ["slow"])
-        self.assertEqual(result["recommended"], "on")
-        self.assertTrue(result["close_call"])
-        self.assertIn("-> step 4", result["next_action"])
+        self.assertEqual(result["affected"]["60"]["clear_losses"]["counted"], ["slow"])
+        self.assertEqual(result["recommended"], "off")
 
     def test_the_progress_route_is_open_to_class_b(self):
         rows = [row(f"b{i}", limit(80.0), limit(90.0), ref=100.0) for i in range(3)]

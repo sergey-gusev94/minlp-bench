@@ -19,6 +19,9 @@ from pathlib import Path
 ATOL, RTOL = 1e-6, 1e-4  # the check tolerance for objective values and bounds
 FINISHED = ("solved", "unverified")
 CLEAR_FRACTION = 11 / 12  # of the time limit
+SPEEDUP = 2.0  # a clear gain is at least this many times faster, a clear slowdown this many times slower
+CLEAR_SHIFT = 1.0  # seconds added to both times in that comparison, at every time limit
+CLEAR_SECONDS = 5.0  # the least time a clear gain saves or a clear slowdown costs, at every time limit
 MIN_BAND = 0.01
 MATERIAL_GAP = 0.005
 
@@ -173,6 +176,32 @@ def wrong_in_both(row):
 def gained(row):
     """The base was stopped by a limit and the candidate finished. A base error is no gain."""
     return row["base_class"] == "limit" and done(row, "cand")
+
+
+def twice_as_fast(slow, fast):
+    """Whether time `fast` is at least SPEEDUP times faster than time `slow` and saves CLEAR_SECONDS."""
+    return slow + CLEAR_SHIFT >= SPEEDUP * (fast + CLEAR_SHIFT) and slow - fast >= CLEAR_SECONDS
+
+
+def clear_gain(row, time_limit):
+    """The candidate finishes at least SPEEDUP times faster than the base, saving CLEAR_SECONDS.
+
+    A base stopped by a limit did not finish within it, so it counts at the limit, even when it
+    stopped early (Discopt has wall-clock sub-budgets). A base error or wrong result is no gain.
+    The rule is the same at every time limit.
+    """
+    if not done(row, "cand") or not (done(row, "base") or row["base_class"] == "limit"):
+        return False
+    base = value(row, "base", "time") if done(row, "base") else time_limit
+    return twice_as_fast(base, value(row, "cand", "time"))
+
+
+def clear_loss(row, time_limit):
+    """A lost completion, where the base finishes within 11/12 of the limit and the candidate does
+    not finish, or a clear slowdown, where both finish and the base is SPEEDUP times faster."""
+    if clear(row, "base", time_limit) and not done(row, "cand"):
+        return True
+    return done(row, "base") and done(row, "cand") and twice_as_fast(value(row, "cand", "time"), value(row, "base", "time"))
 
 
 def time_at_least(row, arm, time_limit):
@@ -448,7 +477,7 @@ def affected_metrics(rows, time_limit, noise_values):
     times = pairs_of(both, "time")
     pdi = pairs_of(rows, "pdi")
     changes = {r["instance"]: material_change(r) for r in unfinished}
-    clear_gains = [r for r in rows if gained(r) and clear(r, "cand", time_limit)]
+    clear_gains = [r for r in rows if clear_gain(r, time_limit)]
     gains = split_gains(clear_gains, flaky)
     return {
         "time_limit": time_limit, "shift": shift, "instances": len(rows),
@@ -456,11 +485,13 @@ def affected_metrics(rows, time_limit, noise_values):
         "clear_gains": gains,
         "gains_by_family": by_family(gains["counted"]),
         "gains_unknown_activity": names_of(r for r in clear_gains if r["instance"] in gains["counted"] and acted(r) is None),
-        # The base was stopped by a limit, so each counted gain saved at least this much.
+        # A base stopped by a limit counts at its lower bound, so each counted gain saved at least this much.
         "gains_min_seconds": sum(max(0.0, time_at_least(r, "base", time_limit) - value(r, "cand", "time"))
                                  for r in clear_gains if r["instance"] in gains["counted"]),
-        "clear_losses": split_losses([r for r in rows if clear(r, "base", time_limit) and not done(r, "cand")], flaky),
-        "borderline_gains": names_of(r for r in rows if gained(r) and late(r, "cand", time_limit)),
+        "clear_losses": split_losses([r for r in rows if clear_loss(r, time_limit)], flaky),
+        # The candidate finishes where the base stopped at a limit, but not SPEEDUP times faster than
+        # the limit: a longer run could show the gain.
+        "unproven_gains": names_of(r for r in rows if gained(r) and not clear_gain(r, time_limit)),
         "borderline_losses": names_of(r for r in rows if late(r, "base", time_limit) and not done(r, "cand")),
         "late": names_of(r for r in rows if late(r, "base", time_limit) or late(r, "cand", time_limit)),
         "noisy_losses": losses_that_could_be_noise(rows, flaky, time_limit),
@@ -469,8 +500,6 @@ def affected_metrics(rows, time_limit, noise_values):
         "seconds_saved": sum(b - c for b, c in times),
         "node_ratio": sgm_ratio(pairs_of(both, "nodes"), 1.0),
         "lp_ratio": sgm_ratio(pairs_of(both, "lp_iterations"), 1.0),
-        "slowdowns": names_of(r for r in both if value(r, "cand", "time") > 2 * value(r, "base", "time")
-                              and value(r, "cand", "time") - value(r, "base", "time") > time_limit / 12),
         # As with clear gains, the better side counts only where the feature acted or may have.
         "better": names_of(r for r in unfinished if changes[r["instance"]] > 0 and acted(r) is not False),
         "better_inactive": names_of(r for r in unfinished if changes[r["instance"]] > 0 and acted(r) is False),
@@ -514,10 +543,8 @@ def outside_metrics(rows, time_limit, noise_values, idle=()):
         "identity_exempt": sorted(n for n in differs if n in exempt),
         "sgm_all": sgm_ratio(all_times, shift), "sgm_finished": sgm_ratio(times, shift),
         "band_finished": band(noise_values["s"], len(times)),
-        "clear_gains": split_gains([r for r in rows if gained(r) and clear(r, "cand", time_limit)],
-                                   noise_values["flaky"])["counted"],
-        "clear_losses": names_of(r for r in rows if clear(r, "base", time_limit) and not done(r, "cand")
-                                 and r["instance"] not in noise_values["flaky"]),
+        "clear_gains": split_gains([r for r in rows if clear_gain(r, time_limit)], noise_values["flaky"])["counted"],
+        "clear_losses": names_of(r for r in rows if clear_loss(r, time_limit) and r["instance"] not in noise_values["flaky"]),
         "better": sorted(n for n, c in changes if c > 0), "worse": sorted(n for n, c in changes if c < 0),
         "worse_allowance": math.ceil(noise_values["r"] * len(changes)), "slowed": slowed,
         "gate_rows": len(gate),
@@ -840,8 +867,6 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
         elif m["sgm_finished"] > 1 + m["band_finished"]:
             no_harm = False
             reasons.append(f"finished-by-both SGM on A {at} is {m['sgm_finished']:.3f}, above 1 + {m['band_finished']:.3f}")
-        if m["slowdowns"]:
-            notes.append(f"slowdown over 2x costing more than {tl / 12:g} s {at}, to explain: {', '.join(m['slowdowns'])}")
     if feature_class == "B":
         if losses > gains / 3:
             no_harm = False
@@ -924,8 +949,6 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
                 and m["seconds_saved"] >= saved_goal(tl) / CLOSE_FACTOR:
             close.append((f"speed SGM {sgm:.3f} is within the band of its limit {1 - m['band_finished']:.3f} {at}",
                            2, m["finished_names"]))
-        if m["slowdowns"] and benefit:
-            close.append((f"slowdown over 2x {at}: {listed(m['slowdowns'])}", noise_step, m["slowdowns"]))
         if m["better"] and recommended != "on":
             other.append((f"materially better where it acted {at}: {listed(m['better'])}", 2, m["better"]))
         low = [ratio for ratio in (m["node_ratio"], m["lp_ratio"]) if ratio is not None and ratio <= NODE_RATIO_SIGNAL]
@@ -933,6 +956,9 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
             other.append((f"node or LP-iteration ratio {min(low):.3f} with no time benefit {at}", 2, m["finished_names"]))
         if m["late"] and recommended != "on":
             other.append((f"finished after 11/12 of the limit {at}: {listed(m['late'])}", 2, m["late"]))
+        if m["unproven_gains"] and recommended != "on":
+            other.append((f"finished where the base stopped at the limit, but not a clear gain {at}: "
+                          f"{listed(m['unproven_gains'])}", 2, m["unproven_gains"]))
     if better == max(3, expected + 1) and not time_benefit:
         close.append((f"{better} materially better instances, exactly the number the progress route needs", 2,
                       sorted(n for m in A.values() for n in m["better"])))
@@ -989,12 +1015,12 @@ def affected_lines(m):
         f"- Clear gains: {completions_text(m['clear_gains'])}",
         f"- Clear gains by family: {family_text(m['gains_by_family'])}; seconds saved on them: at least {m['gains_min_seconds']:.1f}",
         f"- Clear losses: {completions_text(m['clear_losses'])}",
-        f"- Finished after 11/12 of the limit, not counted: gains {', '.join(m['borderline_gains']) or 'none'}; "
-        f"losses {', '.join(m['borderline_losses']) or 'none'}",
+        f"- Finished by the candidate where the base stopped at the limit, not a clear gain: "
+        f"{', '.join(m['unproven_gains']) or 'none'}",
+        f"- Lost after the base finished after 11/12 of the limit, not counted: {', '.join(m['borderline_losses']) or 'none'}",
         f"- Finished by both: SGM ratio {ratio_text(m['sgm_finished'])} (band {m['band_finished']:.3f}), "
         f"nodes {ratio_text(m['node_ratio'])}, LP iterations {ratio_text(m['lp_ratio'])}, "
         f"seconds saved {m['seconds_saved']:.1f}",
-        f"- Slowdowns over 2x costing more than {m['time_limit'] / 12:g} s: {', '.join(m['slowdowns']) or 'none'}",
         f"- Unfinished by both: materially better {len(m['better'])} ({', '.join(m['better']) or 'none'}), "
         f"materially worse {len(m['worse'])} ({', '.join(m['worse']) or 'none'}); "
         f"better where the feature did not act, not counted: {', '.join(m['better_inactive']) or 'none'}",
