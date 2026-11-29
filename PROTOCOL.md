@@ -327,16 +327,23 @@ A, an instance is judged at the longest limit it ran.
    [README.md](README.md#how-results-are-judged)) do not block. Both arms finishing with
    objectives that differ beyond tolerance counts as a wrong result until investigated.
    Errors are counted.
-2. **Completions on A.** Clear gains and clear losses. Clear means finished within 11/12
-   of the time limit (55 s at 60 s, 550 s at 600 s) and the instance is not on the flaky
-   list. When activity is known, a gain counts only if the feature acted on the instance
-   in the candidate; a loss counts either way, except a frame-layout loss (below). A gain
-   needs a base stopped by a limit: an instance the base fails with an error is no gain.
-   Gains are counted by family as well as by instance; a family is the instance name up to the first digit, `_` or `-`. A gain's
-   base time is capped, so report tables show it as a minimum: the nominal limit if the base
-   ran that long, otherwise its observed time, because some solves stop early, for example
-   "≥ 60" or "≥ 39.73". They show the seconds saved on gains (that minimum less the candidate
-   time) as "at least".
+2. **Clear gains and clear losses on A.** One rule at every time limit. A **clear gain**: the
+   candidate finishes at least 2× faster than the base, (candidate time + 1 s) / (base time +
+   1 s) ≤ 0.5, and saves at least 5 s. A base stopped by a limit counts at the limit, even when
+   it stopped early, so finishing where the base did not is a clear gain when the candidate
+   takes at most about half the limit. A base error or wrong result gives no gain. A **clear
+   loss**: the base finishes within 11/12 of the limit (55 s at 60 s, 550 s at 600 s) and the
+   candidate does not finish, or both finish and the candidate is at least 2× slower by the
+   same ratio, losing at least 5 s. Instances on the flaky list count as neither. When
+   activity is known, a gain counts only if the feature acted on the instance in the
+   candidate; a loss counts either way, except a frame-layout loss (below). Speedups and
+   slowdowns below 2× count only through the speed and harm conditions on the SGM. In the
+   self-comparisons, single instances differ by at most 1.4× in SCIP; in Discopt, one instance
+   in about 5,000 pairs differs by 1.98× with the same search, and none by 2×. Gains are counted by family as well as by instance; a family is the instance name up to the first digit, `_` or `-`. A
+   gain's base time is a minimum when the base stopped at a limit, so report tables show it as
+   one: the nominal limit if the base ran that long, otherwise its observed time, because some
+   solves stop early, for example "≥ 60" or "≥ 39.73". They show the seconds saved on gains
+   (that minimum less the candidate time) as "at least".
 3. **Speed on A.** SGM time ratio on instances both arms finish, with a shift of 1 s at
    60 s and 10 s at 600 s. Node and LP-iteration ratios support it, since they have no
    timing noise. For small A, the per-instance table and seconds saved say more than an
@@ -419,7 +426,7 @@ commands.
 2. **Another layout removes it.** Both arms solve the instance locally on Discopt's worker thread,
    which starts the solve on a fresh thread without the caller's frames, with the run's builds,
    options and time limit. All of these hold:
-   - both finish clearly, and the candidate's time is at most 1.1 times the base's;
+   - both finish within 11/12 of the limit, and the candidate's time is at most 1.1 times the base's;
    - the extra system time is gone: the candidate's system time exceeds the base's by less than a
      tenth of its excess in test 1. A solve that already ran on the worker thread by default keeps
      its excess, so this also shows that the layout changed;
@@ -434,7 +441,7 @@ commands.
    acted.
 
 A loss that fails any test counts as a loss. A frame-layout loss is left out of the clear-loss
-counts only: Completions on A, Safe, No harm on A, and the regression trigger of section 6. The
+counts only: Clear gains and clear losses on A, Safe, No harm on A, and the regression trigger of section 6. The
 instance stays in every other number (speed, cost, the time ratio outside A, run fairness), and
 correctness and the flaky list apply to it as usual. These local runs are the one use of local
 times in a decision, and they only decide whether a loss is excused.
@@ -506,8 +513,6 @@ when known.
 - Class G and C: no clear loss on A. Class B: clear losses at most a third of clear gains.
   Frame-layout losses are not counted here.
 - SGM on finished-by-both A instances at most 1 + band.
-- A slowdown over 2× that costs more than 1/12 of the limit is listed and explained in the
-  chapter. With a benefit it is a close call, not a harm by itself.
 
 **The recommended outcome.**
 
@@ -545,13 +550,14 @@ It also asks for an investigation when the answer could change the recommendatio
   - the materially better count exactly at the number the progress route needs, with no
     other benefit in time;
   - one clear gain of unknown activity, as the only clear gain, on an A of at least 100
-    instances;
-  - a flagged slowdown, with a benefit.
+    instances.
 - A materially better gap or dual bound on an unfinished A instance where the feature acted or
   its activity is unknown, when the recommendation is not `on`.
 - A node or LP-iteration ratio on A of at most 0.8 with no benefit in time.
 - An A instance that finished after 11/12 of the limit in either arm, when the recommendation
   is not `on`.
+- An A instance that the candidate finishes where the base stopped at a limit, without a clear
+  gain, when the recommendation is not `on`: a longer run can show the gain.
 - Clear gains, with a cost above the small limits.
 - With a benefit, a lost completion that could be noise: the instance is flaky, or its base
   time is above 5/6 of the limit.
