@@ -501,12 +501,12 @@ substitutions until their accepted bound excursions are paid for; exact
 substitution on the declared box alone does not establish that contract.
 
 The stored certificate is in original minimization objective space. The
-following SCIP publication rules apply to the two optional publication modes
-of Section~\ref{sec:frustrated-cycles-implementation}, in the tree and outside it,
-both off by default.
-The default feature adds cuts without this independent floor. In the tree,
-SCIP publishes only during solving, at the first root focus before its first
-LP; outside the tree, the deferred long packing may publish once more, later in the
+following SCIP publication rules apply to the two publication modes
+of Section~\ref{sec:frustrated-cycles-implementation}: outside the tree, the default, and
+in the tree, a diagnostic; the cycle-row mode publishes no independent floor. In the tree,
+SCIP publishes only during solving, in the first root separation round after the first
+LP, never while SCIP processes an event; outside the tree, the short packing publishes at
+the first root focus and the deferred long packing may publish once more, later in the
 solve. Enclose the conversion with the final objective sense, positive scale
 and original/transformed offsets after presolve, and pass its transformed
 minimization lower endpoint to SCIP's local lower-bound update, or outside the tree
@@ -603,43 +603,93 @@ the problem, and priority changes; this holds with the switch off, because the
 separator is registered before options are read and sorting one more entry could
 otherwise reorder old separators of equal priority. The separator runs only at depth
 zero. Fresh evaluation of the price of a candidate solution and the evaluator for
-powers zero, one and two are used only by the optional bound publisher; default
-operation, which only adds cuts, leaves those native behaviours unchanged.
+powers zero, one and two are used only when a mode publishes the bound, as the default
+does; the cycle-row mode leaves those native behaviours unchanged. While a bound mode is
+active, the admission of a candidate without exact data checks the floating-point
+environment each time and reprices the candidate only when the check passes. Otherwise the
+candidate goes to SCIP's own checks, and the feature asks SCIP to stop the solve, except
+during SCIP's initialization of the solve, where SCIP accepts no such request; a solve
+resumed in a safe environment continues normally. The switches are read when the
+problem is transformed and stay fixed for it, across restarts; a change takes effect at
+the next transform. Changing numerics tolerances on a retained transform after a floor
+was published is unsupported, because the floor's certificate assumed the old
+tolerances.
 
 \paragraph{SCIP, publication outside the tree.}
 In this mode the root focus handler computes the short packing and publishes its
-bound. Under a finite \texttt{limits/time} $T$, the long packing is marked as pending
-until SCIP's solving time reaches $T/2$. Each later node focus, at any depth, and each
-root separation call, which runs before the separator returns for \texttt{cuts=FALSE},
-checks the pending packing; the first check after $T/2$ runs it once, publishes the
-stronger bound and logs the line \texttt{frustratedcycles long packing}. The long
-packing reads only the captured original model, and the conversion of its bound reads
-only global variable bounds and the global constraint list, so the bound holds at every
-node. Local overlays with the measured short-packing and long-packing seconds estimated
-the finished-pair time ratio on the affected instances at 1.012 with the packing at $T/2$,
-1.010 at $0.75T$ and 1.009 with no long packing on finished instances, against 1.108 with
-the long packing at the root; repeated measurements of the same code differed by about
-0.002. The decision run measured 1.026 instead (Section~\ref{sec:frustrated-cycles-decision}); its
-largest single cost is \texttt{ising2\_5-300\_5555}, below.
+bound. Under a finite \texttt{limits/time} $T$, read when the root packs, the long packing
+waits for the final reserve: it runs at the first checkpoint at or after
+$T-\min(5\,{\rm s},T/12)$, if an eligible one occurs. Checkpoints are node focus at any depth, LP
+solves, the start of every separation round, also in rounds in which other separators' cuts
+mean that SCIP does not call this delayed separator, so that one node can contain several,
+and the separator's own calls. When no eligible checkpoint occurs in the reserve, for example
+because one strong-branching call or a heuristic that probes or dives spans it, the long
+packing does not run, and any short-packing floor already published stays; publication can
+refuse a floor. A callback can publish only at such events. No
+checkpoint acts while SCIP is probing or diving, where a plugin can change the objective coefficients
+that the native witness prices; the waiting packing waits for the next checkpoint. The
+search stops at nine tenths of the time left, and the cycles found by then are certified
+as usual; certification and publication run after that deadline. A packing that falls due
+with no time left, or after an interruption or a recorded stop, is skipped before the
+graph is built and offers nothing, and an interruption also ends its search. The
+shortest-path search polls its stop test every 4096 arc scans. When the root itself falls
+in the reserve, the root offers an unchanged floor only once. The long packing reads only
+the captured original model, and the conversion of its bound reads only global variable
+bounds and the global constraint list, so the bound holds at every node. Without a finite
+limit, and in the tree, the long packing runs at the root at once.
 
 Publication refuses a floor whose conversion allowance
 $\gamma_{16}\,(|o_{\rm orig}|+s\,|o_{\rm trans}|+|e|+s\,|\ell|)$ exceeds the cutoff
 epsilon $\varepsilon s$, where $\gamma_{16}$ is the rounding factor of 16 operations,
 $o_{\rm orig}$ and $o_{\rm trans}$ are the objective offsets, $s$ is the objective
 scale, $e$ is the safe original endpoint and $\ell$ its internal value; and it refuses
-a floor below the threshold $T_H=H+0.005\max(1,|H|)$. A publishable floor therefore has
-$|e|\ge\max(0,T_H)$. When, with outward rounding,
-$\gamma_{16}\,(|o_{\rm orig}|+s\,|o_{\rm trans}|+\max(0,T_H))>\varepsilon s$, every floor
-of the run is refused, and in this mode, which uses the packings only for the floor,
-both packings are skipped. The test uses only quantities known at the root focus, so it
-is decided again after a restart. It fires on none of the 77 affected instances. On
-\texttt{ising2\_5-300\_5555} the offsets are zero and $H\approx-1.1\cdot10^7$, so the
-test cannot predict the refusal, which comes from the floor's own magnitude of about
-$8.7\cdot10^6$. Predicting it before the packing would need an incumbent below about
-$-2.8\cdot10^5$ in the model's sense, which SCIP finds only later in the root, and even
-then an incumbent feasible only within tolerance does not prove it. The two toroidal
-models show the same pattern. In the decision run this model spent 2.13~s in the
-feature and published nothing.
+a floor below the threshold $T_H=H+0.005\max(1,|H|)$. Every floor also lies at or below
+the packing cap of Lemma~\ref{frustrated-cycles:cap}.
+
+\begin{lemma}\label{frustrated-cycles:cap}
+Let $W=\sum_e c_e$ be the sum of the atom capacities. For a packing column $C$, a frustrated
+cycle or a closed walk as in Section~\ref{sec:frustrated-cycles-method}, let $m_C(e)$ be the
+multiplicity of edge $e$ in $C$ and $|C|=\sum_e m_C(e)$ its number of edge incidences, and
+let $\lambda_e=\sum_C m_C(e)\theta_C$. Every packing with $\lambda_e\le c_e$ for every atom
+$e$ has bound $B=K+\sum_C\theta_C\le K+W/3$, and its lattice rounding satisfies
+$B_{\rm lat}\le(K+W/3)_{\rm lat}$.
+\end{lemma}
+\begin{proof}
+The atom graph has no loops and no parallel edges. A column has even degree at every vertex
+and odd $\tau$ sum, and it has at least three edge incidences. One incidence is a single
+edge, which is not a loop and so leaves both of its endpoints with odd degree. Two
+incidences on two distinct edges give even degrees only if both edges join the same two
+vertices, which would make them parallel; two incidences of the same edge give the even
+$\tau$ sum $2\tau_e$. Hence $|C|\ge3$ for every column, and
+\[
+ \sum_C\theta_C\le\frac13\sum_C|C|\,\theta_C=\frac13\sum_e\lambda_e\le\frac13\sum_e c_e=\frac W3,
+\]
+so $B\le K+W/3$. Lattice rounding is monotone.
+\end{proof}
+
+The cap is the exact sum $K_{\rm hi}+W/3$, rounded down to binary64 and then to the lattice,
+where $K_{\rm hi}$ is the upper endpoint of the enclosure of the captured constant; when the sum exceeds the binary64 range there is no cap.
+Rounding down is safe: every certified bound before the lattice step is a binary64 number at
+most $K_{\rm hi}+W/3$ by the lemma, hence at most the round-down of that sum, and lattice
+rounding is monotone, so every bound is at most the cap. A publishable floor therefore has
+$|e|\ge m:=\max(0,T_H,-{\rm cap})$. When the conversion allowance
+$\gamma_{16}\,(|o_{\rm orig}|+s\,|o_{\rm trans}|+m)$, rounded downward, exceeds $\varepsilon s$,
+every floor of the run is refused, and in this mode, which uses the packings only for the floor, both packings
+are skipped. The test uses only quantities known at the root focus, so it is decided again
+after a restart. On \texttt{ising2\_5-300\_5555} the offsets are zero, $H\approx-1.1\cdot10^7$
+and the cap is $-3{,}510{,}203$, so the least allowance is $1.25\cdot10^{-8}$ against a
+cutoff epsilon of $10^{-9}$, and both packings are skipped; the two toroidal models behave
+alike. Within one callback the floor is offered once, and again only if a long packing raised
+the bound. With no floor retained, a bound below $T_H$ is refused before the native witness
+is built, because every endpoint is at most its bound.
+
+Outside the tree and without cycle rows, recognition first screens the linear rows whose
+variables are all fixed or have box $[0,1]$: each is evaluated in interval arithmetic with
+every unfixed variable at $1/2$, and the model is refused if a row fails. Rows with other
+variables are left to the predictor, and the screen reads at most one million coefficients.
+It can refuse a model that the full predictor accepts, when a linear-only variable of a
+failing row sits at a box end; it refuses none of the 77 affected instances. The cycle-row
+mode does not run it.
 
 \paragraph{Discopt.}
 An exception during preparation, during construction of the certificate or
@@ -717,8 +767,9 @@ all-start double-cover scans have a conservative ceiling of 165,862,400
 arcs, within SCIP's root budget of $2\cdot10^8$ arc scans. This is room for improvement of the full-map relaxation
 in Discopt: its 1520 Fortet products need 4560 rows, below the
 6000-row guard. SCIP's default factorization removes the hub's individual
-product columns, so the experiment concerns Discopt only. SCIP's default retains only individually mapped cycle rows; the
-independently certified block-paid floor is a diagnostic control.
+product columns, so the experiment concerns Discopt only. SCIP's optional cycle-row mode retains only individually mapped cycle rows; the
+independently certified block-paid floor is what the default publishes outside the tree, and
+the diagnostic mode publishes it as a node bound.
 
 An exact checker, which shares the census's normalization, verifies a dual certificate for the cycle LP of
 \texttt{sporttournament24}: its mathematical upper bound is
@@ -744,14 +795,14 @@ The continuous-endpoint extension gives $449$ on \texttt{edgecross10-060}
 and $63$ on \texttt{edgecross14-039}, which the binary-only search misses.
 Original-model acceptance margins still apply at publication.
 
-In SCIP's default operation, cycle rows need existing product columns.
+In SCIP's cycle-row mode, cycle rows need existing product columns.
 Factorized models are identified from surviving factorized auxiliaries and their
 defining rows in SCIP's presolved problem; a screen for original degree at
 least 50 only counts models at risk and is not a census of factorization.
 The first-root inventory over the 231 native switch-on solves finds 25
 instances with surviving auxiliaries recorded by SCIP's factorization and defining rows;
 23 publish the paid independent floor in bound-enabled diagnostic controls.
-Default operation leaves that publication disabled. This is a census of
+The cycle-row mode leaves that publication disabled. This is a census of
 actual first-root witnesses, not a prediction from the original graph degree.
 Native records confirm two surviving blocks and eight defining rows on
 \texttt{faclay33}, and eight blocks and 32 rows on \texttt{faclay35}; the
