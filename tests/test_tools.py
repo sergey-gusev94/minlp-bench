@@ -1002,9 +1002,9 @@ class TableDecisionTest(unittest.TestCase):
     def test_capped_gains_are_shown_as_a_minimum(self):
         (self.lists / "scip-x.txt").write_text("tln2\ntln4\n")
         self.ledger(self.row("6"))
-        self.write_run("6", 60, [row("tln2", 60.0, 20.0, "limit", "solved"), row("tln4", 60.0, 50.0, "limit", "solved"), row("b")])
+        self.write_run("6", 60, [row("tln2", 60.0, 20.0, "limit", "solved"), row("tln4", 60.0, 25.0, "limit", "solved"), row("b")])
         results = self.results()
-        self.assertIn(r"Seconds saved on clear gains, at least & $\geq$ 50.0 ", results)
+        self.assertIn(r"Seconds saved on clear gains, at least & $\geq$ 75.0 ", results)
         self.assertIn("Clear gains by family & tln 2 ", results)
         self.assertIn("Outside slowdown (unfinished at the limit) & 1.000 ", results)
         self.assertIn("Full ratio (unfinished at the limit) & ", results)

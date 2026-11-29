@@ -282,7 +282,7 @@ class ChapterTest(ReportCase):
 
     def test_the_final_comparison_uses_the_latest_run_counts_unfinished_instances_at_the_limit_and_the_summary(self):
         # a: both finish, 10 s and 5 s; b: only main finishes; c: both stop at the 600 s limit, recorded later, and
-        # count at the limit; w: wrong in both arms; l: only main finishes, after the clear-result cutoff. An older
+        # count at the limit; w: wrong in both arms; l: only main finishes, too late for a clear gain. An older
         # run of the collection is ignored.
         rows = [{**run_row("a")}, {**run_row("b"), "base_class": "limit", "base_time": 600.0},
                 {**run_row("c"), "base_class": "limit", "cand_class": "limit", "base_time": 605.0, "cand_time": 612.0},
@@ -310,7 +310,8 @@ class ChapterTest(ReportCase):
                     "final:scip:only-base": "0", "final:scip:both": "1", "final:scip:sgm-both": "0.750",
                     "final:scip:sgm-all": ratio([(10, 5), (600, 5), (600, 600), (600, 600), (600, 590)]),
                     "final:scip:limit-both": "1", "final:scip:bound-better": "1", "final:scip:dual-gap:main": "0.200",
-                    "final:scip:limit-reference": "1", "final:scip:new-unverified": "0", "final:scip:clear-gain": "1"}
+                    "final:scip:limit-reference": "1", "final:scip:new-unverified": "0", "final:scip:clear-gain": "1",
+                    "final:scip:clear-gain:only-main": "1", "final:scip:clear-loss": "0"}
         self.assertEqual({k: counts.get(k) for k in expected}, expected)
         self.assertNotIn("final:discopt:", " ".join(counts))
         table = (generated / "final-comparison.tex").read_text()
