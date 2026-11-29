@@ -122,10 +122,10 @@ must give identical results.
 - A fix meant to change no result is accepted only if the touched instances give identical status,
   objective, bound and nodes, and LP iterations in SCIP, as in section 6.
 - A fix that changes results is judged instance by instance. A wrong answer, an error or a crash
-  on any touched instance rejects it, unless the base has it on that instance too, which then
-  counts as equal. Otherwise solved comes before stopped at the node limit; when both solve,
-  fewer nodes are better; when both stop at the node limit, the better dual bound is better, and a
-  missing bound is worse than any bound. A relative difference |a - b| / max(|a|, |b|) of less
+  of the fix on any touched instance rejects it, unless the base has the same there, which then
+  counts as equal; one that only the base has counts for the fix. Otherwise solved comes before
+  stopped at the node limit; when both solve, fewer nodes are better; when both stop at the node
+  limit, the better dual bound is better, and a missing bound is worse than any bound. A relative difference |a - b| / max(|a|, |b|) of less
   than 10% in nodes or of less than 1% in the bound counts as equal; two equal values, including
   two zeros, and two missing bounds are equal.
 - A stop for another reason, such as a time or memory limit, is run again in both arms with the
