@@ -102,6 +102,25 @@ Performance-only upstream bugs do not justify a move. Tracking upstream is not a
 reason to move; a planned move to a new upstream commit needs a stated
 reason. Agents follow this rule and record the reason in the ledger note.
 
+### Regressions against upstream
+
+A baseline fix can break, as a side effect, something that upstream does correctly: it can give a
+wrong answer, crash or hang, or lose a capability, such as a structure upstream recognises and the
+baseline no longer does. Such a regression is a bug in our code (section 7), even when no benchmark
+instance shows it. An intended change of upstream behaviour, such as the fix of an upstream bug,
+is not a regression.
+
+A fix for it keeps the original fix's regression tests passing and passes upstream's tests of the
+code it touches. It is measured against the baseline on the benchmark instances it touches, in the
+timing-independent setting of section 4. A fix that is meant to change no result is accepted only if
+these results are identical. A fix that changes results is accepted if it gives no wrong answer and
+is better than the baseline on these instances taken together, by status, bound and nodes; a
+relaxation that changes can be worse on single instances, upstream's included. The comparison at
+the next move confirms it. It is then handled as any fix to base code (section 6, *Fixing merged
+code*): it moves the baseline only under the triggers above, and otherwise waits for the next move. Until a fix is
+accepted, README.md lists the regression as open, below the baseline table, and the report's
+baseline section states it; neither calls it an intended difference.
+
 ### How a baseline moves
 
 1. Prepare the new `baseline`: one commit per fix, each with a regression test.
@@ -838,7 +857,8 @@ Reviews are proportional and independent.
   that changes or removes an assertion or a skip, or changes the test build, gets its reviews.
 - **Every finding gets a disposition** before the run it could affect: fixed, shown not
   to be a bug, or, for the exceptions below, deferred and listed. A bug in our code (baseline
-  fixes, features, the harness) is never deferred because the benchmark does not reach it. A failing or order-dependent test of our code is a
+  fixes, including their regressions against upstream (section 3), features, the harness) is never
+  deferred because the benchmark does not reach it. A failing or order-dependent test of our code is a
   bug in our code. Only these may be deferred: upstream bugs (reported under section 3, or
   drafted and awaiting the user's approval), failures of upstream's own tests kept on the saved
   list (`solvers/known-test-failures/`) with their cause, and cleanups. A deferred finding is
