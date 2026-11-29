@@ -856,7 +856,8 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
     gains:<solver> and gain-families:<solver>: the instances, and their families, that at least one feature with
     final outcome gains clearly on its affected set, each feature measured alone against its base, and each instance
     judged at the longest time limit at which it ran, as the recommendation judges it;
-    gains:<solver>:<mechanism>, those that a feature of the topics with that primary mechanism gains.
+    gains:<solver>:<mechanism or contribution value>, those that a feature of the topics with that primary mechanism
+    or primary contribution gains.
     losses:<solver> and losses-outside:<solver>: the same for clear losses on the affected set and outside it.
     slowdown-known:on, the decisions on features that are on whose outside slowdown is known, and slowdown-max:on,
     the largest of these slowdowns to three decimals.
@@ -867,7 +868,7 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
     decisions dated on or before the day the run started; main:<run id>:topics-on-since: the topics on now that were
     not on then; main:<run id>:topics-off-since: the topics on then that are not on now.
     runs and runs:48-workers: the runs in the report's data.
-    `decisions` holds one dict per current decision: solver, mechanism, baseline (the base commit), final, recommended
+    `decisions` holds one dict per current decision: solver, mechanism, contribution, baseline (the base commit), final, recommended
     (None without run data), stored,
     workers (a set), limits (the time limits of its runs), slowdown (the outside slowdown or None),
     and gains, losses and losses_outside (instance names)."""
@@ -904,9 +905,9 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
         counts[f"gains:{solver}"], counts[f"gain-families:{solver}"] = len(gains), len({family(n) for n in gains})
         counts[f"losses:{solver}"] = len({n for d in on for n in d["losses"]})
         counts[f"losses-outside:{solver}"] = len({n for d in on for n in d["losses_outside"]})
-        for mechanism in MECHANISMS:
-            counts[f"gains:{solver}:{mechanism}"] = len({n for d in decisions if d["solver"] == solver and d["final"] == "on"
-                                                         and d["mechanism"] == mechanism for n in d["gains"]})
+        for key, values in (("mechanism", MECHANISMS), ("contribution", CONTRIBUTIONS)):
+            for value in values:
+                counts[f"gains:{solver}:{value}"] = len({n for d in on if d[key] == value for n in d["gains"]})
     for d in decisions:
         for name in ("decisions", f"decisions:{d['final']}", f"decisions:{d['solver']}", f"decisions:{d['solver']}:{d['final']}"):
             add(name)
@@ -1245,7 +1246,8 @@ def generate(report_dir, sets_dir):
                 outside = result["outside"].values()
                 final = row["outcome"] + (" *" if row["outcome"] != result["recommended"] else "")
                 measured = [run for tl in found for _, run, _ in found[tl][1]["merged"]]
-                decisions.append({"solver": s, "mechanism": (metas.get(topic, {}).get("classification") or {}).get("mechanism"),
+                c = metas.get(topic, {}).get("classification") or {}
+                decisions.append({"solver": s, "mechanism": c.get("mechanism"), "contribution": c.get("contribution"),
                                   "final": row["outcome"], "recommended": result["recommended"],
                                   "stored": any(run.get("base_reused_from") for run in measured),
                                   "workers": {run.get("workers") for run in measured}, "limits": set(found),
@@ -1265,7 +1267,7 @@ def generate(report_dir, sets_dir):
                 Path(f"{stem}-results.tex").write_text(text)
                 Path(f"{stem}-affected.tex").write_text(text)
                 summary.append([topic, None, None, shown_outcome(row["outcome"]), None, None, None, None, None, None])
-                decisions.append({"solver": s, "mechanism": None, "final": row["outcome"], "recommended": None, "stored": False,
+                decisions.append({"solver": s, "mechanism": None, "contribution": None, "final": row["outcome"], "recommended": None, "stored": False,
                                   "workers": set(), "limits": set(), "baseline": measured_base(row, runs), "slowdown": None,
                                   "gains": (), "losses": (), "losses_outside": ()})
             topic_rows = [r for r in ledger if r["solver"] == s and topic_of(r, report_dir) == topic]
