@@ -116,23 +116,26 @@ keeps the original fix's regression tests passing and passes upstream's tests of
 touches. A screen of the whole benchmark set, for example of the presolved problems or of what the
 handlers detect, finds the instances it touches. The fix is compared, in the timing-independent
 setting of section 4, with the code it changes: `main` before the fix when it goes to `main`, the
-baseline when it waits for the next move. Instances outside the touched set, used as controls, must give
-identical results.
+baseline when it waits for the next move. Instances outside the touched set, used as controls,
+must give identical results.
 
 - A fix meant to change no result is accepted only if the touched instances give identical status,
   objective, bound and nodes, and LP iterations in SCIP, as in section 6.
 - A fix that changes results is judged instance by instance. A wrong answer, an error or a crash
   on any touched instance rejects it, unless the base has it on that instance too, which then
-  counts as equal. Otherwise solved comes before stopped at the node limit;
-  when both solve, fewer nodes are better; when both stop at the node limit, the better dual bound
-  is better, and a missing bound is worse than any bound. A relative difference |a - b| / max(|a|, |b|) of
-  less than 10% in nodes or of less than 1% in the bound counts as equal; two zero bounds, or two
-  missing ones, are equal. A stop for any other reason, such as a time or memory limit, gives no
-  vote: the instance is run again with a larger limit, or it is left out and listed. The fix is accepted if it loses no instance that the base solves and is better
-  on more touched instances than it is worse. It may be worse on single instances, as `official`
-  itself can be. When the baseline moves, the test is repeated on the touched instances, with the
-  move's other fixes in both arms; if the fix fails it, it is left out of the move and the
-  regression is open again.
+  counts as equal. Otherwise solved comes before stopped at the node limit; when both solve,
+  fewer nodes are better; when both stop at the node limit, the better dual bound is better, and a
+  missing bound is worse than any bound. A relative difference |a - b| / max(|a|, |b|) of less
+  than 10% in nodes or of less than 1% in the bound counts as equal; two zero bounds, or two
+  missing ones, are equal.
+- A stop for another reason, such as a time or memory limit, is run again with a larger limit. If
+  the fix still stops this way on an instance that the base solves, it is rejected. If both arms
+  still stop this way, the instance gives no vote and is listed.
+- The fix is accepted if it loses no instance that the base solves and is better on more touched
+  instances than it is worse. It may be worse on single instances, as `official` itself can be.
+  When the baseline moves, the test is repeated on the touched instances, with the move's other
+  fixes in both arms; if the fix fails it, it is left out of the move and the regression is open
+  again.
 
 An accepted fix is handled as any fix to base code (section 6, *Fixing merged code*): it moves the
 baseline only under the triggers above, and otherwise waits for the next move. Until a fix is
