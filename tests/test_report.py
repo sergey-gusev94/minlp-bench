@@ -238,6 +238,7 @@ class ChapterTest(ReportCase):
                     "topics:cuts:on-any": "0", "topics:branching": "0", "decisions": "1", "decisions:scip:on": "1",
                     "decisions:discopt": "0", "decisions:stored-base": "0", "decisions:600s": "1", "runs": "2",
                     "gains:scip": "2", "gain-families:scip": "2", "gains:scip:reformulation": "2", "gains:scip:cuts": "0",
+                    "gains:scip:known-method": "2", "gains:scip:new-result": "0",
                     "losses:scip": "1", "losses-outside:scip": "1", "decisions:other-base": "1", "decisions:measured": "1",
                     "slowdown-known:on": "1"}
         self.assertEqual({k: counts.get(k) for k in expected}, expected)
