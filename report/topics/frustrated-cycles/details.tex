@@ -605,9 +605,10 @@ otherwise reorder old separators of equal priority. The separator runs only at d
 zero. Fresh evaluation of the price of a candidate solution and the evaluator for
 powers zero, one and two are used only when a mode publishes the bound, as the default
 does; the cycle-row mode leaves those native behaviours unchanged. The admission of a
-candidate solution checks the floating-point environment each time: if it is unsafe, the
-feature asks SCIP to stop the solve and leaves the candidate to SCIP's own checks, so a
-solve resumed in a safe environment continues normally. The switches are read when the
+candidate solution that is not an exact solution checks the floating-point environment each
+time. If it is unsafe, the feature leaves the candidate to SCIP's own checks and asks SCIP to
+stop the solve, except during SCIP's initialization of the solve, where SCIP accepts no such
+request; a solve resumed in a safe environment continues normally. The switches are read when the
 problem is transformed and stay fixed for it, across restarts; a change takes effect at
 the next transform. Changing numerics tolerances on a retained transform after a floor
 was published is unsupported, because the floor's certificate assumed the old
@@ -617,10 +618,13 @@ tolerances.
 In this mode the root focus handler computes the short packing and publishes its
 bound. Under a finite \texttt{limits/time} $T$, read when the root packs, the long packing
 waits for the final reserve: it runs at the first checkpoint at or after
-$T-\min(5\,{\rm s},T/12)$. Checkpoints are node focus at any depth, LP solves, the start of
+$T-\min(5\,{\rm s},T/12)$, if one occurs. Checkpoints are node focus at any depth, LP solves, the start of
 every separation round, also in rounds in which other separators' cuts mean that SCIP
-does not call this delayed separator, and the separator's own calls. No checkpoint acts
-while SCIP is probing or diving, where a plugin can change the objective coefficients
+does not call this delayed separator, and the separator's own calls. When SCIP spends the
+whole reserve inside the processing of one node, in strong branching, an LP solve or a
+heuristic that probes or dives, none of these occurs, and the short-packing bound stays; a
+callback can publish only at such events, and one long call can span the reserve. No
+checkpoint acts while SCIP is probing or diving, where a plugin can change the objective coefficients
 that the native witness prices; the waiting packing waits for the next checkpoint. The
 search stops at nine tenths of the time left, and the cycles found by then are certified
 as usual; certification and publication run after that deadline. A packing that falls due
@@ -641,26 +645,35 @@ a floor below the threshold $T_H=H+0.005\max(1,|H|)$. Every floor also lies at o
 the packing cap of Lemma~\ref{frustrated-cycles:cap}.
 
 \begin{lemma}\label{frustrated-cycles:cap}
-Let $W=\sum_e c_e$ be the sum of the atom capacities. Every packing that satisfies
-\eqref{frustrated-cycles:capacity} has bound $B\le K+W/3$, and its lattice rounding
-satisfies $B_{\rm lat}\le(K+W/3)_{\rm lat}$.
+Let $W=\sum_e c_e$ be the sum of the atom capacities. For a packing column $C$, a frustrated
+cycle or a closed walk as in Section~\ref{sec:frustrated-cycles-method}, let $m_C(e)$ be the
+multiplicity of edge $e$ in $C$ and $|C|=\sum_e m_C(e)$ its number of edge incidences, and
+let $\lambda_e=\sum_C m_C(e)\theta_C$. Every packing with $\lambda_e\le c_e$ for every atom
+$e$ has bound $B=K+\sum_C\theta_C\le K+W/3$, and its lattice rounding satisfies
+$B_{\rm lat}\le(K+W/3)_{\rm lat}$.
 \end{lemma}
 \begin{proof}
-The atom graph has no loops and no parallel edges, and a packing column is a frustrated
-cycle or a closed walk with even degrees and odd $\tau$ sum. Such a column has at least
-three edge incidences: one edge has odd degree at its endpoints, and two incidences of one
-edge give an even $\tau$ sum. Hence
+The atom graph has no loops and no parallel edges. A column has even degree at every vertex
+and odd $\tau$ sum, and it has at least three edge incidences. One incidence is a single
+edge, which is not a loop and so leaves both of its endpoints with odd degree. Two
+incidences on two distinct edges give even degrees only if both edges join the same two
+vertices, which would make them parallel; two incidences of the same edge give the even
+$\tau$ sum $2\tau_e$. Hence $|C|\ge3$ for every column, and
 \[
  \sum_C\theta_C\le\frac13\sum_C|C|\,\theta_C=\frac13\sum_e\lambda_e\le\frac13\sum_e c_e=\frac W3,
 \]
-and $B=K+\sum_C\theta_C\le K+W/3$. Lattice rounding is monotone.
+so $B\le K+W/3$. Lattice rounding is monotone.
 \end{proof}
 
-The cap $(K+W/3)_{\rm lat}$ is computed exactly from the captured model and rounded down
-before the lattice step; when it exceeds the binary64 range there is no cap. A publishable
-floor therefore has $|e|\ge m:=\max(0,T_H,-{\rm cap})$. When, with outward rounding,
-$\gamma_{16}\,(|o_{\rm orig}|+s\,|o_{\rm trans}|+m)>\varepsilon s$, every floor of the run
-is refused, and in this mode, which uses the packings only for the floor, both packings
+The cap is computed from the captured model as the exact sum $K_{\rm hi}+W/3$, where
+$K_{\rm hi}$ is the upper endpoint of the enclosure of the constant, rounded down to binary64
+and then rounded to the lattice; when the sum exceeds the binary64 range there is no cap.
+Rounding down is safe: every certified bound before the lattice step is a binary64 number at
+most $K_{\rm hi}+W/3$ by the lemma, hence at most the round-down of that sum, and lattice
+rounding is monotone, so every bound is at most the cap. A publishable floor therefore has
+$|e|\ge m:=\max(0,T_H,-{\rm cap})$. When the conversion allowance
+$\gamma_{16}\,(|o_{\rm orig}|+s\,|o_{\rm trans}|+m)$, rounded downward, exceeds $\varepsilon s$,
+every floor of the run is refused, and in this mode, which uses the packings only for the floor, both packings
 are skipped. The test uses only quantities known at the root focus, so it is decided again
 after a restart. On \texttt{ising2\_5-300\_5555} the offsets are zero, $H\approx-1.1\cdot10^7$
 and the cap is $-3{,}510{,}203$, so the least allowance is $1.25\cdot10^{-8}$ against a
@@ -753,8 +766,9 @@ all-start double-cover scans have a conservative ceiling of 165,862,400
 arcs, within SCIP's root budget of $2\cdot10^8$ arc scans. This is room for improvement of the full-map relaxation
 in Discopt: its 1520 Fortet products need 4560 rows, below the
 6000-row guard. SCIP's default factorization removes the hub's individual
-product columns, so the experiment concerns Discopt only. SCIP's default retains only individually mapped cycle rows; the
-independently certified block-paid floor is a diagnostic control.
+product columns, so the experiment concerns Discopt only. SCIP's optional cycle-row mode retains only individually mapped cycle rows; the
+independently certified block-paid floor is what the default publishes outside the tree, and
+the diagnostic mode publishes it as a node bound.
 
 An exact checker, which shares the census's normalization, verifies a dual certificate for the cycle LP of
 \texttt{sporttournament24}: its mathematical upper bound is
