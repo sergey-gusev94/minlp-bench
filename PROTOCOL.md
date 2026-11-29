@@ -131,8 +131,8 @@ must give identical results.
   stop at the node limit, a missing bound being worse than any bound. A relative difference
   |a - b| / max(|a|, |b|) of less than 10% in nodes or of less than 1% in the bound counts as
   equal; two equal values, including two zeros, and two missing bounds are equal.
-- The fix is accepted if it loses no instance that the base solves and is better on more touched
-  instances than it is worse. It may be worse on single instances, as `official` itself can be.
+- The fix is accepted if no instance rejects it, it loses no instance that the base solves, and it
+  is better on more touched instances than it is worse. It may be worse on single instances, as `official` itself can be.
   When the baseline moves, the test is repeated on the touched instances, with the move's other
   fixes in both arms; if the fix fails it, it is left out of the move and the regression is open
   again.
