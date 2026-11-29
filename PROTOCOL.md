@@ -104,22 +104,36 @@ reason. Agents follow this rule and record the reason in the ledger note.
 
 ### Regressions against upstream
 
-A baseline fix can break, as a side effect, something that upstream does correctly: it can give a
-wrong answer, crash or hang, or lose a capability, such as a structure upstream recognises and the
-baseline no longer does. Such a regression is a bug in our code (section 7), even when no benchmark
-instance shows it. An intended change of upstream behaviour, such as the fix of an upstream bug,
-is not a regression.
+A baseline fix can break, as a side effect, something that `official` does correctly: it can give a
+wrong answer, crash or hang, or lose a capability, such as a structure that `official` recognises
+and the baseline no longer does. Such a regression is a bug in our code (section 7), even when no
+benchmark instance shows it. Only a change that the fix's pull request states as its purpose, such
+as the fix of an upstream bug, is intended; a side effect found later is a regression, not an
+intended difference.
 
-A fix for it keeps the original fix's regression tests passing and passes upstream's tests of the
-code it touches. It is measured against the baseline on the benchmark instances it touches, in the
-timing-independent setting of section 4. A fix that is meant to change no result is accepted only if
-these results are identical. A fix that changes results is accepted if it gives no wrong answer and
-is better than the baseline on these instances taken together, by status, bound and nodes; a
-relaxation that changes can be worse on single instances, upstream's included. The comparison at
-the next move confirms it. It is then handled as any fix to base code (section 6, *Fixing merged
-code*): it moves the baseline only under the triggers above, and otherwise waits for the next move. Until a fix is
+A wrong answer, crash or hang is fixed like any other bug in our code. A fix for a lost capability
+keeps the original fix's regression tests passing and passes upstream's tests of the code it
+touches. A screen of the whole benchmark set, for example of the presolved problems or of what the
+handlers detect, finds the instances it touches. It is compared, in the timing-independent setting
+of section 4, with the code it changes: `main` before the fix when it goes to `main`, the baseline
+when it waits for the next move. Instances outside the touched set, used as controls, must give
+identical results.
+
+- A fix meant to change no result is accepted only if the touched instances give identical status,
+  objective, bound and nodes, and LP iterations in SCIP, as in section 6.
+- A fix that changes results is judged instance by instance: by status first, then by nodes when
+  both solve, and by the dual bound when both stop at the node limit. A difference of less than
+  10% in nodes or 1% in the bound counts as equal. The fix is accepted if it gives no wrong answer,
+  loses no instance that the base solves, and is better on more touched instances than it is
+  worse. It may be worse on single instances, as `official` itself can be. The comparison at the
+  next move confirms it; if it does not, the fix is left out of the move and the regression is open
+  again.
+
+An accepted fix is handled as any fix to base code (section 6, *Fixing merged code*): it moves the
+baseline only under the triggers above, and otherwise waits for the next move. Until a fix is
 accepted, README.md lists the regression as open, below the baseline table, and the report's
-baseline section states it; neither calls it an intended difference.
+baseline section states it and what it costs; neither calls it an intended difference. A lost
+capability does not make results wrong, so no run waits for its fix.
 
 ### How a baseline moves
 
@@ -864,7 +878,8 @@ Reviews are proportional and independent.
 - **Every finding gets a disposition** before the run it could affect: fixed, shown not
   to be a bug, or, for the exceptions below, deferred and listed. A bug in our code (baseline
   fixes, including their regressions against upstream (section 3), features, the harness) is never
-  deferred because the benchmark does not reach it. A failing or order-dependent test of our code is a
+  deferred because the benchmark does not reach it. A lost capability without an accepted fix stays
+  open as section 3 says. A failing or order-dependent test of our code is a
   bug in our code. Only these may be deferred: upstream bugs (reported under section 3, or
   drafted and awaiting the user's approval), failures of upstream's own tests kept on the saved
   list (`solvers/known-test-failures/`) with their cause, and cleanups. A deferred finding is
