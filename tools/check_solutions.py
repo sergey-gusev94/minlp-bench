@@ -77,6 +77,7 @@ def _empty_flags():
         "solver": False,
         "marginal": False,
         "obj_ok": False,
+        "obj_conservative": False,
         "term_scale_only": False,
     }
 
@@ -152,24 +153,42 @@ def _ev_metrics_finite(ev):
     ))
 
 
-def _obj_ok(ev, rep_obj):
+def _obj_status(ev, rep_obj, objsense="min", allow_conservative=False):
+    """Return (obj_ok, obj_conservative) comparing evaluated vs reported objective.
+
+    Optimal solves (allow_conservative=False) require two-sided agreement within
+    `tol(obj_eval)`. Unfinished solves (allow_conservative=True) still fail any
+    optimistic claim (evaluated objective strictly worse than reported), while
+    accepting conservative epigraph slack (evaluated objective strictly better than
+    reported, as with SCIP's nonlinear-objective epigraph inequality) as
+    `(True, True)`.
+    """
     if not ev or ev.get("obj_error"):
-        return False
+        return False, False
     if rep_obj is None:
-        return True
+        return True, False
     ov = ev.get("obj_eval")
     od = ev.get("obj_diff")
     if not (_finite(ov) and _finite(od)):
-        return False
-    return od <= tol(ov)
+        return False, False
+    if od <= tol(ov):
+        return True, False
+    if allow_conservative:
+        sgn = -1.0 if objsense == "max" else 1.0
+        if sgn * ov < sgn * rep_obj - tol(ov):
+            return True, True
+    return False, False
 
 
-def _classify_vector(ev, rep_obj):
+def _classify_vector(ev, rep_obj, objsense="min", allow_conservative=False):
     """Apply the full tier ladder (errors, objective, residuals) to one evaluated vector."""
-    obj_ok = _obj_ok(ev, rep_obj)
+    obj_ok, obj_conservative = _obj_status(
+        ev, rep_obj, objsense=objsense, allow_conservative=allow_conservative,
+    )
     if not ev or ev.get("eval_errors", 0) != 0 or not obj_ok or not _ev_metrics_finite(ev):
         flags = _empty_flags()
         flags["obj_ok"] = obj_ok
+        flags["obj_conservative"] = obj_conservative
         return "fail", flags
 
     unscaled = max(ev["max_cons_abs"], ev["max_bound_abs"], ev["max_int_viol"], ev["max_sos_viol"])
@@ -205,18 +224,20 @@ def _classify_vector(ev, rep_obj):
         "solver": solver or minlplib,
         "marginal": marginal or solver or minlplib,
         "obj_ok": obj_ok,
+        "obj_conservative": obj_conservative,
         "term_scale_only": tier in PASS_TIERS and ev["max_cons_rel"] > LOOSE_TOL,
     }
     return tier, flags
 
 
-def _fail_reason(ev, rep_obj):
+def _fail_reason(ev, rep_obj, objsense="min", allow_conservative=False):
     if not ev:
         return "missing evaluation summary"
     reasons = []
     if ev.get("eval_errors", 0) > 0:
         reasons.append(f"eval_errors={ev['eval_errors']}")
-    if not _obj_ok(ev, rep_obj):
+    obj_ok, _ = _obj_status(ev, rep_obj, objsense=objsense, allow_conservative=allow_conservative)
+    if not obj_ok:
         reasons.append(f"obj_diff={ev.get('obj_diff')}")
     for key, label, limit in (
         ("max_cons_jac", "cons_jac", LOOSE_TOL),
@@ -232,7 +253,7 @@ def _fail_reason(ev, rep_obj):
     return "; ".join(reasons) or "exceeds loose tolerance"
 
 
-def classify_eval(result, reported_obj=None, sol_export_error=None):
+def classify_eval(result, reported_obj=None, sol_export_error=None, reported_status=None):
     """Assign graduated tolerance flags and one summary tier to an nl_check JSON result.
 
     Only an evaluated violation on `status == "ok"` produces `fail`.
@@ -286,9 +307,20 @@ def classify_eval(result, reported_obj=None, sol_export_error=None):
         and raw["max_sos_viol"] <= SOLVER_CONS_TOL
     )
 
-    raw_tier, raw_flags = _classify_vector(raw, rep_obj)
+    objsense = result.get("objsense") or "min"
+    allow_conservative = (
+        reported_status is not None
+        and reported_status != "optimal"
+        and result.get("n_obj", 1) >= 1
+    )
+
+    raw_tier, raw_flags = _classify_vector(
+        raw, rep_obj, objsense=objsense, allow_conservative=allow_conservative,
+    )
     if polish_admissible:
-        pol_tier, pol_flags = _classify_vector(pol, rep_obj)
+        pol_tier, pol_flags = _classify_vector(
+            pol, rep_obj, objsense=objsense, allow_conservative=allow_conservative,
+        )
     else:
         pol_tier, pol_flags = None, None
 
@@ -307,9 +339,9 @@ def classify_eval(result, reported_obj=None, sol_export_error=None):
 
     reason = None
     if tier == "fail":
-        r_reason = _fail_reason(raw, rep_obj)
+        r_reason = _fail_reason(raw, rep_obj, objsense=objsense, allow_conservative=allow_conservative)
         if polish_admissible:
-            p_reason = _fail_reason(pol, rep_obj)
+            p_reason = _fail_reason(pol, rep_obj, objsense=objsense, allow_conservative=allow_conservative)
             reason = r_reason if p_reason == r_reason else f"raw: {r_reason}; polished: {p_reason}"
         else:
             reason = r_reason
@@ -344,7 +376,8 @@ def _limit_memory_preexec(memory_mb):
 
 def check_one(nl_path, sol_path, reported_obj=None, raw_f64=False, checker=None,
               scip_deps=SCIP_DEPS, timeout=DEFAULT_TIMEOUT, memory_mb=DEFAULT_MEMORY_MB,
-              write_raw_f64=None, write_polished_f64=None, sol_export_error=None):
+              write_raw_f64=None, write_polished_f64=None, sol_export_error=None,
+              reported_status=None):
     """Run nl_check on one (model, point) pair and return a classified record."""
     nl_path = Path(nl_path)
     sol_path = Path(sol_path) if sol_path is not None else None
@@ -393,7 +426,9 @@ def check_one(nl_path, sol_path, reported_obj=None, raw_f64=False, checker=None,
         data = {"status": "error", "reason": f"invalid nl_check JSON: {e}"}
         data.update(classify_eval(data, rep_obj, sol_export_error=sol_export_error))
         return data
-    verdict = classify_eval(data, rep_obj, sol_export_error=sol_export_error)
+    verdict = classify_eval(
+        data, rep_obj, sol_export_error=sol_export_error, reported_status=reported_status,
+    )
     data.update(verdict)
     return data
 
@@ -680,6 +715,7 @@ def check_run(run_dir, nl_dir=None, col_dir=None, data_dir=DATA, workers=4,
                             checker=checker, scip_deps=scip_deps,
                             timeout=timeout, memory_mb=memory_mb,
                             sol_export_error=sol_export_error,
+                            reported_status=rec.get("status"),
                         )
             except Exception as exc:
                 res = {
@@ -843,6 +879,7 @@ def main():
     c.add_argument("nl")
     c.add_argument("sol")
     c.add_argument("--reported-obj", type=float)
+    c.add_argument("--status", help="Optional solver status (e.g. optimal, time_limit)")
     c.add_argument("--f64", action="store_true")
     c.add_argument("--col", help="Optional .col file for MINLPLib export")
     c.add_argument("--export-minlplib", help="Write MINLPLib-named .sol to this path")
@@ -876,6 +913,7 @@ def main():
             res = check_one(
                 a.nl, a.sol, reported_obj=a.reported_obj, raw_f64=a.f64,
                 checker=checker, scip_deps=a.scip_deps, timeout=a.timeout, memory_mb=a.memory_mb,
+                reported_status=a.status,
             )
             if a.export_minlplib:
                 if not a.col:

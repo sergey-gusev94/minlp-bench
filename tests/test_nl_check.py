@@ -180,6 +180,62 @@ class ClassifyEvalTest(unittest.TestCase):
         self.assertFalse(v_ov["polish_admissible"])
         self.assertIn("nonfinite", v_ov["reason"])
 
+    def test_conservative_epigraph_slack_on_unfinished_solves_only(self):
+        # Unfinished min solve (densitymod-like): reported 100000, evaluated 1.0 (strictly better).
+        v_min = check_solutions.classify_eval({
+            "status": "ok", "n_obj": 1, "objsense": "min",
+            "raw": _eval(obj_eval=1.0, obj_diff=99999.0),
+            "polished": _eval(obj_eval=1.0, obj_diff=99999.0),
+        }, 100000.0, reported_status="time_limit")
+        self.assertEqual(v_min["tier"], "zero_fp")
+        self.assertTrue(v_min["flags"]["obj_ok"])
+        self.assertTrue(v_min["flags"]["obj_conservative"])
+
+        # Unfinished max solve (chimera_rfr-02-like): reported 188, evaluated 323.3 (strictly better).
+        v_max = check_solutions.classify_eval({
+            "status": "ok", "n_obj": 1, "objsense": "max",
+            "raw": _eval(obj_eval=323.3, obj_diff=135.3),
+            "polished": _eval(obj_eval=323.3, obj_diff=135.3),
+        }, 188.0, reported_status="time_limit")
+        self.assertEqual(v_max["tier"], "zero_fp")
+        self.assertTrue(v_max["flags"]["obj_ok"])
+        self.assertTrue(v_max["flags"]["obj_conservative"])
+
+        # Unfinished optimistic claim (min: reported 1.0, evaluated 100.0) MUST still fail.
+        v_opt_min = check_solutions.classify_eval({
+            "status": "ok", "n_obj": 1, "objsense": "min",
+            "raw": _eval(obj_eval=100.0, obj_diff=99.0),
+            "polished": _eval(obj_eval=100.0, obj_diff=99.0),
+        }, 1.0, reported_status="time_limit")
+        self.assertEqual(v_opt_min["tier"], "fail")
+        self.assertFalse(v_opt_min["flags"]["obj_ok"])
+
+        # Unfinished optimistic claim (max: reported 300.0, evaluated 100.0) MUST still fail.
+        v_opt_max = check_solutions.classify_eval({
+            "status": "ok", "n_obj": 1, "objsense": "max",
+            "raw": _eval(obj_eval=100.0, obj_diff=200.0),
+            "polished": _eval(obj_eval=100.0, obj_diff=200.0),
+        }, 300.0, reported_status="time_limit")
+        self.assertEqual(v_opt_max["tier"], "fail")
+        self.assertFalse(v_opt_max["flags"]["obj_ok"])
+
+        # Optimal solve with eval strictly better than reported MUST still fail (contradicts optimality).
+        v_optimal = check_solutions.classify_eval({
+            "status": "ok", "n_obj": 1, "objsense": "min",
+            "raw": _eval(obj_eval=1.0, obj_diff=99999.0),
+            "polished": _eval(obj_eval=1.0, obj_diff=99999.0),
+        }, 100000.0, reported_status="optimal")
+        self.assertEqual(v_optimal["tier"], "fail")
+        self.assertFalse(v_optimal["flags"]["obj_ok"])
+
+        # Zero-objective model (n_obj == 0) never accepts conservative slack.
+        v_noobj = check_solutions.classify_eval({
+            "status": "ok", "n_obj": 0, "objsense": "min",
+            "raw": _eval(obj_eval=0.0, obj_diff=5.0),
+            "polished": _eval(obj_eval=0.0, obj_diff=5.0),
+        }, 5.0, reported_status="time_limit")
+        self.assertEqual(v_noobj["tier"], "fail")
+
     def test_non_ok_tiers_follow_dispute_3(self):
         for st in ("missing_primal", "missing_file", "sol_error"):
             v_miss = check_solutions.classify_eval({"status": st, "reason": "bad"}, 5.0, sol_export_error="oops")
@@ -230,6 +286,23 @@ class BenchAndMetricsIntegrationTest(unittest.TestCase):
                         "no_incumbent", "unsupported", "check_error"):
             rec["primal_check"] = {"tier": ok_tier}
             self.assertEqual(bench.classify(rec, ref), "limit", ok_tier)
+
+        # Conservative epigraph slack stays limit if obj_eval >= max(db, solver bound),
+        # but becomes wrong if obj_eval contradicts either dual bound.
+        rec_cons = {
+            "status": "time_limit", "objective": 20.0, "bound": 9.5, "killed": False,
+            "primal_check": {
+                "tier": "zero_fp", "tier_vector": "polished", "objsense": "min",
+                "flags": {"obj_ok": True, "obj_conservative": True},
+                "polished": _eval(obj_eval=10.5, obj_diff=9.5),
+            },
+        }
+        self.assertEqual(bench.classify(rec_cons, ref), "limit")
+        rec_cons["primal_check"]["polished"] = _eval(obj_eval=9.2, obj_diff=10.8)  # beats solver bound 9.5
+        self.assertEqual(bench.classify(rec_cons, ref), "wrong")
+        rec_cons["bound"] = 8.0
+        rec_cons["primal_check"]["polished"] = _eval(obj_eval=8.5, obj_diff=11.5)  # beats ref dualbound 9.0
+        self.assertEqual(bench.classify(rec_cons, ref), "wrong")
 
     def test_known_wrong_does_not_exempt_candidate_only_primal_fail(self):
         base_row = {
