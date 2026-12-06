@@ -9,7 +9,8 @@ for `plots.py`, which draws the report's figures.
 | `decide.py RUN_DIR... --class G\|C\|B [--affected FILE] [--noise FILE] [--reference RUN_DIR] [--solver-deterministic] [--json]` | the numbers, flags, recommended outcome and next action |
 | `noise.py RUN_DIR...` | writes `report/noise/<solver>.json` from self-comparisons, with the fairness numbers of each |
 | `dispatch.py add\|once\|status` | the queue of benchmark runs |
-| `collect.py RUN_ID NAME` | copies a run's four core files to `report/data/<NAME>/<RUN_ID>/` |
+| `collect.py RUN_ID NAME [--solutions]` | copies a run's four core files to `report/data/<NAME>/<RUN_ID>/` (with `--solutions`, also archives points at tier `zero_fp` or `minlplib` that improve the reference or finish `optimal` with no reference value into `report/solutions/`) |
+| `check_solutions.py build\|check\|run` | compiles and runs `tools/nl_check.c` (linked against `ampl-asl`) to externally verify primal points against `.nl` models, pack `solutions.tar.gz`, and export MINLPLib-named `.sol` files |
 | `check_repo.py [--warn-only]` | checks file sizes, `report/data/` and build products |
 | `check_activation.py EXECUTABLE --out SCRATCH [--solver scip\|discopt] [--workers 1..4]` | checks one activation witness for every selected solver feature whose latest ledger decision is `on`, using main defaults |
 | `tables.py` | generates the report's tables, and through `plots.py` its figures, into `report/generated/` |

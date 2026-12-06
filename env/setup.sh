@@ -26,3 +26,4 @@ for env in scip-deps discopt-deps; do
 done
 
 python3 "$here/bench.py" fetch
+python3 "$here/tools/check_solutions.py" build --bin-dir "$home/bin" --scip-deps "$home/conda/scip-deps"

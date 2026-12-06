@@ -49,6 +49,8 @@ import traceback
 import zipfile
 from pathlib import Path
 
+from tools.check_solutions import (ALL_TIERS, LOOSE_TOL, PASS_TIERS, build_checker, check_run,
+                                   load_primal_checks, pack_run_solutions)
 from tools.metrics import (FINISHED, affected_sections, compare, correctness, fairness, fairness_controls, fairness_text,
                            fnum, gap, load_noise, load_text, run_options, shift_for, sgm, sgm_ratio, tol)
 
@@ -117,16 +119,20 @@ def fetch():
         if sha256(path) != digest:
             sys.exit(f"{path}: checksum differs from data/minlplib.sha256")
     nl = DATA / "nl"
-    if not nl.exists():
-        tmp = DATA / "nl.tmp"
-        shutil.rmtree(tmp, ignore_errors=True)
-        tmp.mkdir()
+    col = DATA / "col"
+    if not nl.exists() or not col.exists():
         with zipfile.ZipFile(DATA / "minlplib_nl.zip") as z:
-            for m in z.namelist():
-                if m.endswith(".nl"):
-                    (tmp / Path(m).name).write_bytes(z.read(m))
-        tmp.rename(nl)
-    print(f"{len(list(nl.glob('*.nl')))} instances in {nl}")
+            for ext, dest in ((".nl", nl), (".col", col)):
+                if dest.exists():
+                    continue
+                tmp = DATA / f"{dest.name}.tmp"
+                shutil.rmtree(tmp, ignore_errors=True)
+                tmp.mkdir()
+                for m in z.namelist():
+                    if m.endswith(ext):
+                        (tmp / Path(m).name).write_bytes(z.read(m))
+                tmp.rename(dest)
+    print(f"{len(list(nl.glob('*.nl')))} instances in {nl} ({len(list(col.glob('*.col')))} .col maps in {col})")
 
 
 def reference():
@@ -231,10 +237,12 @@ def clean_env(extra):
     return env
 
 
-def discopt_invocation(python, nl, time_limit, result, options):
+def discopt_invocation(python, nl, time_limit, result, options, sol=None):
     """The benchmark worker command, clean environment and wall-clock limit."""
     command = [str(python), str(ROOT / "solvers/discopt_worker.py"),
                str(nl), str(time_limit), str(result)]
+    if sol is not None:
+        command.append(str(sol))
     return command, clean_env(options), 1.5 * time_limit + 30
 
 
@@ -262,19 +270,35 @@ def solve(task, run):
     """Run one solve and return its record."""
     solver, tl = run["solver"], run["time_limit"]
     arm = run["arms"][task["arm"]]
+    save_solutions = bool(run.get("save_solutions", False))
     nl = DATA / "nl" / f"{task['name']}.nl"
     work = Path(run["dir"]) / "work" / f"{task['name']}.{task['arm']}"
     work.mkdir(parents=True, exist_ok=True)
+    sol_path = work / f"{task['name']}.sol"
+    sol_path.unlink(missing_ok=True)
     if solver == "discopt":
+        (work / "result.json").unlink(missing_ok=True)
         cmd, env, hard = discopt_invocation(f"{arm['build']}/venv/bin/python", nl, tl,
-                                           work / "result.json", arm["opts"])
+                                           work / "result.json", arm["opts"],
+                                           sol=sol_path if save_solutions else None)
     else:
         settings = work / "scip.set"
         params = {"limits/time": tl, "limits/memory": run["memory_mb"], "lp/threads": 1,
-                  "parallel/maxnthreads": 1, **arm["opts"]}
+                  "parallel/maxnthreads": 1}
+        if save_solutions:
+            params["display/statistics"] = "TRUE"
+        params.update(arm["opts"])
         settings.write_text("".join(f"{k} = {v}\n" for k, v in params.items()))
-        cmd = [f"{arm['build']}/build/bin/scip", "-s", str(settings), "-c", f"read {nl}",
-               "-c", "optimize", "-c", "display statistics", "-c", "quit"]
+        if save_solutions:
+            # SCIP's AMPL mode writes <stub>.sol next to the input .nl file; symlink inside
+            # `work` so paired arms cannot collide and keep .col files out of `work`.
+            sym = work / f"{task['name']}.nl"
+            sym.unlink(missing_ok=True)
+            sym.symlink_to(nl)
+            cmd = [f"{arm['build']}/build/bin/scip", str(sym), "-AMPL"]
+        else:
+            cmd = [f"{arm['build']}/build/bin/scip", "-s", str(settings), "-c", f"read {nl}",
+                   "-c", "optimize", "-c", "display statistics", "-c", "quit"]
         env = clean_env({"LD_LIBRARY_PATH": f"{run['scip_deps']}/lib"})
         hard = 1.5 * tl + 30
     t0 = time.monotonic()
@@ -406,6 +430,8 @@ def parse_scip(text):
     pdi = fnum(integral[0]) if integral else None
     rec["pdi"] = None if pdi is None else pdi / 100
     rec["plugins"] = scip_plugins(text)
+    if "best solution is not feasible in original problem" in text:
+        rec["orig_sol_infeasible"] = True
     if status is None:
         # A row's columns come from the header line before it; rows with another
         # number of cells (other output) are skipped. The text after the last
@@ -434,6 +460,7 @@ def resume_fields(run):
     """The settings of a run that decide whether its results can be continued."""
     arms = run.get("arms") or {}
     return {**{key: run.get(key) for key in RESUME_FIELDS},
+            "save_solutions": bool(run.get("save_solutions", False)),
             **{f"{arm} commit": (arms.get(arm) or {}).get("sha") for arm in ("base", "cand")},
             **{f"{arm} options": (arms.get(arm) or {}).get("opts") for arm in ("base", "cand")}}
 
@@ -491,6 +518,7 @@ def run_bench(a):
         "solver": a.solver, "set": a.set, "instances": names, "time_limit": a.time_limit,
         "memory_mb": a.memory_mb if a.solver == "scip" else None,  # only SCIP has a memory limit
         "workers": a.workers, "dir": str(out), "shift": shift_for(a.time_limit),
+        "save_solutions": not getattr(a, "no_save_solutions", False),
         "feature": a.feature, "affected": {"name": a.affected, "instances": affected} if a.affected else None,
         "arms": {arm: {"ref": ref, "sha": shas[arm], "opts": opts[arm]}
                  for arm, ref in (("base", a.base), ("cand", a.cand))},
@@ -532,6 +560,24 @@ def run_bench(a):
         if (t["name"], t["arm"]) not in done:
             todo.put(t)
     total, lock, counter = todo.qsize(), threading.Lock(), [0]
+    if total > 0:
+        # Remove stale check verdicts before solving resumed tasks so a failed or skipped
+        # post-run check cannot combine old primal_check.jsonl rows with new results.jsonl rows.
+        (out / "primal_check.jsonl").unlink(missing_ok=True)
+
+    # Preflight the external checker binary before starting timed solves so compiler errors
+    # surface early and never compete with worker threads, without aborting the run.
+    checker_bin = None
+    want_check = bool(run.get("save_solutions") and not getattr(a, "no_check_solutions", False))
+    if want_check:
+        try:
+            checker_bin = build_checker(scip_deps=run["scip_deps"], bin_dir=HOME / "bin")
+            run.pop("primal_check_error", None)
+        except Exception as exc:
+            run["primal_check_error"] = repr(exc)
+            print(f"warning: building primal checker failed ({exc}); continuing run without blocking",
+                  file=sys.stderr, flush=True)
+            (out / "run.json").write_text(json.dumps(run, indent=1))
 
     def worker():
         while True:
@@ -567,6 +613,29 @@ def run_bench(a):
     if total and samples:
         run["load"] = load_summary(samples)
     (out / "run.json").write_text(json.dumps(run, indent=1))
+    # Pack saved .sol files whenever solution capture is on, independent of primal checking.
+    if run.get("save_solutions"):
+        try:
+            pack_run_solutions(out)
+            run.pop("pack_solutions_error", None)
+        except Exception as exc:
+            run["pack_solutions_error"] = repr(exc)
+            print(f"warning: packing solutions.tar.gz failed: {exc}", file=sys.stderr, flush=True)
+    # External primal check runs strictly after all timed solves finish, so it never competes with workers.
+    # A checker failure is recorded in run.json and must never prevent report() from running.
+    if want_check:
+        try:
+            run["primal_check"] = check_run(
+                out, data_dir=DATA, workers=a.workers,
+                checker=checker_bin, bin_dir=HOME / "bin",
+                scip_deps=run["scip_deps"], pack_solutions=False,
+            )
+            run.pop("primal_check_error", None)
+        except Exception as exc:
+            run["primal_check_error"] = repr(exc)
+            print(f"warning: external primal check failed: {exc}", file=sys.stderr, flush=True)
+    if run.get("save_solutions"):
+        (out / "run.json").write_text(json.dumps(run, indent=1))
     report(out)
 
 
@@ -589,6 +658,8 @@ def classify(rec, ref):
     """
     if rec.get("wrong_result") or any(f.get("below_bound_incumbents", 0) > 0
                                       for f in (rec.get("features") or {}).values()):
+        return "wrong"
+    if (rec.get("primal_check") or {}).get("tier") == "fail":
         return "wrong"
     st = rec.get("status")
     killed = bool(rec.get("killed"))
@@ -636,6 +707,19 @@ def feature_columns(rec, feature):
     return None, None, None
 
 
+def _ev_max(ev, keys):
+    if not ev:
+        return None
+    vals = [ev.get(k) for k in keys]
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in vals):
+        return None
+    return max(vals)
+
+
+def _md_cell(text):
+    return " ".join(str(text or "").splitlines()).replace("|", "\\|")
+
+
 def report(out):
     out = Path(out)
     run = json.loads((out / "run.json").read_text())
@@ -644,7 +728,11 @@ def report(out):
     shift = shift_for(tl)
     feature = run.get("feature")
     recs = {}
+    primal_checks = load_primal_checks(out)
     for r in read_results(out / "results.jsonl"):
+        pc = primal_checks.get((r["name"], r["arm"]))
+        if pc is not None:
+            r["primal_check"] = pc
         r["class"] = classify(r, ref.get(r["name"], {}))
         recs[(r["name"], r["arm"])] = r
     # Every requested instance needs both arms. The others stay in the record, marked as
@@ -674,6 +762,19 @@ def report(out):
                            for k in ("user_time", "system_time")},
                         f"{arm}_minor_faults": r.get("minor_faults"), f"{arm}_feat_applicable": applicable,
                         f"{arm}_feat_acted": did_act, f"{arm}_feat_seconds": seconds})
+            if primal_checks:
+                pc = r.get("primal_check") or {}
+                raw_ev = pc.get("raw") or {}
+                raw_abs = _ev_max(raw_ev, ("max_cons_abs", "max_bound_abs", "max_int_viol", "max_sos_viol"))
+                raw_scaled = _ev_max(raw_ev, ("max_cons_jac", "max_bound_rel", "max_sos_viol"))
+                row.update({
+                    f"{arm}_primal_tier": pc.get("tier"),
+                    f"{arm}_primal_vector": pc.get("tier_vector"),
+                    f"{arm}_primal_max_viol_abs": raw_abs,
+                    f"{arm}_primal_max_viol_scaled": raw_scaled,
+                    f"{arm}_primal_max_int_viol": raw_ev.get("max_int_viol"),
+                    f"{arm}_primal_obj_diff": raw_ev.get("obj_diff"),
+                })
         rows.append(row)
     paired_rows = [r for r in rows if r["instance"] not in unpaired]
     problems = correctness(rows)
@@ -700,7 +801,13 @@ def report(out):
         L.append("| Instance | Base | Candidate | Reference primal / dual |\n|---|---|---|---|")
         for n in wrong:
             r = ref.get(n, {})
-            fmt = lambda x: f"{x['class']}: {x['status']}, obj {x['objective']}, bound {x['bound']}" if x else "missing"
+            def fmt(x):
+                if not x:
+                    return "missing"
+                s = f"{x['class']}: {x['status']}, obj {x['objective']}, bound {x['bound']}"
+                if (x.get("primal_check") or {}).get("tier") == "fail":
+                    s += f" (primal fail: {_md_cell(x['primal_check'].get('reason') or 'violated')})"
+                return s
             L.append(f"| {n} | {fmt(recs.get((n, 'base')))} | {fmt(recs.get((n, 'cand')))} "
                      f"| {r.get('primalbound')} / {r.get('dualbound')} |")
     else:
@@ -719,6 +826,99 @@ def report(out):
     if feature_matched is False:
         L.append(f"\n**No solve matched the feature name `{feature}`**, so its gate and activity are unmeasured. "
                  "Give the SCIP plugin's name or the name in the marker lines.")
+    primal_summary = None
+    if run.get("primal_check_error"):
+        L.append(f"\n**External primal check error:** `{_md_cell(run['primal_check_error'])}`")
+    if primal_checks:
+        pcount = lambda R, t: sum(1 for n in names if (R[n].get("primal_check") or {}).get("tier") == t)
+        primal_summary = {t: [pcount(B, t), pcount(C, t)] for t in ALL_TIERS}
+        L.append("\n### Primal solution check\n")
+        L.append("| Tier | Base | Candidate |\n|---|---:|---:|")
+        for t in ALL_TIERS:
+            if primal_summary[t] != [0, 0] or t in ("zero_fp", "minlplib", "solver", "marginal", "fail", "check_error"):
+                L.append(f"| {t} | {primal_summary[t][0]} | {primal_summary[t][1]} |")
+        fmt_e = lambda v: "–" if v is None or not math.isfinite(v) else f"{v:.2e}"
+        flagged = [
+            (n, arm_name, recs[(n, arm_name)]["primal_check"])
+            for n in requested for arm_name in ("base", "cand")
+            if (n, arm_name) in recs
+            and (recs[(n, arm_name)].get("primal_check") or {}).get("tier")
+            in ("fail", "check_error", "marginal", "unsupported", "missing")
+        ]
+        if flagged:
+            L.append("\nFlagged primal checks (`fail`, `check_error`, `marginal`, `unsupported`, `missing`):\n")
+            L.append("| Instance | Arm | Tier | Max unscaled | Max scaled | Max int | Obj diff | Reason |")
+            L.append("|---|---|---|---:|---:|---:|---:|---|")
+            for n, arm_name, pc in flagged[:40]:
+                raw_ev = pc.get("raw") or {}
+                raw_abs = _ev_max(raw_ev, ("max_cons_abs", "max_bound_abs", "max_int_viol", "max_sos_viol"))
+                raw_sc = _ev_max(raw_ev, ("max_cons_jac", "max_bound_rel", "max_sos_viol"))
+                L.append(f"| {n} | {arm_name} | {pc.get('tier')} | {fmt_e(raw_abs)} | {fmt_e(raw_sc)} "
+                         f"| {fmt_e(raw_ev.get('max_int_viol'))} | {fmt_e(raw_ev.get('obj_diff'))} "
+                         f"| {_md_cell(pc.get('reason'))} |")
+            if len(flagged) > 40:
+                L.append(f"\nShowing 40 of {len(flagged)} flagged primal checks; see `primal_check.jsonl`.")
+        raw_rescued = [
+            (n, arm_name, recs[(n, arm_name)]["primal_check"])
+            for n in requested for arm_name in ("base", "cand")
+            if (n, arm_name) in recs
+            and (recs[(n, arm_name)].get("primal_check") or {}).get("raw_tier") == "fail"
+            and (recs[(n, arm_name)].get("primal_check") or {}).get("tier") not in (None, "fail")
+        ]
+        if raw_rescued:
+            L.append("\nRaw point failed check (`raw_tier: fail`) but passed after admissible polishing:\n")
+            L.append("| Instance | Arm | Tier | Raw eval errors | Raw max unscaled | Raw max scaled |")
+            L.append("|---|---|---|---:|---:|---:|")
+            for n, arm_name, pc in raw_rescued[:40]:
+                raw_ev = pc.get("raw") or {}
+                raw_abs = _ev_max(raw_ev, ("max_cons_abs", "max_bound_abs", "max_int_viol", "max_sos_viol"))
+                raw_sc = _ev_max(raw_ev, ("max_cons_jac", "max_bound_rel", "max_sos_viol"))
+                L.append(f"| {n} | {arm_name} | {pc.get('tier')} | {raw_ev.get('eval_errors', 0)} "
+                         f"| {fmt_e(raw_abs)} | {fmt_e(raw_sc)} |")
+            if len(raw_rescued) > 40:
+                L.append(f"\nShowing 40 of {len(raw_rescued)} polished-rescue checks; see `primal_check.jsonl`.")
+        term_only = []
+        for n in requested:
+            for arm_name in ("base", "cand"):
+                if (n, arm_name) not in recs:
+                    continue
+                pc = recs[(n, arm_name)].get("primal_check") or {}
+                if pc.get("tier") not in PASS_TIERS:
+                    continue
+                chosen_ev = (pc.get("polished") if pc.get("tier_vector") == "polished" else pc.get("raw")) or {}
+                rel = chosen_ev.get("max_cons_rel")
+                if (pc.get("flags") or {}).get("term_scale_only") or (
+                        isinstance(rel, (int, float)) and math.isfinite(rel) and rel > LOOSE_TOL):
+                    term_only.append((n, arm_name, pc, chosen_ev))
+        if term_only:
+            L.append("\nPassing points that pass on the term scale only (`max_cons_rel > 1e-4`):\n")
+            L.append("| Instance | Arm | Tier | Vector | Max RHS-scaled | Max term-scaled |")
+            L.append("|---|---|---|---|---:|---:|")
+            for n, arm_name, pc, ev in term_only[:40]:
+                L.append(f"| {n} | {arm_name} | {pc.get('tier')} | {pc.get('tier_vector') or 'raw'} "
+                         f"| {fmt_e(ev.get('max_cons_rel'))} | {fmt_e(ev.get('max_cons_jac'))} |")
+            if len(term_only) > 40:
+                L.append(f"\nShowing 40 of {len(term_only)} term-scale-only checks; see `primal_check.jsonl`.")
+        notable_dir = out / "notable_solutions"
+        exported_sols = []
+        if notable_dir.is_dir():
+            for meta_path in sorted(notable_dir.glob("*.meta.json")):
+                try:
+                    meta = json.loads(meta_path.read_text())
+                except (OSError, json.JSONDecodeError):
+                    continue
+                sol_file = meta.get("minlplib_sol") or meta.get("ampl_sol")
+                if sol_file and (notable_dir / sol_file).is_file():
+                    exported_sols.append(sol_file)
+        if exported_sols:
+            L.append(f"\nExported {len(exported_sols)} notable solution file(s) in `notable_solutions/`: "
+                     + ", ".join(exported_sols[:20])
+                     + (" ..." if len(exported_sols) > 20 else ""))
+    orig_infeas = [(n, arm_name) for n in names for arm_name in ("base", "cand")
+                   if recs[(n, arm_name)].get("orig_sol_infeasible")]
+    if orig_infeas:
+        L.append("\nSCIP original-model infeasibility warning (`best solution is not feasible in original problem`): "
+                 + ", ".join(f"{n} ({a})" for n, a in orig_infeas))
     L.append("\n### Outcomes\n")
     L.append("| Class | Base | Candidate |\n|---|---:|---:|")
     for c in classes:
@@ -818,6 +1018,9 @@ def report(out):
     # Every instance, as a CSV file and as a collapsed table in the report.
     columns = ("class", "status", "time", "objective", "bound", "gap", "nodes", "lp_iterations", "root_bound", "pdi",
                "feat_applicable", "feat_acted", "feat_seconds", "user_time", "system_time", "minor_faults")
+    if primal_checks:
+        columns += ("primal_tier", "primal_vector", "primal_max_viol_abs", "primal_max_viol_scaled",
+                    "primal_max_int_viol", "primal_obj_diff")
     cols = ["instance", "objsense", "ref_primal", "ref_dual"] + [f"{arm}_{k}" for arm in ("base", "cand") for k in columns]
     with open(out / "instances.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols)
@@ -837,6 +1040,8 @@ def report(out):
                "classes": {c: [count(B, c), count(C, c)] for c in classes},
                "killed": [killed(B), killed(C)],
                "sgm": [sb, sc], "limits": limits}
+    if primal_summary is not None:
+        summary["primal_check"] = primal_summary
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     print(text)
 
@@ -864,8 +1069,16 @@ def main():
                                      "which can differ from the feature's own name")
     r.add_argument("--affected", help="name of a list in sets/affected/")
     r.add_argument("--out")
+    r.add_argument("--no-save-solutions", action="store_true",
+                   help="skip exporting solver primal vectors (legacy solve command)")
+    r.add_argument("--no-check-solutions", action="store_true",
+                   help="save solutions without running the post-run external ASL checker")
     p = sub.add_parser("report")
     p.add_argument("dir")
+    c = sub.add_parser("check", help="run external ASL primal checks on an existing run directory and rebuild report")
+    c.add_argument("dir")
+    c.add_argument("--workers", type=int, default=4)
+    c.add_argument("--no-pack", action="store_true")
     a = ap.parse_args()
     if a.cmd == "fetch":
         fetch()
@@ -873,6 +1086,21 @@ def main():
         print(build(a.solver, resolve(a.solver, a.ref)))
     elif a.cmd == "run":
         run_bench(a)
+    elif a.cmd == "check":
+        out = Path(a.dir)
+        run = json.loads((out / "run.json").read_text())
+        local_deps = HOME / "conda/scip-deps"
+        scip_deps = local_deps if (local_deps / "include/asl/asl.h").is_file() else (run.get("scip_deps") or local_deps)
+        try:
+            run["primal_check"] = check_run(out, data_dir=DATA, workers=a.workers,
+                                            bin_dir=HOME / "bin",
+                                            scip_deps=scip_deps,
+                                            pack_solutions=not a.no_pack)
+        except RuntimeError as exc:
+            sys.exit(str(exc))
+        run.pop("primal_check_error", None)
+        (out / "run.json").write_text(json.dumps(run, indent=1))
+        report(out)
     else:
         report(a.dir)
 
