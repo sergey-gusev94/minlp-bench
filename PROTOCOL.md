@@ -382,7 +382,11 @@ A, an instance is judged at the longest limit it ran.
    at the benchmark tolerance of 1e-6 term-scaled row/bound/SOS and 1e-5 integrality, equal to
    the scale of Discopt's verifier and looser than SCIP's default test on rows with
    cancellation; `marginal` up to 1e-4, or 1e-4 + 1e-6 on bounds; and `fail` above the
-   marginal bar or on domain errors or objective mismatch). A `fail` tier marks the solve
+   marginal bar or on domain errors or objective mismatch). Optimal solves require two-sided
+   objective agreement within `tol()`; unfinished solves fail optimistic claims (`obj_eval`
+   worse than reported) and accept conservative epigraph slack (`obj_eval` strictly better
+   than reported, as with SCIP's nonlinear-objective epigraph inequality), flagging it in the
+   report and still rejecting any evaluated objective that contradicts the dual bound. A `fail` tier marks the solve
    `wrong`, including on unfinished solves that hold an incumbent; `marginal`, `missing`,
    `unsupported` and `check_error` checks, as well as raw failures rescued by admissible
    polishing and passing points with `max_cons_rel > 1e-4`, are reported for inspection

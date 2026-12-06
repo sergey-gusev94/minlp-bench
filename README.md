@@ -290,7 +290,11 @@ unscaled violation at most 1e-8), `solver` (the benchmark tolerance: term-scaled
 relative bound and SOS violation at most 1e-6 and integrality at most 1e-5, matching
 Discopt's verifier scale and looser than SCIP's default test on rows with cancellation),
 `marginal` (up to 1e-4, with 1e-4 + 1e-6 bound allowance), and `fail` (above the marginal
-bar, domain error, or objective mismatch beyond `tol()`). Missing or malformed `.sol` files
+bar, domain error, or objective mismatch beyond `tol()`). Optimal solves require two-sided
+objective agreement; unfinished solves still fail optimistic claims (`obj_eval` worse than
+reported) while accepting conservative epigraph slack (`obj_eval` strictly better than
+reported, as with SCIP's nonlinear-objective epigraph inequality), flagging it in `report.md`
+and still marking the solve **wrong** if `obj_eval` contradicts the dual bound. Missing or malformed `.sol` files
 (`missing`), solves without an objective (`no_incumbent`), unsupported `.nl` constructs
 (`unsupported`) and checker errors or resource limits (`check_error`) are reported separately
 without promoting the solve to **wrong**. A `fail` tier promotes the solve to **wrong**

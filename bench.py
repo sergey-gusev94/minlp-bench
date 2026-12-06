@@ -680,6 +680,16 @@ def classify(rec, ref):
         return "wrong"
     if db is not None and obj is not None and sgn * obj < sgn * db - tol(db):
         return "wrong"
+    pc = rec.get("primal_check") or {}
+    if pc.get("tier") in PASS_TIERS and (pc.get("flags") or {}).get("obj_conservative"):
+        chosen_ev = (pc.get("polished") if pc.get("tier_vector") == "polished" else pc.get("raw")) or {}
+        eval_obj = fnum(chosen_ev.get("obj_eval"))
+        if eval_obj is not None:
+            pc_sgn = -1.0 if (ref.get("objsense") or pc.get("objsense")) == "max" else 1.0
+            if db is not None and sgn * eval_obj < sgn * db - tol(db):
+                return "wrong"
+            if bnd is not None and pc_sgn * eval_obj < pc_sgn * bnd - tol(bnd):
+                return "wrong"
     if st == "optimal":
         if pb is None:
             return "limit" if killed else "unverified"
@@ -899,6 +909,22 @@ def report(out):
                          f"| {fmt_e(ev.get('max_cons_rel'))} | {fmt_e(ev.get('max_cons_jac'))} |")
             if len(term_only) > 40:
                 L.append(f"\nShowing 40 of {len(term_only)} term-scale-only checks; see `primal_check.jsonl`.")
+        obj_cons = [
+            (n, arm_name, recs[(n, arm_name)]["primal_check"])
+            for n in requested for arm_name in ("base", "cand")
+            if (n, arm_name) in recs
+            and ((recs[(n, arm_name)].get("primal_check") or {}).get("flags") or {}).get("obj_conservative")
+        ]
+        if obj_cons:
+            L.append("\nUnfinished solves with conservative reported objective (`obj_eval` strictly better than reported primal bound):\n")
+            L.append("| Instance | Arm | Status | Tier | Reported obj | Evaluated obj |")
+            L.append("|---|---|---|---|---:|---:|")
+            for n, arm_name, pc in obj_cons[:40]:
+                ev = (pc.get("polished") if pc.get("tier_vector") == "polished" else pc.get("raw")) or {}
+                L.append(f"| {n} | {arm_name} | {pc.get('reported_status') or ''} | {pc.get('tier')} "
+                         f"| {pc.get('reported_objective')} | {ev.get('obj_eval')} |")
+            if len(obj_cons) > 40:
+                L.append(f"\nShowing 40 of {len(obj_cons)} conservative-objective checks; see `primal_check.jsonl`.")
         notable_dir = out / "notable_solutions"
         exported_sols = []
         if notable_dir.is_dir():
