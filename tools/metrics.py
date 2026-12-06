@@ -739,8 +739,12 @@ def recommend(runs, affected, feature_class, noise=None, deterministic=False, re
     def arms_agree(r):
         return all(compare(value(r, "base", key), value(r, "cand", key)) == 0 for key in ("objective", "bound"))
 
+    def primal_fail_exempt(r):
+        return r.get("cand_primal_tier") != "fail" or r.get("base_primal_tier") == "fail"
+
     unexplained = {r["instance"] for rows, tl in runs for r in rows if "wrong" in (r.get("base_class"), r.get("cand_class"))
-                   and not (wrong_in_both(r) and arms_agree(r) and r["instance"] in noise_at(noise, tl)["known_wrong"])}
+                   and not (wrong_in_both(r) and arms_agree(r) and primal_fail_exempt(r)
+                            and r["instance"] in noise_at(noise, tl)["known_wrong"])}
     problems["wrong_known"] = sorted(set(problems["wrong_either"]) - unexplained)
     problems["wrong_unexplained"] = sorted(unexplained)
 

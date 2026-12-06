@@ -161,15 +161,27 @@ instance. With an `affected` list, the report has an "Affected set A" and an "Ou
 section. The run's artifact holds the full data:
 
 - `instances.csv`: one row per requested instance with both arms' class, status, time,
-  objective, bound, final gap, nodes, LP iterations, root bound, primal-dual integral
-  and the activity of the run's feature;
+  objective, bound, final gap, nodes, LP iterations, root bound, primal-dual integral,
+  the activity of the run's feature, and (when primal checking ran) each arm's primal check
+  tier, winning vector (`raw` or `polished`), raw maximum unscaled/scaled/integrality
+  violations and objective difference;
 - `results.jsonl`: every solve record, the raw data. A plugin's last
   `[<name>] refused: <reason>` line is kept under `refusals`, for diagnosis only;
+- `primal_check.jsonl`: per-solve external primal feasibility check results (raw and
+  MINLPLib-polished residuals, `raw_tier`, `polished_tier`, `tier_vector` and graduated flags);
+- `notable_solutions/`: MINLPLib-named `.sol` + `.meta.json` files exported (via `.col`
+  column maps, using the exact vector that earned the tier) for passing solves that improve
+  on MINLPLib's `primalbound`, finish `optimal` with no reference `primalbound`, or are
+  `fail` or `marginal`;
 - `report.md`, `summary.json`;
 - `run.json`: settings, commits, the requested instances, the affected list and the
   package files of the resolved conda environment (`deps`).
 
-Copy the data with `tools/collect.py <run-id> <solver>-<feature>`; artifacts expire. The
+Full compressed primal vectors for every solve in a run are stored as `solutions.tar.gz`
+on the server and uploaded as a separate `solutions-<run-id>` artifact. Copy the core files
+with `tools/collect.py <run-id> <solver>-<feature>` (add `--solutions` to copy points at
+tier `zero_fp` or `minlplib` that improve the reference or finish `optimal` with no
+reference value permanently into `report/solutions/`); artifacts expire. The
 server also keeps every solver's full output under
 `~/minlp-bench-data/runs/<run>/work/<instance>.<base|cand>/`.
 
@@ -257,9 +269,37 @@ finishes, so only SCIP solves run with a `bench.py` that reads them have them. d
 its result only at the end, so a killed discopt solve has no objective or
 bound.
 
-The check uses only objective values and bounds; it does not test the
-returned solution against the model. A claimed optimum better than the known
-value but within the known bound counts as solved. Known limits of the
+On runs with solution capture enabled (the default in `bench.py run`; pass
+`--no-save-solutions` for the legacy no-export path), both solvers write their final primal
+vector in `.nl` column order at 17 significant digits (`SCIP` via `-AMPL` mode; `discopt`
+via `solvers/discopt_worker.py` after `result.json` is written). Because measured run time
+is process wall-clock time, it includes writing the `.sol` file, and enabling solution
+capture is a harness change that requires a new 60 s self-comparison for both solvers before
+decision runs. Strictly after all timed solves finish, `tools/check_solutions.py` runs a
+standalone C evaluator (`tools/nl_check.c`) linked against classic AMPL Solver Library
+(`ampl-asl=1.0.0`, listed in `env/scip-deps.yml` and shared with neither solver's parser) on
+the exact `.nl` files. Each point is evaluated both raw and after MINLPLib-style polishing
+(discrete variables rounded and variables clamped to finite bounds). Constraint residuals are
+measured unscaled, relative to `max(1, |rhs|)`, and on the term scale
+`max(1, |rhs|, max_j |g_j x_j|)`. Polishing is admissible when the raw point has finite bound
+violation at most 1e-6 relative, integrality at most 1e-5 and SOS violation at most 1e-6. One
+tier ladder is applied to the raw vector and, when admissible, to the polished vector, taking
+the better tier (preferring polished on a tie unless polishing passes only on the term scale):
+`zero_fp` (binary64 zero unscaled violation), `minlplib` (the benchmark's MINLPLib bar:
+unscaled violation at most 1e-8), `solver` (the benchmark tolerance: term-scaled row,
+relative bound and SOS violation at most 1e-6 and integrality at most 1e-5, matching
+Discopt's verifier scale and looser than SCIP's default test on rows with cancellation),
+`marginal` (up to 1e-4, with 1e-4 + 1e-6 bound allowance), and `fail` (above the marginal
+bar, domain error, or objective mismatch beyond `tol()`). Missing or malformed `.sol` files
+(`missing`), solves without an objective (`no_incumbent`), unsupported `.nl` constructs
+(`unsupported`) and checker errors or resource limits (`check_error`) are reported separately
+without promoting the solve to **wrong**. A `fail` tier promotes the solve to **wrong**
+(including on unfinished solves with an incumbent); raw hard failures rescued by admissible
+polishing and passing points with `max_cons_rel > 1e-4` ("passes on the term scale only") are
+flagged in `report.md`. Earlier archived runs predating solution capture checked objective
+values and bounds only and are reported unchanged.
+
+A claimed optimum better than the known value but within the known bound counts as solved. Known limits of the
 MINLPLib reference data (from the September 2026 bound audit in
 `minlp-notes/research-20260929`):
 

@@ -366,10 +366,27 @@ limit and never mixed. `full` at 60 s supplies correctness and outside-A evidenc
 A, an instance is judged at the longest limit it ran.
 
 1. **Correctness.** Every wrong result in either arm is investigated, except one in both arms
-   on a `known_wrong` instance where the arms agree within tolerance on objective and bound,
+   on a `known_wrong` instance where the arms agree within tolerance on objective and bound
+   (and any candidate primal `fail` is also a base primal `fail`),
    which belongs to the baseline and is only noted; an unresolved flag blocks merging. Wrong results attributed to the MINLPLib reference (see
    [README.md](README.md#how-results-are-judged)) do not block. Both arms finishing with
    objectives that differ beyond tolerance counts as a wrong result until investigated.
+   When a run captures primal solutions, an external post-run check (`tools/nl_check.c` via
+   `tools/check_solutions.py`, linked against AMPL's Solver Library `ampl-asl`) evaluates
+   each returned point against the exact `.nl` file after all timed solves finish. Constraint
+   residuals use the term scale `max(1, |rhs|, max_j |g_j x_j|)` (with unscaled and
+   `max(1, |rhs|)` residuals also recorded). One tier ladder is applied to the raw vector and,
+   when the raw point is within solver bound (1e-6 relative), integrality (1e-5) and SOS
+   (1e-6) tolerances, also to the MINLPLib-polished vector, taking the better tier (`zero_fp`
+   at exact binary64 zero unscaled; `minlplib` at the benchmark's 1e-8 unscaled bar; `solver`
+   at the benchmark tolerance of 1e-6 term-scaled row/bound/SOS and 1e-5 integrality, equal to
+   the scale of Discopt's verifier and looser than SCIP's default test on rows with
+   cancellation; `marginal` up to 1e-4, or 1e-4 + 1e-6 on bounds; and `fail` above the
+   marginal bar or on domain errors or objective mismatch). A `fail` tier marks the solve
+   `wrong`, including on unfinished solves that hold an incumbent; `marginal`, `missing`,
+   `unsupported` and `check_error` checks, as well as raw failures rescued by admissible
+   polishing and passing points with `max_cons_rel > 1e-4`, are reported for inspection
+   without blocking automatically.
    Errors are counted.
 2. **Clear gains and clear losses on A.** One rule at every time limit. A **clear gain**: the
    candidate finishes at least 2× faster than the base, (candidate time + 1 s) / (base time +
@@ -949,9 +966,9 @@ typed. Prose has no hashes, receipts or process narrative.
 For each decision or baseline run, `tools/collect.py <run-id> <solver>-<name>` copies
 `summary.json`, `instances.csv`, `run.json` and `report.md` into
 `report/data/<solver>-<name>/<run-id>/`. Nothing else goes under `report/data/`;
-`tools/check_repo.py`, run locally before every PR, checks this and a 5 MB limit per file. `results.jsonl` stays in
-the artifact and on the server. Solver output stays on the server under
-`~/minlp-bench-data/runs/<run-id>-<solver>-<set>/work/`.
+`tools/check_repo.py`, run locally before every PR, checks this and a 5 MB limit per file. `results.jsonl` and `primal_check.jsonl` stay in
+the `bench-<run-id>` artifact and on the server. Solver output and full solution archives (`solutions.tar.gz`) stay on the server under
+`~/minlp-bench-data/runs/<run-id>-<solver>-<set>/`, and `solutions.tar.gz` is uploaded as a separate `solutions-<run-id>` artifact (milestone runs may be archived on a GitHub Release so they do not expire). Points at tier `zero_fp` or `minlplib` that improve the reference (or finish `optimal` with no reference `primalbound`) exported to `notable_solutions/` can be copied permanently into `report/solutions/` with `tools/collect.py <run-id> <solver>-<name> --solutions`.
 
 ### Ledger
 

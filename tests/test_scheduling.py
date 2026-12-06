@@ -171,6 +171,9 @@ class SideBySideRunTest(unittest.TestCase):
             "build": mock.Mock(return_value=Path("/build")),
             "git": mock.Mock(return_value="harness-commit"),
             "solve": mock.Mock(side_effect=lambda task, run: {**task, "wall": 0.0, "status": "optimal"}),
+            "build_checker": mock.Mock(return_value=self.home / "bin/nl_check-test"),
+            "pack_run_solutions": mock.Mock(return_value=0),
+            "check_run": mock.Mock(return_value={"checked": 4, "counts": {}, "exported_notable": 0}),
             "report": mock.Mock(),
         }
         patch = mock.patch.multiple(bench, **replacements)
@@ -178,10 +181,11 @@ class SideBySideRunTest(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def run_harness(self, out, workers=2, time_limit=60, solver="scip", affected=None, feature=None, set_name="test",
-                    memory_mb=16000, cand_opt=()):
+                    memory_mb=16000, cand_opt=(), no_save_solutions=False, no_check_solutions=False):
         args = argparse.Namespace(solver=solver, set=set_name, base="baseline", cand="candidate",
                                   time_limit=time_limit, memory_mb=memory_mb, workers=workers, base_opt=[],
-                                  cand_opt=list(cand_opt), out=str(out), feature=feature, affected=affected)
+                                  cand_opt=list(cand_opt), out=str(out), feature=feature, affected=affected,
+                                  no_save_solutions=no_save_solutions, no_check_solutions=no_check_solutions)
         with redirect_stdout(StringIO()):
             bench.run_bench(args)
         records = [json.loads(line) for line in (Path(out) / "results.jsonl").read_text().splitlines()]
@@ -238,7 +242,7 @@ class SideBySideRunTest(unittest.TestCase):
         self.run_harness(out)
         before = (out / "run.json").read_text()
         lists = dict(time_limit=600), dict(workers=1), dict(memory_mb=8000), dict(solver="discopt"), dict(feature="gate"), \
-            dict(affected="scip-x"), dict(cand_opt=["k=v"]), dict(set_name="affected/scip-x")
+            dict(affected="scip-x"), dict(cand_opt=["k=v"]), dict(set_name="affected/scip-x"), dict(no_save_solutions=True)
         for changed in lists:
             with self.subTest(changed=changed), self.assertRaisesRegex(SystemExit, "differ from the existing run"):
                 self.run_harness(out, **changed)

@@ -16,6 +16,7 @@ and on an undefined citation or reference.
   `references-common.bib` (references cited by the chapters in `chapters/`), the topic files below and the
   entries of unmeasured theory.
 - **Run data:** `data/<solver>-<feature>/<run-id>/` holds the four core files of each run, and nothing else.
+- **Solutions:** `solutions/` holds curated `zero_fp` or `minlplib` MINLPLib-named `.sol` + `.meta.json` witness files copied by `tools/collect.py --solutions`.
 
 Chapters are rewritten to their final state and never appended to. History goes in the ledger and the
 generated history tables, not in prose.
