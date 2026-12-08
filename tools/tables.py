@@ -942,6 +942,9 @@ def report_counts(parts, metas, outcomes, decisions, runs, ledger, report_dir):
 
 FINAL_CLASSES = (("solved", "Solved"), ("unverified", "Unverified"), ("limit", "At the limit"), ("wrong", "Wrong"),
                  ("error", "Error"))
+PRIMAL_TIERS = (("zero_fp", "zero\\_fp"), ("minlplib", "minlplib"), ("solver", "solver"),
+                ("marginal", "marginal"), ("fail", "fail"), ("missing", "missing"),
+                ("no_incumbent", "no incumbent"))
 
 
 def final_runs(runs):
@@ -967,8 +970,10 @@ def final_comparison(report_dir, runs, affected):
     sgm-both (ratios of main to the baseline, to three decimals), both (instances that both arms finish),
     limit-both, limit-reference (those of them with a reference feasible value), incumbent-better,
     incumbent-worse, bound-better and bound-worse (main against the baseline on those), and dual-gap:base and
-    dual-gap:main (mean dual gaps to the reference, to three decimals), and the counts of plots.figure_counts and
-    plots.group_counts, the latter with the solver's affected set from `affected`, {solver: instance names}."""
+    dual-gap:main (mean dual gaps to the reference, to three decimals), plus primal:<tier>:{base,main} and
+    primal:passed:{base,main} when summary.json records external primal-check counts, and the counts of
+    plots.figure_counts and plots.group_counts, the latter with the solver's affected set from `affected`,
+    {solver: instance names}."""
     counts, solvers = {}, []
     for solver, run_id, run, rows in final_runs(runs):
         summary = json.loads((Path(report_dir) / "data" / f"{solver}-final" / str(run_id) / "summary.json").read_text())
@@ -977,6 +982,7 @@ def final_comparison(report_dir, runs, affected):
         time = lambda r, arm: value(r, arm, "time") if done(r, arm) else limit  # noqa: E731
         both = [r for r in rows if done(r, "base") and done(r, "cand")]
         classes, lim = summary["classes"], summary["limits"]
+        primal = summary.get("primal_check")
         arms = ("base", "main")
         c = {f"{name}:{arm}": classes[name][i] for name, _ in FINAL_CLASSES for i, arm in enumerate(arms)}
         c |= {f"finished:{arm}": classes["solved"][i] + classes["unverified"][i] for i, arm in enumerate(arms)}
@@ -991,14 +997,22 @@ def final_comparison(report_dir, runs, affected):
               "both": len(both), "limit-both": lim["instances"], "limit-reference": lim["with_reference"],
               "incumbent-better": lim["incumbent_change"]["better"], "incumbent-worse": lim["incumbent_change"]["worse"],
               "bound-better": lim["bound_change"]["better"], "bound-worse": lim["bound_change"]["worse"]}
+        if primal:
+            for tier in ("zero_fp", "minlplib", "solver", "marginal", "fail", "missing",
+                         "no_incumbent", "unsupported", "check_error"):
+                vals = primal.get(tier, [0, 0])
+                for i, arm in enumerate(arms):
+                    c[f"primal:{tier}:{arm}"] = vals[i]
+            for i, arm in enumerate(arms):
+                c[f"primal:passed:{arm}"] = sum(primal.get(t, [0, 0])[i] for t in ("zero_fp", "minlplib", "solver"))
         c |= plots.figure_counts(rows) | plots.group_counts(rows, affected[solver])
         counts |= {f"final:{solver}:{k}": v for k, v in c.items()}
-        solvers.append((solver, c, lim))
+        solvers.append((solver, c, lim, primal))
     if not solvers:
         return "", counts
 
     def cells(base, main):  # one cell per arm of each solver
-        return [x for _, c, lim in solvers for x in (base(c, lim), main(c, lim))]
+        return [x for _, c, lim, _ in solvers for x in (base(c, lim), main(c, lim))]
 
     def both_arms(key):
         return cells(lambda c, _: c[f"{key}:base"], lambda c, _: c[f"{key}:main"])
@@ -1022,7 +1036,10 @@ def final_comparison(report_dir, runs, affected):
                [Raw(indent + "mean dual gap to reference"), *gaps("dual_gap")],
                [Raw(indent + "incumbent better / worse in main"), *change("incumbent")],
                [Raw(indent + "bound better / worse in main"), *change("bound")]])
-    head = (" & " + " & ".join(f"\\multicolumn{{2}}{{c}}{{{SOLVER_NAMES[s]}}}" for s, _, _ in solvers) + " \\\\\n"
+    if all(p for *_, p in solvers):
+        rows += ([["External primal check, passed", *both_arms("primal:passed")]]
+                 + [[Raw(indent + label), *both_arms(f"primal:{tier}")] for tier, label in PRIMAL_TIERS])
+    head = (" & " + " & ".join(f"\\multicolumn{{2}}{{c}}{{{SOLVER_NAMES[s]}}}" for s, _, _, _ in solvers) + " \\\\\n"
             + "".join(f"\\cmidrule(lr){{{2 + 2 * i}-{3 + 2 * i}}}" for i in range(len(solvers))) + "\n")
     body = table(["", *["Baseline", "Main"] * len(solvers)], rows, "l" + "rr" * len(solvers))
     return body.replace("\\toprule\n", "\\toprule\n" + head, 1), counts

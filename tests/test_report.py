@@ -317,6 +317,34 @@ class ChapterTest(ReportCase):
         table = (generated / "final-comparison.tex").read_text()
         self.assertIn(r"\multicolumn{2}{c}{SCIP}", table)
         self.assertIn("Finished by this configuration only & 0 & 2", table)
+        self.assertNotIn("External primal check", table)
+
+    def test_final_comparison_renders_external_primal_check_rows_when_present(self):
+        rows = [{**run_row("a")}]
+        limits = {"instances": 0, "with_reference": 0, "incumbents": [0, 0], "final_gap": [0.0, 0.0],
+                  "primal_gap": [0.0, 0.0], "dual_gap": [0.0, 0.0],
+                  "incumbent_change": {"better": 0, "worse": 0}, "bound_change": {"better": 0, "worse": 0}}
+        summary = {"classes": {"solved": [1, 1], "unverified": [0, 0], "limit": [0, 0], "wrong": [0, 0], "error": [0, 0]},
+                   "gained": [], "lost": [], "limits": limits,
+                   "primal_check": {"zero_fp": [1, 1], "minlplib": [0, 0], "solver": [0, 0], "marginal": [0, 0],
+                                    "fail": [0, 0], "missing": [0, 0], "no_incumbent": [0, 0],
+                                    "unsupported": [0, 0], "check_error": [0, 0]}}
+        path = self.report / "data/scip-final/10"
+        path.mkdir(parents=True)
+        arms = {"base": {"sha": "b" * 40, "opts": {}}, "cand": {"sha": "c" * 40, "opts": {}}}
+        (path / "run.json").write_text(json.dumps({"time_limit": 600, "shift": 10, "set": "full", "arms": arms,
+                                                   "started": "2026-12-06T08:00:00"}))
+        (path / "summary.json").write_text(json.dumps(summary))
+        with open(path / "instances.csv", "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=sorted(run_row("a")))
+            w.writeheader()
+            w.writerows(rows)
+        generated = self.generate()
+        counts = dict(re.findall(r"\\csname count:(final:\S+)\\endcsname\{([^}]*)\}", (generated / "counts.tex").read_text()))
+        self.assertEqual(counts.get("final:scip:primal:passed:main"), "1")
+        self.assertEqual(counts.get("final:scip:primal:fail:main"), "0")
+        table = (generated / "final-comparison.tex").read_text()
+        self.assertIn("External primal check, passed & 1 & 1", table)
 
 
 class BibliographyTest(ReportCase):
