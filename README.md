@@ -4,6 +4,7 @@ This repository accompanies [Automated research on the mathematics and algorithm
 by Sergey Gusev and David E. Bernal Neira (December 2026).
 
 [Preprint (PDF)](https://sergey-gusev94.github.io/minlp-bench/paper.pdf) ·
+[Blog post](https://secquoia.github.io/minlp-solver-agent-swarms/) ·
 [Supplement A (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-a.pdf) ·
 [Supplement B (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-b.pdf)
 
