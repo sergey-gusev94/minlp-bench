@@ -1,5 +1,12 @@
 # minlp-bench
 
+This repository accompanies [Automated research on the mathematics and algorithms of MINLP solvers with agent swarms](https://sergey-gusev94.github.io/minlp-bench/)
+by Sergey Gusev and David E. Bernal Neira (December 2026).
+
+[Preprint (PDF)](https://sergey-gusev94.github.io/minlp-bench/paper.pdf) ·
+[Supplement A (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-a.pdf) ·
+[Supplement B (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-b.pdf)
+
 Benchmark harness for comparing solver changes against a fixed baseline on
 MINLPLib. A run builds two commits of one solver, solves every instance of a
 test set with both, checks each result against the MINLPLib reference
