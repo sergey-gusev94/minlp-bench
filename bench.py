@@ -12,8 +12,8 @@
 Each instance is solved once by the base build and once by the candidate
 build, side by side and interleaved in the same run. An existing output directory
 resumes if its settings match: finished solves are kept. Solvers run with one thread and a hard
-wall-clock kill. Every result is checked against the MINLPLib reference bounds
-before timing is compared; see `classify`.
+wall-clock kill. Results are checked against the available reference bounds
+before timing is compared. The holdout set has no reference bounds.
 
 --set takes the name of a list in sets/, or affected/NAME for a list in
 sets/affected/. --affected names a list in sets/affected/; it is copied into
@@ -86,7 +86,7 @@ SCIP_LP_ROWS = ("primal LP", "dual LP", "lex dual LP", "barrier LP", "diving/pro
                 "strong branching", "conflict analysis")
 # What must match for a run to resume in an existing output directory.
 RESUME_FIELDS = ("solver", "set", "instances", "time_limit", "memory_mb", "workers", "feature", "affected", "recipe",
-                 "bench_commit")
+                 "bench_commit", "holdout_manifest_sha256")
 LOAD_FILE = Path("/proc/loadavg")
 LOAD_INTERVAL = 30.0  # seconds between samples of the server load during a run
 SCIP_NAME_WIDTH = 17  # SCIP's statistics tables cut plugin names to this width
@@ -135,9 +135,22 @@ def fetch():
     print(f"{len(list(nl.glob('*.nl')))} instances in {nl} ({len(list(col.glob('*.col')))} .col maps in {col})")
 
 
-def reference():
-    with open(DATA / "instancedata.csv") as f:
+def reference(data=None):
+    with open((data or DATA) / "instancedata.csv") as f:
         return {r["name"]: r for r in csv.DictReader(f, delimiter=";")}
+
+
+def prepare_inputs(out, set_name, previous):
+    """Use the same generated models for both arms and for later primal checks."""
+    if set_name != "holdout":
+        return DATA
+    from holdout.generate import prepare
+
+    if previous is not None and previous.get("holdout_manifest_sha256") != sha256(ROOT / "holdout/manifest.csv"):
+        sys.exit(f"{out}: holdout manifest differs from the existing run")
+    data = out / "holdout"
+    prepare(DATA, data)
+    return data
 
 
 def load_set(name):
@@ -271,7 +284,8 @@ def solve(task, run):
     solver, tl = run["solver"], run["time_limit"]
     arm = run["arms"][task["arm"]]
     save_solutions = bool(run.get("save_solutions", False))
-    nl = DATA / "nl" / f"{task['name']}.nl"
+    data = Path(run["dir"]) / "holdout" if run.get("set") == "holdout" else DATA
+    nl = data / "nl" / f"{task['name']}.nl"
     work = Path(run["dir"]) / "work" / f"{task['name']}.{task['arm']}"
     work.mkdir(parents=True, exist_ok=True)
     sol_path = work / f"{task['name']}.sol"
@@ -504,15 +518,19 @@ def run_bench(a):
         sys.exit("workers must be at least 1")
     names = load_set(a.set)
     affected = load_set(f"affected/{a.affected}") if a.affected else None
-    missing = [n for n in names + (affected or []) if not (DATA / "nl" / f"{n}.nl").exists()]
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    # Absolute, because each solver runs in its own working directory.
+    out = Path(a.out or HOME / "runs" / f"{stamp}-{a.solver}-{a.set.replace('/', '-')}").resolve()
+    previous = json.loads((out / "run.json").read_text()) if (out / "run.json").exists() else None
+    if a.set == "holdout" and previous is None and (out / "results.jsonl").exists():
+        sys.exit(f"{out}: cannot resume holdout results without run.json")
+    data = prepare_inputs(out, a.set, previous)
+    missing = [n for n in names + (affected or []) if not (data / "nl" / f"{n}.nl").exists()]
     if missing:
         sys.exit(f"missing instances (run `bench.py fetch`?): {missing[:5]}")
     shas = {"base": resolve(a.solver, a.base), "cand": resolve(a.solver, a.cand)}
     opts = {"base": parse_opts(a.base_opt), "cand": parse_opts(a.cand_opt)}
 
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    # Absolute, because each solver runs in its own working directory.
-    out = Path(a.out or HOME / "runs" / f"{stamp}-{a.solver}-{a.set.replace('/', '-')}").resolve()
     out.mkdir(parents=True, exist_ok=True)
     run = {
         "solver": a.solver, "set": a.set, "instances": names, "time_limit": a.time_limit,
@@ -527,8 +545,13 @@ def run_bench(a):
         "platform": platform.platform(), "bench_commit": git("-C", str(ROOT), "rev-parse", "HEAD"),
         "started": datetime.datetime.now().isoformat(),
     }
-    if (out / "run.json").exists():
-        previous = json.loads((out / "run.json").read_text())
+    if a.set == "holdout":
+        run["holdout_manifest_sha256"] = sha256(data / "manifest.csv")
+        # Downloaded run artifacts contain run.json but omit the generated data.
+        run["holdout_senses"] = {name: row["objsense"] for name, row in reference(data).items()}
+        if sorted(names) != sorted(run["holdout_senses"]):
+            sys.exit("holdout set differs from the generated instances")
+    if previous is not None:
         old, new = resume_fields(previous), resume_fields(run)
         changed = [key for key in new if old[key] != new[key]]
         if changed:
@@ -626,7 +649,7 @@ def run_bench(a):
     if want_check:
         try:
             run["primal_check"] = check_run(
-                out, data_dir=DATA, workers=a.workers,
+                out, data_dir=data, workers=a.workers,
                 checker=checker_bin, bin_dir=HOME / "bin",
                 scip_deps=run["scip_deps"], pack_solutions=False,
             )
@@ -733,7 +756,10 @@ def _md_cell(text):
 def report(out):
     out = Path(out)
     run = json.loads((out / "run.json").read_text())
-    ref = reference()
+    if run["set"] == "holdout":
+        ref = {name: {"objsense": sense} for name, sense in run["holdout_senses"].items()}
+    else:
+        ref = reference()
     tl = run["time_limit"]
     shift = shift_for(tl)
     feature = run.get("feature")
@@ -807,6 +833,8 @@ def report(out):
              f"{run['workers']} workers on {run['host']}\n")
     wrong = problems["wrong_either"]
     L.append("### Correctness\n")
+    if run["set"] == "holdout":
+        L.append("Holdout instances have no reference bounds. Optimality and infeasibility claims remain unverified.\n")
     if wrong:
         L.append("| Instance | Base | Candidate | Reference primal / dual |\n|---|---|---|---|")
         for n in wrong:
@@ -820,7 +848,7 @@ def report(out):
                 return s
             L.append(f"| {n} | {fmt(recs.get((n, 'base')))} | {fmt(recs.get((n, 'cand')))} "
                      f"| {r.get('primalbound')} / {r.get('dualbound')} |")
-    else:
+    elif run["set"] != "holdout":
         L.append("No wrong results in either arm.")
     if problems["disagreements"]:
         L.append("\n**Both arms finished with different objectives**, so at most one can be right:\n")
@@ -1118,7 +1146,8 @@ def main():
         local_deps = HOME / "conda/scip-deps"
         scip_deps = local_deps if (local_deps / "include/asl/asl.h").is_file() else (run.get("scip_deps") or local_deps)
         try:
-            run["primal_check"] = check_run(out, data_dir=DATA, workers=a.workers,
+            data = prepare_inputs(out, run.get("set"), run)
+            run["primal_check"] = check_run(out, data_dir=data, workers=a.workers,
                                             bin_dir=HOME / "bin",
                                             scip_deps=scip_deps,
                                             pack_solutions=not a.no_pack)
