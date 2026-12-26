@@ -659,11 +659,28 @@ def check_run(run_dir, nl_dir=None, col_dir=None, data_dir=DATA, workers=4,
                 f"{run_dir}: no solution source found (neither work/*.sol nor solutions.tar.gz)"
             )
 
+    run_meta = json.loads((run_dir / "run.json").read_text()) if (run_dir / "run.json").is_file() else {}
+    holdout = run_meta.get("set") == "holdout"
     data_dir = Path(data_dir)
+    if holdout and data_dir == DATA:
+        data_dir = run_dir / "holdout"
     nl_dir = Path(nl_dir) if nl_dir else data_dir / "nl"
     col_dir = Path(col_dir) if col_dir else _ensure_col_dir(data_dir, data_dir / "col")
+    if holdout:
+        manifest = data_dir / "manifest.csv"
+        if not manifest.is_file() or sha256_file(manifest) != run_meta.get("holdout_manifest_sha256"):
+            raise RuntimeError(f"{run_dir}: missing or mismatched holdout data. Use bench.py check to prepare it.")
+        with manifest.open() as f:
+            pins = {r["name"]: r for r in csv.DictReader(f)}
+        # The standalone command also accepts explicit model and column directories.
+        for name in {name for name, arm in latest}:
+            for folder, ext in ((nl_dir, "nl"), (col_dir, "col")):
+                path = folder / f"{name}.{ext}"
+                if name not in pins or not path.is_file() or sha256_file(path) != pins[name][ext + "_sha256"]:
+                    raise RuntimeError(f"{path}: input differs from the holdout manifest")
     checker = build_checker(checker, scip_deps=scip_deps, bin_dir=bin_dir)
-    ref = _load_reference(data_dir)
+    # With no published holdout bounds, a feasible point cannot establish a MINLPLib improvement.
+    ref = {} if holdout else _load_reference(data_dir)
 
     unpacked_ctx = None
     unpacked_dir = None
@@ -757,7 +774,6 @@ def check_run(run_dir, nl_dir=None, col_dir=None, data_dir=DATA, workers=4,
         notable_dir = run_dir / "notable_solutions"
         tmp_notable = run_dir / f"notable_solutions.tmp.{os.getpid()}"
         shutil.rmtree(tmp_notable, ignore_errors=True)
-        run_meta = json.loads((run_dir / "run.json").read_text()) if (run_dir / "run.json").is_file() else {}
         exported = 0
         try:
             for entry in results:

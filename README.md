@@ -10,8 +10,8 @@ by Sergey Gusev and David E. Bernal Neira (December 2026).
 
 Benchmark harness for comparing solver changes against a fixed baseline on
 MINLPLib. A run builds two commits of one solver, solves every instance of a
-test set with both, checks each result against the MINLPLib reference
-values, and reports the differences. Runs execute on the experiment server
+test set with both, checks results against available reference values,
+and reports the differences. Runs execute on the experiment server
 through a self-hosted GitHub Actions runner attached to this repository only.
 
 - [PROTOCOL.md](PROTOCOL.md): how features are developed, measured and decided on.
@@ -235,6 +235,11 @@ self-comparison.
 | `smoke` | 50 | at most 100 variables, one per family |
 | `dev` | 200 | at most 1000 variables, at most two per family |
 | `full` | 1609 | every MINLPLib instance available as `.nl` |
+| [`holdout`](holdout/README.md) | 1609 | one new numerical variant of each model in `full` |
+
+The holdout measures sensitivity to new data on familiar models. Its original
+reference bounds do not apply. Use it only after fixing the solver versions
+and settings. See the [generation and validation instructions](holdout/README.md).
 
 `smoke` and `dev` contain only instances with a known feasible value and
 bound, chosen with a fixed seed by [sets/make_sets.py](sets/make_sets.py)
