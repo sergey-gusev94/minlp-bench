@@ -17,6 +17,7 @@ through a self-hosted GitHub Actions runner attached to this repository only.
 - [PROTOCOL.md](PROTOCOL.md): how features are developed, measured and decided on.
 - [report/](report/README.md): the report, with one chapter per topic, and the
   decisions ledger, [report/decisions.csv](report/decisions.csv).
+- [Lean formalizations](formal/README.md) of the mathematical results, with a topic index and proof boundaries.
 - [tools/README.md](tools/README.md): the scripts for queueing runs, collecting data and deciding.
 - [AGENTS.md](AGENTS.md): working rules for agents.
 
