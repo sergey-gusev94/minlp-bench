@@ -16,10 +16,31 @@ Supplement B. The index follows the contribution labels in each measured topic�
 | --- | ---: | ---: | ---: | ---: |
 | A · New result | 12 | 12 | 0 | 0 |
 | A · Generalization | 4 | 4 | 0 | 0 |
-| A · Combination | 11 | 10 | 1 | 0 |
-| A · Known method or application | 29 | 0 | 0 | 29 |
+| A · Combination | 11 | 11 | 0 | 0 |
+| A · Application | 3 | 3 | 0 | 0 |
+| A · Known method | 26 | 20 | 0 | 6 |
 | B · Theory | 27 | 15 | 12 | 0 |
-| **Total** | **83** | **41** | **13** | **29** |
+| **Total** | **83** | **65** | **12** | **6** |
+
+The [measured decisions](../report/decisions.csv) include 43 topics
+[merged](../PROTOCOL.md#6-merging) into at least one solver, counting a topic
+once even if both solvers merged it. All 43 have full coverage of the results
+listed here. That includes 40 enabled by default in at least one solver and
+three available only behind a switch. The other seven fully covered measured
+topics have no solver merge.
+
+Among those 43, the primary labels identify ten new results, one generalization,
+nine combinations and three applications. Of the 20 classified primarily as
+known methods, three also carry a new-result label. These are the
+[network delivery bound](Minlp/MixingNetwork.lean), the
+[tighter radial Hessian bound](Minlp/Matern.lean) and the
+[projection of a lifted row](Minlp/OneHotRLT.lean).
+Counting both primary and secondary labels, 14 of the 43 include a new
+result. Including generalizations and combinations brings the count to 30,
+and including applications to new model classes brings it to 34. The
+remaining nine carry only the known-method label. These labels report the
+authors’ assessments. Lean verifies the mathematics. Priority is a separate
+question.
 
 **Full** means the general mathematical contribution described in the row is proved
 under its stated model or certificate assumptions. This includes exactness, validity,
@@ -108,9 +129,42 @@ in `sharp` is for orders that finish each level before starting the next.
 | [Rounded deep-pedigree lattice lifting](../report/topics/pedigree-deep/method.tex) | Full | [Pedigree](Minlp/Pedigree.lean) | `rounded`, `inverse_certificate`, `weighted_gap`, `extension` and `returned_bound` give the rounded lattice lift, weighted interpolation error and return guarantee under the specified tolerances. |
 | [Certified integer-square pedigree lifting](../report/topics/pedigree-lifting/method.tex) | Full | [Pedigree](Minlp/Pedigree.lean) | `square_hull`, `exact_projection`, `proposer`, `joint_hull`, `lifted_tolerance` and `transport` cover recognition, integrality, joint epigraphs and certification from exact identities. |
 | [Quadratic path cuts](../report/topics/quadratic-path-cuts/method.tex) | Full | [PathCuts](Minlp/PathCuts.lean) | `copositive`, `valid`, `uniform_minimum` and `strict_separation` establish path-cut validity, exact uniform pricing and separation even with consistent triple laws. |
-| [Rectangle layouts with separable costs](../report/topics/rectangle-layouts/method.tex) | Partial | [RectangleLayout](Minlp/RectangleLayout.lean) | `exact_decoding`, `canonical_cover`, `dual_le`, `leaf_certificate` and `complete` verify the reduction, bounds and search with recorded witnesses. `exact_of_complementarity` checks supplied multipliers. Their unconditional existence at an optimum is missing. |
+| [Rectangle layouts with separable costs](../report/topics/rectangle-layouts/method.tex) | Full | [RectangleLayout](Minlp/RectangleLayout.lean)<br>[AxisStationary](Minlp/AxisStationary.lean)<br>[AxisOptimality](Minlp/AxisOptimality.lean)<br>[RectanglePublication](Minlp/RectanglePublication.lean)<br>[FiniteFarkas](Minlp/FiniteFarkas.lean) | `exact_decoding` and `canonical_cover` justify the reduction. `strong_duality` gives finite maximizing multipliers on every nonempty axis polytope, including dependent active rows. `termination`, `frontier_lower` and `complete_rounded` cover the search with rechecked witnesses. `publish` transfers the gap through objective scaling. |
 | [Reflection sections and wider-window exact search](../report/topics/reflection-rescue/method.tex) | Full | [Walsh](Minlp/Walsh.lean)<br>[Reflection](Minlp/Reflection.lean)<br>[ReflectionWindow](Minlp/ReflectionWindow.lean) | `full_group` gives the exact integer Walsh test at any degree. `optimal_reduction` chooses a section of least reach. `solve` proves the window recurrence recovers a cube minimizer, with state and traceback counts and a separate carrier lift. |
-| [Station-pattern certificates for shared-service assignment](../report/topics/shared-service-models/method.tex) | Full | [StationPatterns](Minlp/StationPatterns.lean) | `exact_value`, `pricing`, `threshold` and `certificate` give station feasibility and optimality with complete lists and exact optimization over them. The additional `partition_supremum` corollary requires matching primal and dual LP values. |
+| [Station-pattern certificates for shared-service assignment](../report/topics/shared-service-models/method.tex) | Full | [StationPatterns](Minlp/StationPatterns.lean) | `exact_value`, `pricing`, `threshold` and `certificate` give station feasibility and optimality with complete lists and exact optimization over them. For nonempty columns and a feasible master, [`master`](Minlp/PartitionPatternsLP.lean) also supplies the matching LP prices needed by `partition_supremum`. |
+
+## A · Applications to new model classes
+
+| Report topic | Coverage | Lean modules | Results and limits |
+| --- | --- | --- | --- |
+| [Conditional shared-service perspective cuts](../report/topics/shared-service-conditional/method.tex) | Full | [ConditionalService](Minlp/ConditionalService.lean)<br>[ConditionalServiceBounds](Minlp/ConditionalServiceBounds.lean)<br>[ServiceHullRational](Minlp/ServiceHullRational.lean) | `block_iff` and `perspective_iff` treat all four encodings. `tangent_family` and `exact_cut` establish the joint cuts. `accepted` and `stored` account for selector displacement, source residuals and row rounding given error bounds. |
+| [Diagonal attainment](../report/topics/diagonal-attainment/method.tex) | Full | [DiagonalAttainment](Minlp/DiagonalAttainment.lean) | `average_le` and `attainment` reduce the search to the diagonal for any common finite positive domain and any shared coordinate cost. `strict_certificate` proves uniqueness from strict enclosures. `log_tail` and `exp_tail` give series error bounds. |
+| [Perspective cuts for exclusive shared service](../report/topics/shared-service-perspective/method.tex) | Full | [ServiceHull](Minlp/ServiceHull.lean)<br>[ServiceHullRational](Minlp/ServiceHullRational.lean)<br>[ConditionalServiceBounds](Minlp/ConditionalServiceBounds.lean) | `interval_hull`, `closed` and `family_iff` characterize the closed hull of an isolated exclusive block by independent supports. `capacity_hull`, `touching` and `cone_lift` cover the rational model with inactive modes and an optional service cap. |
+
+## A · Known methods with merged implementations
+
+| Report topic | Coverage | Lean modules | Results and limits |
+| --- | --- | --- | --- |
+| [Acceptance-containing mixing delivery bounds](../report/topics/mixfix/method.tex) | Full | [Mixing](Minlp/Mixing.lean)<br>[MixingNetwork](Minlp/MixingNetwork.lean) | `Hull.sound` and `exact_exclusion` cover exact quality propagation. `deficit` and `delivery_cap` allow residuals. `network`, `aggregate` and `contradiction` cancel internal flows and bound total delivery even with cycles and zero inventory. |
+| [Allocation projection and source-preserving on/off separation](../report/topics/allocation-projection/method.tex) | Full | [AllocationProjection](Minlp/AllocationProjection.lean)<br>[AllocationProjectionPaid](Minlp/AllocationProjectionPaid.lean)<br>[AllocationProjectionQuadratic](Minlp/AllocationProjectionQuadratic.lean)<br>[AllocationProjectionSearch](Minlp/AllocationProjectionSearch.lean) | `complete_bank` and `aggregate_bank` prove capped duality including endpoints. `rational_flows` and `master` give recovery. `coarse_le`, `marginal_le` and `trace_iff` prove both search bounds and completeness. `paid_root` covers source and cost allowances. |
+| [Binary aliases from endpoint rows and strict objective dominance](../report/topics/binary-aliases/method.tex) | Full | [BinaryAliasSafety](Minlp/BinaryAliasSafety.lean)<br>[BinaryAliases](Minlp/BinaryAliases.lean)<br>[SpinReduction](Minlp/SpinReduction.lean) | `endpoint`, `forced`, `substitution` and `chain` prove the identities and preserve minimizers through elimination. `length_le` bounds the number of reductions. `transfer` allows a supplied movement and evaluation error budget. |
+| [Certified chordal Shor root bounds](../report/topics/chordal-shor/method.tex) | Full | [ChordalShor](Minlp/ChordalShor.lean)<br>[ChordalShorBounds](Minlp/ChordalShorBounds.lean)<br>[ChordalShorCompletion](Minlp/ChordalShorCompletion.lean)<br>[ChordalShorDuality](Minlp/ChordalShorDuality.lean)<br>[ChordalShorElimination](Minlp/ChordalShorElimination.lean)<br>[ChordalShorSlater](Minlp/ChordalShorSlater.lean) | `repair`, `charge_once`, `checked_bound` and `infeasible` certify matrix repair, bounds and infeasibility. `completion`, `dense_values` and `strong_duality` prove the chordal reduction and price attainment under a perfect elimination order, explicit norm rows and the stated Slater conditions. |
+| [Certified dual-gap budgets for integer quadratics](../report/topics/dual-gap-budgets/method.tex) | Full | [DualGap](Minlp/DualGap.lean)<br>[DualGapAllowances](Minlp/DualGapAllowances.lean)<br>[DualGapSearch](Minlp/DualGapSearch.lean) | `identity`, `lag_minimum` and `lower_bound` use a certified factorization and one multiplier vector. `skip_safe`, `enumerate_iff` and `prefix_count` cover pruning and enumeration. `paid_of_rounding` and `unique_optimum` handle allowances and fixing. |
+| [Certified frustrated-cycle bounds and rows](../report/topics/frustrated-cycles/method.tex) | Full | [FrustratedCycles](Minlp/FrustratedCycles.lean)<br>[FrustratedMW](Minlp/FrustratedMW.lean)<br>[FrustratedPacking](Minlp/FrustratedPacking.lean)<br>[FrustratedRows](Minlp/FrustratedRows.lean)<br>[FrustratedTolerance](Minlp/FrustratedTolerance.lean)<br>[FrustratedWalks](Minlp/FrustratedWalks.lean) | `cycles`, `chords`, `separation_oracle` and `equivalent` connect odd-mask cuts, double-cover separation and multiset packing. `approximation` proves the factor for a completed exact run under the routing and cutoff conditions. `exact_bound` and `safe_bound` handle pricing and tolerances. |
+| [Certified low-dimensional box bounds](../report/topics/low-dimension-engine/method.tex) | Full | [LowBox](Minlp/LowBox.lean)<br>[LowBoxRadial](Minlp/LowBoxRadial.lean)<br>[LowBoxSearch](Minlp/LowBoxSearch.lean)<br>[Matern](Minlp/Matern.lean)<br>[MaternSum](Minlp/MaternSum.lean)<br>[RadialKernels](Minlp/RadialKernels.lean)<br>[QuadraticBox](Minlp/QuadraticBox.lean) | `taylor`, `faces` and `cubic_cell` certify interval and Taylor bounds. `hessian_lipschitz` proves the tighter Matérn constant a³/3 + 22a∣b − a²/3∣ through the center. `lifted_cell` combines this with face bounds for signed sums and offsets. `cover` and `stop_carrier` certify the reported gap when the stopping test passes. |
+| [Certified lower bounds for fixed-outline block layouts](../report/topics/dissection-layouts/method.tex) | Full | [Dissection](Minlp/Dissection.lean)<br>[DissectionTiling](Minlp/DissectionTiling.lean) | `accepted_code`, `pair_floor`, `safe` and `refute` handle rounding, separation and multiplier bounds. `frontier`, `exhausted` and `publish` give interrupted and completed bounds with allowances. `tiling` and `rigid` cover zero slack. |
+| [Certified partition pattern proofs](../report/topics/partition-patterns/method.tex) | Full | [PartitionPatterns](Minlp/PartitionPatterns.lean)<br>[PartitionPatternsBlock](Minlp/PartitionPatternsBlock.lean)<br>[PartitionPatternsDominance](Minlp/PartitionPatternsDominance.lean)<br>[PartitionPatternsEnum](Minlp/PartitionPatternsEnum.lean)<br>[PartitionPatternsLP](Minlp/PartitionPatternsLP.lean)<br>[PartitionPatternsPair](Minlp/PartitionPatternsPair.lean)<br>[PartitionPatternsSafety](Minlp/PartitionPatternsSafety.lean)<br>[StationPatterns](Minlp/StationPatterns.lean)<br>[FiniteFarkas](Minlp/FiniteFarkas.lean) | `pair_to_cover` and `exact_cover` prove both encodings. `master` and `rational_supremum` derive price bounds from feasibility and nonempty columns. `search_exact`, `count`, `filter_column`, `exact_search` and `exact_finish` cover enumeration, pruning and publication. |
+| [Conditioned assignment floors and DAG path search](../report/topics/onehot-transport-floor/method.tex) | Full | [TransportFloorGrid](Minlp/TransportFloorGrid.lean)<br>[TransportFloorPaid](Minlp/TransportFloorPaid.lean)<br>[TransportFloorPath](Minlp/TransportFloorPath.lean)<br>[TransportFloorSpan](Minlp/TransportFloorSpan.lean) | `conditioned` and `master` derive the assignment floor. `northwest_optimal`, `completion` and `dual_prices` justify the rank-one greedy rule. `bellman`, `conditional_exact`, `optimal` and `span` cover path conditioning, pruning and the capacity span bound. |
+| [Fractional objectives and certified homogenization](../report/topics/ratio-objectives/method.tex) | Full | [RatioObjectives](Minlp/RatioObjectives.lean)<br>[RatioObjectivesBits](Minlp/RatioObjectivesBits.lean)<br>[RatioObjectivesProduction](Minlp/RatioObjectivesProduction.lean)<br>[OnOffHull](Minlp/OnOffHull.lean) | `homogenize`, `one_sided` and `project_integer` prove the transformation and private-bit projection. `certificate`, `exp_enclosure`, `production_ceiling` and `cover` prove signed bounds and search validity given denominator, row and evaluation bounds. |
+| [Objective-grid optimality certificate for pedigree selection](../report/topics/pedigree-grid/method.tex) | Full | [PedigreeGrid](Minlp/PedigreeGrid.lean)<br>[Pedigree](Minlp/Pedigree.lean) | `nearest_min`, `difference` and `certificate` prove grid rounding and optimality within the residual. `from_backend` explicitly requires the validity of the backend dual bound, which the paper assumes. |
+| [One-hot Potts elimination](../report/topics/potts-elimination/method.tex) | Full | [PottsElimination](Minlp/PottsElimination.lean)<br>[PottsModel](Minlp/PottsModel.lean)<br>[PottsPatterns](Minlp/PottsPatterns.lean) | `gauge`, `one_hot_iff` and `collect` derive the reduction. `optimal`, `solve` and `quotient` prove traceback for arbitrary elimination orders, including the symmetry quotient. `state_count`, `transitions` and `table_bounds` give table sizes and costs. |
+| [Positive monomials in log coordinates](../report/topics/log-space-monomials/method.tex) | Full | [LogSpace](Minlp/LogSpace.lean)<br>[LogSpaceAdapters](Minlp/LogSpaceAdapters.lean)<br>[LogSpaceCurvature](Minlp/LogSpaceCurvature.lean)<br>[LogSpaceTables](Minlp/LogSpaceTables.lean) | `continuous` proves positive substitution, convexity and objective preservation. `code_hull`, `count_exact` and `decoder_radius` cover discrete graphs. `tube`, `rewritten` and `additive` give the common lift under source error bounds. `physical_convex` proves the curvature test. |
+| [Projected hulls of affine operating alternatives](../report/topics/option-zonotopes/method.tex) | Full | [OptionZonotopes](Minlp/OptionZonotopes.lean)<br>[OptionZonotopesCert](Minlp/OptionZonotopesCert.lean)<br>[OptionZonotopesNormals](Minlp/OptionZonotopesNormals.lean) | `cayley`, `finite_separator`, `candidate_count` and `finite_rows` give the projected hull and finite normal set. `barycentre` and `separates_iff` test improvement over single-variable bounds. `box` and `final_row` transfer the cuts with certified errors. |
+| [Shared polar products and cone supports](../report/topics/polar-pair-cones/method.tex) | Full | [PolarPairs](Minlp/PolarPairs.lean)<br>[PolarPairsArc](Minlp/PolarPairsArc.lean)<br>[PolarPairsHull](Minlp/PolarPairsHull.lean)<br>[PolarPairsSafety](Minlp/PolarPairsSafety.lean) | `sharing`, `rotated`, `supports` and `separate` prove orientation sharing and cone separation. `switched_hull`, `arc_hull` and `disk_hull` characterize the projections. `switched_allowance` transfers errors and `no_descent` proves first-order degeneracy. |
+| [Shared-scalar cubic moment hull cuts](../report/topics/shared-scalar-graphs/method.tex) | Full | [CubicMomentHull](Minlp/CubicMomentHull.lean)<br>[CubicMomentSpectrum](Minlp/CubicMomentSpectrum.lean)<br>[CubicMomentSupports](Minlp/CubicMomentSupports.lean) | `atoms` and `hull_iff` prove the odd-degree moment characterization including singular matrices. `two_atoms`, `rows_iff`, `eigenvector_cut` and `stored_row` cover cubic graphs, separation and rounding. `supports_iff` applies to continuous joint graphs. |
+| [Small integer quadratic optimization](../report/topics/integer-quadratic/method.tex) | Full | [IntegerQuadratic](Minlp/IntegerQuadratic.lean)<br>[IntegerQuadraticError](Minlp/IntegerQuadraticError.lean) | `decomposition`, `budget`, `prune` and `interval` give the exact square and integer bounds. `traversal`, `complete`, `published` and `live` prove optimality and transfer from a completed search with a feasible seed. `native_error` uses the stated arithmetic error model. |
+| [Targeted RLT across packing and partition rows](../report/topics/onehot-rlt/method.tex) | Full | [OneHotRLT](Minlp/OneHotRLT.lean)<br>[OneHotRLTWitness](Minlp/OneHotRLTWitness.lean) | `base_projection` constructs the omitted products for one row. `independent` extends this to disjoint uses and `shared_obstruction` shows why sharing matters. `accepted`, `matching`, `flow` and `zero_optimum` cover margins and fractional witnesses. |
+| [Written perspectives and private-copy disjunctions](../report/topics/onoff-hull-forms/method.tex) | Full | [OnOffHull](Minlp/OnOffHull.lean)<br>[OnOffHullCopies](Minlp/OnOffHullCopies.lean)<br>[OnOffHullMargins](Minlp/OnOffHullMargins.lean) | `written_convex`, `accepted_support`, `closure` and `gap` cover perspective rows and slice bounds. `compact_exact` proves private-copy elimination and recovery. `shadow` and `weighted_allowance` bound errors given source residuals and derivative bounds. |
 
 ## B · Theory
 
@@ -160,8 +214,8 @@ for activation masks. The Walsh test invokes mathlib’s
 [linear independence of characters](https://leanprover-community.github.io/mathlib4_docs/Mathlib/LinearAlgebra/LinearIndependent/Basic.html#linearIndependent_monoidHom)
 over the integers. These results are already in the pinned dependency.
 
-Three external developments are relevant to the remaining assumptions. None is
-imported into this package.
+The following external projects provide related results on other toolchains.
+They are separate from the pinned dependencies.
 
 - [Econlib’s discrete Strassen result](https://lean4.party/docs/Econlib/Probability/Order/Strassen/DiscreteGeneral.html)
   returns a measure. Its [toolchain](https://github.com/danlyng/Econlib/blob/main/lean-toolchain)
@@ -169,47 +223,28 @@ imported into this package.
 - [TauCeti’s Hoffman theorem](https://github.com/TauCetiProject/TauCeti/blob/cd41bffcb343151b3e58c89392e206b11fe78c1c/TauCeti/Combinatorics/Network/Hoffman.lean)
   targets [Lean 4.36.0-rc2](https://github.com/TauCetiProject/TauCeti/blob/cd41bffcb343151b3e58c89392e206b11fe78c1c/lean-toolchain).
   The circulation proof exposes the required criterion as a hypothesis.
-- [Duality](https://github.com/madvorak/duality) includes Farkas and strong LP duality
-  on [Lean 4.18](https://github.com/madvorak/duality/blob/main/lean-toolchain).
-  Connecting such results would help discharge the polyhedral multiplier and
-  restricted-master assumptions. The rectangle objective also has quadratic terms.
+- [Duality](https://github.com/madvorak/duality) includes matrix LP duality on
+  [Lean 4.18](https://github.com/madvorak/duality/blob/main/lean-toolchain).
+  [Farkas Lean](https://github.com/jmoy/farkas_lean) uses Fourier–Motzkin
+  elimination on [Lean 4.28](https://github.com/jmoy/farkas_lean/blob/main/lean-toolchain).
+  [FiniteFarkas](Minlp/FiniteFarkas.lean) works directly with linear forms on
+  arbitrary real modules in the pinned toolchain. Its active-row multipliers
+  cover lower-dimensional faces without requiring a strictly feasible point.
+  The rectangle axis, partition pricing and chordal duality proofs all use it.
 
-## A · Topics outside scope
+## A · Measured topics outside the proof scope
 
-The following chapters apply established methods. The index makes no separate
-formalization claim for them, even when they use a result proved above.
+These six measured topics have no solver merge and no separate coverage
+claim in this index. All six have the primary label “known method”.
+Two have secondary contributions. The [finite cover chapter](../report/topics/finite-energy-cover/meta.json)
+adds a four-cycle cover for bipartite balances. The
+[matching chapter](../report/topics/matching-certificate/meta.json) applies
+known results to a new model class. The seven other measured topics without
+merges have proofs in the tables above.
 
-### Applications (3)
-
-- [Diagonal attainment](../report/topics/diagonal-attainment/)
-- [Conditional shared-service perspective cuts](../report/topics/shared-service-conditional/)
-- [Perspective cuts for exclusive shared service](../report/topics/shared-service-perspective/)
-
-### Known methods (26)
-
-- [Allocation projection and source-preserving on/off separation](../report/topics/allocation-projection/)
 - [Uniform-clique assignment flow](../report/topics/assignment-flow/)
-- [Binary aliases from endpoint rows and strict objective dominance](../report/topics/binary-aliases/)
-- [Certified chordal Shor root bounds](../report/topics/chordal-shor/)
 - [Concave rank-one cardinality](../report/topics/concave-cardinality/)
-- [Certified lower bounds for fixed-outline block layouts](../report/topics/dissection-layouts/)
-- [Certified dual-gap budgets for integer quadratics](../report/topics/dual-gap-budgets/)
 - [Complete finite covers from integer energy rows and binary flows](../report/topics/finite-energy-cover/)
-- [Certified frustrated-cycle bounds and rows](../report/topics/frustrated-cycles/)
 - [Integer aggregate rows](../report/topics/integer-aggregate-row/)
-- [Small integer quadratic optimization](../report/topics/integer-quadratic/)
-- [Positive monomials in log coordinates](../report/topics/log-space-monomials/)
-- [Certified low-dimensional box bounds](../report/topics/low-dimension-engine/)
 - [Determinant and permanent matching certificates](../report/topics/matching-certificate/)
-- [Acceptance-containing mixing delivery bounds](../report/topics/mixfix/)
-- [Targeted RLT across packing and partition rows](../report/topics/onehot-rlt/)
-- [Conditioned assignment floors and DAG path search](../report/topics/onehot-transport-floor/)
-- [Written perspectives and private-copy disjunctions](../report/topics/onoff-hull-forms/)
-- [Projected hulls of affine operating alternatives](../report/topics/option-zonotopes/)
-- [Certified partition pattern proofs](../report/topics/partition-patterns/)
-- [Objective-grid optimality certificate for pedigree selection](../report/topics/pedigree-grid/)
-- [Shared polar products and cone supports](../report/topics/polar-pair-cones/)
-- [One-hot Potts elimination](../report/topics/potts-elimination/)
-- [Fractional objectives and certified homogenization](../report/topics/ratio-objectives/)
 - [Reciprocal resource certificates](../report/topics/reciprocal-resource-certificate/)
-- [Shared-scalar cubic moment hull cuts](../report/topics/shared-scalar-graphs/)

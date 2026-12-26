@@ -788,7 +788,7 @@ theorem facet_error {x r N M e d a b c s δ : ℝ} (hx : |x-r| ≤ e) (hn : |N-M
   rw [← abs_mul] at ha hb
   linarith [(abs_le.mp ha).2,(abs_le.mp hb).2]
 
-private theorem product_error {x y r t e d : ℝ} (hx : |x-r| ≤ e) (hy : |y-t| ≤ d) :
+theorem product_error {x y r t e d : ℝ} (hx : |x-r| ≤ e) (hy : |y-t| ≤ d) :
     |r*t - x*y| ≤ e*|t| + d*|r| + e*d := by
   have he := (abs_nonneg _).trans hx
   rw [show r*t - x*y = -((x-r)*t + (y-t)*r + (x-r)*(y-t)) by ring, abs_neg]

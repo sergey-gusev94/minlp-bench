@@ -144,7 +144,7 @@ def radial (x : E) : E →L[ℝ] E := rankOne ℝ x (NormedSpace.normalize x)
 def hessian (a b : ℝ) (x : E) : E →L[ℝ] E :=
   P a b ‖x‖ • ContinuousLinearMap.id ℝ E + P' a b ‖x‖ • radial x
 
-private theorem norm_deriv {x : E} (hx : x ≠ 0) :
+theorem norm_deriv {x : E} (hx : x ≠ 0) :
     HasFDerivAt (fun y : E => ‖y‖) (innerSL ℝ (NormedSpace.normalize x)) x := by
   have h := (hasStrictFDerivAt_norm_sq x).hasFDerivAt.sqrt (by simp [hx])
   simp only [Real.sqrt_sq (norm_nonneg _)] at h
@@ -293,8 +293,10 @@ private theorem cubic {f g q : ℝ → ℝ} {C : ℝ}
 def quadratic (a b : ℝ) (x d : E) : ℝ :=
   kernel a b x + ⟪gradient a b x, d⟫ + ⟪hessian a b x d, d⟫ / 2
 
-theorem atom_taylor (ha : 0 < a) (hb : 0 ≤ b) (x d : E) :
-    |kernel a b (x+d) - quadratic a b x d| ≤ L₃ a b * ‖d‖^3 / 6 := by
+theorem atom_taylor_of_bound {L : ℝ}
+    (bound : ∀ x y : E, ‖hessian a b y - hessian a b x‖ ≤ L * ‖y-x‖)
+    (x d : E) :
+    |kernel a b (x+d) - quadratic a b x d| ≤ L * ‖d‖^3 / 6 := by
   let u := fun t : ℝ => x + t • d
   have du (t : ℝ) : HasDerivAt u d t := by
     simpa [u] using ((hasDerivAt_id' t).smul_const d).const_add x
@@ -305,9 +307,9 @@ theorem atom_taylor (ha : 0 < a) (hb : 0 ≤ b) (x d : E) :
   have dg (t : ℝ) : HasDerivAt g (q t) t := by
     have h := ((gradient_deriv a b (u t)).comp_hasDerivAt t (du t)).inner ℝ (hasDerivAt_const t d)
     simpa only [g, q, inner_zero_right, zero_add, Function.comp_apply] using h
-  have hq (t : ℝ) (ht : t ∈ Ico (0 : ℝ) 1) : ‖q t - q 0‖ ≤ L₃ a b * ‖d‖^3 * t := by
+  have hq (t : ℝ) (ht : t ∈ Ico (0 : ℝ) 1) : ‖q t - q 0‖ ≤ L * ‖d‖^3 * t := by
     let T := hessian a b (u t) - hessian a b (u 0)
-    have h := hessian_bound ha hb (u 0) (u t)
+    have h := bound (u 0) (u t)
     have hv : ‖u t - u 0‖ = t * ‖d‖ := by simp [u, norm_smul, abs_of_nonneg ht.1]
     rw [hv] at h
     change ‖T‖ ≤ _ at h
@@ -316,11 +318,15 @@ theorem atom_taylor (ha : 0 < a) (hb : 0 ≤ b) (x d : E) :
     change ‖⟪T d, d⟫‖ ≤ _
     refine (norm_inner_le_norm _ _).trans ?_
     calc
-      _ ≤ (L₃ a b * (t * ‖d‖)) * ‖d‖ * ‖d‖ := by
+      _ ≤ (L * (t * ‖d‖)) * ‖d‖ * ‖d‖ := by
         gcongr
         exact (T.le_opNorm d).trans (mul_le_mul_of_nonneg_right h (norm_nonneg _))
       _ = _ := by ring
   simpa [u, g, q, quadratic] using cubic df dg hq
+
+theorem atom_taylor (ha : 0 < a) (hb : 0 ≤ b) (x d : E) :
+    |kernel a b (x+d) - quadratic a b x d| ≤ L₃ a b * ‖d‖^3 / 6 :=
+  atom_taylor_of_bound (hessian_bound ha hb) x d
 
 variable {V : Type*} [NormedAddCommGroup V] [NormedSpace ℝ V] {ι : Type*}
 
@@ -341,27 +347,38 @@ def Λ (s : Finset ι) (w a b σ : ι → ℝ) : ℝ :=
 variable {s : Finset ι} {A B σ : ι → ℝ} {W : ι → V →L[ℝ] E}
 
 /-- The sum can have arbitrary signs and singular affine maps. -/
+theorem signed_taylor_of_bound {L : ι → ℝ}
+    (nonneg : ∀ i ∈ s, 0 ≤ L i)
+    (bound : ∀ i ∈ s, ∀ x y : E, ‖hessian (A i) (B i) y - hessian (A i) (B i) x‖ ≤ L i * ‖y-x‖)
+    (hσ : ∀ i ∈ s, ‖W i‖ ≤ σ i) (c : ℝ) (l : V →L[ℝ] ℝ) (w : ι → ℝ) (z : ι → E)
+    (m d : V) :
+    |objective s c l w A B W z (m+d) - model s c l w A B W z m d| ≤
+      (∑ i ∈ s, |w i| * σ i ^ 3 * L i) * ‖d‖^3 / 6 := by
+  unfold objective model
+  rw [add_sub_add_left_eq_sub, ← Finset.sum_sub_distrib, Finset.sum_mul, Finset.sum_div]
+  refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum ?_)
+  intro i hi
+  rw [← mul_sub, abs_mul, map_add, add_right_comm (W i m)]
+  have h := atom_taylor_of_bound (bound i hi) (W i m + z i) (W i d)
+  have hd := ((W i).le_opNorm d).trans (mul_le_mul_of_nonneg_right (hσ i hi) (norm_nonneg _))
+  have hL := nonneg i hi
+  refine (mul_le_mul_of_nonneg_left h (abs_nonneg (w i))).trans ?_
+  calc
+    _ ≤ |w i| * (L i * (σ i * ‖d‖)^3 / 6) := by gcongr
+    _ = _ := by ring
+
 theorem signed_taylor (ha : ∀ i ∈ s, 0 < A i) (hb : ∀ i ∈ s, 0 ≤ B i)
     (hσ : ∀ i ∈ s, ‖W i‖ ≤ σ i) (c : ℝ) (l : V →L[ℝ] ℝ) (w : ι → ℝ) (z : ι → E)
     (m d : V) :
     |objective s c l w A B W z (m+d) - model s c l w A B W z m d| ≤
       Λ s w A B σ * ‖d‖^3 / 6 := by
-  unfold objective model Λ
-  rw [add_sub_add_left_eq_sub, ← Finset.sum_sub_distrib, Finset.sum_mul, Finset.sum_div]
-  refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum ?_)
+  refine signed_taylor_of_bound (L := fun i => L₃ (A i) (B i)) ?_
+    (fun i hi => hessian_bound (ha i hi) (hb i hi)) hσ c l w z m d
   intro i hi
-  rw [← mul_sub, abs_mul, map_add, add_right_comm (W i m)]
-  have h := atom_taylor (ha i hi) (hb i hi) (W i m + z i) (W i d)
-  have hd := ((W i).le_opNorm d).trans (mul_le_mul_of_nonneg_right (hσ i hi) (norm_nonneg _))
-  have hL : 0 ≤ L₃ (A i) (B i) := by
-    have := ha i hi
-    have := hb i hi
-    unfold L₃
-    positivity
-  refine (mul_le_mul_of_nonneg_left h (abs_nonneg (w i))).trans ?_
-  calc
-    _ ≤ |w i| * (L₃ (A i) (B i) * (σ i * ‖d‖)^3 / 6) := by gcongr
-    _ = _ := by ring
+  have := ha i hi
+  have := hb i hi
+  unfold L₃
+  positivity
 
 /-- A lower bound on the stored quadratic gives a cell lower bound after
 deducting a uniform coefficient error reserve and the analytic remainder. -/
