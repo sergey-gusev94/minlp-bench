@@ -354,6 +354,39 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(self.submitted, [])
         self.assertEqual(self.entries()[0]["status"], "pending")
 
+    def test_only_a_marked_cancelled_run_with_no_jobs_can_be_skipped(self):
+        self.fill("old", "next")
+        entries = self.entries()
+        entries[0].update(status="cancelled", unstarted_run_id=90)
+        dispatch.write_queue(self.queue, entries)
+        run = {"databaseId": 90, "status": "queued", "event": "workflow_dispatch", "displayTitle": "Benchmark"}
+        self.runs[90] = run
+        self.runs[91] = dict(run, databaseId=91)
+
+        def with_jobs(*args):
+            if args[:1] == ("api",):
+                self.assertEqual(args[1], f"repos/{dispatch.REPO}/actions/runs/90/jobs?filter=all&per_page=1")
+                return json.dumps({"total_count": count})
+            return self.fake_gh(*args)
+
+        with mock.patch.object(dispatch, "gh", side_effect=with_jobs):
+            count = 0
+            self.tick()  # The other queued record is unmarked.
+            del self.runs[91]
+            run["status"] = "in_progress"
+            self.tick()
+            run["status"] = "queued"
+            run["displayTitle"] = "Benchmark scip q1-abc"
+            self.tick()
+            run["displayTitle"] = "Benchmark"
+            count = 1
+            self.tick()
+            self.assertEqual(self.submitted, [])
+            count = 0
+            self.tick()
+        self.assertEqual(len(self.submitted), 1)
+        self.assertEqual([e["status"] for e in self.entries()], ["cancelled", "submitted"])
+
     def test_a_held_lock_makes_a_tick_harmless(self):
         self.fill("a")
         held = dispatch.lock(self.queue, wait=False)

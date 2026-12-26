@@ -223,6 +223,15 @@ entry goes back to `pending`. If GitHub accepted a submission and no run appears
 the entry becomes `failed`; check the Actions page before queueing it again. An entry whose run was
 deleted becomes `failed`.
 
+A dispatch made while Actions is disabled can leave an empty GitHub run named
+`Benchmark`. If GitHub refuses cancellation because the run never entered the
+queue, verify the run ID, dispatch time and absence of jobs before retiring the
+submission. Under the queue lock, mark that entry `cancelled` and record the
+GitHub ID in `unstarted_run_id`. This records a local cancellation only. The
+dispatcher skips that specific record while it still has the generic title,
+is queued and has zero jobs across all attempts. Other queued runs still block
+submissions. Use `add` for the replacement.
+
 ### Installing the tick
 
 Use cron on this machine. Both cron and systemd user timers were tested here (WSL with
