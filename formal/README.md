@@ -8,10 +8,10 @@ to either theorem.
 
 ## Coverage
 
-[Supplement C](https://sergey-gusev94.github.io/minlp-bench/supplement-c.pdf)
+[Supplement C](../report/verification.tex)
 connects the mathematical statements in Supplements A and B to Lean declarations.
 It covers all 56 measured topics and 27 unmeasured theory chapters. Its
-[catalogue](../report/verification.tex) gives the scope of each proof, including
+catalogue gives the scope of each proof, including
 any hypothesis or part of the written argument that a user of the result
 must check separately.
 

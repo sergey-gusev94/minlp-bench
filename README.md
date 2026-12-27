@@ -3,11 +3,12 @@
 This repository accompanies [Automated research on the mathematics and algorithms of MINLP solvers with agent swarms](https://sergey-gusev94.github.io/minlp-bench/)
 by Sergey Gusev and David E. Bernal Neira (December 2026).
 
-[Preprint (PDF)](https://sergey-gusev94.github.io/minlp-bench/paper.pdf) ·
-[Blog post](https://secquoia.github.io/minlp-solver-agent-swarms/) ·
-[Supplement A (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-a.pdf) ·
-[Supplement B (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-b.pdf) ·
-[Supplement C (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-c.pdf)
+[Supplement A](report/main.tex) · [Supplement B](report/theory.tex) ·
+[Supplement C](report/verification.tex) · [Build instructions](report/README.md) ·
+[Blog post](https://secquoia.github.io/minlp-solver-agent-swarms/)
+
+The [published PDFs](https://sergey-gusev94.github.io/minlp-bench/) cover the earlier edition.
+Build the three supplements from these sources for the Lean proof catalogue and its cross-references.
 
 Benchmark harness for comparing solver changes against a fixed baseline on
 MINLPLib. A run builds two commits of one solver, solves every instance of a
