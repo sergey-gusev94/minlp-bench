@@ -10,6 +10,7 @@ public import Minlp.SignedSmall
 The only lift inputs in the sufficiency theorem are the compact graph hulls
 of the positive components. All remaining constraints are finite intersections
 of affine equations, scalar inequalities and preimages of homogenized blocks.
+`Minlp.SignedClassification` supplies all three inputs to `classification`.
 -/
 
 noncomputable section

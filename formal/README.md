@@ -8,8 +8,9 @@ to either theorem.
 
 ## Coverage
 
-The catalogue contains 56 measured topics in Supplement A and 27 theory topics in
-Supplement B. The index follows the contribution labels in each measured topic’s
+All 83 topics have full coverage within the scope defined below. The catalogue
+contains 56 measured topics in Supplement A and 27 theory topics in Supplement B.
+The index follows the contribution labels in each measured topic’s
 `meta.json`. A topic can span several files and a file can serve several topics.
 
 | Contribution | Topics | Full | Partial |
@@ -19,8 +20,8 @@ Supplement B. The index follows the contribution labels in each measured topic�
 | A · Combination | 11 | 11 | 0 |
 | A · Application | 3 | 3 | 0 |
 | A · Known method | 26 | 26 | 0 |
-| B · Theory | 27 | 25 | 2 |
-| **Total** | **83** | **81** | **2** |
+| B · Theory | 27 | 27 | 0 |
+| **Total** | **83** | **83** | **0** |
 
 The [measured decisions](../report/decisions.csv) include 43 topics
 [merged](../PROTOCOL.md#6-merging) into at least one solver, counting a topic
@@ -51,9 +52,7 @@ label “known method”.
 
 **Full** means the general mathematical contribution described in the row is proved
 under its stated model or certificate assumptions. This includes exactness, validity,
-attainment and combinatorial bounds where indicated. **Partial** means a substantive
-claim still needs proof, an external theorem has to be supplied, or the formal result
-uses stronger assumptions. The topic tables below identify those gaps.
+attainment and combinatorial bounds where indicated.
 
 The count is for the mathematical contributions. It excludes literature background,
 solver implementations, detection of model syntax, benchmark results, machine
@@ -64,28 +63,21 @@ oracle calls does not bound the bit cost of each call. The bordered matrix,
 narrow strip and one-core entries leave polynomial bit-cost claims open even
 though their mathematical reductions are complete.
 
-### What remains
+### Semidefinite lifts
 
-Two Supplement B topics share a missing proof. The
-[rank-four allocation construction](Minlp/AllocationPath.lean) reduces to the
-compact moment hull of a four-vertex box path. The
-[signed-graph theorem](Minlp/SignedGraphProjection.lean) needs the corresponding
-upward-slack result for that path and for a star with four leaves.
+[Proof notes](HullProofs.md) explain how the two hull arguments work.
+The [rank-four allocation theorem](Minlp/ScaleHulls.lean) rules out a
+finite semidefinite lift both with and without caps. The
+[signed-graph classification](Minlp/SignedClassification.lean) gives
+necessary and sufficient conditions for every finite simple graph.
 
-The [fan](Minlp/Fan.lean) and [six-variable star](Minlp/StarForm.lean) proofs
-rule out polynomial sums of squares after **every positive integer power**
-substitution. The [fan](Minlp/FanLaurentRing.lean) and
-[star](Minlp/FanLaurentStar.lean) group-ring results also exclude finite sums
-of squares with rational exponents. These algebraic results alone do not
-rule out semidefinite lifts. The remaining argument needs separation over
-a real closed extension and transfer through Hahn series, as described in the
-[allocation](../report/theory/resource-rank-product-hulls/details.tex)
-and [signed-star](../report/theory/signed-star-hulls/details.tex) appendices.
-
-The signed-graph sufficiency direction also needs an exact compact moment
-lift for the all-positive three-leaf star. This differs from the proved
-[positive-center theorem](Minlp/SignedHulls.lean), where every leaf has a
-downward square slack or no observed square.
+The [proof of nonliftability](Minlp/ScaleObstruction.lean) uses
+finite-dimensional separation and growth rates of real sequences.
+The [joint leaf theorem](Minlp/LeafConclusion.lean) proves exactness
+for any finite number of leaves given the full leaf moment hull.
+For three leaves, [that hull has a finite lift](Minlp/SignedSmall.lean).
+The proof supplies the three-leaf star construction and both obstructions
+required by the [component reduction](Minlp/SignedComponentsLift.lean).
 
 ## Build and check
 
@@ -230,8 +222,8 @@ in `sharp` is for orders that finish each level before starting the next.
 | [Projecting source-flow provenance onto mixing-network columns by one circulation](../report/theory/provenance-circulation-cuts/method.tex) | Full | [Provenance](Minlp/Provenance.lean)<br>[Hoffman](Minlp/Hoffman.lean) | `hoffman`, `circulation_iff_cuts` and `fullFlow_iff_min_cut` derive the circulation and cut tests over ordered fields. `projection_iff_cuts`, `exact_separation` and `lift_or_separator` give the projection and a violated row for every infeasible lift. |
 | [Exact ranges of translated radial pairs and stencils](../report/theory/radial-contrast-bounds/method.tex) | Full | [RadialContrast](Minlp/RadialContrast.lean)<br>[ContrastAlgorithmCenters](Minlp/ContrastAlgorithmCenters.lean)<br>[ContrastEnclosureReserves](Minlp/ContrastEnclosureReserves.lean)<br>[Related files](#radial-contrast-bounds) | `pair_range`, `stencil_range`, `axis` and `attainment` give the sharp ranges. `approx_spec` and `Input.certified` prove rational enclosures and a near-optimal point from the matrix and centers, including coincident centers. `stencilReserves_spec` and `spacing_strict` certify finite approximations. The direct spacing test can be inconclusive at equality. |
 | [Convex reformulation from jointly reachable recourse curvature](../report/theory/reachable-recourse-curvature/method.tex) | Full | [RecourseArrangement](Minlp/RecourseArrangement.lean)<br>[RecourseConeReduction](Minlp/RecourseConeReduction.lean)<br>[RecourseGroupsRational](Minlp/RecourseGroupsRational.lean)<br>[Related files](#reachable-recourse-curvature) | `Source.exact_reformulation` proves the original model’s rational cone projection, including lower-dimensional domains, fixed terms and retained integer declarations. `reachable_count`, `margin_max_iff` and `two_sign_tests` certify the rank bound and reachability test. `Group.convex_iff` and `Source.quadratic_reformulation` give the proportional-loading case. |
-| [Exact sparse product hulls on low-rank allocation polytopes](../report/theory/resource-rank-product-hulls/method.tex) | Partial | [AllocationLift](Minlp/AllocationLift.lean)<br>[AllocationRational](Minlp/AllocationRational.lean)<br>[AllocationPath](Minlp/AllocationPath.lean)<br>[Related files](#resource-rank-product-hulls) | `bipartite_lift`, `forest_lift`, `triangle_free_lift` and `capped_lift` give the small semidefinite lifts. `search_exact`, `capped_maximum` and `uncapped_maximum` prove rational support and sparse attainment. `path_projection` reduces the rank-four obstruction to the unresolved four-variable box path. |
-| [Exact and approximate hulls of signed quadratic stars](../report/theory/signed-star-hulls/method.tex) | Partial | [SignedHulls](Minlp/SignedHulls.lean)<br>[SignedComponentsLift](Minlp/SignedComponentsLift.lean)<br>[StarForm](Minlp/StarForm.lean)<br>[Related files](#signed-star-hulls) | `signed_iff`, `repair_mem` and `star_gap` give the positive-center projection and local repair bound. `compactBlock_small` covers up to three vertices. `classification` reduces the full result to the three-leaf star lift and two nonliftability claims. Both `not_groupRing_sos` proofs cover rational exponents. |
+| [Exact sparse product hulls on low-rank allocation polytopes](../report/theory/resource-rank-product-hulls/method.tex) | Full | [AllocationLift](Minlp/AllocationLift.lean)<br>[AllocationRational](Minlp/AllocationRational.lean)<br>[ScaleHulls](Minlp/ScaleHulls.lean)<br>[Related files](#resource-rank-product-hulls) | `bipartite_lift`, `forest_lift`, `triangle_free_lift` and `capped_lift` give the small semidefinite lifts. `search_exact`, `capped_maximum` and `uncapped_maximum` prove rational support and sparse attainment. `rank_four_nonliftable` proves the obstruction for both cap choices. |
+| [Exact and approximate hulls of signed quadratic stars](../report/theory/signed-star-hulls/method.tex) | Full | [SignedHulls](Minlp/SignedHulls.lean)<br>[LeafConclusion](Minlp/LeafConclusion.lean)<br>[SignedClassification](Minlp/SignedClassification.lean)<br>[Related files](#signed-star-hulls) | `signed_iff`, `repair_mem` and `star_gap` give the positive-center projection and local repair bound. `exact_hull` and `upward_hull` prove the joint leaf result. `liftable_iff` gives the classification with all three special cases proved. |
 | [Path-history cuts for mixing networks with linear treatment units](../report/theory/treatment-path-cuts/method.tex) | Full | [TreatmentModel](Minlp/TreatmentModel.lean)<br>[TreatmentMasterPlant](Minlp/TreatmentMasterPlant.lean)<br>[TreatmentDecompositionPoint](Minlp/TreatmentDecompositionPoint.lean)<br>[Related files](#treatment-path-cuts) | `Split.decomposition` recovers finitely many histories and a closed circulation from both physical models. `prefix_pricing` and `restricted_master` establish prices and dual exactness. `point_concentration_iff` and `point_fraction_iff` prove the two exact point-box projections, including zero-flow units. |
 | [Exact indicator quadratics with one positive interaction through Schur submodularity](../report/theory/two-hub-indicator-submodularity/method.tex) | Full | [TwoHub](Minlp/TwoHub.lean)<br>[HubCertificate](Minlp/HubCertificate.lean)<br>[SubmodularDual](Minlp/SubmodularDual.lean)<br>[Related files](#two-hub-indicator-submodularity) | `test_iff`, `unreachable_iff`, `branch_submodular` and `solve` give the criterion and rational optimizer, including singular boxes. `PSDWitness.iff`, `Certificate.sound`, `Certificate.tight` and `Certificate.query_count` prove a rational check of global optimality with at most 1 + n(n + 1) box witnesses per branch for n tail variables. |
 
@@ -412,6 +404,7 @@ They are separate from the pinned dependencies.
 [AllocationMomentCounts](Minlp/AllocationMomentCounts.lean),
 [AllocationMomentDNN](Minlp/AllocationMomentDNN.lean),
 [AllocationMomentLiftable](Minlp/AllocationMomentLiftable.lean),
+[AllocationPath](Minlp/AllocationPath.lean),
 [AllocationPathPairs](Minlp/AllocationPathPairs.lean),
 [AllocationRationalDirection](Minlp/AllocationRationalDirection.lean),
 [AllocationSimplex](Minlp/AllocationSimplex.lean),
@@ -429,7 +422,54 @@ They are separate from the pinned dependencies.
 [DNNBipartite](Minlp/DNNBipartite.lean),
 [DNNGraph](Minlp/DNNGraph.lean).
 
+The path and the signed-graph obstructions share the following proofs.
+
+[ScaleAsymptotic](Minlp/ScaleAsymptotic.lean),
+[ScaleBasis](Minlp/ScaleBasis.lean),
+[ScaleBasisDefs](Minlp/ScaleBasisDefs.lean),
+[ScaleBasisExtract](Minlp/ScaleBasisExtract.lean),
+[ScaleChars](Minlp/ScaleChars.lean),
+[ScaleContradiction](Minlp/ScaleContradiction.lean),
+[ScaleContradictionLimit](Minlp/ScaleContradictionLimit.lean),
+[ScaleDefs](Minlp/ScaleDefs.lean),
+[ScaleFan](Minlp/ScaleFan.lean),
+[ScaleFunctional](Minlp/ScaleFunctional.lean),
+[ScaleGram](Minlp/ScaleGram.lean),
+[ScaleHulls](Minlp/ScaleHulls.lean),
+[ScaleInputs](Minlp/ScaleInputs.lean),
+[ScaleObstruction](Minlp/ScaleObstruction.lean),
+[ScalePositive](Minlp/ScalePositive.lean),
+[ScaleProblem](Minlp/ScaleProblem.lean),
+[ScaleProject](Minlp/ScaleProject.lean),
+[ScaleSeparation](Minlp/ScaleSeparation.lean),
+[ScaleStar](Minlp/ScaleStar.lean),
+[ScaleWeight](Minlp/ScaleWeight.lean).
+
 ### signed-star-hulls
+
+The joint leaf argument uses the following modules.
+
+[LeafBasic](Minlp/LeafBasic.lean),
+[LeafBoundary](Minlp/LeafBoundary.lean),
+[LeafConclusion](Minlp/LeafConclusion.lean),
+[LeafDefs](Minlp/LeafDefs.lean),
+[LeafFlip](Minlp/LeafFlip.lean),
+[LeafGrid](Minlp/LeafGrid.lean),
+[LeafGridDefs](Minlp/LeafGridDefs.lean),
+[LeafInclusion](Minlp/LeafInclusion.lean),
+[LeafLocal](Minlp/LeafLocal.lean),
+[LeafMatrix](Minlp/LeafMatrix.lean),
+[LeafMatrixDefs](Minlp/LeafMatrixDefs.lean),
+[LeafProject](Minlp/LeafProject.lean),
+[LeafSegment](Minlp/LeafSegment.lean),
+[LeafSeparate](Minlp/LeafSeparate.lean),
+[LeafSquare](Minlp/LeafSquare.lean),
+[LeafStation](Minlp/LeafStation.lean),
+[LeafStationSigns](Minlp/LeafStationSigns.lean),
+[LeafTests](Minlp/LeafTests.lean).
+
+The classification also uses the [shared obstruction](#resource-rank-product-hulls)
+and the following algebraic and graph results.
 
 [Fan](Minlp/Fan.lean),
 [FanBranch](Minlp/FanBranch.lean),
@@ -445,6 +485,7 @@ They are separate from the pinned dependencies.
 [FanPolynomial](Minlp/FanPolynomial.lean),
 [SignedComponents](Minlp/SignedComponents.lean),
 [SignedComponentsGlue](Minlp/SignedComponentsGlue.lean),
+[SignedComponentsLift](Minlp/SignedComponentsLift.lean),
 [SignedComponentsRound](Minlp/SignedComponentsRound.lean),
 [SignedComponentsScale](Minlp/SignedComponentsScale.lean),
 [SignedGraph](Minlp/SignedGraph.lean),
@@ -455,6 +496,7 @@ They are separate from the pinned dependencies.
 [SignedSmallCube](Minlp/SignedSmallCube.lean),
 [StarBranch](Minlp/StarBranch.lean),
 [StarBranchDefs](Minlp/StarBranchDefs.lean),
+[StarForm](Minlp/StarForm.lean),
 [StarFormDefs](Minlp/StarFormDefs.lean),
 [StarFormRestrictions](Minlp/StarFormRestrictions.lean),
 [StarHelly](Minlp/StarHelly.lean),

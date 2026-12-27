@@ -10,8 +10,8 @@ public import Minlp.AllocationPath
 
 A graph copy can discard edges between kept vertices. To express the exact
 image, retain only the requested coordinates. Edges use ordered endpoints,
-so the two copies of every product agree on the hull. The last theorem
-takes the two analytic nonliftability obstructions as explicit hypotheses.
+so the two copies of every product agree on the hull. The two nonliftability
+obstructions used by `necessity` are proved in `Minlp.ScaleHulls`.
 -/
 
 noncomputable section

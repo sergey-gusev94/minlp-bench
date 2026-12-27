@@ -11,8 +11,9 @@ public import Mathlib.Tactic.Ring
 # The rank-four allocation path and the four-variable box
 
 The two edge families are the four within-pair products and the three
-products across consecutive pairs. The obstruction for the four-variable
-box is an explicit hypothesis of the final theorem.
+products across consecutive pairs. The final theorem reduces the obstruction
+to the four-variable box. `Minlp.ScaleHulls` proves that obstruction and
+combines the results in `AllocationPath.rank_four_nonliftable`.
 -/
 
 namespace Minlp.AllocationPath
