@@ -624,7 +624,7 @@ theorem Law.Fits.rounded {l u : ℤ} {q w : Fin n → ℝ} (h : μ.Fits l u m q 
   have hc := (Law.rounded_call h.1).1 s
   exact ⟨hl.trans hc,hu.trans hc⟩
 
-private theorem integral_call (h : μ.Integral) (s : ℝ) :
+theorem integral_call (h : μ.Integral) (s : ℝ) :
     μ.call s = (1-frac s)*μ.call ⌊s⌋ + frac s*μ.call (⌊s⌋+1) := by
   unfold Law.call
   rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib]
@@ -674,7 +674,7 @@ private theorem chord (hab : a < b) (hf : ConvexOn ℝ (Set.Icc a b) φ)
 def secantValue (a b m : ℝ) (φ : ℝ → ℝ) : ℝ :=
   ((b-m)*φ a+(m-a)*φ b)/(b-a)
 
-private theorem upper {q w : Fin n → ℝ} (hab : a < b) (hf : ConvexOn ℝ (Set.Icc a b) φ)
+theorem upper {q w : Fin n → ℝ} (hab : a < b) (hf : ConvexOn ℝ (Set.Icc a b) φ)
     (h : μ.Fits a b m q w) : μ.expect φ ≤ secantValue a b m φ := by
   let d := (φ b - φ a)/(b-a)
   have hd := sub_pos.mpr hab
@@ -842,7 +842,7 @@ private theorem hull_law {q w : Fin n → ℝ} {t : ℝ}
 
 /-- Turn selected submasses into simultaneous leaf fractions, taking zero
 on atoms of mass zero. -/
-private theorem points {q w : Fin n → ℝ} (h : μ.Fits a b m q w) (φ : ℝ → ℝ) :
+theorem points {q w : Fin n → ℝ} (h : μ.Fits a b m q w) (φ : ℝ → ℝ) :
     ∃ z : Fin μ.size → Point n, (∀ i, z i ∈ graph n a b φ) ∧
       (∑ i, μ.p i • z i) = (m,μ.expect φ,q,w) ∧ ∀ i, (z i).1 = μ.x i := by
   choose r hr hq hw using h.2.2.2

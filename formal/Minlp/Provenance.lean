@@ -347,7 +347,7 @@ theorem interval_row (x : X) (e : E) :
     (((he e).1.trans (he e).2).trans (Finset.inf'_le (fun f : X →ₗ[K] K => f y) hu))
 
 /-- The separation proposition uses the sufficiency direction of Hoffman's
-circulation criterion. That external theorem is an explicit hypothesis here.
+circulation criterion. The proof of the criterion is in `Minlp.Hoffman`.
 The deficit-cut version below needs no such hypothesis. -/
 theorem separation
     (hoffman : ∀ lo hi : E → K, (∀ e, lo e ≤ hi e) →

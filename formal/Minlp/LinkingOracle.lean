@@ -151,7 +151,7 @@ theorem linking (i : I) :
   ring
 
 /-- Columnwise degrees allow one quadratic column in a Cramer numerator. -/
-private theorem det_bound (A : Matrix I I ℝ[X]) (bound : I → ℕ)
+theorem det_bound (A : Matrix I I ℝ[X]) (bound : I → ℕ)
     (h : ∀ i j, (A i j).natDegree ≤ bound j) : A.det.natDegree ≤ ∑ j, bound j := by
   rw [Matrix.det_apply]
   refine natDegree_sum_le_of_forall_le _ _ fun σ _ => ?_
@@ -242,7 +242,7 @@ private theorem continuous {s t : ℝ} (hl : b.l < s) (hu : t < b.u) :
   intro x hx
   exact (b.derivative_at ⟨hl.trans_le hx.1, hx.2.trans_lt hu⟩).continuousAt.continuousWithinAt
 
-private theorem constant (h : b.stationary = 0) {x y : ℝ}
+theorem constant (h : b.stationary = 0) {x y : ℝ}
     (hx : x ∈ Ioo b.l b.u) (hy : y ∈ Ioo b.l b.u) : b.value x = b.value y := by
   have same : ∀ s t : ℝ, b.l < s → t < b.u → s < t → b.value s = b.value t := by
     intro s t hl hu hst

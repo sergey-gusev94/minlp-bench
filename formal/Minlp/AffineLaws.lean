@@ -9,11 +9,10 @@ public import Minlp.AnchorEnvelope
 
 The affine theorem of `report/theory/common-factor-compatible-laws/method.tex`.
 We construct the staircase law and prove its call maximality by cutting its
-uniform parameter at arbitrary masses. The one external premise, `FiniteStrassen`,
-is the finite matrix version of the martingale coupling theorem. Econlib's
-[DiscreteLaw.exists_martingaleCoupling](https://lean4.party/docs/Econlib/Probability/Order/Strassen/DiscreteGeneral.html)
-returns a measure and targets Lean 4.29. Here we state the matrix interface
-explicitly against the local Lean 4.35 toolchain.
+uniform parameter at arbitrary masses. The finite matrix coupling interface
+`FiniteStrassen` is proved from the finite multiplier theorem in
+`Minlp.FiniteStrassen`. Its applications include the unconditioned
+affine-input test and finite support bound.
 -/
 
 namespace Minlp.AffineLaws

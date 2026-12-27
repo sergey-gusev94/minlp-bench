@@ -486,11 +486,11 @@ def Best (h : Fin d → ℝ) (x : C → D) : Prop :=
   ∀ i, Valid (a i (x i)) h ∧
     ∀ j, Valid (a i j) h → (a i (x i)).cost.eval h ≤ (a i j).cost.eval h
 
-private abbrev Index (C D : Type*) (q : ℕ) := C × D × (Fin q ⊕ D)
+abbrev Index (C D : Type*) (q : ℕ) := C × D × (Fin q ⊕ D)
 
 /-- One Boolean test per validity row and per ordered comparison.
 Both directions of a comparison are present, so ties are retained. -/
-private def row (i : Index C D q) : Row d :=
+def row (i : Index C D q) : Row d :=
   let r := a i.1 i.2.1
   match i.2.2 with
   | .inl k => r.test k
@@ -498,7 +498,7 @@ private def row (i : Index C D q) : Row d :=
     let t := a i.1 j
     ⟨t.cost.slope - r.cost.slope, t.cost.intercept - r.cost.intercept⟩
 
-private def signs (h : Fin d → ℝ) : Finset (Index C D q) :=
+def signs (h : Fin d → ℝ) : Finset (Index C D q) :=
   univ.filter fun i => 0 ≤ (row a i).eval h
 
 private theorem mem_test {i : C} {x : D} {h : Fin d → ℝ} {k : Fin q} :
@@ -513,7 +513,7 @@ private theorem mem_cmp {i : C} {x y : D} {h : Fin d → ℝ} :
     Pi.sub_apply, sub_mul, sum_sub_distrib]
   rw [sub_add_sub_comm, sub_nonneg]
 
-private theorem transfer {h k : Fin d → ℝ} (heq : signs a h = signs a k)
+theorem transfer {h k : Fin d → ℝ} (heq : signs a h = signs a k)
     {x : C → D} (hx : Best a h x) : Best a k x := by
   intro i
   have valid (j) : Valid (a i j) h ↔ Valid (a i j) k := by
@@ -524,7 +524,7 @@ private theorem transfer {h k : Fin d → ℝ} (heq : signs a h = signs a k)
   exact (hx i).2 j ((valid _).mpr hj)
 
 omit [Fintype C] in
-private theorem exists_best (h : Fin d → ℝ) (good : ∀ i, ∃ j, Valid (a i j) h) :
+theorem exists_best (h : Fin d → ℝ) (good : ∀ i, ∃ j, Valid (a i j) h) :
     ∃ x, Best a h x := by
   classical
   have one (i : C) : ∃ j, Valid (a i j) h ∧
