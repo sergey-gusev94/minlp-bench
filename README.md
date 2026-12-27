@@ -3,10 +3,12 @@
 This repository accompanies [Automated research on the mathematics and algorithms of MINLP solvers with agent swarms](https://sergey-gusev94.github.io/minlp-bench/)
 by Sergey Gusev and David E. Bernal Neira (December 2026).
 
-[Preprint (PDF)](https://sergey-gusev94.github.io/minlp-bench/paper.pdf) ·
-[Blog post](https://secquoia.github.io/minlp-solver-agent-swarms/) ·
-[Supplement A (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-a.pdf) ·
-[Supplement B (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-b.pdf)
+[Supplement A](report/main.tex) · [Supplement B](report/theory.tex) ·
+[Supplement C](report/verification.tex) · [Build instructions](report/README.md) ·
+[Blog post](https://secquoia.github.io/minlp-solver-agent-swarms/)
+
+The [published PDFs](https://sergey-gusev94.github.io/minlp-bench/) cover the earlier edition.
+Build the three supplements from these sources for the Lean proof catalogue and its cross-references.
 
 Benchmark harness for comparing solver changes against a fixed baseline on
 MINLPLib. A run builds two commits of one solver, solves every instance of a
@@ -17,6 +19,10 @@ through a self-hosted GitHub Actions runner attached to this repository only.
 - [PROTOCOL.md](PROTOCOL.md): how features are developed, measured and decided on.
 - [report/](report/README.md): the report, with one chapter per topic, and the
   decisions ledger, [report/decisions.csv](report/decisions.csv).
+- [Lean proofs](formal/README.md) for all 56 measured and 27 unmeasured topics.
+  [Supplement C](report/verification.tex) links each numbered result to its proofs and explains
+  which hypotheses and estimates the formal argument uses. The proofs concern general
+  mathematical results. Checks of individual benchmark runs are separate.
 - [tools/README.md](tools/README.md): the scripts for queueing runs, collecting data and deciding.
 - [AGENTS.md](AGENTS.md): working rules for agents.
 

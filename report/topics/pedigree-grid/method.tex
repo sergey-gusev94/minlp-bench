@@ -1,30 +1,35 @@
 We use the notation of Chapter~\ref{ch:pedigree-lifting} in minimization form. The model
 has binary coordinates $i\in B$, coordinates fixed at zero, and the linear objective
-$z(x)=\kappa+\sum_i m_ix_i$, where $m_i$ are the stored binary64 costs, taken as exact
-rationals. The lifted MILP solve returns a rounding $r$ of its final incumbent that
-satisfies every stored row exactly, and the bound
+$z(x)=\kappa+\sum_i m_ix_i$, where the stored binary64 costs $m_i$ are taken as exact
+rationals. Let $r$ be the rounded selection that Discopt has checked against every stored
+row exactly. Let $b$ be the completed MILP solve that supplied the largest paid bound,
+and $r_b$ the rounding of its final incumbent. Before transport, the bound from that
+solve is
 \begin{equation*}
- L=\min\{D,\ z(r)-E_m-g\}
+ L=L_b=\min\{D_b,\ z(r_b)-E_b-g_b\}.
 \end{equation*}
-of~\eqref{pedigree-lifting:returnedbound}, where $D$ is the MILP dual bound,
-$E_m$ bounds the difference between the backend's incumbent value and $z(r)$, and $g$
-bounds the backend's cutoff and gap allowances. By
-Proposition~\ref{pedigree-lifting:finalcheck}, $L$ bounds $z(x)$ at every exactly
-feasible selection $x$, under the premise stated below. The deep variant publishes the
-same kind of pair, with $r$ the best checked point of all its solves and $L$ the bound of
-a completed solve (Chapter~\ref{ch:pedigree-deep}). The deep variant runs one MILP solve
-per round.
+Here $D_b$ is the reported dual bound and $g_b$ covers the cutoff and gap allowances
+of solve $b$. The allowance $E_b$ bounds the difference between $z(r_b)$ and the
+final incumbent value used for cutoffs, including the error in reading that value.
+The two-generation variant solves one MILP and requires $r_b=r$
+as in~\eqref{pedigree-lifting:returnedbound}. The deep variant solves one MILP per
+round and keeps the best checked selection $r$ across rounds, including intermediate
+incumbents (Chapter~\ref{ch:pedigree-deep}). In this case $r_b$ can fail the exact
+check of the original rows.
 
-\paragraph{The premise.} The bound $D$ is computed by HiGHS~1.15.1 in floating point
-and is not checked. The certificate rests on the premise that the dual bound of this
-pinned HiGHS version is valid for the MILP that Discopt passes to it: $D$ bounds the
-objective of every extension that no incumbent-dependent reduction has discarded, and the
-cutoff term $z(r)-E_m-g$ covers the discarded ones
-(Proposition~\ref{pedigree-lifting:finalcheck}). This is the
-premise of Discopt's baseline for its own MILP solves and of the paid bound of
-Chapter~\ref{ch:pedigree-lifting} (Section~\ref{sec:numerical-safety-limitations}). The
-version is checked at run time before the solve, and any other version refuses. Every
-other step below is exact rational arithmetic.
+\paragraph{The premise.} Every exactly feasible selection extends to each lifted MILP
+with its objective unchanged. We assume that $D_b$ bounds the objective of every such
+extension that survives incumbent-dependent reductions. Each extension discarded
+against an incumbent of value $C$ must have objective at least $C-g_b$. The final
+incumbent value must be at most every such $C$, so $C\ge z(r_b)-E_b$. Thus $L\le z(x)$
+for every exactly feasible selection $x$, regardless of whether $r_b$ itself is
+feasible (Propositions~\ref{pedigree-lifting:finalcheck} and~\ref{pedigree-deep:return}).
+
+This search premise relies on the unchecked floating-point dual bound of
+HiGHS~1.15.1, as do Discopt's baseline MILP solves and the paid bound of
+Chapter~\ref{ch:pedigree-lifting} (Section~\ref{sec:numerical-safety-limitations}).
+Discopt checks the version before each solve and refuses any other version.
+The grid calculation uses exact rational arithmetic.
 
 \paragraph{The grid.} For a positive integer $q$ write each binary cost as a grid value
 plus a remainder,
@@ -41,11 +46,12 @@ feasible, and that
 \begin{equation}\label{pedigree-grid:condition}
  z(r)-L+\Delta_q<\frac1q .
 \end{equation}
-Then every exactly feasible selection $x$ satisfies $z(x)\ge z(r)-\Delta_q$, so $r$ is
-optimal up to $\Delta_q$.
+Then $r$ minimizes the integer grid index $K(x)=\sum_{i\in B}k_ix_i$ over the exactly
+feasible selections. Every such selection satisfies $z(x)\ge\mu=z(r)-\Delta_q$, so
+$r$ is optimal up to $\Delta_q$ for the stored objective.
 \end{proposition}
 \begin{proof}
-Let $K(x)=\sum_{i\in B}k_ix_i$, an integer at every binary point. By~\eqref{pedigree-grid:split},
+By~\eqref{pedigree-grid:split},
 \begin{equation*}
  z(x)-z(r)=\frac{K(x)-K(r)}{q}+\sum_{i\in B}e_i(x_i-r_i),
 \end{equation*}
@@ -54,10 +60,30 @@ $K(x)\le K(r)-1$, then $z(x)\le z(r)-1/q+\Delta_q<L$ by~\eqref{pedigree-grid:con
 which contradicts $L\le z(x)$. Hence $K(x)\ge K(r)$ and $z(x)\ge z(r)-\Delta_q$.
 \end{proof}
 
+If $\Delta_q=0$, $r$ minimizes the stored objective exactly. Otherwise the
+error can attain $\Delta_q$ even under the stricter margin below. At any scale
+$q$, take one binary variable with cost $z(x)=ax$, where $0<a\le1/(200q)$.
+Let $r=1$ and $L=0$. Both indices are zero and $z(r)-L+\Delta_q=2a\le1/(100q)$,
+yet $x=0$ is cheaper by $\Delta_q=a$.
+
+\paragraph{A refinement using signs.} The formal proof separates the two
+directions of the error. Define
+\[
+ D_q(r)=\sum_{i\in B}\bigl(e_i r_i-\min(0,e_i)\bigr),\qquad
+ U_q(r)=\sum_{i\in B}\bigl(\max(0,e_i)-e_i r_i\bigr).
+\]
+Both numbers are nonnegative and their sum is $\Delta_q$. The residual
+$\sum_i e_i(x_i-r_i)$ lies in $[-D_q(r),U_q(r)]$. Over the full binary cube,
+selecting precisely the negative or the positive remainders attains the
+respective endpoints. The argument above needs only $z(r)-L+U_q(r)<1/q$
+to prove minimum grid index. It then gives the lower bound $z(r)-D_q(r)$.
+In particular, if $D_q(r)=0$, the index test certifies exact optimality
+even when $\Delta_q>0$. The measured feature uses $\Delta_q$ for both
+comparisons.
+
 Each $q$ gives a separate proof, so any number of scales may be tried. Since $r$ is
-exactly feasible, the premise implies $L\le z(r)$; a bound above $z(r)$ shows that the
-premise has failed at a point in hand, and the certificate then refuses even if
-condition~\eqref{pedigree-grid:condition} holds.
+exactly feasible, the premise implies $L\le z(r)$. A bound above $z(r)$ contradicts
+the premise and the certificate refuses even if~\eqref{pedigree-grid:condition} holds.
 
 \paragraph{The margin.} The proof uses the premise only through the gap $z(r)-L$, and
 it holds for every gap below $1/q-\Delta_q$. The certificate requires
@@ -67,20 +93,25 @@ it holds for every gap below $1/q-\Delta_q$. The certificate requires
 so the part of the gap that rests on the premise is at most 1\% of the grid step. It
 tries $q=10^0,10^1,\dots,10^6$ and takes the first that satisfies~\eqref{pedigree-grid:margin}.
 The scales tried are fixed, and the scale selected depends on the gap $z(r)-L$ as well as
-on the costs. On the nine pedigree instances where the
-certificate acts, $q=100$, $z(r)-L$ is about $10^{-6}$ and
-$\Delta_{100}$ is at most $1.5\cdot10^{-11}$; the gap is thus about $10^{-4}$ of the
-step $0.01$, or 1\% of the margin.
+on the costs. With the gaps in Appendix~\ref{app:pedigree-grid}, the test selects
+$q=100$ on the nine pedigree instances where the certificate acts. There $z(r)-L$
+is about $10^{-6}$ and $\Delta_{100}$ is at most $1.5\cdot10^{-11}$. The gap is about
+$10^{-4}$ of the step $0.01$, or 1\% of the margin.
 
-\paragraph{Publication.} Proposition~\ref{pedigree-grid:certificate} proves the bound
-$\mu=z(r)-\Delta_q$ for every exactly feasible selection, with the witness $r$ of value
-$z(r)\le\mu+\Delta_q$. This is the form of the exact-optimum rule of
-Section~\ref{sec:numerical-safety-publication}: the bound covers exactly feasible
-points, and the witness must pass Discopt's own check, and its native value must lie
-within $\epsilon_{\mathrm{obj}}=\min\{\text{absolute gap tolerance},10^{-9}\}$ both of
-$\mu$ and of the outward rounding of $\mu$ that is published as the bound, compared
-exactly. This requires $\Delta_q\le\epsilon_{\mathrm{obj}}$ up to rounding. The result therefore needs
-no allowance for points accepted within tolerance, which is the part of the paid bound
-of Proposition~\ref{pedigree-lifting:transport} that keeps the gap open on the three
-target instances. If the certificate refuses at any step, the paid result is published
-unchanged.
+\paragraph{Publication.} The certified lower bound $\mu$ and the checked value $z(r)$
+enclose the exact optimum of the stored model. To report $r$ as optimal within
+objective-comparison precision, Discopt applies the exception of
+Section~\ref{sec:numerical-safety-publication}. Write $\widehat\mu$ for $\mu$
+rounded down to binary64 and $v$ for the native objective of the witness. The shared
+guard requires $v$ to lie within
+$\epsilon_{\mathrm{obj}}=\min\{\text{absolute gap tolerance},10^{-9}\}$ of both
+$\mu$ and $\widehat\mu$. It publishes the bound $M=\min\{v,\widehat\mu\}$ with the
+witness. In the integrated solver the guard also checks $z(r)-M\le
+\epsilon_{\mathrm{obj}}$. Since $M\le\mu$, this implies
+$\Delta_q=z(r)-\mu\le\epsilon_{\mathrm{obj}}$. The native comparisons alone do
+not give this implication.
+
+The solve ends on the witness, so the bound needs no allowance for points accepted
+only within tolerance. That allowance in Proposition~\ref{pedigree-lifting:transport}
+keeps the gap open on the three target instances. If any grid or publication check
+fails, Discopt returns the paid result unchanged.

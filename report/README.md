@@ -3,16 +3,24 @@
 The report shows the current state of the campaign. [../PROTOCOL.md](../PROTOCOL.md), section 8, gives the
 rules for what it contains; this file gives the rules for writing it.
 
-Build it with `make report` in this directory. It generates the tables and writes `build/main.pdf` and
-`build/theory.pdf` (the unmeasured theory, section *Unmeasured theory* below), which are not committed. It needs Python with matplotlib, `latexmk`, BibTeX and a TeX distribution with the
-`adjustbox`, `natbib`, `xltabular` and `xr` packages. The build fails on a problem with the bibliography or the classification,
-and on an undefined citation or reference.
+Run `make report` in this directory. It builds three PDFs in `build/`. Supplement A
+(`main.pdf`) presents the measured methods. Supplement B (`theory.pdf`) covers the
+unmeasured theory. Supplement C (`verification.pdf`) gives the scope and source of the
+Lean proofs for A and B. Keep the build products out of git.
 
-- **Generated:** everything in `generated/` comes from `tools/tables.py`, which reads `decisions.csv`, `data/`,
+The build needs Python with matplotlib, `latexmk`, BibTeX and a TeX distribution with
+`adjustbox`, `natbib`, `needspace`, `xltabular` and `xr`. It checks the bibliography,
+classification, references and proof catalogue. Follow the [Lean instructions](../formal/README.md)
+to check the proofs themselves.
+
+- **Generated:** the tables and chapter lists in `generated/` come from `tools/tables.py`, which reads `decisions.csv`, `data/`,
   `noise/`, `topics/`, `theory/`, `references-common.bib` and `../sets/affected/`. This includes the list of chapters
   (`generated/topics.tex`), the bibliography, the appendix of implementation details and the figures of the
   final comparison, which `tools/plots.py` draws with matplotlib. Never edit these files or type a table by hand.
-- **Written:** `main.tex`, `theory.tex`, `preamble.tex` (shared by both), `chapters/`,
+  After A and B compile, `tools/proof_index.py` reads their labels, the chapter notes and
+  the Lean sources to write `generated/verification.tex` and the chapter and result
+  counts in `generated/verification-counts.tex`.
+- **Written:** `main.tex`, `theory.tex`, `verification.tex`, `preamble.tex`, `chapters/`,
   `references-common.bib` (references cited by the chapters in `chapters/`), the topic files below and the
   entries of unmeasured theory.
 - **Run data:** `data/<solver>-<feature>/<run-id>/` holds the four core files of each run, and nothing else.
@@ -25,10 +33,39 @@ The writing standard is the paper-writing skill (`~/.claude/skills/paper-writing
 `references/prose.md` and `references/math-and-experiments.md`). Read all three before writing or reviewing
 a chapter.
 
+## Lean verification
+
+Both measured and unmeasured chapters have a `lean.tex` next to `method.tex`.
+The shared numerical safety section uses `chapters/numerical-safety-lean.tex`.
+Write one `\leanoverview{...}` to summarize what Lean establishes. The overview
+appears at the end of Method and links to the chapter in Supplement C.
+
+For each theorem, proposition, lemma or corollary, in the order it occurs in
+`method.tex` and then `details.tex`, add one entry for Supplement C. For example,
+
+```tex
+\leanclaim{label-in-the-chapter}{\leanref{Module}{declaration}}{What the proof establishes.}
+```
+
+An unnumbered derivation can have a separate entry in C. Use
+`\leanextra{Short heading}{\leanref{Module}{declaration}}{What the proof establishes.}`
+for that entry. The count of numbered statements excludes these entries.
+
+Give the filename in `formal/Minlp/` without its extension and the name exactly
+as written after `theorem` or `lemma`. Separate multiple references with commas.
+State material hypotheses, changes of argument and any conclusions that remain
+in the written proof. If no declaration applies, leave the second argument empty
+and explain the gap. The build checks the order and labels and looks up each
+declaration by source line. After building the [Lean library](../formal/README.md),
+run `python3 ../tools/proof_index.py --check-lean` from this directory to flag any
+such gaps and check the linked declarations against the compiled theorems.
+A mathematical review is still needed to compare
+the statements. Update the [topic index](../formal/README.md) when a proof changes.
+
 ## Files of a topic
 
 A topic is in the **new layout** when `topics/<topic>/contribution.tex` exists. The generator keeps the old
-layout for the others (`method.tex`, `meta.json` and `decision.tex`, which has its own `\section{Decision}`),
+layout for the others (`method.tex`, `lean.tex`, `meta.json` and `decision.tex`, which has its own `\section{Decision}`),
 so both build while chapters migrate.
 
 | File | Content | Heading |
@@ -37,6 +74,7 @@ so both build while chapters migrate.
 | `contribution.tex` | Contribution section body | generated `\section{Contribution}` |
 | `priorwork.tex` | Prior work section body | generated `\section{Prior work}` |
 | `method.tex` | Method section body | generated `\section{Method}` |
+| `lean.tex` | Verification summary and one entry per numbered result | end of Method and catalogue in Supplement C |
 | `implementation.tex` | Implementation section body | generated `\section{Implementation}` |
 | `decision.tex` | Decision section body; decision heads stay `\decisionfor` | generated `\section{Decision}` |
 | `details.tex` | optional: long derivations, tolerance allowances, rounding lemmas, routine proofs; moved verbatim when moved | generated appendix `\section{<title>}` |
@@ -50,7 +88,7 @@ A chapter in the new layout has this order, generated by `tools/tables.py`:
 0. a box with the classification and the current decision per solver;
 1. Contribution;
 2. Prior work;
-3. Method;
+3. Method, including the Lean verification summary and link to Supplement C;
 4. Implementation, followed by the generated declaration table (feature, pull request, switch and protocol
    class per solver) and a reference to the topic's appendix section;
 5. Results (generated tables);
@@ -284,6 +322,7 @@ folder in `topics/`. The generator finds the folders itself; there is no list to
 | `contribution.tex` | Contribution section body | generated `\section{Contribution}` |
 | `priorwork.tex` | Prior work section body | generated `\section{Prior work}` |
 | `method.tex` | Method section body | generated `\section{Method}` |
+| `lean.tex` | Verification summary and one entry per numbered result | end of Method and catalogue in Supplement C |
 | `open.tex` | Open question section body | generated `\section{Open question}` |
 | `details.tex` | optional: long proofs and derivations | generated appendix `\section{<title>}` |
 | `references.bib` | the entry's cited entries only | none |
