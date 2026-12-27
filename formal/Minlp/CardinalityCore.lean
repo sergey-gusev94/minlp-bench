@@ -105,9 +105,13 @@ theorem branch_cost (c : ℚ) (l p : ι → ℚ) (q : ι → ι → ℚ)
   simp only [base, score, sum_union d, sum_add_distrib, cross, vanish]
   ring
 
+section Scores
+
+variable {K : Type*} [AddCommMonoid K] [LinearOrder K] [IsOrderedAddMonoid K]
+
 /-- A lowest-score subset has minimum sum among all subsets of that size.
 Equal scores may occur on both sides of the split. -/
-theorem lowest_sum {S T : Finset ι} (v : ι → ℚ) (hcard : S.card = T.card)
+theorem lowest_sum {S T : Finset ι} (v : ι → K) (hcard : S.card = T.card)
     (h : ∀ i ∈ S, ∀ j ∈ T \ S, v i ≤ v j) : ∑ i ∈ S, v i ≤ ∑ j ∈ T, v j := by
   by_cases ne : (T \ S).Nonempty
   · obtain ⟨j, hj, least⟩ := exists_min_image _ v ne
@@ -124,10 +128,10 @@ theorem lowest_sum {S T : Finset ι} (v : ι → ℚ) (hcard : S.card = T.card)
     rw [eq]
 
 /-- Take a prefix after sorting by score. -/
-noncomputable def cheapest (A : Finset ι) (v : ι → ℚ) (r : ℕ) : Finset ι :=
+noncomputable def cheapest (A : Finset ι) (v : ι → K) (r : ℕ) : Finset ι :=
   ((A.toList.mergeSort (fun i j => decide (v i ≤ v j))).take r).toFinset
 
-theorem cheapest_spec (A : Finset ι) (v : ι → ℚ) (r : ℕ) (hr : r ≤ A.card) :
+theorem cheapest_spec (A : Finset ι) (v : ι → K) (r : ℕ) (hr : r ≤ A.card) :
     cheapest A v r ⊆ A ∧ (cheapest A v r).card = r ∧
     ∀ T ⊆ A, T.card = r → ∑ i ∈ cheapest A v r, v i ≤ ∑ i ∈ T, v i := by
   let L := A.toList.mergeSort (fun i j => decide (v i ≤ v j))
@@ -149,6 +153,8 @@ theorem cheapest_spec (A : Finset ι) (v : ι → ℚ) (r : ℕ) (hr : r ≤ A.c
   rw [← List.take_append_drop r L, List.mem_append] at hjL
   exact order.2.2 i (List.mem_toFinset.mp hi) j
     (hjL.resolve_left fun hj => hjs (List.mem_toFinset.mpr hj))
+
+end Scores
 
 /-- Enumerate the subsets of the cover and reject impossible remaining counts. -/
 def branches (U C : Finset ι) (k : ℕ) : Finset (Finset ι) :=

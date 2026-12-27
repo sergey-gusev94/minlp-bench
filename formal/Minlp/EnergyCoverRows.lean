@@ -178,4 +178,60 @@ theorem margin_envelope (p : Row I J) {τ : ℝ} (ht : 0 ≤ τ) (ε : ℝ) (x :
     mul_assoc, sum_add_distrib, ← mul_sum]
   linarith only [h, mul_le_mul_of_nonneg_left scale ht]
 
+/-! ## Cancellation before the solver compares a row with its threshold -/
+
+/-- At the start of a binary binade with spacing 2^u, an increment
+strictly below half the spacing is lost. The candidate result is finite,
+has a significand smaller than 2M and is at least as close to the exact
+sum as the representable base. The exponent range need not be specified. -/
+theorem absorb_increment {M : ℕ} {u : ℤ} {s z : ℝ}
+    (small : 2*s < (2:ℝ)^u)
+    (binary : z ≤ 0 ∨ ∃ (m : ℕ) (e : ℤ), m < 2*M ∧ z = m*(2:ℝ)^e)
+    (nearest : |M*(2:ℝ)^u + s - z| ≤ s) :
+    z = M*(2:ℝ)^u := by
+  have lo : M*(2:ℝ)^u ≤ z := by linarith only [(abs_le.mp nearest).2]
+  rcases lo.eq_or_lt with h|gt
+  · exact h.symm
+  have pu : 0 < (2:ℝ)^u := zpow_pos (by norm_num) _
+  have pos : 0 < z := lt_of_le_of_lt (mul_nonneg (Nat.cast_nonneg M) pu.le) gt
+  obtain ⟨m,e,hm,rfl⟩ := binary.resolve_left pos.not_ge
+  have he : u ≤ e := by
+    by_contra! lt
+    have h : (2:ℝ)^e * 2 ≤ 2^u := by
+      rw [← zpow_add_one₀ (by norm_num : (2:ℝ) ≠ 0)]
+      exact zpow_le_zpow_right₀ (by norm_num) (by omega)
+    have hl : (m:ℝ) < 2*M := by exact_mod_cast hm
+    linarith only [gt, mul_lt_mul_of_pos_right hl (zpow_pos (by norm_num : (0:ℝ) < 2) e),
+      mul_le_mul_of_nonneg_left h (Nat.cast_nonneg (α := ℝ) M)]
+  let n := m * 2^(e-u).toNat
+  have dep : m*(2:ℝ)^e = n*(2:ℝ)^u := by
+    simp only [n, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat, mul_assoc]
+    rw [← zpow_natCast, Int.toNat_of_nonneg (sub_nonneg.mpr he),
+      ← zpow_add₀ (by norm_num : (2:ℝ) ≠ 0), sub_add_cancel]
+  rw [dep] at gt nearest
+  have step : M + 1 ≤ n := by
+    have : (M:ℝ) < n := (mul_lt_mul_iff_left₀ pu).mp gt
+    exact_mod_cast this
+  have jump : (M:ℝ) + 1 ≤ n := by exact_mod_cast step
+  linarith only [small, (abs_le.mp nearest).1,
+    mul_le_mul_of_nonneg_right jump pu.le]
+
+/-- For every representable base 2^52 * 2^u with u ≥ 2, evaluation of
+(base + x²) - base at one can return zero. Its collected quadratic has
+violation one, larger than the doubled allowance. -/
+theorem cancellation_margin {u : ℤ} (hu : 2 ≤ u) {z : ℝ}
+    (binary : z ≤ 0 ∨ ∃ (m : ℕ) (e : ℤ), m < 2^53 ∧ z = m*(2:ℝ)^e)
+    (nearest : |(2:ℝ)^52*2^u + 1 - z| ≤ 1) :
+    let p : Row Unit Unit := ⟨0, fun _ => .pair 1 () ()⟩
+    let x : Unit → ℝ := fun _ => 1
+    z - (2:ℝ)^52*2^u = 0 ∧ p.eval x = 1 ∧
+      2*(0.0001*p.scale x + p.movement x 0.00001) < 0.001 := by
+  have small : 2*(1:ℝ) < 2^u :=
+    lt_of_lt_of_le (by norm_num : 2*(1:ℝ) < 2^(2:ℤ)) (zpow_le_zpow_right₀ (by norm_num) hu)
+  have hz := absorb_increment (M := 2^52) (z := z) small binary
+    (by simpa only [Nat.cast_pow, Nat.cast_ofNat] using nearest)
+  simp only [Nat.cast_pow, Nat.cast_ofNat] at hz
+  refine ⟨sub_eq_zero.mpr hz, ?_, ?_⟩ <;>
+    norm_num [Row.eval, Row.scale, Row.movement, Term.eval, Term.degree, Term.movement, max_def]
+
 end Minlp.EnergyCover

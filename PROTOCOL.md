@@ -938,6 +938,11 @@ Unmeasured theory is in a separate document, [report/theory.tex](report/theory.t
 `make report`: one chapter per new result in `report/theory/<name>/`, in Parts by mechanism. Nothing in it is
 measured. An entry is deleted in the pull request that makes its idea a measured topic.
 
+[Supplement C](report/verification.tex) links the mathematical results of both documents
+to the [Lean library](formal/README.md). Each chapter's `lean.tex` describes what the
+proofs establish under their hypotheses. The formal checks took place after development
+and have no role in the benchmark decision rule.
+
 Each topic lives in `report/topics/<topic>/` and has the same structure:
 
 0. **At a glance:** a generated box with the classification and the decision per solver.

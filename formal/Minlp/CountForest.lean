@@ -13,7 +13,7 @@ public import Mathlib.Logic.Relation
 # Exact count reduction and messages on a forest
 
 The mathematical method of `report/topics/binary-count-forest/method.tex`.
-All coefficients may be signed. A bit is indexed by a class and a member of
+Coefficients belong to any linearly ordered field. A bit is indexed by a class and a member of
 that class. A point lists the selected members separately in each class.
 We reuse `CardinalityCore.cheapest_spec` for selection with ties.
 
@@ -29,13 +29,13 @@ namespace Minlp.CountForest
 
 open Finset CardinalityCore
 
-variable {V G : Type*}
+variable {V G K : Type*}
 
 /-- Equal or interaction twins. No condition on the linear costs. -/
-def Twins (q : V → V → ℚ) (i j : V) : Prop :=
+def Twins (q : V → V → K) (i j : V) : Prop :=
   ∀ v, v ≠ i → v ≠ j → q i v = q j v
 
-theorem twin_classes {q : V → V → ℚ} (sym : ∀ i j, q i j = q j i) :
+theorem twin_classes {q : V → V → K} (sym : ∀ i j, q i j = q j i) :
     Equivalence (Twins q) := by
   refine ⟨fun _ _ _ _ => rfl, fun h v hi hj => (h v hj hi).symm, ?_⟩
   intro i j k a b v hi hk
@@ -48,7 +48,7 @@ theorem twin_classes {q : V → V → ℚ} (sym : ∀ i j, q i j = q j i) :
   exact (a v hi hv).trans (b v hv hk)
 
 /-- Covers both internal and cross pairs, including overlapping pairs. -/
-theorem uniform {q : V → V → ℚ} (sym : ∀ i j, q i j = q j i)
+theorem uniform {q : V → V → K} (sym : ∀ i j, q i j = q j i)
     {i j u v : V} (a : Twins q i u) (b : Twins q j v) (h : i ≠ j) (h' : u ≠ v) :
     q i j = q u v := by
   by_cases e : u = j
@@ -62,20 +62,20 @@ theorem uniform {q : V → V → ℚ} (sym : ∀ i j, q i j = q j i)
 def counts (x : G → Finset V) (g : G) : ℕ := (x g).card
 
 /-- Every selected cross pair contributes once. -/
-theorem cross (w : ℚ) (s t : Finset V) :
+theorem cross [Field K] (w : K) (s t : Finset V) :
     (∑ _i ∈ s, ∑ _j ∈ t, w) = w * s.card * t.card := by
   simp only [sum_const, nsmul_eq_mul]
   ring
 
-structure Groups (G V : Type*) where
+structure Groups (G V K : Type*) where
   members : G → Finset V
-  linear : G → V → ℚ
-  inside : G → ℚ
-  constant : ℚ
+  linear : G → V → K
+  inside : G → K
+  constant : K
 
 namespace Groups
 
-variable (a : Groups G V)
+variable (a : Groups G V K)
 
 def size (g : G) : ℕ := (a.members g).card
 def Point (x : G → Finset V) : Prop := ∀ g, x g ⊆ a.members g
@@ -84,7 +84,7 @@ def Valid (k : G → ℕ) : Prop := ∀ g, k g ≤ a.size g
 theorem valid_counts {x : G → Finset V} (hx : a.Point x) : a.Valid (counts x) :=
   fun g => card_le_card (hx g)
 
-variable [DecidableEq V]
+variable [DecidableEq V] [Field K] [LinearOrder K] [IsStrictOrderedRing K]
 
 def pick (k : G → ℕ) (g : G) : Finset V :=
   cheapest (a.members g) (a.linear g) (k g)
@@ -95,15 +95,15 @@ theorem pick_spec {k : G → ℕ} (hk : a.Valid k) :
     (cheapest_spec _ _ _ (hk g)).2.1⟩
 
 /-- Cost at count `k`. The pair multiplicity is computed in natural numbers. -/
-def table (g : G) (k : ℕ) : ℚ :=
+def table (g : G) (k : ℕ) : K :=
   (∑ i ∈ cheapest (a.members g) (a.linear g) k, a.linear g i) +
     a.inside g * ↑(k * (k - 1)) / 2
 
 /-- Sum over ordered distinct pairs and divide by two. -/
-def localBits (g : G) (s : Finset V) : ℚ :=
+def localBits (g : G) (s : Finset V) : K :=
   (∑ i ∈ s, a.linear g i) + (∑ _p ∈ s.offDiag, a.inside g) / 2
 
-omit [DecidableEq V] in
+omit [DecidableEq V] [LinearOrder K] [IsStrictOrderedRing K] in
 private theorem pairs (g : G) (s : Finset V) :
     a.localBits g s = (∑ i ∈ s, a.linear g i) +
       a.inside g * ↑(s.card * (s.card - 1)) / 2 := by
@@ -113,45 +113,65 @@ variable [Fintype G]
 
 /-- The term `between` may be any function of the counts, in particular a
 sum over arbitrary edges by `cross`. -/
-def objective (between : (G → ℕ) → ℚ) (x : G → Finset V) : ℚ :=
+def objective (between : (G → ℕ) → K) (x : G → Finset V) : K :=
   a.constant + (∑ g, a.localBits g (x g)) + between (counts x)
 
-def reduced (between : (G → ℕ) → ℚ) (k : G → ℕ) : ℚ :=
+def reduced (between : (G → ℕ) → K) (k : G → ℕ) : K :=
   a.constant + (∑ g, a.table g (k g)) + between k
 
-theorem reduction (between : (G → ℕ) → ℚ) {x : G → Finset V} (hx : a.Point x) :
+theorem reduction (between : (G → ℕ) → K) {x : G → Finset V} (hx : a.Point x) :
     a.reduced between (counts x) ≤ a.objective between x := by
   unfold reduced objective
   refine add_le_add_left (add_le_add_right (sum_le_sum fun g _ => ?_) _) _
   rw [pairs, table, counts]
   exact add_le_add_left ((cheapest_spec _ _ _ (a.valid_counts hx g)).2.2 _ (hx g) rfl) _
 
-theorem reduction_attained (between : (G → ℕ) → ℚ) {k : G → ℕ} (hk : a.Valid k) :
+theorem reduction_attained (between : (G → ℕ) → K) {k : G → ℕ} (hk : a.Valid k) :
     a.objective between (a.pick k) = a.reduced between k := by
   have eq := (a.pick_spec hk).2
   have card (g : G) : (a.pick k g).card = k g := congrFun eq g
   simp only [objective, reduced, eq, pairs, card, table]
   rfl
 
+/-- The count and binary minima agree even when the quotient contains cycles. -/
+theorem count_minimum (between : (G → ℕ) → K) :
+    ∃ k, a.Valid k ∧ a.Point (a.pick k) ∧ a.objective between (a.pick k) = a.reduced between k ∧
+      (∀ t, a.Valid t → a.reduced between k ≤ a.reduced between t) ∧
+      ∀ x, a.Point x → a.reduced between k ≤ a.objective between x := by
+  classical
+  let val (k : ∀ g, Fin (a.size g + 1)) := fun g => (k g).val
+  obtain ⟨k, _, least⟩ := exists_min_image univ (fun t => a.reduced between (val t))
+    ⟨fun _ => 0, mem_univ _⟩
+  have hk : a.Valid (val k) := fun g => Nat.le_of_lt_succ (k g).isLt
+  have low (t) (ht : a.Valid t) : a.reduced between (val k) ≤ a.reduced between t :=
+    least (fun g => ⟨t g, Nat.lt_succ_of_le (ht g)⟩) (mem_univ _)
+  exact ⟨_, hk, (a.pick_spec hk).1, a.reduction_attained _ hk, low,
+    fun _ hx => (low _ (a.valid_counts hx)).trans (a.reduction _ hx)⟩
+
 end Groups
 
 /-- A parent edge is charged to its child. The weight at a root is ignored. -/
-structure Forest (G V : Type*) extends Groups G V where
+structure Forest (G V K : Type*) extends Groups G V K where
   parent : G → Option G
   depth : G → ℕ
   level : ∀ g p, parent g = some p → depth g = depth p + 1
-  weight : G → ℚ
+  weight : G → K
 
 namespace Forest
 
-variable (a : Forest G V)
+variable (a : Forest G V K)
 
 def above (k : G → ℕ) (g : G) : ℕ := (a.parent g).elim 0 k
-def edge (g : G) (k b : ℕ) : ℚ := a.weight g * k * b
 
 variable [Fintype G]
 
-def between (k : G → ℕ) : ℚ := ∑ g, a.edge g (k g) (a.above k g)
+section Arithmetic
+
+variable [Field K]
+
+def edge (g : G) (k b : ℕ) : K := a.weight g * k * b
+
+def between (k : G → ℕ) : K := ∑ g, a.edge g (k g) (a.above k g)
 
 /-- The edge terms are exactly the cross pairs of the grouped binary point. -/
 theorem edges (x : G → Finset V) :
@@ -161,10 +181,13 @@ theorem edges (x : G → Finset V) :
   rw [cross]
   cases e : a.parent g <;> simp [edge, counts, above, e]
 
-def best (n : ℕ) (f : ℕ → ℚ) : ℕ :=
+variable [LinearOrder K]
+
+def best (n : ℕ) (f : ℕ → K) : ℕ :=
   (exists_min_image (range (n+1)) f ⟨0, mem_range.mpr (Nat.succ_pos _)⟩).choose
 
-private theorem best_spec (n : ℕ) (f : ℕ → ℚ) :
+omit [Field K] in
+private theorem best_spec (n : ℕ) (f : ℕ → K) :
     best n f ≤ n ∧ ∀ k ≤ n, f (best n f) ≤ f k := by
   have h := (exists_min_image (range (n+1)) f ⟨0, mem_range.mpr (Nat.succ_pos _)⟩).choose_spec
   exact ⟨Nat.le_of_lt_succ (mem_range.mp h.1),
@@ -176,20 +199,20 @@ variable [DecidableEq G] [DecidableEq V]
 
 def children (g : G) : Finset G := univ.filter fun h => a.parent h = some g
 
-def incoming (m : G → ℕ → ℚ) (g : G) (k : ℕ) : ℚ :=
+def incoming (m : G → ℕ → K) (g : G) (k : ℕ) : K :=
   ∑ h ∈ a.children g, m h k
 
-def candidate (m : G → ℕ → ℚ) (g : G) (b k : ℕ) : ℚ :=
+def candidate (m : G → ℕ → K) (g : G) (b k : ℕ) : K :=
   a.table g k + a.edge g k b + a.incoming m g k
 
 /-- Bottom-up recurrence. Only the diagonal at the appropriate depth is used. -/
-def pass : ℕ → G → ℕ → ℚ
+def pass : ℕ → G → ℕ → K
   | 0 => fun _ _ => 0
   | d+1 => fun g b =>
     let f := a.candidate (pass d) g b
     f (best (a.size g) f)
 
-def message (g : G) : ℕ → ℚ :=
+def message (g : G) : ℕ → K :=
   a.pass (univ.sup a.depth - a.depth g + 1) g
 
 def choice (g : G) (b : ℕ) : ℕ :=
@@ -231,15 +254,28 @@ theorem traceback (pin : G → Option ℕ) (g : G) :
   | none => simp [above, h]
   | some p => simp [above, h, a.level _ _ h, traceWith]
 
-def value (g : G) (k : ℕ) : ℚ := a.table g k + a.incoming a.message g k
+def value (g : G) (k : ℕ) : K := a.table g k + a.incoming a.message g k
+
+/-- A root has no parent contribution. Its message at zero minimizes
+the table over the entire range of counts. -/
+theorem root_minimum (g : G) :
+    a.message g 0 = a.value g (a.choice g 0) ∧
+      ∀ k ≤ a.size g, a.message g 0 ≤ a.value g k := by
+  constructor
+  · simpa [candidate, edge, value] using a.recurrence g 0
+  · intro k hk
+    simpa [candidate, edge, value] using (a.minimum g 0).2 k hk
 
 /-- The gap vanishes when traceback picks this count. -/
-def gap (k : G → ℕ) (g : G) : ℚ :=
+def gap (k : G → ℕ) (g : G) : K :=
   a.candidate a.message g (a.above k g) (k g) - a.message g (a.above k g)
+
+variable [IsStrictOrderedRing K]
 
 theorem gap_nonneg {k : G → ℕ} {g : G} (h : k g ≤ a.size g) : 0 ≤ a.gap k g :=
   sub_nonneg.mpr ((a.minimum _ _).2 _ h)
 
+omit [IsStrictOrderedRing K] in
 theorem gap_zero {pin : G → Option ℕ} {g : G} (hp : pin g = none) :
     a.gap (a.traceWith pin) g = 0 := by
   unfold gap
@@ -255,9 +291,10 @@ def internal (s : Finset G) (g : G) : Bool :=
   (a.parent g).elim false fun p => decide (p ∈ s)
 
 /-- The cost induced by the set, excluding edges to parents outside it. -/
-def subcost (s : Finset G) (k : G → ℕ) : ℚ :=
+def subcost (s : Finset G) (k : G → ℕ) : K :=
   ∑ g ∈ s, (a.table g (k g) + if a.internal s g then a.edge g (k g) (a.above k g) else 0)
 
+omit [IsStrictOrderedRing K] in
 /-- Each message occurs once at its parent, except for the roots of this set. -/
 private theorem balance {s : Finset G} (hs : a.Closed s) (k : G → ℕ) :
     (∑ g ∈ s, a.incoming a.message g (k g)) =
@@ -291,7 +328,7 @@ def descendants (r : G) : Finset G := by
   classical
   exact univ.filter (Relation.ReflTransGen (fun p h => a.parent h = some p) r)
 
-omit [DecidableEq V] in
+omit [DecidableEq V] [Field K] [LinearOrder K] [IsStrictOrderedRing K] in
 theorem subtree_spec (r : G) : a.Subtree (a.descendants r) r := by
   have mem (g : G) : g ∈ a.descendants r ↔
       Relation.ReflTransGen (fun p h => a.parent h = some p) r g := by
@@ -353,9 +390,10 @@ theorem subtree_optimum {s : Finset G} {r : G} (h : a.Subtree s r)
     add_zero]
 
 def trace : G → ℕ := a.traceWith (fun _ => none)
-def lower : ℚ :=
+def lower : K :=
   a.constant + ∑ g, if a.parent g = none then a.message g 0 else 0
 
+omit [IsStrictOrderedRing K] in
 theorem trace_valid : a.Valid a.trace := by
   intro g
   rw [trace, traceback]
@@ -396,6 +434,8 @@ theorem attainer (rows : (G → Finset V) → Prop) (h : rows (a.pick a.trace)) 
   ⟨⟨_, a.optimum.1, h, a.optimum.2.1⟩, fun x hx _ => a.optimum.2.2 x hx⟩
 
 end Messages
+
+end Arithmetic
 
 /-- One child index per edge. -/
 def nonroots : Finset G := univ.filter fun g => a.parent g ≠ none
@@ -452,9 +492,9 @@ private theorem unique_edge : Set.InjOn a.endpoints ↑a.nonroots := by
 variable [DecidableEq G]
 
 /-- A bipartite weighted graph is bounded by its complete bipartite closure. -/
-private theorem products :
-    (∑ g ∈ a.nonroots, a.size g * a.size (a.up g)) ≤ (∑ g, a.size g) ^ 2 / 4 := by
-  let f : G × G → ℕ := fun p => a.size p.1 * a.size p.2
+private theorem products (size : G → ℕ) :
+    (∑ g ∈ a.nonroots, size g * size (a.up g)) ≤ (∑ g, size g) ^ 2 / 4 := by
+  let f : G × G → ℕ := fun p => size p.1 * size p.2
   calc
     _ = ∑ p ∈ a.nonroots.image a.endpoints, f p := by
       rw [sum_image a.unique_edge]
@@ -463,13 +503,13 @@ private theorem products :
       split <;> simp [f, Nat.mul_comm]
     _ ≤ ∑ p ∈ a.left ×ˢ a.leftᶜ, f p :=
       sum_le_sum_of_subset_of_nonneg a.bipartite (fun _ _ _ => Nat.zero_le _)
-    _ = (∑ g ∈ a.left, a.size g) * (∑ g ∈ a.leftᶜ, a.size g) := by
+    _ = (∑ g ∈ a.left, size g) * (∑ g ∈ a.leftᶜ, size g) := by
       rw [sum_product]
       simp only [f, ← mul_sum, ← sum_mul]
     _ ≤ _ := by
-      rw [← sum_add_sum_compl a.left a.size, Nat.le_div_iff_mul_le (by decide : 0 < 4)]
-      generalize (∑ g ∈ a.left, a.size g) = x
-      generalize (∑ g ∈ a.leftᶜ, a.size g) = y
+      rw [← sum_add_sum_compl a.left size, Nat.le_div_iff_mul_le (by decide : 0 < 4)]
+      generalize (∑ g ∈ a.left, size g) = x
+      generalize (∑ g ∈ a.leftᶜ, size g) = y
       rcases le_total x y with h | h
       · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le h
         nlinarith
@@ -499,15 +539,30 @@ theorem work (n : ℕ) (hn : n = ∑ g, a.size g) :
       simp [sum_add_distrib]
     _ ≤ _ := by
       subst n
-      exact Nat.add_le_add (Nat.add_le_add a.products (Nat.mul_le_mul_right _ a.edge_count))
+      exact Nat.add_le_add (Nat.add_le_add (a.products a.size) (Nat.mul_le_mul_right _ a.edge_count))
         a.edge_count
 
+/-- Count the zero choice at each vertex before applying the bipartite bound. -/
+theorem work_bipartite (n : ℕ) (hn : n = ∑ g, a.size g) :
+    a.evaluations ≤ (n + Fintype.card G) ^ 2 / 4 := by
+  simpa only [sum_add_distrib, sum_const, card_univ, smul_eq_mul, mul_one, hn, evaluations]
+    using a.products (fun g => a.size g + 1)
+
+omit [DecidableEq G] in
+theorem work_singletons (h : ∀ g, a.size g = 1) :
+    a.evaluations = 4 * a.nonroots.card ∧ a.evaluations ≤ 4 * (Fintype.card G - 1) := by
+  have eq : a.evaluations = 4 * a.nonroots.card := by
+    simp [evaluations, h, Nat.mul_comm]
+  exact ⟨eq, eq.trans_le (Nat.mul_le_mul_left 4 a.edge_count)⟩
+
 end Forest
+
+variable [Field K] [LinearOrder K] [IsStrictOrderedRing K]
 
 /-- Free continuous objective carrier in a single upper row. Here `c` is
 the signed coefficient and `p` is the quadratic part evaluated at any
 binary point. The boundary is the unique minimizing carrier. -/
-theorem carrier (a c r p : ℚ) (ha : a ≠ 0) (sign : 0 < -(c / a)) :
+theorem carrier (a c r p : K) (ha : a ≠ 0) (sign : 0 < -(c / a)) :
     let e := (r - p) / a
     a * e + p ≤ r ∧ c * e = -(c / a) * (p - r) ∧
     ∀ t, a * t + p ≤ r → t ≠ e → c * e < c * t := by

@@ -237,14 +237,16 @@ an error estimate on a whole path. -/
 
 /-- A candidate with exact value x evaluates to y with at most r rounding
 steps along any path. Multiplication of two downward inputs uses `product`
-followed by `round`. Rounded summation uses `add` followed by `round`. -/
+followed by `round`. Rounded summation uses `add` followed by `round`.
+The relative allowance is measured at the rounded result, so it covers
+the midpoint directly below the least normal number. -/
 inductive Evaluation (u : ℝ) : ℕ → ℝ → ℝ → Prop where
   | product {a b c d : ℝ} (ha : a ∈ Set.Icc (0:ℝ) c) (hb : b ∈ Set.Icc (0:ℝ) d) :
       Evaluation u 0 (c * d) (a * b)
   | add {r : ℕ} {x y a b : ℝ} (left : Evaluation u r x a) (right : Evaluation u r y b) :
       Evaluation u r (x + y) (a + b)
   | round {r : ℕ} {x y z : ℝ} (prev : Evaluation u r x y)
-      (hz : 0 ≤ z) (hu : z ≤ (1+u) * y) : Evaluation u (r+1) x z
+      (hz : 0 ≤ z) (hu : (1-u) * z ≤ y) : Evaluation u (r+1) x z
   | extend {k r : ℕ} {x y : ℝ} (prev : Evaluation u k x y) (hk : k ≤ r) :
       Evaluation u r x y
   | select {r : ℕ} {x y z : ℝ} (prev : Evaluation u r x y)
@@ -252,6 +254,20 @@ inductive Evaluation (u : ℝ) : ℕ → ℝ → ℝ → Prop where
 
 namespace Evaluation
 variable {u x y : ℝ} {r : ℕ}
+
+/-- A nearest normal result is at least as close as its predecessor.
+The gap bound includes the least normal number with a subnormal
+predecessor. Equality of the distances permits either tie direction. -/
+theorem nearest_bound {z : ℝ} (hy : 0 ≤ y)
+    (h : z = 0 ∨ ∃ p : ℝ, p < z ∧ z-p ≤ 2*u*z ∧ |y-z| ≤ |y-p|) :
+    (1-u)*z ≤ y := by
+  rcases h with rfl | ⟨p,hp,hgap,hnear⟩
+  · simpa using hy
+  rcases le_total p y with h | h
+  · rw [abs_of_nonneg (sub_nonneg.mpr h)] at hnear
+    linarith only [hnear, neg_le_abs (y-z), hgap]
+  · rw [abs_of_nonpos (sub_nonpos.mpr h)] at hnear
+    linarith only [hnear, neg_le_abs (y-z), hp]
 
 /-- Every exact candidate is evaluated. The floating computation can also
 include extra candidates, for example when a load comparison is uncertain. -/
@@ -274,12 +290,12 @@ theorem error (ev : Evaluation u r x y) (hu : 0 ≤ u) (hr : r * u ≤ 1/4) :
     exact ⟨add_nonneg hx hy, add_nonneg ha hb, by rw [mul_add]; exact add_le_add hxa hyb⟩
   | @round k x y z _ hz hround ih =>
     rw [Nat.cast_succ] at hr ⊢
-    obtain ⟨hx, hy, he⟩ := ih (by linarith)
-    have hf : (1 - ((k : ℝ)+1)*u) * (1+u) ≤ 1 - k*u := by
-      linarith only [mul_nonneg (add_nonneg (Nat.cast_nonneg k) (zero_le_one' ℝ)) (sq_nonneg u)]
-    refine ⟨hx, hz, (mul_le_mul_of_nonneg_left hround (by linarith)).trans ?_⟩
-    rw [← mul_assoc]
-    exact (mul_le_mul_of_nonneg_right hf hy).trans he
+    obtain ⟨hx, _, he⟩ := ih (by linarith)
+    have hf : 1 - ((k : ℝ)+1)*u ≤ (1 - k*u) * (1-u) := by
+      linarith only [mul_nonneg (Nat.cast_nonneg k) (sq_nonneg u)]
+    refine ⟨hx, hz, (mul_le_mul_of_nonneg_right hf hz).trans ?_⟩
+    rw [mul_assoc]
+    exact (mul_le_mul_of_nonneg_left hround (by linarith)).trans he
   | extend _ hk ih =>
     have h := mul_le_mul_of_nonneg_right (Nat.cast_le.mpr hk) hu
     obtain ⟨hx, hy, he⟩ := ih (h.trans hr)

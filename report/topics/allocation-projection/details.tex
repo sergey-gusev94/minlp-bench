@@ -57,20 +57,76 @@ Interrupted work keeps the best completed certificate.
 The search accepts what the master's recognizer accepts, and only calls with the
 default strategy and node limit, no declared complementarity relations or robust
 sign preconditions, and gap and time values that pass the solve entry's validation.
-After the recognition test it refuses when an arc cannot carry its whole demand, when a nonzero
-input lies outside $[2^{-200},2^{200}]$, when the dense opening-customer data exceed
+After recognition it refuses when an arc cannot carry its whole demand,
+when the binary64 conversion of a nonzero input has magnitude outside
+$[2^{-200},2^{200}]$, when the dense opening-customer data exceed
 $2^{20}$ entries, when $2nu\ge1/2$, under the JAX evaluator, when a fixed-point sum is too coarse to separate
 an open set from zero, when the budget runs out, and when any witness or
-publication check fails. The longest rounding chain of
-Proposition~\ref{allocation-projection:prop-exact-node} is in the marginal bound
-for a node with $p$ open and $t$ free openings, $p+t\le F$: three roundings for the
-numerator, $2p+2$ for the denominator $S_j(O)(S_j(O)+w_{ji})$, one division,
-$J-1$ for the sum over customers, one for $f_i-\delta_i$, $t-1$ for the sum over
-free openings and at most three final additions, in total $2p+t+J+8\le2F+J+8$. The
-all-open bound has a shorter chain. Fixed-point pricing scales the coefficients
-$w_{ji}$ so that the smallest nonzero one has at least 64 significant bits, rounds
-them down and up, and divides $d_j^2$ by the rounded sums with 100 fractional bits,
-rounding outward.
+publication check fails. Consider the marginal bound of
+Proposition~\ref{allocation-projection:prop-exact-node} at a node with
+$p$ open and $t$ free openings, $p+t\le F$. When $t>0$, each term uses
+at most three rounding factors for the numerator and $2p+2$ for the
+denominator $S_j(O)(S_j(O)+w_{ji})$. Each occurrence of $S_j(O)$
+contributes at most $p$ factors, including input conversion. The remaining
+charges are one division, $J-1$ additions over customers, one subtraction
+for $f_i-\delta_i$, $t-1$ additions over free openings and at most three
+final additions. This gives $2p+t+J+8\le2F+J+8$ factors. With $t=0$ there
+are no marginal savings. The all-open bound needs at most $p+t+J+4$
+factors. The magnitude estimate adds $|c_0|$,
+absolute fees on the open and free sets, and the reciprocal sum used in
+the bound. For the marginal bound it also adds every free opening's
+saving before taking the minimum with zero. This covers changes of branch
+because $x\mapsto\min(0,x)$ is $1$-Lipschitz.
+
+\paragraph{Range of the node calculations.}
+The inputs to the range test are the \emph{squared} demands $d_j^2$,
+the sums $w_{ji}$ of arc weights $a_e^2/q_e$, the fees and the constant.
+Discopt tests their binary64 conversions. SCIP tests the rationals before
+conversion, which also bounds the rounded numbers because both endpoints
+are representable. In a nonempty search $1\le F,J$ and $FJ\le2^{20}$.
+Under monotone rounding to nearest, every positive weight sum lies
+in $[2^{-200},2^{220}]$. Indeed the upper bound for any $k$ summands
+is $k\,2^{200}$, exactly representable for $k\le 2^{20}$, so induction
+works for any addition order. The same argument bounds $S_j(O)+w_{ji}$
+by $2^{222}$ even when the decrement is evaluated for an already open
+facility. In a nonzero saving term the rounded numerator lies between
+$2^{-400}$ and $2^{400}$ and the rounded denominator between $2^{-400}$
+and $2^{444}$. Thus the individual nonzero savings lie in
+$[2^{-844},2^{800}]$, and the reciprocal costs in $[2^{-420},2^{400}]$.
+
+All these binary64 terms, fees and the constant are integer multiples
+of $2^{-896}$, since the significand has 53 bits. Sums and differences
+preserve this property even with rounding. An exact multiple of smaller
+magnitude than $2^{-844}$ is representable, and above that magnitude the
+spacing is at least $2^{-896}$. Truncation at zero preserves the same
+property. There are at most $(F+1)(J+1)\le2^{22}$ terms of magnitude
+at most $2^{800}$, so every nonzero partial sum has magnitude between
+$2^{-896}$ and $2^{822}$. The same induction on the number of summands
+gives this upper bound. The computed magnitude includes at least one
+reciprocal term. Hence $2^{-470}\le 8nu\widehat M\le 2^{823}$ for
+$u=2^{-53}$ and $nu<1/4$. Its rounding still exceeds $2nu\widehat M$
+and is a multiple of the same $2^{-896}$. Discopt subtracts the rounded margin in rational
+arithmetic. For its pruning test SCIP takes one binary64 step down after
+the rounded subtraction.
+
+\paragraph{Fixed-point pricing.}
+Let $A$ be the power of two used to scale the coefficients $w_{ji}$
+so that the smallest nonzero one has at least 64 significant bits.
+At a candidate opening set $O$, put
+\[
+ L_j=\sum_{i\in O}\lfloor A w_{ji}\rfloor,\qquad
+ H_j=\sum_{i\in O}\lceil A w_{ji}\rceil .
+\]
+Then $L_j\le A S_j(O)\le H_j$. A zero upper sum means no coverage.
+A zero lower sum with a positive upper sum refuses. Otherwise, with
+$B=2^{100}$, monotonicity of the reciprocal gives
+\[
+ \frac{\lfloor ABd_j^2/H_j\rfloor}{B}
+ \le \frac{d_j^2}{S_j(O)}
+ \le \frac{\lceil ABd_j^2/L_j\rceil}{B}.
+\]
+Summing and adding the exact fees and constant gives the candidate
+price enclosure.
 
 \paragraph{SCIP exact search.}
 The recognizer reads the stored original model. It accepts a minimization with
@@ -94,29 +150,31 @@ are Discopt's.
 
 \subsection{Reported bounds of the SCIP exact search}
 
-The shared optimum guard compares $m$ exactly with the stored solutions and checks
-SCIP's cutoff test. It does not check the numbers that SCIP reports afterwards. SCIP
-reports both the primal and the dual bound in original units by converting its
-transformed bounds through its binary64 objective scale and offsets, and it closes
-the root when the installed bound passes its cutoff test, which uses
-\texttt{numerics/epsilon}. With a large objective or large offsets of opposite sign,
-the reported numbers could therefore move away from the witness even though the
-guard passed. Before installing the bound, the plugin therefore checks, in exact
-rational arithmetic and with all numbers finite, with $L$ the binary64 bound it
-installs, $U$ SCIP's upper bound in transformed units, $s$ the objective scale, $W$
-the witness's objective in original units, $L'$ and $U'$ SCIP's binary64
-conversions of $L$ and $U$ to original units, and
-$\epsilon=\min(\texttt{numerics/epsilon},10^{-9})$:
+The shared optimum guard compares $m$ exactly with the stored solutions
+and checks SCIP's cutoff test. The current guard also checks the reported
+primal bound. The plugin checks the conversion of both bounds, since
+binary64 arithmetic with a large objective or cancelling offsets can move
+the reported value away from the witness.
+
+Write $L$ for the installed binary64 lower bound and $U$ for SCIP's
+upper bound, both in transformed units. Let $s$ be the objective scale
+and $L',U'$ the binary64 conversions to original units. Write $W$ for the
+witness objective as SCIP reports it and $v$ for the rational witness's
+exact objective, both in original units. Before installation, the plugin
+requires finite numbers and checks in rational arithmetic, with
+$\epsilon=\min(\texttt{numerics/epsilon},10^{-9})$,
 \[
  U-L\le\epsilon,\qquad s\,(U-L)\le\epsilon,\qquad
- |L'-m|,\ |U'-m|,\ |L'-W|,\ |U'-W|\le\epsilon .
+ \max_{A\in\{L',U'\},\,B\in\{m,W,v\}}|A-B|\le\epsilon.
 \]
-Any failure refuses with the witness stored and no bound installed. The first two
+The measured version compared $L',U'$ with $m,W$. The current test
+also compares them with $v$. If any comparison fails, the witness
+remains stored and the plugin installs no bound. The first two
 conditions keep the installed bound within $\epsilon$ of the witness in both units,
 also when \texttt{numerics/epsilon} is larger than $10^{-9}$: with
 $\texttt{numerics/epsilon}=10^{-7}$ and a cost of $3\cdot2^{25}x^2$, one unit in the
 last place of the optimum is $2^{-26}$, and SCIP would otherwise close on a bound one
-unit below the witness. The last four conditions cover the conversion: with a
+unit below the witness. The maximum covers the conversion. With a
 transformed offset of $2^{23}$ and an original offset of $-2^{23}$, a bound of
 $m=2^{-30}$ converts to 0, within $\epsilon$ of $m$ but not of a witness at
 $2^{-29}$. The
@@ -125,52 +183,85 @@ binary64 rounding above $m$, about $10^{-16}$ relative.
 
 \subsection{Accepted-point certificate of the SCIP perspective cuts}
 
-The row certificate protects the solver's accepted premise points, not only
-exact links. Let $\epsilon$ be SCIP's feasibility tolerance and let $\tau$ be
-an upward enclosure of $\epsilon+64\epsilon_{\rm mach}$. Reading the original
-linear/varbound checker gives the conservative bounds
+The certificate covers the stated checks on the original link, box and
+integrality premises. Write $\epsilon$ for SCIP's feasibility tolerance,
+$e=2^{-52}$ and $\tau$ for an upward enclosure of $\epsilon+64e$.
+The selector allowance must include the rounding of the integrality test.
+SCIP forms $s=\lfloor\operatorname{fl}(z+\epsilon)\rfloor$ and tests
+$\operatorname{fl}(z-s)\le\epsilon$. The binary box checks and
+$\epsilon\le10^{-3}$ give $-1/2<z<3/2$. The floor can only be $-1$, 0 or 1,
+and $s=-1$ would fail the second test. Each rounding has absolute error at
+most $2e$ on this range. The floor gives $s-z\le\epsilon+2e$ and the
+second test gives $z-s\le\epsilon+2e$. Hence
+\[
+ |z-s|\le\eta:=\epsilon+2e\le\tau,\qquad s\in\{0,1\}.
+\]
+
+The original linear or variable-bound link checker gives the conservative
+bounds
 \[
  L=\frac{\tau[1+u(1+\tau)]}{1-\tau},\qquad
  U=\frac{u(1+\tau)^2+\tau}{1-\tau}.
 \]
-Here $|x|\le L$ at a closed label and $|x|\le\max(U,L)$ at either accepted
-label. To see the first bound, enclose the unit-link evaluation and its
-relative maximum-term test by
-$x\le u\tau+\tau(1+|x|+u\tau)$, and include the accepted negative lower-bound
-allowance. The same inequality with $z\le1+\tau$ gives the second bound.
-All arithmetic uses outward intervals; $\tau\ge1/2$, overflow or a SCIP-infinite
-allowance refuses. The natural square lift satisfies
-$w\ge x^2-\gamma$, with
-$\gamma=64(N+1)\epsilon_{\rm mach}[1+\max(U,L)^2]$ rounded upward,
-where $N\ge1$ is the counted source-cost recognition work for that owner.
-This widens the local square-evaluation enclosure to cover the source cost's
-owned arithmetic. The source walker has depth at most 64 and each monomial
-uses at most 16 stack entries; all visits share the recognition budget.
+Here $|x|\le L$ at a closed label and $|x|\le M=\max(U,L)$ at either
+label. At a closed label, enclose the unit-link evaluation and its
+relative maximum-term test by $x\le u\tau+\tau(1+|x|+u\tau)$ and include
+the accepted negative lower-bound allowance. The same inequality with
+$z\le1+\tau$ gives $U$. Use the outward upper endpoints for $L,U$ and
+$M$. The pass refuses if $\tau\ge1/2$, an operation overflows or an
+allowance reaches SCIP's infinity threshold.
 
-Rows are nonmodifiable. Before storage, multiply large rows by an exact
-power of two $\sigma\le1$ so their largest coefficient is at most two;
-rows already in that range keep $\sigma=1$. SCIP can drop tiny row terms or
-round coefficients while flushing row extensions. Therefore certify the
-actual stored row $\sigma a x+\sigma b z-\sigma w+c\le R$, after flushing.
+The pass rounds $\gamma=64(N+1)e(1+M^2)$ upward, where $N\ge1$ is the
+counted work for recognizing the source cost. The source walker has depth
+at most 64 and each monomial uses at most 16 stack entries. All visits
+share the recognition budget. For the square lift it suffices here that
+$w\ge x^2-\gamma_0$ with $\gamma_0=8e(1+M^2)$. This holds for the exact
+lift and for a binary64 multiplication. For a lift evaluated through
+\texttt{pow} we assume at most four units in the last place for squaring
+on Linux x86-64 with glibc 2.34 or 2.39. This also suffices in the
+underflow range because of the constant in $\gamma_0$. The SCIP pass
+does not check the library version. Coverage of the evaluated lift is
+conditional on this arithmetic premise.
+
+Rows are nonmodifiable. The pass clips its reference $r$ to $[0,u]$ and
+proposes coefficients $2r$ and $b_0$, where $b_0$ is the computed value of
+$-r^2+2rL$. Write $D=\max(2r,|b_0|)$. For $D\le2$ the scale is $\sigma=1$.
+Otherwise the pass takes $\sigma=2^{-k}$ with $2^{k-1}\le D<2^k$.
+SCIP may drop tiny terms or round coefficients near integers. After
+flushing the row, certify its actual coefficients in
+$\sigma a x+\sigma b z-\sigma w+c\le R$.
 Refuse any other column or any coefficient of $w$ different from $-\sigma$.
-Recover $a,b$ from stored coefficients by exact power-of-two division.
-A valid outward right side is
+Recover $a,b$ by exact power-of-two division.
+
+The right side computed by the pass encloses
 \[
- R=\sigma\bigl(\max\{a^2/4+b+|b|\epsilon,\ |a|L+|b|\epsilon\}+\gamma\bigr)+c.
+ R=\sigma\bigl(\max\{a^2/4+b+|b|\epsilon,\ |a|L+|b|\epsilon\}
+                         +\gamma\bigr)+c.
 \]
-At the open label, $ax-x^2\le a^2/4$; at the closed label use $w\ge-\gamma$
-and $|x|\le L$. The selector error costs $|b|\epsilon$ in both cases.
-These arguments hold for the stored coefficients themselves, including
-omitted terms. An infinite interval bound is refused before scaling; scaling
-cannot turn an unavailable certificate into a finite one.
-The proposal sets $a\approx2r$ and
-$b\approx2rL-r^2$, rather than paying the closed-state allowance uniformly.
-Ignoring stored rounding, this is
+The explicit selector term uses $\epsilon$. The slack in $\gamma$ pays
+the additional $2e|b|$. Indeed $0\le r\le u\le M$ and $L\le M$ give
+$r^2+2rL\le3M^2$. Applying
+$|\operatorname{fl}(v)|\le(1+e)|v|+2^{-1022}$ to the two products
+and their sum gives $|b_0|\le4(1+M^2)$, even with underflow. Thus $D\le4(1+M^2)$ and
+$1/\sigma\le\max(1,2D)$. The scaled selector coefficient has magnitude
+at most two, including after deletion or rounding to a nearby integer.
+It occurs only once. Therefore $|b|\le16(1+M^2)$ and
+\[
+ |b|\eta+\gamma_0
+ \le |b|\epsilon+40e(1+M^2)\le |b|\epsilon+\gamma.
+\]
+At the open label use $ax-x^2\le a^2/4$. At the closed label use
+$|x|\le L$ and $w\ge-\gamma_0$. These estimates prove the stated side
+for the stored coefficients, including omitted terms.
+
+Ignoring coefficient rounding, the proposal gives
 $w\ge2rx-r^2z-2rL(1-z)-|b|\epsilon-\gamma$.
-The open and closed ideal-label sides then coincide at $2rL$; the actual
-stored-row certificate remains the authority. Thus open labels do not pay
-closed-state flow leakage. The reference is clipped to $[0,u]$. Set the certified side, read it back, and refuse any downward
-change before testing efficacy. No carrier upper bound is used.
+The two terms in the maximum before the common selector charge coincide
+at $2rL$, so an open label pays no closed-state flow loss. The actual
+stored row determines the certificate. Reject an infinite interval
+before scaling, read the certified side back after setting it, and refuse
+any downward change before testing efficacy. No upper bound on the
+carrier is needed.
 
 \subsection{Accepted-point supports of the Discopt cone variant}
 
@@ -477,7 +568,17 @@ $X=\max(1,\nu,U^0,U^1)$, and
 $E_c=16(N_c+1)\zeta\max(1,h,k)X^2$.
 Native residual and scale errors are bounded by the absolute monomials;
 the underflow contribution is at most $E_c(1+|t|)$.
-Writing $\ell^s\le y\le v^s$ and absorbing the $p$ terms gives
+The stated selector bands give $|y|\le v^s$ even in the closed state.
+To include rounding of the scale, bound each local relative error by
+$8\epsilon_{\rm mach}$ and its absolute part by $4\zeta$. For a budget of
+$n=N_c+1$ operations with $16n\epsilon_{\rm mach}<1$, the accumulated
+absolute part is at most $8n\zeta$ times the largest amplification of a
+local error. For the row products this amplification is at most
+$\tfrac32\max(1,h,k)X^2(1+|t|)$ since $|y|\le 3/2$. The factor can
+rise to $2$ in place of $3/2$ for the Jacobian product $2h x^2$.
+Thus the row uses at most three quarters of $E_c(1+|t|)$, leaving
+room for the scale error multiplied by $e\le1/4$.
+Using $\ell^s\le y\le v^s$ and absorbing the $p$ terms gives
 \[
  (1-2\widetilde\gamma_c)h x^2
  \le kY^sT+\rho+\widetilde\gamma_c+E_c
@@ -629,21 +730,33 @@ $\theta\ge B(z)+\sum_{i\in I}\delta_i((1-2v_i)z_i+v_i^2)$.
 All terms, including $e_j$, are recomputed from the chosen stored finite price.
 Price approximation can affect strength but cannot invalidate the row.
 
-An optimizing price makes $e_j=0$. If it also leaves every usable arc uncapped,
-this reduces exactly to \eqref{allocation-projection:gram}. Otherwise neither
+A maximizing price at $v$ makes $e_j=0$. Discard zero-cap arcs in both
+formulas and suppose $s_j(v)>0$. If no remaining response is clipped by an
+upper cap, then $\rho_{ij}=d_j/(q_{ij}s_j(v))$ and $S_j=s_j(U)$, so the
+matrix reduces exactly to \eqref{allocation-projection:gram}. Otherwise neither
 pooled bank is asserted to dominate the other. At a saturated anchor use the
-smallest maximizing quadratic price from the breakpoint scan; any finite
-choice, including a rounded one, remains valid by the same formula.
+smallest nonnegative maximizing quadratic price from the breakpoint scan.
+Any finite choice, including a rounded one, remains valid by the same formula.
 
 The proof also permits $qx^2+cx$, using
 $\rho=\operatorname{clip}((\lambda-c)/(2q),0,u)$.
 The zero-demand omission and increasing-cost lower-balance extension require
 $c\ge0$, or a separate treatment of the linear contribution and its accepted
-leakage; for $c<0$ they are not proved. The features use pure squares only. For $m_{ij}$-strongly convex costs, conjugate derivatives are
-$1/m_{ij}$-Lipschitz and the denominator becomes
-$2\sum_i U_i/m_{ij}$. Convexity alone supplies supports but no positive uniform
-quadratic remainder by this argument. General costs are theoretical extensions.
+leakage; for $c<0$ they are not proved. The features use pure squares only.
 
+For $m_{ij}$-strongly convex costs with $m_{ij}>0$, the conjugate
+derivatives are $1/m_{ij}$-Lipschitz. The denominator in the remainder
+becomes $2\sum_i U_i/m_{ij}$ and must be positive. With balance weights
+$a_{ij}$ it becomes $2\sum_i U_i a_{ij}^2/m_{ij}$. The correction uses
+the amount actually delivered. An equality fixes this amount at $d_j$.
+For a lower balance, nonnegative prices still give the ordinary supports,
+but substituting the lower target in the correction requires a separate
+argument. For instance, take one fully open arc with $U=1$.
+On $[0,1]$ the cost $x^2-2x$ under $x\ge1/2$ has minimum $-1$ at $x=1$.
+At price zero the support is $-1$ and using
+$1/2$ in the correction would give the false lower bound $-3/4$.
+Convexity alone supplies supports but no positive uniform quadratic
+remainder by this argument. General costs are theoretical extensions.
 
 \paragraph{Shared capacities and other extensions.}
 
@@ -704,10 +817,12 @@ A bound based on exact balance and Boolean identities also needs protection
 against the solver's accepted row residuals and near-integral binaries. For
 quadratic-source authority, obtain from the actual scaled acceptance rules
 \[
+ \begin{gathered}
  |z_i-b_i|\le\epsilon_i<1/2,\quad b_i\in\{0,1\},\qquad
- \sum_i x_{ij}\ge d_j-r_j,\qquad
+ \sum_i x_{ij}\ge d_j-r_j,\\
  b_i=0\ \Longrightarrow\ x_{ij}\le\ell_{ij},\qquad
  \theta\ge\sum_{ij}q_{ij}x_{ij}^2-r_\theta.
+ \end{gathered}
 \]
 The $b_i$ are proof labels only. No actual point is snapped or substituted.
 For a link, an admissible allowance is
@@ -843,10 +958,11 @@ solver status need their own certificates.
 
 \paragraph{Work and scope.}
 Sparse recognition costs one bounded pass over affine rows and owned cost
-terms. Price acquisition costs $O(\sum_j|I_j|\log |I_j|)$; sorting orders can be
-cached. Pooling costs $O(\sum_j|I_j|^2)$ and a dense matrix check costs $O(p^3)$
-in the free-opening dimension $p$. Exact bit lengths or interval enclosures,
-row assembly and rejected proposals count toward the budget. Use a fixed
+terms. Counting exact arithmetic and comparisons at unit cost, price
+acquisition takes $O(\sum_j(1+|I_j|\log(1+|I_j|)))$ operations. Sorting
+orders can be cached. Pooling takes $O(\sum_j(1+|I_j|^2))$ operations and a
+dense matrix check takes $O(p^3)$ in the free-opening dimension $p$. Exact
+bit lengths or interval enclosures, row assembly and rejected proposals count toward the budget. Use a fixed
 operation and memory budget, a bounded number of root separation rounds and
 at most one pooled row per accepted anchor. Ordinary supports survive a failed
 pooled check. These costs apply to a separator of the projected and pooled cuts,

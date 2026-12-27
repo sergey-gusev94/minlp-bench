@@ -8,7 +8,7 @@ public import Mathlib.Analysis.SpecialFunctions.Pow.Real
 @[expose] public section
 
 /-!
-# Separating a function from a finite family of squares
+# Separating a function from sums of squares in a finite-dimensional space
 
 Normalize the coefficient vectors before squaring. Their squares lie in
 the finite-dimensional span of pairwise products. Adding the negative

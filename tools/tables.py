@@ -407,7 +407,7 @@ def affected_table(found, affected):
     columns = ["Instance", "Limit", "Base result", "Time", "Gap", "Nodes", "Cand. result", "Time", "Gap", "Nodes"]
     note = (f"\n\\noindent Showing {AFFECTED_ROWS} of {len(paired)} instances: those that changed most.\n"
             if len(paired) > AFFECTED_ROWS else "")
-    return small_long_table(columns, rows, "ll" + "lrrr" * 2) + note
+    return small_long_table(columns, rows, "ll" + "lrrr" * 2, column_gap=2) + note
 
 
 def baseline_dates(ledger):
@@ -622,8 +622,12 @@ def declaration_table(topic_meta):
 def section_inputs(folder, name, sections):
     """The generated heading, label sec:<name>-<file> and \\input of each hand-written section file of
     report/<folder>/<name>/."""
-    return [line for file, heading in sections
-            for line in (f"\\section{{{heading}}}", f"\\label{{sec:{name}-{file}}}", f"\\input{{{folder}/{name}/{file}}}")]
+    lines = []
+    for file, heading in sections:
+        lines += [f"\\section{{{heading}}}", f"\\label{{sec:{name}-{file}}}", f"\\input{{{folder}/{name}/{file}}}"]
+        if file == "method":
+            lines.append(f"\\verification{{{folder}/{name}/lean}}{{{name}}}")
+    return lines
 
 
 # The first line of a chapter's results section.

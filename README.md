@@ -6,7 +6,8 @@ by Sergey Gusev and David E. Bernal Neira (December 2026).
 [Preprint (PDF)](https://sergey-gusev94.github.io/minlp-bench/paper.pdf) ·
 [Blog post](https://secquoia.github.io/minlp-solver-agent-swarms/) ·
 [Supplement A (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-a.pdf) ·
-[Supplement B (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-b.pdf)
+[Supplement B (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-b.pdf) ·
+[Supplement C (PDF)](https://sergey-gusev94.github.io/minlp-bench/supplement-c.pdf)
 
 Benchmark harness for comparing solver changes against a fixed baseline on
 MINLPLib. A run builds two commits of one solver, solves every instance of a
@@ -17,7 +18,10 @@ through a self-hosted GitHub Actions runner attached to this repository only.
 - [PROTOCOL.md](PROTOCOL.md): how features are developed, measured and decided on.
 - [report/](report/README.md): the report, with one chapter per topic, and the
   decisions ledger, [report/decisions.csv](report/decisions.csv).
-- [Lean formalizations](formal/README.md) of the mathematical results, with a topic index and proof boundaries.
+- [Lean proofs](formal/README.md) for all 56 measured and 27 unmeasured topics.
+  [Supplement C](report/verification.tex) links each numbered result to its proofs and explains
+  which hypotheses and estimates the formal argument uses. The proofs concern general
+  mathematical results. Checks of individual benchmark runs are separate.
 - [tools/README.md](tools/README.md): the scripts for queueing runs, collecting data and deciding.
 - [AGENTS.md](AGENTS.md): working rules for agents.
 

@@ -1,30 +1,71 @@
 \subsection{Exact arithmetic}\label{finite-energy-cover:app:arithmetic}
 
-SCIP computes with fractions of signed 64-bit integers whose magnitude stays below $2^{60}$, and
-Discopt with rationals whose numerator and denominator have at most 256 bits. Overflow is a
-refusal. SCIP rounds its feasibility tolerance up to the dyadic number
+SCIP computes with fractions of signed 64-bit integers whose magnitude stays below $2^{60}$.
+It refuses on overflow. It rounds its feasibility tolerance up to the dyadic number
 $\lceil2^{40}\varepsilon\rceil/2^{40}$, so that a small binary64 tolerance $\varepsilon$ needs no large
-denominator. Discopt returns only an objective whose magnitude is below $10^{29}$.
+denominator. Discopt uses arbitrary-precision fractions and refuses when a size check finds a
+numerator or denominator longer than 256 bits. Intermediate sums and products in the margin
+calculation can be larger. Discopt returns only an objective whose magnitude is below $10^{29}$.
 
 \subsection{Discopt's margins}\label{finite-energy-cover:app:margins}
 
-Discopt writes every row as $p(x)\le0$, $p(x)\ge0$ or $p(x)=0$ with a polynomial $p$ whose constant
-is $p_0$. For a point, or a box, with coordinate magnitudes $|x_j|$, the margin of the row is
+The hook reads rows with right-hand side zero and collects like terms exactly. Orient a row
+as $p(x)\le0$, using both signs for an equality. Write $p_0$ for the constant and $c_m$ for
+the coefficient of a nonconstant monomial $m$. In a square, the index occurs twice. For
+$\delta=10^{-5}$ put
 \[
- \mu=2\Bigl(10^{-4}\max\Bigl\{1,|p_0|,\sum_{m}\deg(m)\,|c_m|\prod_{j\in m}|x_j|\Bigr\}
- +\sum_m|c_m|\Bigl(\prod_{j\in m}(|x_j|+10^{-5})-\prod_{j\in m}|x_j|\Bigr)\Bigr),
+\begin{aligned}
+ S(x)&=\max\Bigl\{1,|p_0|,\sum_m\deg(m)\,|c_m|\prod_{j\in m}|x_j|\Bigr\},\\
+ R(x)&=\sum_m|c_m|\Bigl(\prod_{j\in m}(|x_j|+\delta)-\prod_{j\in m}|x_j|\Bigr),\\
+ \mu(x)&=2\bigl(10^{-4}S(x)+R(x)\bigr).
+\end{aligned}
 \]
-where the sums run over the nonconstant monomials $m$ of $p$ with coefficients $c_m$. The sum
-weighted by the degrees bounds $\sum_j|J_jx_j|$ from above, where $J$ is the gradient of the row.
-The second sum is how far the row can move when each coordinate shifts by the integrality
-tolerance $10^{-5}$, and the factor 2 covers rounding in the solver's own evaluation. Discopt's
-original-model verifier accepts a row violation of up to $10^{-6}\max\{1,|b|,\max_j|J_jx_j|\}$, so
-$\mu$ exceeds its allowance. A point that violates a row by more than $\mu$ is excluded, and a
-smaller positive violation makes the attempt refuse unless another row or bound clearly excludes the
-point. A variable bound $b$ missed by more than
-$2(10^{-4}+10^{-5})\max\{1,|b|\}$ excludes the point, a smaller miss refuses, and the verifier
-accepts a bound violation of up to $10^{-6}+10^{-4}|b|$. An integer that lies outside a bound by at
-most $2(10^{-4}+10^{-5})=2.2\times10^{-4}$ makes the attempt refuse before any variant runs.
+The hook uses $\mu(x)$ as its row margin. Replacing $|x_j|$ by its maximum over a box
+gives a margin for the whole box.
+
+Suppose $|y_j-x_j|\le\delta$ for every $j$. Expanding each monomial about $x$ gives
+$|p(y)-p(x)|\le R(x)$. Since the degrees are at most two, the same argument gives
+$S(y)\le S(x)+2R(x)$. Thus an inequality on the \emph{exact} activity,
+$p(y)\le10^{-4}S(y)$, implies
+\[
+ p(x)\le10^{-4}S(x)+(1+2\cdot10^{-4})R(x)\le\mu(x).
+\]
+For the exact gradient $J=\nabla p(y)$, the degree-weighted sum in $S(y)$ bounds
+$\sum_j|J_jy_j|$. In particular, the nominal threshold of the original-model verifier satisfies
+\[
+ 10^{-6}\max\{1,\max_j|J_jy_j|\}
+ \le 10^{-6}\max\{1,|p_0|,\sum_j|J_jy_j|\}
+ \le 10^{-4}S(y).
+\]
+The search tree's absolute threshold $10^{-4}$ is also at most $10^{-4}S(y)$.
+A distance cap can tighten either test.
+
+A computed check $\widehat p(y)\le\widehat t$ can also suffice.
+Put $\tau=10^{-4}$ and let $E$ cover the combined effect of activity error
+and a larger threshold, so that
+$\widehat t+|\widehat p(y)-p(y)|\le\tau S(y)+E$. Then
+\[
+ p(x)\le \tau S(x)+(1+2\tau)R(x)+E.
+\]
+Thus the doubled margin still covers the point whenever
+$E\le\tau S(x)+(1-2\tau)R(x)$. The hook does not verify this error budget.
+
+The factor two in $\mu$ alone cannot bound rounding in the original expression.
+For any binary64 power of two $B$ from $2^{54}$ through $2^{1023}$, the row
+$(B+x^2)-B\le0$ has exact violation $1$ at $x=1$, while the collected row
+$x^2\le0$ gives $\mu(1)<10^{-3}$. The spacing immediately above $B$ is
+$B/2^{52}\ge4$, so rounding $B+1$ to nearest gives $B$ and subtracting $B$
+gives zero. Discopt's preliminary check
+for cancellation among like terms can leave this expression unchanged. The contributions
+$2^{54}$ and $-2^{54}$ to the constant add exactly, and $x^2$ occurs only once. Rechecking the
+winning point gives no error bound at excluded points. The exact optimum certificate concerns
+the stored model and does not require such a bound.
+
+A row violation above $\mu$ excludes a point. A positive violation at most $\mu$ makes the
+attempt refuse unless another row or bound excludes the point. For a variable bound $b$ the
+corresponding margin is $2(10^{-4}+10^{-5})\max\{1,|b|\}$, while the verifier allows a miss of
+up to $10^{-6}+10^{-4}|b|$. Before trying any variant, the hook refuses if an integer lies
+outside a bound of a nonfixed integer variable by at most $2(10^{-4}+10^{-5})=2.2\times10^{-4}$.
 
 Covers are built from a bound on the margin that grows per coordinate, so that a small model is not
 refused for what its row's scale would be at a corner of the box. For a row that is separable in the
@@ -34,9 +75,9 @@ of Theorem~\ref{finite-energy-cover:singleton} uses the budget $-M$ enlarged by 
 and the gaps $\Delta_i$ reduced by the growth of the margin, and it requires $a_i>\alpha_i$. The
 four-cycle test of Theorem~\ref{finite-energy-cover:fourcycle} uses the budget $B$ enlarged by the
 margin at the center $c$ and the weights $w_i-\alpha_i(2|c_i|+1)-\gamma_i$, which must be positive.
-A midpoint row uses the mean of the margins of its two rows. A balance row with common divisor $g$
-of its coefficients has residuals in $g\mathbb Z$ at integer points, so it is used only if $g$
-exceeds its margin over the box; every nonzero miss then exceeds the margin.
+A midpoint row uses the mean of the margins of its two rows. If $g>0$ divides every coefficient
+and the right-hand side of a balance row, its residuals at integer points belong to $g\mathbb Z$.
+The test requires $g$ to exceed the margin over the box, so every nonzero miss exceeds the margin.
 
 \subsection{Further recognition conditions}\label{finite-energy-cover:app:gates}
 

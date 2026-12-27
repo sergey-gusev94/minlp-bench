@@ -14,6 +14,7 @@ for `plots.py`, which draws the report's figures.
 | `check_repo.py [--warn-only]` | checks file sizes, `report/data/` and build products |
 | `check_activation.py EXECUTABLE --out SCRATCH [--solver scip\|discopt] [--workers 1..4]` | checks one activation witness for every selected solver feature whose latest ledger decision is `on`, using main defaults |
 | `tables.py` | generates the report's tables, and through `plots.py` its figures, into `report/generated/` |
+| `proof_index.py [--check-lean]` | builds the proof catalogue for Supplement C from chapter notes, compiled labels of A and B and Lean declarations. The optional check uses Lake to verify links against the [compiled library](../formal/README.md). |
 | `recount.py` | runs the current recommendation on every feature's latest ledger row, writes `report/recount/recount.csv` with the fairness of each run, and prints the disturbed ones |
 
 ## Deciding

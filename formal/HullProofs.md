@@ -15,7 +15,8 @@ positive semidefinite matrix constraints.
   or be a star with three leaves. This condition also suffices.
 
 The proofs below explain two steps where the formal arguments differ from
-the appendices. Each ends in a theorem whose hypotheses describe the
+the appendices. [Supplement C](../report/chapters/arguments.tex) presents
+the two arguments alongside the width and rational size bounds. Each ends in a theorem whose hypotheses describe the
 mathematical objects in the statement.
 
 ## Why no finite lift can work
@@ -87,7 +88,7 @@ $w(x_i)$ to $e_i-e_b$ while keeping the finitely many
 $\alpha_j=P(w(v_j))$ distinct. One extra linear functional on the quotient
 by the coordinate span separates any remaining pairs.
 
-### 3. Separate finitely many squares
+### 3. Separate sums of squares on a finite set of monomials
 
 The function $h(y)/y_b^2$ cannot be a sum of squares of linear combinations
 of $y^{\alpha_j}$ and $1$. Otherwise multiplying each summand by $y_b$

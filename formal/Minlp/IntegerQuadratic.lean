@@ -484,36 +484,46 @@ theorem relative_allowance (near : ∀ i, |y i-x i| ≤ ε) {a b E τ η : ℝ}
     (max_le_max (max_le_max (le_refl (1:ℝ)) ha) (le_refl |b|)) (by positivity : 0 ≤ 2*τ)
   linarith only [hs, accepted, (abs_le.mp hd).2]
 
-/-- The degree-weighted scale changes by at most twice the movement.
-This gives the doubled Discopt allowance even for the scale at the nearby
-point used by the verifier. -/
+/-- The degree-weighted scale changes by at most twice the movement. -/
+theorem scale_change (near : ∀ i, |y i-x i| ≤ ε) :
+    g.scale y ≤ g.scale x + 2*g.movement x ε := by
+  have hm := (abs_nonneg _).trans (g.change near)
+  unfold scale
+  apply max_le
+  · exact (le_max_left _ _).trans (le_add_of_nonneg_right (by positivity))
+  refine le_trans ?_ (add_le_add_left (le_max_right _ _) _)
+  rw [movement, mul_sum, ← sum_add_distrib]
+  apply sum_le_sum
+  intro j _
+  have h := Term.change near (g.terms j)
+  have hn := (abs_nonneg _).trans h
+  have hd : |Term.eval y (g.terms j)| ≤
+      |Term.eval x (g.terms j)| + Term.movement x ε (g.terms j) := by
+    rw [abs_sub_comm] at h
+    simpa using (abs_add_le (Term.eval x (g.terms j))
+      (Term.eval y (g.terms j) - Term.eval x (g.terms j))).trans (add_le_add le_rfl h)
+  have hdeg : (g.terms j).degree = 1 ∨ (g.terms j).degree = 2 := by
+    cases g.terms j <;> simp [Term.degree]
+  rcases hdeg with hdeg | hdeg <;> rw [hdeg] <;> linarith only [hn, hd]
+
+/-- Allow separate errors in the activity and the threshold. The spare
+part of the doubled margin depends on the scale and the displacement. -/
+theorem computed_allowance (near : ∀ i, |y i-x i| ≤ ε) {τ a t E : ℝ}
+    (ht : 0 ≤ τ) (accepted : a ≤ t) (error : t + |g.eval y - a| ≤ τ*g.scale y + E)
+    (budget : E ≤ τ*g.scale x + (1-2*τ)*g.movement x ε) :
+    g.eval x ≤ 2*(τ*g.scale x + g.movement x ε) := by
+  linarith only [(abs_le.mp (g.change near)).2, accepted, error, le_abs_self (g.eval y-a),
+    mul_le_mul_of_nonneg_left (g.scale_change near) ht, budget]
+
+/-- At an exact activity and threshold, nonnegative slack suffices. -/
 theorem degree_allowance (near : ∀ i, |y i-x i| ≤ ε) {τ : ℝ}
     (ht : 0 ≤ τ) (small : 2*τ ≤ 1) (accepted : g.eval y ≤ τ*g.scale y) :
     g.eval x ≤ 2*(τ*g.scale x + g.movement x ε) := by
-  have change := g.change near
-  have hm := (abs_nonneg _).trans change
-  have hs : g.scale y ≤ g.scale x + 2*g.movement x ε := by
-    unfold scale
-    apply max_le
-    · exact (le_max_left _ _).trans (le_add_of_nonneg_right (by positivity))
-    refine le_trans ?_ (add_le_add_left (le_max_right _ _) _)
-    rw [movement, mul_sum, ← sum_add_distrib]
-    apply sum_le_sum
-    intro j _
-    have h := Term.change near (g.terms j)
-    have hn := (abs_nonneg _).trans h
-    have hd : |Term.eval y (g.terms j)| ≤
-        |Term.eval x (g.terms j)| + Term.movement x ε (g.terms j) := by
-      rw [abs_sub_comm] at h
-      simpa using (abs_add_le (Term.eval x (g.terms j))
-        (Term.eval y (g.terms j) - Term.eval x (g.terms j))).trans (add_le_add le_rfl h)
-    have hdeg : (g.terms j).degree = 1 ∨ (g.terms j).degree = 2 := by
-      cases g.terms j <;> simp [Term.degree]
-    rcases hdeg with hdeg | hdeg <;> rw [hdeg] <;> linarith only [hn, hd]
   have hn : 0 ≤ g.scale x :=
     le_trans (le_trans zero_le_one (le_max_left _ _)) (le_max_left _ _)
-  linarith only [mul_nonneg ht hn, mul_le_mul_of_nonneg_left hs ht, accepted,
-    (abs_le.mp change).2, mul_le_mul_of_nonneg_right small hm]
+  exact g.computed_allowance near ht accepted (E := 0) (by simp)
+    (add_nonneg (mul_nonneg ht hn) (mul_nonneg (sub_nonneg.mpr small)
+      ((abs_nonneg _).trans (g.change near))))
 
 end Row
 end Rows
