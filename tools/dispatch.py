@@ -8,7 +8,7 @@
     dispatch.py status     a table of the queue
 
 The queue is the file ~/minlp-queue/queue.jsonl (env MINLP_QUEUE), one JSON object
-per line, with status pending, submitted, done or failed. GitHub cancels a job that
+per line, with status pending, submitted, done, failed or cancelled. GitHub cancels a job that
 waits more than 24 hours for the runner, so a run is submitted only when no
 Benchmark run is queued or in progress. A 600 s self-comparison (same candidate, base and options)
 fills idle time: it is submitted only when no other entry is pending. Runs use the workflow and the sets of `main`
@@ -132,6 +132,21 @@ def idle_only(entry):
             and (entry.get("base_opts") or "") == (entry.get("cand_opts") or ""))
 
 
+def blocks_runner(run, entries):
+    """A cancelled submission can leave a queued record with no jobs on GitHub."""
+    if run["status"] == "completed":
+        return False
+    run_id = run["databaseId"]
+    if (run["status"] == "queued" and run.get("event") == "workflow_dispatch"
+            and run.get("displayTitle") == "Benchmark"
+            and any(e["status"] == "cancelled" and e.get("unstarted_run_id") == run_id for e in entries)):
+        # Only a manually identified record qualifies. Check every time so
+        # even the first waiting job on that run restores the normal block.
+        jobs = json.loads(gh("api", f"repos/{REPO}/actions/runs/{run_id}/jobs?filter=all&per_page=1"))
+        return jobs["total_count"] != 0
+    return True
+
+
 def once(path=QUEUE, sleep=time.sleep, clock=time.time):
     held = lock(path, wait=False)
     if held is None:
@@ -144,7 +159,7 @@ def once(path=QUEUE, sleep=time.sleep, clock=time.time):
         runs = workflow_runs()
         if update(entries, runs, clock()):
             write_queue(path, entries)
-        if any(r["status"] != "completed" for r in runs.values()) or any(e["status"] == "submitted" for e in entries):
+        if any(e["status"] == "submitted" for e in entries) or any(blocks_runner(r, entries) for r in runs.values()):
             return
         pending = [e for e in entries if e["status"] == "pending"]
         entry = next((e for e in pending if not idle_only(e)), pending[0] if pending else None)
