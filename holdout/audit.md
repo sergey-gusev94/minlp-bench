@@ -65,11 +65,16 @@ on the witnesses must have P < 2/900.
   The suffix cost Σ dᵢtᵢ² equals T³/3 + Σ dᵢ²[(tᵢ + tᵢ₋₁)/2 + dᵢ/6].
   Using d ≥ .16 and the minimum remaining prefix lengths excludes four
   prefix steps. For three, both prefix derivatives are negative, so the
-  first two widths are .24. The suffix Hessian is affine in the first
-  six widths. Positive leading minors at all box corners prove convexity.
-  Feasible rational times give the upper bound. Minimizing the tangent
-  over the width box after subtracting a common slope gives the lower
-  bound because the widths sum to T.
+  first two widths are .24. Fix t₀ = 0 and t₇ = T. The suffix Hessian in
+  t₁ through t₆ is tridiagonal with diagonal entries 6tᵢ − 2tᵢ₋₁.
+  For 2 ≤ i ≤ 6, the mixed derivative of (tᵢ − tᵢ₋₁)tᵢ² with respect
+  to tᵢ₋₁ and tᵢ is −2tᵢ. The Hessian is affine in the first six widths,
+  so it is a convex combination of the corner Hessians. Positive leading
+  minors at every corner prove convexity throughout the box. The times
+  are linear in the widths, so the tangent in widths is a lower bound
+  when the widths sum to T. Subtracting a common slope preserves the
+  tangent on that slice. Minimizing it over the width box gives the
+  lower bound. Feasible rational times give the upper bound.
 
 **All four emfl models.** Each nonnegative distance bounds a Euclidean
 norm. Projecting sites into the anchors' unit square can only decrease

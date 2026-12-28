@@ -11,7 +11,7 @@ import pytest
 import bench
 from holdout import generate
 from tools import audit_holdout as audit
-from tools.holdout_bounds import EX7, FIXED, SOURCES, VARIABLE, bounds, distance_certificate, radar
+from tools.holdout_bounds import EX7, FIXED, SOURCES, VARIABLE, bounds, distance_certificate, radar, suffix_hessian_minors
 
 
 def test_one_sided_limits_and_strict_tolerance_boundary():
@@ -41,6 +41,13 @@ def test_enclosure_survives_binary_and_decimal_output():
         a, b = audit.enclosure(v, v)
         assert a <= v <= b
         assert F(str(a)) <= v <= F(str(b))
+
+
+def test_suffix_hessian_minors():
+    # At x = .16 and y = .40, the Hessian of x³ + (y − x)y²
+    # is [[24, -20], [-20, 52]] / 25.
+    minors = suffix_hessian_minors([F(".16"), F(".24")])
+    assert list(minors) == [F(24, 25), F(24 * 52 - 20**2, 25**2)]
 
 
 def test_radar_identical_sensors_and_unproved_mixture():

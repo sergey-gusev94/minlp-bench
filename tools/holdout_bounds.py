@@ -151,6 +151,17 @@ def fixed_steps(weights):
     return cost, cost
 
 
+def suffix_hessian_minors(widths):
+    """Leading minors in the free elapsed times with the final time fixed."""
+    prev, det, s = 0, 1, 0
+    for width in widths:
+        t = s + width
+        # (t - s)t² gives diagonal 6t - 2s and off-diagonal -2t.
+        prev, det = det, (6 * t - 2 * s) * det - 4 * t * t * prev
+        yield det
+        s = t
+
+
 def variable_steps():
     lo, hi, total = F(".16"), F(".24"), F(4, 3)
     # Four steps before crossing give this lower bound. For three steps
@@ -167,12 +178,7 @@ def variable_steps():
     # Positive leading minors of the suffix Hessian at every box vertex
     # imply positive definiteness throughout (the Hessian is affine).
     for vertex in product((lo, hi), repeat=6):
-        prev, det, s = 0, 1, 0
-        for width in vertex:
-            t = s + width
-            prev, det = det, (6 * t - 2 * s) * det - 4 * s * s * prev
-            require(det > 0, "suffix convexity check failed")
-            s = t
+        require(all(det > 0 for det in suffix_hessian_minors(vertex)), "suffix convexity check failed")
 
     # Trial suffix times. Only feasibility and the exact tangent matter.
     times = [

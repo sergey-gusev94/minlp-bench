@@ -118,6 +118,8 @@ The runner generates the same inputs for both arms under the run directory
 and records the manifest digest. It rejects a different manifest on resume.
 Solution checks use the generated models. Reports label finished claims
 without a reference as unverified and distinguish failing primal checks.
+For selected models, the [independent objective checks](audit.md) can flag
+contradictions in reported values without changing the run.
 
 Keep all 1,609 cases in the primary result. Separately report the subset with
 unchanged operator sequences, the 17 flagged cases and results by source
