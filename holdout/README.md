@@ -144,7 +144,7 @@ No generated case has a reference bound.
 
 ## Future evaluation
 
-Freeze both solver versions, their options and the reporting rule before
+Freeze both solver versions, their options and the [reporting rule](study.md) before
 examining outcomes for a draw. Use the ordinary [queue](../tools/README.md)
 with `--set holdout` or `--set confirmation` once the set is available on
 `main`. Both arms use the same generated inputs under the run directory in
