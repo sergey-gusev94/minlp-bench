@@ -153,6 +153,8 @@ and objective senses in `run.json` and rejects a different manifest on resume.
 `bench.py check` regenerates missing inputs for solution checks. An offline
 report only needs the run artifacts. Reports label finished claims without a
 reference as unverified and distinguish failing primal checks.
+For selected models, the [independent objective checks](audit.md) can flag
+contradictions in reported values without changing the run.
 
 Keep all 1,609 cases in the primary result. Separately report the subset with
 unchanged operator sequences, the 17 flagged cases and results by source
