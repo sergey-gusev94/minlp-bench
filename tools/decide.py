@@ -71,7 +71,7 @@ def repeat_mismatch(measured_run, repeat_run):
 def format_result(result, deterministic, runs):
     """The text output. `runs` holds (label, run.json) of the runs in the order they were given."""
     close = " (close call: a second agent checks the decision)" if result["close_call"] else ""
-    disturbed = " (rests on a disturbed run)" if any(f["disturbed"] for f in result["fairness"]) else ""
+    disturbed = " (rests on a disturbed run)" if any(f["disturbed"] for f in result["fairness"] if f["measured"]) else ""
     lines = [f"Recommended outcome: {result['recommended']} (class {result['class']}){disturbed}",
              f"Next action: {result['next_action']}{close}", "", "Run fairness:"]
     for f in result["fairness"]:

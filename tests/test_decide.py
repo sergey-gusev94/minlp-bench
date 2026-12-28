@@ -1,5 +1,6 @@
 import unittest
 
+from tools.decide import format_result
 from tools.metrics import (band, fairness_controls, fairness_numbers, family, identical_search, material_change, names_of,
                            noise_at, recommend, sgm_ratio, triage)
 
@@ -1208,6 +1209,9 @@ class FairnessRepeatTest(unittest.TestCase):
         self.assertEqual(result["next_action"], "decide now")
         self.assertEqual(result["flags"], [])
         self.assertEqual(result["repeats"][0]["kind"], "fairness repeat")
+        output = format_result(result, True, [("original", {}), ("repeat", {})])
+        self.assertNotIn("rests on a disturbed run", output.splitlines()[0])
+        self.assertIn("- original at 60 s (fairness repeat, not part of the measurement): disturbed", output)
 
     def test_a_repeat_with_unknown_fairness_does_not_clear_a_disturbed_run(self):
         disturbed, unknown = [GAIN] + same_search(60, 0.9), [GAIN] + same_search(10, 1.0)
