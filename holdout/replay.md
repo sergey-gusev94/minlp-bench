@@ -34,7 +34,8 @@ python3 tools/draw_claims.py "$generated" "$scip" "$discopt" > "$audit"
 For the second draw use `draw=confirmation` and substitute the numeric run
 directories from the run index. Include **every attempt on the same
 draw** from both solvers, including retries, fairness repeats and superseded
-runs. Use a fresh output path. Cross-run conflicts depend on the entire set.
+runs. The audit can describe an incomplete selection of attempts. Only the
+table generator checks that the list includes both solvers. Use a fresh output path. Cross-run conflicts depend on the entire set.
 
 [The audit](../tools/draw_claims.py) checks the 1,609 sources, generated NL
 files, column maps, manifest and senses. It pins the study revision so both
@@ -69,8 +70,9 @@ revision for the manifest and timing noise, and requires matching local
 metrics and binary NL reader. Discard partial tables on failure.
 
 - `run.csv` gives revisions, options, server load, digests and coverage.
-  `missing.csv` counts missing fields. An absent check differs from a check
-  with tier `missing`, which records a missing solution.
+  Use its coverage fields to count absent checks. In `missing.csv` the
+  count for a tier column includes both empty fields and the checker verdict
+  `missing`, which records a missing solution.
 - `summary.csv` reports raw, audited and strict results. Strict treats
   audited finishes after 600 seconds as limits using unrounded wall times.
   A missing pair leaves the score blank. Gains require a base limit. Every

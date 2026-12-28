@@ -256,7 +256,8 @@ self-comparison.
 
 Both draws measure sensitivity to new data on familiar models. The original
 reference bounds do not apply. Fix the solver versions, settings and reporting
-rule before examining a draw. See the [generation and validation instructions](holdout/README.md).
+rule before examining a draw. See the [generation and validation instructions](holdout/README.md),
+[study design](holdout/study.md) and [instructions for replaying the audit](holdout/replay.md).
 
 `smoke` and `dev` contain only instances with a known feasible value and
 bound, chosen with a fixed seed by [sets/make_sets.py](sets/make_sets.py)
