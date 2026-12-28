@@ -241,11 +241,12 @@ self-comparison.
 | `smoke` | 50 | at most 100 variables, one per family |
 | `dev` | 200 | at most 1000 variables, at most two per family |
 | `full` | 1609 | every MINLPLib instance available as `.nl` |
-| [`holdout`](holdout/README.md) | 1609 | one new numerical variant of each model in `full` |
+| [`holdout`](holdout/README.md) | 1609 | first numerical draw, one variant of each model in `full` |
+| [`confirmation`](holdout/README.md) | 1609 | second draw with a fresh seed, the same models and the same transformations |
 
-The holdout measures sensitivity to new data on familiar models. Its original
-reference bounds do not apply. Use it only after fixing the solver versions
-and settings. See the [generation and validation instructions](holdout/README.md).
+Both draws measure sensitivity to new data on familiar models. The original
+reference bounds do not apply. Fix the solver versions, settings and reporting
+rule before examining a draw. See the [generation and validation instructions](holdout/README.md).
 
 `smoke` and `dev` contain only instances with a known feasible value and
 bound, chosen with a fixed seed by [sets/make_sets.py](sets/make_sets.py)

@@ -576,6 +576,12 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(self.entries()[0]["id"], 1)
         self.assertEqual(self.entries()[0]["status"], "pending")
 
+    def test_confirmation_reaches_the_workflow_under_its_own_name(self):
+        with mock.patch.object(dispatch, "on_main", side_effect=lambda path: (ROOT / path).is_file()):
+            dispatch.add(self.add_args(set="confirmation", affected=""), self.queue)
+        self.tick()
+        self.assertIn("set=confirmation", self.submitted[0])
+
 
 class RecountTest(unittest.TestCase):
     LEDGER = ("date,solver,kind,name,pr,commit,baseline,runs,outcome,chapter,note\n"

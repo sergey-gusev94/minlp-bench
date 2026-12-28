@@ -1,4 +1,4 @@
-"""Materialize the frozen numerical holdout from the pinned MINLPLib data."""
+"""Materialize a frozen numerical draw from the pinned MINLPLib data."""
 import argparse
 import csv
 import hashlib
@@ -9,10 +9,9 @@ import random
 import re
 import tempfile
 
-from . import binary, facilities, geometry, objectives, products, quadratics, special, spins
+from . import GENERATED_SETS, binary, facilities, geometry, objectives, products, quadratics, special, spins
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+ROOT = Path(__file__).resolve().parents[1]
 FIELDS = ('source', 'name', 'scenario', 'method', 'nl_change', 'objsense', 'source_sha256', 'nl_sha256', 'col_sha256')
 
 
@@ -77,73 +76,121 @@ def _body_hash(data):
     return digest(memoryview(data)[data.index(b'\n')+1:])
 
 
-def _build(source, dest, *, verify=False):
-    seed = (HERE / 'seed.txt').read_text().strip()
+def _rename(data, suffix):
+    line = data.index(b'\n')
+    return data[:line] + suffix.encode() + data[line:]
+
+
+def _prior_bodies(source, names, meta, set_name):
+    """Include even sources and first-draw models later in the list."""
+    if set_name == 'confirmation':
+        seed = (ROOT / 'holdout/seed.txt').read_text().strip()
+        with (ROOT / 'holdout/manifest.csv').open() as f:
+            pins = {row['source']: row['nl_sha256'] for row in csv.DictReader(f)}
+    used = set()
+    for n in names:
+        data = (source / 'nl' / f'{n}.nl').read_bytes()
+        used.add(_body_hash(data))
+        if set_name == 'confirmation':
+            # The frozen manifest hashes whole files. Replay the first draw in
+            # memory and check each file before discarding the name line.
+            first, _ = variant(n, data, random.Random(seed + '/' + scenario(n)), meta[n])
+            if digest(_rename(first, GENERATED_SETS['holdout'])) != pins[n]:
+                raise ValueError(f'{n}: first draw differs from the frozen holdout manifest')
+            used.add(_body_hash(first))
+    return used
+
+
+def _draw(models, meta, stream, used, attempts):
+    """Retry the entire scenario together so paired encodings stay in sync."""
+    for retry in range(attempts):
+        key = f'{stream}/{retry}' if retry else stream
+        batch = {}
+        for n, data in models.items():
+            result, method = variant(n, data, random.Random(key), meta[n])
+            if data[:1024].split(b'\n', 10)[:10] != result[:1024].split(b'\n', 10)[:10]:
+                raise ValueError(f'{n}: changed NL header')
+            fingerprint = _body_hash(result)
+            if fingerprint in used or fingerprint in batch:
+                break
+            batch[fingerprint] = (n, result, method)
+        else:
+            used.update(batch)
+            return retry, batch.values()
+    raise ValueError(f'{n}: unchanged or duplicate variant after {attempts} attempts')
+
+
+def _build(source, dest, *, set_name='holdout', verify=False):
+    suffix = GENERATED_SETS[set_name]
+    seed = (ROOT / set_name / 'seed.txt').read_text().strip()
     metadata = (source / 'instancedata.csv').read_bytes()
     pinned = dict(line.split()[::-1] for line in (ROOT / 'data/minlplib.sha256').read_text().splitlines())
     if digest(metadata) != pinned['instancedata.csv']:
         raise ValueError('expected the pinned MINLPLib metadata')
     meta = {r['name']: r for r in csv.DictReader(io.StringIO(metadata.decode()), delimiter=';')}
     names = (ROOT / 'sets/full.txt').read_text().split()
-    if [n + '_h' for n in names] != (ROOT / 'sets/holdout.txt').read_text().split():
-        raise ValueError('holdout list must map one-to-one to the full set')
-    manifest = io.StringIO()
-    writer = csv.writer(manifest, lineterminator='\n')
-    writer.writerow(FIELDS)
-    references = ['name;objsense;primalbound;dualbound\n']
-    original, generated = set(), set()
+    if [n + suffix for n in names] != (ROOT / 'sets' / f'{set_name}.txt').read_text().split():
+        raise ValueError(f'{set_name} list must map one-to-one to the full set')
+    used = _prior_bodies(source, names, meta, set_name)
+    groups = {}
+    for n in names:
+        groups.setdefault(scenario(n), []).append(n)
+    rows = {}
+    attempts = 64 if set_name == 'confirmation' else 1
     if not verify:
         (dest / 'nl').mkdir()
         (dest / 'col').mkdir()
+    for key, group in groups.items():
+        models = {n: (source / 'nl' / f'{n}.nl').read_bytes() for n in group}
+        retry, batch = _draw(models, meta, seed + '/' + key, used, attempts)
+        for n, result, method in batch:
+            name = n + suffix
+            data = models[n]
+            col = (source / 'col' / f'{n}.col').resolve()
+            change = 'numbers'
+            if n.startswith('graphpart_') and 'pm-' in n:
+                change = 'edge_signs'
+            elif data.startswith(b'g') and result.count(b'\n') != data.count(b'\n'):
+                change = 'explicit_weights'
+            result = _rename(result, suffix)
+            model, mapping = dest / 'nl' / f'{name}.nl', dest / 'col' / f'{name}.col'
+            if verify:
+                if model.read_bytes() != result or not mapping.samefile(col):
+                    raise ValueError(f'{name}: stored model or column map differs')
+            else:
+                model.write_bytes(result)
+                mapping.symlink_to(col)
+            rows[n] = [n, name, key, method, change, meta[n]['objsense'],
+                       digest(data), digest(result), digest(col.read_bytes())]
+            if set_name == 'confirmation':
+                rows[n].append(retry)
+
+    # Scenario groups can be non-contiguous. Publish in full.txt order.
+    manifest = io.StringIO()
+    writer = csv.writer(manifest, lineterminator='\n')
+    writer.writerow(FIELDS + (('retry',) if set_name == 'confirmation' else ()))
+    references = ['name;objsense;primalbound;dualbound\n']
     for n in names:
-        name = n + '_h'
-        data = (source / 'nl' / f'{n}.nl').read_bytes()
-        col = (source / 'col' / f'{n}.col').resolve()
-        key = scenario(n)
-        result, method = variant(n, data, random.Random(seed + '/' + key), meta[n])
-        if data[:1024].split(b'\n', 10)[:10] != result[:1024].split(b'\n', 10)[:10]:
-            raise ValueError(f'{n}: changed NL header')
-        original.add(_body_hash(data))
-        fingerprint = _body_hash(result)
-        if fingerprint in generated or result == data:
-            raise ValueError(f'{n}: unchanged or duplicate variant')
-        generated.add(fingerprint)
-        change = 'numbers'
-        if n.startswith('graphpart_') and 'pm-' in n:
-            change = 'edge_signs'
-        elif data.startswith(b'g') and result.count(b'\n') != data.count(b'\n'):
-            change = 'explicit_weights'
-        line = result.index(b'\n')
-        result = result[:line] + b'_h' + result[line:]
-        model, mapping = dest / 'nl' / f'{name}.nl', dest / 'col' / f'{name}.col'
-        if verify:
-            if model.read_bytes() != result or not mapping.samefile(col):
-                raise ValueError(f'{name}: stored model or column map differs')
-        else:
-            model.write_bytes(result)
-            mapping.symlink_to(col)
+        writer.writerow(rows[n])
         sense = meta[n]['objsense']
-        references.append(f'{name};{sense};;\n')
-        writer.writerow([n, name, key, method, change, sense, digest(data), digest(result), digest(col.read_bytes())])
-    if generated & original:
-        raise ValueError('a variant duplicates a source model')
+        references.append(f'{n}{suffix};{sense};;\n')
     return manifest.getvalue().encode(), ''.join(references).encode()
 
 
-def prepare(source, dest, *, verify=False):
+def prepare(source, dest, *, set_name='holdout', verify=False):
     """Publish a complete set atomically. Regenerate in memory to check a resumed run."""
-    expected = (HERE / 'manifest.csv').read_bytes()
+    expected = (ROOT / set_name / 'manifest.csv').read_bytes()
     if verify or dest.exists():
-        manifest, refs = _build(source, dest, verify=True)
+        manifest, refs = _build(source, dest, set_name=set_name, verify=True)
         if manifest != expected or (dest / 'manifest.csv').read_bytes() != expected:
-            raise ValueError('holdout manifest mismatch')
+            raise ValueError(f'{set_name} manifest mismatch')
         if (dest / 'instancedata.csv').read_bytes() != refs:
-            raise ValueError('unexpected holdout reference data')
+            raise ValueError(f'unexpected {set_name} reference data')
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         path = Path(tmp)
-        manifest, refs = _build(source, path)
+        manifest, refs = _build(source, path, set_name=set_name)
         if manifest != expected:
             raise ValueError('regeneration differs from the frozen manifest')
         (path / 'manifest.csv').write_bytes(manifest)
@@ -154,8 +201,9 @@ def prepare(source, dest, *, verify=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='directory for the generated inputs')
+    parser.add_argument('--set', choices=GENERATED_SETS, default='holdout', help='numerical draw (default: holdout)')
     parser.add_argument('--verify', action='store_true', help='check an existing set without writing')
     args = parser.parse_args()
     home = Path(os.environ.get('BENCH_HOME', Path.home() / 'minlp-bench-data'))
-    prepare(home / 'minlplib', args.output, verify=args.verify)
-    print(f'Holdout matches the frozen manifest in {args.output}')
+    prepare(home / 'minlplib', args.output, set_name=args.set, verify=args.verify)
+    print(f'{args.set.capitalize()} matches the frozen manifest in {args.output}')

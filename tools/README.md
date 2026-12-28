@@ -192,6 +192,11 @@ The list is copied into `run.json`, so a run stays readable after the list chang
 
 ## Queue
 
+For a [numerical draw](../holdout/README.md), use `--set holdout` or
+`--set confirmation` after its list and generator are on `main`. The runner
+generates the inputs for both arms. Any affected list for that run must use
+the names in the selected draw, including the `_h` or `_c` suffix.
+
 ```sh
 python3 tools/dispatch.py add --name scip-quadratic-path-cuts --solver scip --candidate feat/quadratic-path-cuts \
   --set full --time-limit 60 --feature pathcuts --affected scip-quadratic-path-cuts \
