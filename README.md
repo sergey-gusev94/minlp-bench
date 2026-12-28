@@ -56,6 +56,7 @@ Fixes to base code collected for the next move ([PROTOCOL.md](PROTOCOL.md#fixing
 | Discopt | Use the upstream workaround for repeated CPython stack allocations during search. | Matched experiment only, [discopt-dev #162](https://github.com/sergey-gusev94/discopt-dev/pull/162) |
 | Discopt | Retain an iteration-limited pump point in reserve when both models accept it and ordinary diving finds no better point. | Matched experiment only, [discopt-dev #163](https://github.com/sergey-gusev94/discopt-dev/pull/163) |
 | Discopt | Keep the original deadline for spatial LPs, multilinear fallback and POUNCE batches. | Matched experiment only, [discopt-dev #169](https://github.com/sergey-gusev94/discopt-dev/pull/169) |
+| Discopt | Check the original deadline before continuous NLP setup, retry and dual recovery. Retain completed tightening proofs and keep a refused starting point out of the solution. | Matched experiment only, [discopt-dev #172](https://github.com/sergey-gusev94/discopt-dev/pull/172) |
 
 Solver bugs found in the work are reported upstream:
 
