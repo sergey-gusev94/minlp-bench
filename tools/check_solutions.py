@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from holdout import GENERATED_SETS  # noqa: E402
 from tools.metrics import fnum, tol  # noqa: E402
 
 HOME = Path(os.environ.get("BENCH_HOME", Path.home() / "minlp-bench-data"))
@@ -660,16 +661,17 @@ def check_run(run_dir, nl_dir=None, col_dir=None, data_dir=DATA, workers=4,
             )
 
     run_meta = json.loads((run_dir / "run.json").read_text()) if (run_dir / "run.json").is_file() else {}
-    holdout = run_meta.get("set") == "holdout"
+    set_name = run_meta.get("set")
+    generated = set_name in GENERATED_SETS
     data_dir = Path(data_dir)
-    if holdout and data_dir == DATA:
-        data_dir = run_dir / "holdout"
+    if generated and data_dir == DATA:
+        data_dir = run_dir / set_name
     nl_dir = Path(nl_dir) if nl_dir else data_dir / "nl"
     col_dir = Path(col_dir) if col_dir else _ensure_col_dir(data_dir, data_dir / "col")
-    if holdout:
+    if generated:
         manifest = data_dir / "manifest.csv"
-        if not manifest.is_file() or sha256_file(manifest) != run_meta.get("holdout_manifest_sha256"):
-            raise RuntimeError(f"{run_dir}: missing or mismatched holdout data. Use bench.py check to prepare it.")
+        if not manifest.is_file() or sha256_file(manifest) != run_meta.get(f"{set_name}_manifest_sha256"):
+            raise RuntimeError(f"{run_dir}: missing or mismatched {set_name} data. Use bench.py check to prepare it.")
         with manifest.open() as f:
             pins = {r["name"]: r for r in csv.DictReader(f)}
         # The standalone command also accepts explicit model and column directories.
@@ -677,10 +679,10 @@ def check_run(run_dir, nl_dir=None, col_dir=None, data_dir=DATA, workers=4,
             for folder, ext in ((nl_dir, "nl"), (col_dir, "col")):
                 path = folder / f"{name}.{ext}"
                 if name not in pins or not path.is_file() or sha256_file(path) != pins[name][ext + "_sha256"]:
-                    raise RuntimeError(f"{path}: input differs from the holdout manifest")
+                    raise RuntimeError(f"{path}: input differs from the {set_name} manifest")
     checker = build_checker(checker, scip_deps=scip_deps, bin_dir=bin_dir)
-    # With no published holdout bounds, a feasible point cannot establish a MINLPLib improvement.
-    ref = {} if holdout else _load_reference(data_dir)
+    # A point on a generated model cannot establish a MINLPLib improvement.
+    ref = {} if generated else _load_reference(data_dir)
 
     unpacked_ctx = None
     unpacked_dir = None

@@ -13,7 +13,7 @@ Each instance is solved once by the base build and once by the candidate
 build, side by side and interleaved in the same run. An existing output directory
 resumes if its settings match: finished solves are kept. Solvers run with one thread and a hard
 wall-clock kill. Results are checked against the available reference bounds
-before timing is compared. The holdout set has no reference bounds.
+before timing is compared. The holdout and confirmation sets have no reference bounds.
 
 --set takes the name of a list in sets/, or affected/NAME for a list in
 sets/affected/. --affected names a list in sets/affected/; it is copied into
@@ -49,6 +49,7 @@ import traceback
 import zipfile
 from pathlib import Path
 
+from holdout import GENERATED_SETS
 from tools.check_solutions import (ALL_TIERS, LOOSE_TOL, PASS_TIERS, build_checker, check_run,
                                    load_primal_checks, pack_run_solutions)
 from tools.metrics import (FINISHED, affected_sections, compare, correctness, fairness, fairness_controls, fairness_text,
@@ -86,7 +87,7 @@ SCIP_LP_ROWS = ("primal LP", "dual LP", "lex dual LP", "barrier LP", "diving/pro
                 "strong branching", "conflict analysis")
 # What must match for a run to resume in an existing output directory.
 RESUME_FIELDS = ("solver", "set", "instances", "time_limit", "memory_mb", "workers", "feature", "affected", "recipe",
-                 "bench_commit", "holdout_manifest_sha256")
+                 "bench_commit", *(f"{name}_manifest_sha256" for name in GENERATED_SETS))
 LOAD_FILE = Path("/proc/loadavg")
 LOAD_INTERVAL = 30.0  # seconds between samples of the server load during a run
 SCIP_NAME_WIDTH = 17  # SCIP's statistics tables cut plugin names to this width
@@ -142,14 +143,14 @@ def reference(data=None):
 
 def prepare_inputs(out, set_name, previous):
     """Use the same generated models for both arms and for later primal checks."""
-    if set_name != "holdout":
+    if set_name not in GENERATED_SETS:
         return DATA
     from holdout.generate import prepare
 
-    if previous is not None and previous.get("holdout_manifest_sha256") != sha256(ROOT / "holdout/manifest.csv"):
-        sys.exit(f"{out}: holdout manifest differs from the existing run")
-    data = out / "holdout"
-    prepare(DATA, data)
+    if previous is not None and previous.get(f"{set_name}_manifest_sha256") != sha256(ROOT / set_name / "manifest.csv"):
+        sys.exit(f"{out}: {set_name} manifest differs from the existing run")
+    data = out / set_name
+    prepare(DATA, data, set_name=set_name)
     return data
 
 
@@ -284,7 +285,7 @@ def solve(task, run):
     solver, tl = run["solver"], run["time_limit"]
     arm = run["arms"][task["arm"]]
     save_solutions = bool(run.get("save_solutions", False))
-    data = Path(run["dir"]) / "holdout" if run.get("set") == "holdout" else DATA
+    data = Path(run["dir"]) / run["set"] if run.get("set") in GENERATED_SETS else DATA
     nl = data / "nl" / f"{task['name']}.nl"
     work = Path(run["dir"]) / "work" / f"{task['name']}.{task['arm']}"
     work.mkdir(parents=True, exist_ok=True)
@@ -522,8 +523,8 @@ def run_bench(a):
     # Absolute, because each solver runs in its own working directory.
     out = Path(a.out or HOME / "runs" / f"{stamp}-{a.solver}-{a.set.replace('/', '-')}").resolve()
     previous = json.loads((out / "run.json").read_text()) if (out / "run.json").exists() else None
-    if a.set == "holdout" and previous is None and (out / "results.jsonl").exists():
-        sys.exit(f"{out}: cannot resume holdout results without run.json")
+    if a.set in GENERATED_SETS and previous is None and (out / "results.jsonl").exists():
+        sys.exit(f"{out}: cannot resume {a.set} results without run.json")
     data = prepare_inputs(out, a.set, previous)
     missing = [n for n in names + (affected or []) if not (data / "nl" / f"{n}.nl").exists()]
     if missing:
@@ -545,12 +546,13 @@ def run_bench(a):
         "platform": platform.platform(), "bench_commit": git("-C", str(ROOT), "rev-parse", "HEAD"),
         "started": datetime.datetime.now().isoformat(),
     }
-    if a.set == "holdout":
-        run["holdout_manifest_sha256"] = sha256(data / "manifest.csv")
+    if a.set in GENERATED_SETS:
+        run[f"{a.set}_manifest_sha256"] = sha256(data / "manifest.csv")
         # Downloaded run artifacts contain run.json but omit the generated data.
-        run["holdout_senses"] = {name: row["objsense"] for name, row in reference(data).items()}
-        if sorted(names) != sorted(run["holdout_senses"]):
-            sys.exit("holdout set differs from the generated instances")
+        senses = {name: row["objsense"] for name, row in reference(data).items()}
+        if sorted(names) != sorted(senses):
+            sys.exit(f"{a.set} set differs from the generated instances")
+        run[f"{a.set}_senses"] = senses
     if previous is not None:
         old, new = resume_fields(previous), resume_fields(run)
         changed = [key for key in new if old[key] != new[key]]
@@ -756,8 +758,9 @@ def _md_cell(text):
 def report(out):
     out = Path(out)
     run = json.loads((out / "run.json").read_text())
-    if run["set"] == "holdout":
-        ref = {name: {"objsense": sense} for name, sense in run["holdout_senses"].items()}
+    set_name = run["set"]
+    if set_name in GENERATED_SETS:
+        ref = {name: {"objsense": sense} for name, sense in run[f"{set_name}_senses"].items()}
     else:
         ref = reference()
     tl = run["time_limit"]
@@ -833,8 +836,9 @@ def report(out):
              f"{run['workers']} workers on {run['host']}\n")
     wrong = problems["wrong_either"]
     L.append("### Correctness\n")
-    if run["set"] == "holdout":
-        L.append("Holdout instances have no reference bounds. Optimality and infeasibility claims remain unverified.\n")
+    if set_name in GENERATED_SETS:
+        L.append(f"{set_name.capitalize()} instances have no reference bounds. "
+                 "Optimality and infeasibility claims remain unverified.\n")
     if wrong:
         L.append("| Instance | Base | Candidate | Reference primal / dual |\n|---|---|---|---|")
         for n in wrong:
@@ -848,7 +852,7 @@ def report(out):
                 return s
             L.append(f"| {n} | {fmt(recs.get((n, 'base')))} | {fmt(recs.get((n, 'cand')))} "
                      f"| {r.get('primalbound')} / {r.get('dualbound')} |")
-    elif run["set"] != "holdout":
+    elif set_name not in GENERATED_SETS:
         L.append("No wrong results in either arm.")
     if problems["disagreements"]:
         L.append("\n**Both arms finished with different objectives**, so at most one can be right:\n")
