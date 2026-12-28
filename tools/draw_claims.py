@@ -406,10 +406,11 @@ def summarize(rid, solves, names):
          masked_by_wrong=[k for k, s in solves.items() if s.error and s.cls == "wrong"])
     for a in ARMS:
         arm = {n: solves[n, a] for n in names}
+        refuted = Counter(k for s in arm.values() for k in s.refuted)
+        review = Counter(k for s in arm.values() for k in s.review)
         emit("audit", run=rid, arm=a, wrong=[n for n, s in arm.items() if s.wrong or s.refuted],
              unresolved=[n for n, s in arm.items() if s.unresolved],
-             refuted=Counter(k for s in arm.values() for k in s.refuted),
-             review=Counter(k for s in arm.values() for k in s.review))
+             refuted=dict(sorted(refuted.items())), review=dict(sorted(review.items())))
 
 
 def main():
