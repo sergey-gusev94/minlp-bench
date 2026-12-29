@@ -1028,9 +1028,21 @@ class TableDecisionTest(unittest.TestCase):
         self.write_run("7", 600, [row("a")])
         self.write_run("8", 600, [row("b")])
         results = self.results()
-        self.assertIn("A repeat run at 60 s on 1 instances is not part of these numbers", results)
+        self.assertIn("The excluded run at 60 s covered 1 instance,", results)
+        self.assertIn("On 1 instance, at least one arm changed result class", results)
         self.assertIn("Run & 5 & 7 8 ", results)
         self.assertIn("Instances outside A & 1 & 1 ", results)
+
+    def test_excluded_run_counts_class_changes_between_runs_once_per_instance(self):
+        # The arms agree within each run. Both change class on a and b between runs.
+        self.ledger(self.row())
+        self.write_run("6", 60, [row(name, 60.0, 60.0, "limit", "limit") for name in ("a", "b", "c")])
+        self.write_run("7", 60, [row("a", 30.0, 10.0), row("b", 10.0, 30.0),
+                                  row("c", 60.0, 60.0, "limit", "limit")], opts={"seed": "2"})
+        results = self.results()
+        self.assertIn("The excluded run at 60 s covered 3 instances, with 1 clear gain and 1 clear loss.", results)
+        self.assertIn("Its SGM ratio on instances finished by both arms was 1.000.", results)
+        self.assertIn("On 2 instances, at least one arm changed result class between this run and the measurement.", results)
 
     def test_merged_runs_with_other_options_are_not_judged_together(self):
         self.ledger(self.row("5 6"))

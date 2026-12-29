@@ -282,6 +282,10 @@ def number(v, digits=3):
     return None if v is None else f"{v:.{digits}f}"
 
 
+def count_text(n, noun, suffix="s"):
+    return f"{n} {noun}{'' if n == 1 else suffix}"
+
+
 def finished(rows, arm):
     return sum(done(r, arm) for r in rows)
 
@@ -363,11 +367,15 @@ def results_table(found, affected, solver, noise, feature_class):
     stored = [f"{tl:g} s" for tl in limits if found[tl][1].get("base_reused_from")]
     note = f" The base at {', '.join(stored)} comes from stored results of an earlier run." if stored else ""
     for repeat in combined["repeats"]:
-        note += (f" A repeat run at {repeat['time_limit']:g} s on {repeat['instances']} instances is not part of these numbers: "
-                 f"{len(repeat['clear_gains'])} clear gains, {len(repeat['clear_losses'])} clear losses, "
-                 f"SGM ratio {ratio_text(repeat['sgm_finished'])}, {len(repeat['class_changes'])} instances whose result differs between base and candidate.")
+        note += (f" The excluded run at {repeat['time_limit']:g} s covered {count_text(repeat['instances'], 'instance')}, "
+                 f"with {count_text(len(repeat['clear_gains']), 'clear gain')} and "
+                 f"{count_text(len(repeat['clear_losses']), 'clear loss', 'es')}. "
+                 f"Its SGM ratio on instances finished by both arms was {ratio_text(repeat['sgm_finished'])}. "
+                 f"On {count_text(len(repeat['class_changes']), 'instance')}, at least one arm changed result class "
+                 "between this run and the measurement.")
     pdi = combined["pdi"]
-    note += (f" Primal-dual integral ratio on all of A: {ratio_text(pdi['ratio'])} on {pdi['instances']} instances "
+    note += (f" Primal-dual integral ratio on all of A: {ratio_text(pdi['ratio'])} on "
+             f"{count_text(pdi['instances'], 'instance')} "
              f"(band {pdi['band']:.3f}).")
     return (table(["Metric"] + [f"{tl:g} s" for tl in limits], rows, "l" + "r" * len(limits))
             + f"\n\\noindent Recommended outcome for class {tex(feature_class)}, from all limits: "
